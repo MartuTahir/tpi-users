@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.*;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
@@ -13,32 +14,74 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
 
+/**
+ * Login flow of a person: credentials, second factor, token issuance,
+ * refresh rotation and logout.
+ */
 @Service
 public class AuthService {
 
-    private final CredentialService credentials;     // The gateway to users/.
+    /** The gateway to users/: credential checks and token data. */
+    private final CredentialService credentials;
+
+    /** Generates and verifies the second-factor challenge. */
     private final SecondFactorProvider secondFactor;
+
+    /** Signs the access tokens. */
     private final TokenService tokens;
+
+    /** Sessions, refresh tokens, families and rate-limit counters. */
     private final TokenStore store;
+
+    /** Short-lived values: 2FA challenges and rotated refresh markers. */
     private final EphemeralTokenService ephemeralTokens;
+
+    /** Access and refresh token lifetimes. */
     private final JwtProperties jwt;
+
+    /** Login and 2FA rate limits. */
     private final RateLimitProperties rate;
+
+    /** Lifetime of the 2FA code, shared with its challenge. */
     private final OtpProperties otpProps;
 
-    public AuthService(CredentialService credentials, SecondFactorProvider secondFactor,
-                       TokenService tokens, TokenStore store, EphemeralTokenService ephemeralTokens,
-                       JwtProperties jwt, RateLimitProperties rate,
-                       OtpProperties otpProps) {
-        this.credentials = credentials; this.secondFactor = secondFactor;
-        this.tokens = tokens; this.store = store; this.ephemeralTokens = ephemeralTokens;
-        this.jwt = jwt; this.rate = rate; this.otpProps = otpProps;
+    /**
+     * Creates the service with its collaborators.
+     *
+     * @param credentialService the gateway to users/
+     * @param secondFactorProvider the second-factor provider
+     * @param tokenService the access token signer
+     * @param tokenStore the session and refresh token store
+     * @param ephemeralTokenService the store for short-lived values
+     * @param jwtProperties the token lifetimes
+     * @param rateLimitProperties the login and 2FA rate limits
+     * @param otpProperties the 2FA code settings
+     */
+    public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
+                       TokenService tokenService, TokenStore tokenStore,
+                       EphemeralTokenService ephemeralTokenService,
+                       JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
+                       OtpProperties otpProperties) {
+        this.credentials = credentialService;
+        this.secondFactor = secondFactorProvider;
+        this.tokens = tokenService;
+        this.store = tokenStore;
+        this.ephemeralTokens = ephemeralTokenService;
+        this.jwt = jwtProperties;
+        this.rate = rateLimitProperties;
+        this.otpProps = otpProperties;
     }
 
-    /** Phase 1: validates credentials and triggers 2FA. Does NOT issue tokens. */
+    /**
+     * Phase 1: validates credentials and triggers 2FA. Does NOT issue tokens.
+     *
+     * @param email the login email, case-insensitive
+     * @param password the plain password
+     * @return the challenge id to send back with the 2FA code
+     */
     @Transactional
     public LoginResponse login(String email, String password) {
         String key = email.toLowerCase(Locale.ROOT);
@@ -49,7 +92,9 @@ public class AuthService {
         }
 
         var verifiedCredentials = credentials.verifyCredentials(key, password);
-        if (verifiedCredentials == null) throw ApiException.invalidCredentials();
+        if (verifiedCredentials == null) {
+            throw ApiException.invalidCredentials();
+        }
 
         store.clearFailures(key);   // A successful attempt does not consume the budget.
 
@@ -75,7 +120,13 @@ public class AuthService {
         return new LoginResponse(challengeId, "Te enviamos un code por email.");
     }
 
-    /** Phase 2: verifies the code and only then issues tokens. */
+    /**
+     * Phase 2: verifies the code and only then issues tokens.
+     *
+     * @param challengeId the challenge id returned by {@link #login}
+     * @param code the 2FA code the user received
+     * @return the new access and refresh tokens
+     */
     @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
         UUID userId = ephemeralTokens.find("desafio:" + challengeId)
@@ -91,6 +142,9 @@ public class AuthService {
     /**
      * DEC-22 - the post-2FA login is the ONLY operation that writes
      * session:{userId}. Refresh does not modify it.
+     *
+     * @param userId the user who completed the login
+     * @return the new access and refresh tokens
      */
     @Transactional
     public TokenResponse issueTokenPair(UUID userId) {
@@ -102,6 +156,14 @@ public class AuthService {
         return issueWithSessionId(userId, sid, UUID.randomUUID().toString());
     }
 
+    /**
+     * Issues a token pair bound to an existing session and refresh family.
+     *
+     * @param userId the token owner
+     * @param sid the session id the tokens belong to
+     * @param familyId the refresh token family
+     * @return the new access and refresh tokens
+     */
     TokenResponse issueWithSessionId(UUID userId, String sid, String familyId) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
 
@@ -116,14 +178,20 @@ public class AuthService {
     }
 
     /**
-     * DEC-22 - four steps, and step 3 is the one this spec adds over what
-     * the flow manifest section 10 says ("checking here or letting it fail at the gateway
-     * are equivalent"). They are NOT: the refresh lives 7 DAYS. Without the check,
-     * a superseded device retains a long-lived, stealable credential tied to a
-     * session that no longer exists.
+     * DEC-22 - rotates the refresh token in four steps; step 3 also checks
+     * that the token's session is still the current one.
+     *
+     * @param refreshJti the refresh token being exchanged
+     * @return the new access and refresh tokens
      */
     @Transactional
     public TokenResponse refresh(String refreshJti) {
+        // Step 3 is the one this spec adds over the flow manifest section 10
+        // ("checking here or letting it fail at the gateway are equivalent").
+        // They are NOT: the refresh lives 7 DAYS. Without the check, a
+        // superseded device retains a long-lived, stealable credential tied to
+        // a session that no longer exists.
+        //
         // Reuse detection: a rotated token coming back is a theft signal. The
         // whole family dies with it.
         //
@@ -170,17 +238,22 @@ public class AuthService {
         return issueWithSessionId(data.userId(), data.sid(), data.familyId());
     }
 
-    private String rotatedKey(String jti) { return "rotado:refresh:" + jti; }
+    private String rotatedKey(String jti) {
+        return "rotado:refresh:" + jti;
+    }
 
     /**
-     * DEC-02 + DEC-22: one of only two deletions of session:{userId}.
+     * DEC-02 + DEC-22: one of only two deletions of session:{userId}. The
+     * refresh token in the body must BELONG TO THE CALLER.
      *
-     * The refresh token supplied in the body must BELONG TO THE CALLER. Without
-     * that filter, anyone who knows another user's jti can terminate the entire
-     * token family from their own session: an on-demand logout of another user.
+     * @param userId the caller
+     * @param refreshJti the caller's refresh token, or {@code null}
      */
     @Transactional
     public void logout(UUID userId, String refreshJti) {
+        // Without the ownership filter, anyone who knows another user's jti
+        // could terminate that user's entire token family from their own
+        // session: an on-demand logout of another user.
         if (refreshJti != null) {
             store.refresh(refreshJti)
                     .filter(d -> d.userId().equals(userId))
