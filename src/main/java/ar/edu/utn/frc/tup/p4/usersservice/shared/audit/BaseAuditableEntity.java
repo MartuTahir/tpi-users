@@ -12,8 +12,8 @@ import java.util.UUID;
 
 /**
  * Base of every audited entity: id, creation and last-update audit columns,
- * and the optimistic-lock version. The audit fields are filled by
- * {@link AuditHibernateListener}, never by application code.
+ * and the optimistic-lock version. Factories set the id and initial timestamps;
+ * {@link AuditHibernateListener} stamps the audit columns of audited tables.
  */
 @MappedSuperclass
 public abstract class BaseAuditableEntity {
