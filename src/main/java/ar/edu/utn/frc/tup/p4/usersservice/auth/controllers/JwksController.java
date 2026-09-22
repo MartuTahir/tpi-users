@@ -14,12 +14,23 @@ import java.util.Map;
 @RestController
 public class JwksController {
 
+    /** Provider of the public signing keys exposed by this endpoint. */
     private final SigningKeyProvider keys;
 
-    public JwksController(SigningKeyProvider keys) {
-        this.keys = keys;
+    /**
+     * Creates the controller with the signing key provider.
+     *
+     * @param signingKeyProvider provider of the public signing keys
+     */
+    public JwksController(SigningKeyProvider signingKeyProvider) {
+        this.keys = signingKeyProvider;
     }
 
+    /**
+     * Publishes the public verification keys in JWKS format.
+     *
+     * @return the JWKS document
+     */
     @Operation(summary = "Public keys for verifying token signatures",
                 description = """
                         The API gateway obtains the keys here to validate each JWT signature.

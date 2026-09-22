@@ -5,7 +5,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.*;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -21,41 +24,82 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Business rules of the users module: profiles, onboarding, deactivation,
+ * role changes and manual registration.
+ */
 @Service
 public class UserService {
 
+    /** User data repository. */
     private final UserRepository repo;
+    /** Credential verification service. */
     private final CredentialService credentials;
+    /** Password encoder. */
     private final PasswordEncoder encoder;
+    /** Ephemeral token service (2FA, one-time tokens). */
     private final EphemeralTokenService ephemeral;
+    /** Publisher of account lifecycle events. */
     private final AccountEventPublisher events;
+    /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
+    /** Current terms and conditions version. */
     private final String currentTermsVersion;
+    /** Git provider link service. */
     private final GitProviderLinkService gitLinks;
 
-    public UserService(UserRepository repo, CredentialService credentials,
-                       PasswordEncoder encoder, EphemeralTokenService ephemeral,
-                       AccountEventPublisher events,
-                       KafkaTopicsProperties topics,
-                       @Value("${users.legal.terms-version}") String currentTermsVersion,
-                       GitProviderLinkService gitLinks) {
-        this.repo = repo;
-        this.credentials = credentials;
-        this.encoder = encoder;
-        this.ephemeral = ephemeral;
-        this.events = events;
-        this.topics = topics;
-        this.currentTermsVersion = currentTermsVersion;
-        this.gitLinks = gitLinks;
+    /**
+     * Creates the service with its dependencies.
+     *
+     * @param repository          the user repository
+     * @param credentialService   the credential service
+     * @param passwordEncoder     the password encoder
+     * @param ephemeralTokenService the service for ephemeral tokens
+     * @param eventPublisher      the account event publisher
+     * @param topicProperties     the Kafka topic properties
+     * @param termsVersion        the current terms and conditions version
+     * @param gitLinkService      the service for git provider links
+     */
+    // 8 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
+    @SuppressWarnings("PMD.CommentSize")
+    public UserService(UserRepository repository, CredentialService credentialService,
+                       PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
+                       AccountEventPublisher eventPublisher,
+                       KafkaTopicsProperties topicProperties,
+                       @Value("${users.legal.terms-version}") String termsVersion,
+                       GitProviderLinkService gitLinkService) {
+        this.repo = repository;
+        this.credentials = credentialService;
+        this.encoder = passwordEncoder;
+        this.ephemeral = ephemeralTokenService;
+        this.events = eventPublisher;
+        this.topics = topicProperties;
+        this.currentTermsVersion = termsVersion;
+        this.gitLinks = gitLinkService;
     }
 
     /**
      * RF-ROL-06 step 4 - the audit event of a deactivation, on the topic this
      * service owns. Nobody else reads the users table, so without this event
      * the rest of the platform never learns that an account is gone.
+     *
+     * @param userId        the id of the deactivated account
+     * @param role          the account role at the time of deactivation
+     * @param deactivatedBy the id of the operator who performed it
+     * @param deactivatedAt when the deactivation was committed
      */
     public record AccountDeactivatedPayload(String userId, String role, String deactivatedBy,
                                             String deactivatedAt) {
+        /**
+         * Validates that no field is null.
+         *
+         * @param userId        the id of the deactivated account
+         * @param role          the account role at the time of deactivation
+         * @param deactivatedBy the id of the operator who performed it
+         * @param deactivatedAt when the deactivation was committed
+         */
+        // 4 components: one @param per component exceeds PMD's 6-line cap.
+        @SuppressWarnings("PMD.CommentSize")
         public AccountDeactivatedPayload {
             Objects.requireNonNull(userId, "userId is required");
             Objects.requireNonNull(role, "role is required");
@@ -64,6 +108,12 @@ public class UserService {
         }
     }
 
+    /**
+     * Returns the full profile of the current user.
+     *
+     * @param id the user id
+     * @return the current user data
+     */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
         User u = find(id);
@@ -74,6 +124,12 @@ public class UserService {
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion());
     }
 
+    /**
+     * Returns the public profile of a user.
+     *
+     * @param id the user id
+     * @return the public profile data
+     */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID id) {
         User u = find(id);
@@ -85,6 +141,9 @@ public class UserService {
      * ADMIN directory: every active account, newest first. A GESTOR gets the
      * same shape but scoped to PROFESSOR/GESTOR accounts — it must never see
      * ADMIN or STUDENT records here.
+     *
+     * @param actorId the id of the operator requesting the list
+     * @return the directory rows, newest first
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
@@ -102,6 +161,9 @@ public class UserService {
     /**
      * DEC-GL-11: marks the guided tour only. first_login is cleared by
      * closeOnboardingIfReady (DEC-GL-14) when the account is ready.
+     *
+     * @param id     the user id
+     * @param tourOk whether the guided tour was completed
      */
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
@@ -145,7 +207,13 @@ public class UserService {
      * through {@code SecondFactorProvider} or {@code TokenStore} directly: SPEC
      * §5.3 rule U4 makes that interface the only one {@code users/} may import
      * from {@code auth/}.
+     *
+     * @param actorId  the id of the operator performing the deactivation
+     * @param targetId the id of the account being deactivated
+     * @param req      the reinforced confirmation (username, password and 2FA code)
      */
+    // Security ordering rationale exceeds PMD's 6-line CommentSize cap.
+    @SuppressWarnings("PMD.CommentSize")
     @Transactional
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req) {
         User target = find(targetId);
@@ -227,6 +295,14 @@ public class UserService {
                         actorId.toString(), target.getDeletedAt().toString()));
     }
 
+    /**
+     * Changes the role of an account, enforcing the GESTOR scope and the
+     * last-ADMIN lock.
+     *
+     * @param actorId  the id of the operator performing the change
+     * @param targetId the id of the account whose role changes
+     * @param newRole  the new role
+     */
     @Transactional
     public void changeRole(UUID actorId, UUID targetId, Role newRole) {
         User target = find(targetId);
@@ -272,6 +348,8 @@ public class UserService {
      * as authoritative if a login raced in before the commit; running the
      * deletion after commit means every session in existence once this returns
      * reflects the new state, not the one being replaced.
+     *
+     * @param targetId the id of the account whose session is deleted
      */
     private void deleteSessionAfterCommit(UUID targetId) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -286,12 +364,22 @@ public class UserService {
         });
     }
 
-    /** RF-ROL-03 - this manual registration is for ADMIN only; see the DTO. */
+    /**
+     * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
+     *
+     * @param firstNames the account holder's first names
+     * @param lastNames  the account holder's last names
+     * @param email      the account email
+     * @param password   the account password
+     * @return the id of the created account
+     */
     @Transactional
     public UUID create(String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) throw ApiException.duplicateEmail();
+        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
+            throw ApiException.duplicateEmail();
+        }
 
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
