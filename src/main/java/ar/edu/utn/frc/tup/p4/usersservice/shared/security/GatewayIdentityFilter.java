@@ -13,37 +13,50 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.*;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
 
 /**
- * DEC-08 - users-service does NOT validate the JWT. Its Authentication comes
- * EXCLUSIVELY from the X-* headers injected by the gateway.
- *
- * What makes those headers trustworthy is that this service's port is NOT
- * published outside the private network (U11 / DEC-40): nobody can reach it
- * without going through the gateway, and the gateway strips incoming X-*
- * headers before injecting its own. Publish the port and this filter turns
- * into a complete security hole.
+ * DEC-08 - users-service does NOT validate the JWT: its Authentication comes
+ * EXCLUSIVELY from the X-* headers injected by the gateway. They are trusted
+ * only because this service's port is NOT published (U11 / DEC-40) and the
+ * gateway strips incoming X-* headers before injecting its own. Publish the
+ * port and this filter becomes a complete security hole.
  */
 @Component
 public class GatewayIdentityFilter extends OncePerRequestFilter {
 
+    /** Principal type of a person, as sent by the gateway. */
+    private static final String USER_PRINCIPAL = "user";
+
+    /** Principal type of a service client, as sent by the gateway. */
+    private static final String SERVICE_PRINCIPAL = "service";
+
+    /**
+     * Authenticates the request from the gateway headers, if present.
+     *
+     * @param req the incoming request
+     * @param res the response
+     * @param chain the rest of the filter chain
+     */
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest req,
                                     @NonNull HttpServletResponse res,
                                     @NonNull FilterChain chain) throws ServletException, IOException {
         String principalType = req.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
 
-        if ("user".equals(principalType)) {
-            authenticate(new GatewayPrincipal("user",
+        if (USER_PRINCIPAL.equals(principalType)) {
+            authenticate(new GatewayPrincipal(USER_PRINCIPAL,
                             UUID.fromString(req.getHeader(IdentityHeaders.USER_ID)), null),
                     rolesFrom(req.getHeader(IdentityHeaders.USER_ROLES)));
-        } else if ("service".equals(principalType)) {
-            authenticate(new GatewayPrincipal("service", null,
+        } else if (SERVICE_PRINCIPAL.equals(principalType)) {
+            authenticate(new GatewayPrincipal(SERVICE_PRINCIPAL, null,
                             req.getHeader(IdentityHeaders.SERVICE_ID)),
                     scopesFrom(req.getHeader(IdentityHeaders.SERVICE_SCOPES)));
         }
-        // Third case: no headers -> public route. It does not authenticate and does not fail.
+        // Third case: no headers -> public route.
+        // It does not authenticate and does not fail.
 
         chain.doFilter(req, res);
     }
@@ -53,25 +66,35 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         SecurityContextHolder.getContext().setAuthentication(auth);
     }
 
-    /** Person roles: all prefixed with ROLE_ so that hasRole(...) matches. */
+    /**
+     * Person roles: all prefixed with ROLE_ so that hasRole(...) matches.
+     *
+     * @param header the comma-separated roles header
+     * @return the role authorities
+     */
     private List<GrantedAuthority> rolesFrom(String header) {
         return parts(header).stream()
-                .map(r -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + r))
+                .<GrantedAuthority>map(r -> new SimpleGrantedAuthority("ROLE_" + r))
                 .toList();
     }
 
     /**
      * DEC-05: the header reads "MS,users.profile.read". MS is a ROLE -> ROLE_MS.
      * Scopes are bare AUTHORITIES -> hasAuthority('users.profile.read').
+     *
+     * @param header the comma-separated scopes header
+     * @return the scope authorities
      */
     private List<GrantedAuthority> scopesFrom(String header) {
         return parts(header).stream()
-                .map(s -> (GrantedAuthority) new SimpleGrantedAuthority("MS".equals(s) ? "ROLE_MS" : s))
+                .<GrantedAuthority>map(s -> new SimpleGrantedAuthority("MS".equals(s) ? "ROLE_MS" : s))
                 .toList();
     }
 
     private List<String> parts(String header) {
-        if (header == null || header.isBlank()) return List.of();
+        if (header == null || header.isBlank()) {
+            return List.of();
+        }
         return Arrays.stream(header.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 }
