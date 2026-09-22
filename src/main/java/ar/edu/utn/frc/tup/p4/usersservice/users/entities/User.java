@@ -6,13 +6,29 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseSoftDeletableEntity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidTransitionException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
 
 import java.time.Instant;
-import java.util.*;
+import java.util.EnumSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
-import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.*;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.DEACTIVATED;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDING_COURSE;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDING_EMAIL;
 
+/**
+ * Platform user account: identity, credentials and account lifecycle state.
+ */
+// create/createAdmin need many @param tags; that exceeds PMD CommentSize.
+@SuppressWarnings("PMD.CommentSize")
 @Entity
 @Table(name = "users")
 @AuditedTable
@@ -22,38 +38,88 @@ public class User extends BaseSoftDeletableEntity {
     private static final Map<AccountStatus, Set<AccountStatus>> VALID_TRANSITIONS = Map.of(
             PENDING_EMAIL, EnumSet.of(ACTIVE, PENDING_COURSE, DEACTIVATED),
             PENDING_COURSE, EnumSet.of(ACTIVE, DEACTIVATED),
-            ACTIVE,          EnumSet.of(DEACTIVATED),
-            DEACTIVATED,            EnumSet.noneOf(AccountStatus.class));
+            ACTIVE, EnumSet.of(DEACTIVATED),
+            DEACTIVATED, EnumSet.noneOf(AccountStatus.class));
 
+    /** Account holder's first names. */
     @Column(name = "first_names")
-private String firstNames;
+    private String firstNames;
+
+    /** Account holder's last names. */
     @Column(name = "last_names")
-private String lastNames;
+    private String lastNames;
+
+    /** Student/staff file number when applicable. */
     private String legajo;
+
+    /** Account email, stored in lowercase. */
     private String email;
 
+    /** BCrypt hash of the account password. */
     @AuditExclude
     @Column(name = "password_hash")
     private String passwordHash;
 
+    /** Role granted to this account. */
     @Enumerated(EnumType.STRING)
     @Column(name = "role")
-private Role role;
+    private Role role;
 
+    /** Current account lifecycle status. */
     @Enumerated(EnumType.STRING)
     @Column(name = "account_status")
     private AccountStatus accountStatus;
 
-    @Column(name = "email_verified")      private boolean emailVerified;
-    @Column(name = "must_change_password") private boolean mustChangePassword;
-    @Column(name = "github_username")       private String  githubUsername;
-    @Column(name = "avatar_ref")            private String  avatarRef;
-    @Column(name = "first_login")          private boolean firstLogin;
-    @Column(name = "guided_tour_completed") private boolean guidedTourCompleted;
-    @Column(name = "terms_version_accepted")  private String  acceptedTermsVersion;
-    @Column(name = "terms_accepted_at")       private Instant termsAcceptedAt;
-    protected User() { }   // JPA
+    /** Whether the email address has been verified. */
+    @Column(name = "email_verified")
+    private boolean emailVerified;
 
+    /** Whether the user must change the password on next login. */
+    // PMD AvoidFieldNameMatchingMethodName: JPA name; rename breaks audit keys.
+    @Column(name = "must_change_password")
+    private boolean mustChangePassword;
+
+    /** Mirrored GitHub username from a verified provider link. */
+    @Column(name = "github_username")
+    private String githubUsername;
+
+    /** Avatar reference when set. */
+    @Column(name = "avatar_ref")
+    private String avatarRef;
+
+    /** Whether the account has not completed first-login onboarding yet. */
+    @Column(name = "first_login")
+    private boolean firstLogin;
+
+    /** Whether the guided tour was completed. */
+    @Column(name = "guided_tour_completed")
+    private boolean guidedTourCompleted;
+
+    /** Version of the terms accepted at registration. */
+    @Column(name = "terms_version_accepted")
+    private String acceptedTermsVersion;
+
+    /** Instant when the terms were accepted. */
+    @Column(name = "terms_accepted_at")
+    private Instant termsAcceptedAt;
+
+    /**
+     * JPA only: entities are created through factory methods.
+     */
+    protected User() {
+        // Empty: JPA instantiates entities through this constructor.
+    }
+
+    /**
+     * Creates a new user in {@code PENDING_EMAIL}.
+     * @param firstNames the account holder's first names
+     * @param lastNames the account holder's last names
+     * @param email the account email
+     * @param passwordHash the BCrypt password hash
+     * @param role the role granted at creation
+     * @param termsVersion the accepted terms version
+     * @return the new user
+     */
     public static User create(String firstNames, String lastNames, String email,
                              String passwordHash, Role role, String termsVersion) {
         User u = new User();
@@ -73,7 +139,15 @@ private Role role;
         return u;
     }
 
-    /** An ADMIN is created straight into ACTIVE: it skips e-mail activation. */
+    /**
+     * Creates an ADMIN already in {@code ACTIVE}.
+     * @param firstNames the account holder's first names
+     * @param lastNames the account holder's last names
+     * @param email the account email
+     * @param passwordHash the BCrypt password hash
+     * @param termsVersion the accepted terms version
+     * @return the new admin user
+     */
     public static User createAdmin(String firstNames, String lastNames, String email,
                                   String passwordHash, String termsVersion) {
         User u = create(firstNames, lastNames, email, passwordHash, Role.ADMIN, termsVersion);
@@ -91,27 +165,37 @@ private Role role;
         setUpdatedAt(Instant.now());
     }
 
-    /** PENDING_EMAIL -> ACTIVE (PROFESSOR/ADMIN) or -> PENDING_COURSE (STUDENT). */
+    /**
+     * PENDING_EMAIL to ACTIVE (PROFESSOR/ADMIN) or PENDING_COURSE (STUDENT).
+     */
     public void activate() {
         transitionTo(role == Role.STUDENT ? PENDING_COURSE : ACTIVE);
         this.emailVerified = true;
     }
 
-    /** PENDING_COURSE -> ACTIVE. A no-op if it was already ACTIVE (idempotency, DEC-13). */
+    /**
+     * PENDING_COURSE to ACTIVE. No-op if already ACTIVE (DEC-13 idempotency).
+     */
     public void activateAfterCourseValidation() {
-        if (this.accountStatus == ACTIVE) return;
+        if (this.accountStatus == ACTIVE) {
+            return;
+        }
         transitionTo(ACTIVE);
     }
 
+    /**
+     * Deactivates the account and soft-deletes the row.
+     * Subclasses that override must still run the DEACTIVATED transition.
+     */
     public void deactivate() {
         transitionTo(DEACTIVATED);
         setDeletedAt(Instant.now());
     }
 
     /**
-     * DEC-GL-11: marks the guided tour only. Does NOT clear first_login —
-     * that is closeOnboardingIfReady() (DEC-GL-14). avatarRef / githubUsername
-     * no longer travel in the onboarding body (DEC-GL-21).
+     * DEC-GL-11: marks the guided tour only. Does not clear first_login.
+     *
+     * @param tourOk whether the guided tour was completed
      */
     public void completeOnboarding(boolean tourOk) {
         this.guidedTourCompleted = tourOk;
@@ -124,44 +208,204 @@ private Role role;
         setUpdatedAt(Instant.now());
     }
 
-    /** DEC-GL-11: mirror of the verified provider login. */
+    /**
+     * DEC-GL-11: mirror of the verified provider login.
+     *
+     * @param username the GitHub username to mirror
+     */
     public void mirrorGithubUsername(String username) {
         this.githubUsername = username;
         setUpdatedAt(Instant.now());
     }
 
-    /** DEC-GL-13 / DEC-GL-15: unlink must clear the mirror so GET /me stays honest. */
+    /**
+     * DEC-GL-13 / DEC-GL-15: unlink clears the mirror so GET /me stays honest.
+     */
     public void clearGithubUsername() {
+        // PMD NullAssignment: intentional - DEC-GL-13/15 unlink clears mirror.
         this.githubUsername = null;
         setUpdatedAt(Instant.now());
     }
 
+    /**
+     * Replaces the password hash and clears the must-change flag.
+     * Subclasses that override must clear {@code mustChangePassword}.
+     *
+     * @param newHash the new BCrypt password hash
+     */
     public void changePassword(String newHash) {
         this.passwordHash = newHash;
         this.mustChangePassword = false;
         setUpdatedAt(Instant.now());
     }
 
-    public void requirePasswordChange() { this.mustChangePassword = true; }
-    public void changeRole(Role newRole) { this.role = newRole; setUpdatedAt(Instant.now()); }
+    /**
+     * Flags the account so the next login requires a password change.
+     */
+    public void requirePasswordChange() {
+        this.mustChangePassword = true;
+    }
 
-    /** Test-only: builds a User in an arbitrary state, bypassing the transition table. */
-    public void forceStatusForTest(AccountStatus status) { this.accountStatus = status; }
+    /**
+     * Changes the account role.
+     *
+     * @param newRole the role to assign
+     */
+    public void changeRole(Role newRole) {
+        this.role = newRole;
+        setUpdatedAt(Instant.now());
+    }
 
-    public String getFirstNames() { return firstNames; }
-    public String getLastNames() { return lastNames; }
-    public String getLegajo() { return legajo; }
-    public void setLegajo(String legajo) { this.legajo = legajo; }
-    public String getEmail() { return email; }
-    public String getPasswordHash() { return passwordHash; }
-    public Role getRole() { return role; }
-    public AccountStatus getAccountStatus() { return accountStatus; }
-    public boolean isEmailVerified() { return emailVerified; }
-    public boolean mustChangePassword() { return mustChangePassword; }
-    public String getGithubUsername() { return githubUsername; }
-    public String getAvatarRef() { return avatarRef; }
-    public boolean isFirstLogin() { return firstLogin; }
-    public boolean isGuidedTourCompleted() { return guidedTourCompleted; }
-    public Instant getTermsAcceptedAt() { return termsAcceptedAt; }
-    public String getAcceptedTermsVersion() { return acceptedTermsVersion; }
+    /**
+     * Test-only: builds a User in an arbitrary state, bypassing transitions.
+     *
+     * @param status the account status to force
+     */
+    public void forceStatusForTest(AccountStatus status) {
+        this.accountStatus = status;
+    }
+
+    /**
+     * Returns the account holder's first names.
+     *
+     * @return the first names
+     */
+    public String getFirstNames() {
+        return firstNames;
+    }
+
+    /**
+     * Returns the account holder's last names.
+     *
+     * @return the last names
+     */
+    public String getLastNames() {
+        return lastNames;
+    }
+
+    /**
+     * Returns the student/staff file number when set.
+     *
+     * @return the legajo, or {@code null}
+     */
+    public String getLegajo() {
+        return legajo;
+    }
+
+    /**
+     * Sets the student/staff file number.
+     *
+     * @param newLegajo the legajo to store
+     */
+    public void setLegajo(String newLegajo) {
+        this.legajo = newLegajo;
+    }
+
+    /**
+     * Returns the account email.
+     *
+     * @return the email in lowercase
+     */
+    public String getEmail() {
+        return email;
+    }
+
+    /**
+     * Returns the BCrypt password hash.
+     *
+     * @return the password hash
+     */
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    /**
+     * Returns the role granted to this account.
+     *
+     * @return the role
+     */
+    public Role getRole() {
+        return role;
+    }
+
+    /**
+     * Returns the current account lifecycle status.
+     *
+     * @return the account status
+     */
+    public AccountStatus getAccountStatus() {
+        return accountStatus;
+    }
+
+    /**
+     * Whether the email address has been verified.
+     *
+     * @return {@code true} when verified
+     */
+    public boolean isEmailVerified() {
+        return emailVerified;
+    }
+
+    /**
+     * Whether the user must change the password on next login.
+     *
+     * @return {@code true} when a password change is required
+     */
+    public boolean mustChangePassword() {
+        return mustChangePassword;
+    }
+
+    /**
+     * Returns the mirrored GitHub username when linked.
+     *
+     * @return the username, or {@code null}
+     */
+    public String getGithubUsername() {
+        return githubUsername;
+    }
+
+    /**
+     * Returns the avatar reference when set.
+     *
+     * @return the avatar ref, or {@code null}
+     */
+    public String getAvatarRef() {
+        return avatarRef;
+    }
+
+    /**
+     * Whether first-login onboarding is still pending.
+     *
+     * @return {@code true} while first login is pending
+     */
+    public boolean isFirstLogin() {
+        return firstLogin;
+    }
+
+    /**
+     * Whether the guided tour was completed.
+     *
+     * @return {@code true} when the tour is done
+     */
+    public boolean isGuidedTourCompleted() {
+        return guidedTourCompleted;
+    }
+
+    /**
+     * Returns when the terms were accepted.
+     *
+     * @return the acceptance instant
+     */
+    public Instant getTermsAcceptedAt() {
+        return termsAcceptedAt;
+    }
+
+    /**
+     * Returns the accepted terms version.
+     *
+     * @return the terms version string
+     */
+    public String getAcceptedTermsVersion() {
+        return acceptedTermsVersion;
+    }
 }
