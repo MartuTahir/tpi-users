@@ -15,20 +15,37 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/** Issues credentials for machine-to-machine communication. */
 @Tag(name = "Service tokens",
      description = "Issues tokens for OTHER microservices, not for people.")
 @RestController
 @RequestMapping("${app.api.public-path}/auth")
 public class TokenController {
 
+    /** Service responsible for validating clients and issuing tokens. */
     private final ServiceClientService clients;
+
+    /** Token lifetime configuration. */
     private final JwtProperties jwt;
 
-    public TokenController(ServiceClientService clients, JwtProperties jwt) {
-        this.clients = clients;
-        this.jwt = jwt;
+    /**
+     * Creates the service-token controller.
+     *
+     * @param clientService service-client operations
+     * @param jwtProperties token configuration
+     */
+    public TokenController(ServiceClientService clientService, JwtProperties jwtProperties) {
+        this.clients = clientService;
+        this.jwt = jwtProperties;
     }
 
+    /**
+     * Issues a short-lived token for an authenticated service client.
+     * Overrides must preserve client validation and the configured lifetime.
+     *
+     * @param request client credentials and requested token permissions
+     * @return token details for the authenticated service
+     */
     @Operation(summary = "Issues a service token (client_credentials)",
                 description = """
                         For MACHINE-TO-MACHINE communication between platform microservices.

@@ -15,14 +15,34 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+/** Configures stateless security for requests validated by the gateway. */
 @Configuration
 @EnableMethodSecurity          // enables @PreAuthorize (layer 1)
 public class SecurityConfig {
 
-    /** DEC-38: cost 12. */
-    @Bean
-    PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
+    /** BCrypt work factor required by DEC-38. */
+    private static final int BCRYPT_STRENGTH = 12;
 
+    /**
+     * Creates the password encoder required by DEC-38.
+     *
+     * @return BCrypt password encoder
+     */
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
+    }
+
+    /**
+     * Builds the stateless filter chain; overrides must preserve gateway identity.
+     * @param http security configuration builder
+     * @param identityFilter trusted gateway identity filter
+     * @param publicPath public API path prefix
+     * @return configured security filter chain
+     * @throws Exception when Spring cannot build the filter chain
+     */
+    // HttpSecurity.build() declares throws Exception; the signature is not ours.
+    @SuppressWarnings("PMD.SignatureDeclareThrowsException")
     @Bean
     SecurityFilterChain chain(HttpSecurity http, GatewayIdentityFilter identityFilter,
             @Value("${app.api.public-path}") String publicPath) throws Exception {
@@ -65,7 +85,11 @@ public class SecurityConfig {
                 .build();
     }
 
-    /** 403 with the uniform ProblemDetail. The same type the gateway uses. */
+    /**
+     * Creates the uniform access-denied handler used for HTTP 403 responses.
+     *
+     * @return access-denied handler
+     */
     private AccessDeniedHandler accessDenied() {
         return (request, response, ex) -> {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
@@ -79,7 +103,11 @@ public class SecurityConfig {
         };
     }
 
-    /** 401 with the uniform ProblemDetail, not Spring's default error page. */
+    /**
+     * Creates the uniform authentication entry point used for HTTP 401 responses.
+     *
+     * @return authentication entry point
+     */
     private AuthenticationEntryPoint entryPoint() {
         return (request, response, ex) -> {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
