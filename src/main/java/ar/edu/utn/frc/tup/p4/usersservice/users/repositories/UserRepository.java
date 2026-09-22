@@ -49,4 +49,4 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u.id from User u where u.role = :role and u.deletedAt is null")
     List<UUID> lockActive(@Param("role") Role role);
-}|
+}
