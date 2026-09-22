@@ -16,28 +16,31 @@ import java.io.IOException;
 import java.util.regex.Pattern;
 
 /**
- * Request tracing, on the microservice side.
- *
- * Without this, following a request end to end is impossible: the gateway
- * writes its line carrying the `requestId` and the service writes none, so
- * there are no two ends to join. This filter puts the `requestId` and the
- * `traceId` that arrive as headers into the MDC, and writes ONE line per
- * request served.
- *
- * It is the same piece EVERY service behind the gateway needs: correlation
- * only exists if every service writes it the same way. It is a contract for
- * all topics, not a decision of this one.
- *
- * It runs first (@Order HIGHEST_PRECEDENCE) so that the lines from the security
- * chain also carry the id.
+ * Puts the incoming request id and trace id into the MDC and writes one log
+ * line per request served.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class RequestLogFilter extends OncePerRequestFilter {
 
-    private static final Logger log = LoggerFactory.getLogger(RequestLogFilter.class);
+    // Without this filter, following a request end to end is impossible: the
+    // gateway writes its line carrying the `requestId` and the service writes
+    // none, so there are no two ends to join.
+    //
+    // It is the same piece EVERY service behind the gateway needs: correlation
+    // only exists if every service writes it the same way. It is a contract for
+    // all topics, not a decision of this one.
+    //
+    // It runs first (@Order HIGHEST_PRECEDENCE) so that the lines from the
+    // security chain also carry the id.
 
+    /** Logger for the single request line. */
+    private static final Logger LOG = LoggerFactory.getLogger(RequestLogFilter.class);
+
+    /** MDC key that carries the request id. */
     private static final String MDC_REQUEST_ID = "requestId";
+
+    /** MDC key that carries the trace id. */
     private static final String MDC_TRACE_ID = "traceId";
 
     /**
@@ -49,6 +52,20 @@ public class RequestLogFilter extends OncePerRequestFilter {
      */
     private static final Pattern VALID_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
+    /** Nanoseconds in a millisecond, for the latency in the log line. */
+    private static final long NANOS_PER_MILLISECOND = 1_000_000L;
+
+    /** Minimum dash-separated parts of a W3C traceparent header. */
+    private static final int TRACEPARENT_MIN_PARTS = 3;
+
+    /**
+     * Copies the ids into the MDC, serves the request and logs one line with
+     * the status and the latency in milliseconds.
+     *
+     * @param req the incoming request
+     * @param res the response being written
+     * @param chain the rest of the servlet filter chain
+     */
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res,
                                     FilterChain chain) throws ServletException, IOException {
@@ -60,21 +77,31 @@ public class RequestLogFilter extends OncePerRequestFilter {
         } finally {
             // Never log the body or the Authorization header: a token in a log
             // file is a stolen token, it just takes someone reading logs.
-            log.info("{} {} -> {} ({} ms)", req.getMethod(), req.getRequestURI(),
-                    res.getStatus(), (System.nanoTime() - start) / 1_000_000);
+            LOG.info("{} {} -> {} ({} ms)", req.getMethod(), req.getRequestURI(),
+                    res.getStatus(), (System.nanoTime() - start) / NANOS_PER_MILLISECOND);
             MDC.remove(MDC_REQUEST_ID);
             MDC.remove(MDC_TRACE_ID);
         }
     }
 
     private void putInMdc(String key, String value) {
-        if (value != null && VALID_ID.matcher(value).matches()) MDC.put(key, value);
+        if (value != null && VALID_ID.matcher(value).matches()) {
+            MDC.put(key, value);
+        }
     }
 
-    /** W3C Trace Context: `00-{traceId 32 hex}-{spanId 16 hex}-{flags}`. */
+    /**
+     * Extracts the trace id from a W3C {@code traceparent} header.
+     *
+     * @param traceparent the raw header value, possibly {@code null}
+     * @return the 32-hex trace id, or {@code null} when absent or malformed
+     */
     private String traceIdFrom(String traceparent) {
-        if (traceparent == null) return null;
+        if (traceparent == null) {
+            return null;
+        }
         String[] parts = traceparent.split("-");
-        return parts.length >= 3 && parts[1].matches("[0-9a-f]{32}") ? parts[1] : null;
+        return parts.length >= TRACEPARENT_MIN_PARTS && parts[1].matches("[0-9a-f]{32}")
+                ? parts[1] : null;
     }
 }

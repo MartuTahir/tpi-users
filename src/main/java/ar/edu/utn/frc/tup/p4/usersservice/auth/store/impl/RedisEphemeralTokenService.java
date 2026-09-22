@@ -19,42 +19,92 @@ import java.util.UUID;
 @Component
 public class RedisEphemeralTokenService implements EphemeralTokenService {
 
+    /** Redis-backed storage for ephemeral values and counters. */
     private final StringRedisTemplate redis;
+
+    /** Store for sessions and usage counters. */
     private final TokenStore tokens;
+
+    /** Verifier for second-factor codes. */
     private final SecondFactorProvider secondFactor;
 
-    public RedisEphemeralTokenService(StringRedisTemplate redis, TokenStore tokens,
-                                      SecondFactorProvider secondFactor) {
-        this.redis = redis;
-        this.tokens = tokens;
-        this.secondFactor = secondFactor;
+    /**
+     * Creates the adapter over the {@code auth/} stores.
+     *
+     * @param redisTemplate the Redis template for ephemeral values
+     * @param tokenStore the store for sessions and usage counters
+     * @param secondFactorProvider the second-factor verification provider
+     */
+    public RedisEphemeralTokenService(StringRedisTemplate redisTemplate, TokenStore tokenStore,
+                                      SecondFactorProvider secondFactorProvider) {
+        this.redis = redisTemplate;
+        this.tokens = tokenStore;
+        this.secondFactor = secondFactorProvider;
     }
 
+    /**
+     * Stores a value under the key with a time-to-live.
+     *
+     * @param key the Redis key
+     * @param value the value to store
+     * @param ttl the time-to-live of the entry
+     */
     @Override
     public void save(String key, String value, Duration ttl) {
         redis.opsForValue().set(key, value, ttl);
     }
 
+    /**
+     * Reads and deletes the value under the key, atomically.
+     *
+     * @param key the Redis key
+     * @return the stored value, or an empty {@code Optional} when it is gone
+     */
     @Override
     public Optional<String> consume(String key) {
         return Optional.ofNullable(redis.opsForValue().getAndDelete(key));
     }
 
+    /**
+     * Reads the value under the key without deleting it.
+     *
+     * @param key the Redis key
+     * @return the stored value, or an empty {@code Optional} when it is absent
+     */
     @Override
     public Optional<String> find(String key) {
         return Optional.ofNullable(redis.opsForValue().get(key));
     }
 
+    /**
+     * Verifies the second factor of the given user.
+     *
+     * @param userId the user proving the second factor
+     * @param code the code supplied by the user
+     */
     @Override
     public void verifySecondFactor(UUID userId, String code) {
         secondFactor.verify(userId, code);
     }
 
+    /**
+     * Deletes the single session of the given user.
+     *
+     * @param userId the user whose session is deleted
+     */
     @Override
     public void deleteSession(UUID userId) {
         tokens.deleteSession(userId);
     }
 
+    /**
+     * Counts one usage inside the window, returning the value after it.
+     *
+     * @param bucket the counter namespace
+     * @param key the value being counted
+     * @param window the length of the sliding window
+     * @return the usage count within the window, including this one
+     */
     @Override
     public int incrementUsage(String bucket, String key, Duration window) {
         return tokens.incrementUsage(bucket, key, window);
