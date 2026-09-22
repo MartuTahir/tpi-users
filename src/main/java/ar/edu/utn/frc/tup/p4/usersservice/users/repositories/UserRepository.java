@@ -12,39 +12,50 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Persistence for {@link User} accounts, active rows only unless noted. */
 public interface UserRepository extends JpaRepository<User, UUID> {
 
+    /**
+     * Active account by email, for login and duplicate-email checks.
+     * @param email the email to look up
+     * @return the matching active account, if any
+     */
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
 
+    /**
+     * @param id the account id to look up
+     * @return the matching active account, if any
+     */
     Optional<User> findByIdAndDeletedAtIsNull(UUID id);
 
-    /** Active accounts, newest first. Named query: avoids spring-data's count-then-paged method detection. */
+    /**
+     * Active accounts, newest first. Named query: avoids Spring Data's
+     * count-then-paged method detection.
+     * @return active accounts ordered by creation date, newest first
+     */
     List<User> findByDeletedAtIsNullOrderByCreatedAtDesc();
 
-    /** Active accounts restricted to the given roles, newest first. Used to scope the GESTOR directory. */
+    /**
+     * Active accounts restricted to the given roles, newest first. Used to
+     * scope the GESTOR directory.
+     * @param roles the roles to include
+     * @return matching active accounts, newest first
+     */
     List<User> findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List<Role> roles);
 
+    /**
+     * @param role the role to count
+     * @return count of active accounts with this role
+     */
     long countByRoleAndDeletedAtIsNull(Role role);
 
     /**
-     * DEC-20 rule 5: InnoDB runs at REPEATABLE READ. Without FOR UPDATE, two
-     * concurrent ADMIN deactivations each count two ADMINs in their own
-     * snapshot and both proceed, leaving the platform with none.
-     */
-    /**
-     * Returns the ids so the caller can count them. It does NOT
-     * {@code select count(...)}, and that is the entire point: Hibernate emits
-     * no {@code for update} for an aggregate query. It dropped the lock hint
-     * silently, the generated SQL was a plain
-     * {@code select count(u1_0.id) from users ...}, and the method kept the
-     * word "lock" in its name while taking none — so the scenario the javadoc
-     * above describes was live. Two ADMINs deactivating each other both counted
-     * two and both proceeded, leaving zero.
-     *
-     * <p>Selecting rows keeps the {@code for update}, which is what makes the
-     * second transaction wait and then read the post-commit count. The result
-     * set is the active ADMINs of an institution: a handful of rows, so
-     * counting them in Java costs nothing.
+     * Locks active accounts with {@code role} (DEC-20 rule 5) so a concurrent
+     * deactivation cannot leave the platform without an ADMIN. Returns ids,
+     * not a {@code count(...)}: Hibernate silently drops {@code FOR UPDATE}
+     * on an aggregate query, which once let two deactivations both proceed.
+     * @param role the role to count and lock
+     * @return the ids of the active accounts under lock
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u.id from User u where u.role = :role and u.deletedAt is null")
