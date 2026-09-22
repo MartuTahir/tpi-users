@@ -16,7 +16,11 @@ import java.util.List;
 @Service
 public class OtpService {
 
+    /** Cryptographically secure source for the digits of a generated code. */
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    /** Exclusive upper bound for a 6-digit code (0..999999). */
+    private static final int OTP_MODULUS = 1_000_000;
 
     /**
      * Atomically compare-and-delete the OTP (and its attempts key) so a single
@@ -46,33 +50,42 @@ public class OtpService {
             """,
             Long.class);
 
+    /** TTL applied to a failed-attempt counter once it starts. */
     private static final long ATTEMPTS_TTL_SECONDS = Duration.ofHours(1).toSeconds();
 
+    /** Client for the Redis instance backing OTP codes and attempt counters. */
     private final StringRedisTemplate redis;
+    /** Configured TTLs and attempt limits for OTP codes. */
     private final OtpProperties properties;
 
-    public OtpService(StringRedisTemplate redis, OtpProperties properties) {
-        this.redis = redis;
-        this.properties = properties;
+    /**
+     * Wires the Redis client and the configured OTP limits.
+     * @param redisTemplate client used to store codes and attempt counters
+     * @param otpProperties configured TTLs and attempt limits
+     */
+    public OtpService(StringRedisTemplate redisTemplate, OtpProperties otpProperties) {
+        this.redis = redisTemplate;
+        this.properties = otpProperties;
     }
 
     /**
-     * Requesting a new code does NOT replenish the attempt budget.
-     *
-     * Deleting {@code attemptsKey} here let an attacker bypass the limit of five:
-     * with the password, they could loop through {login -> 5 attempts}, making the
-     * second factor effectively unlimited. The budget applies to a one-hour window,
-     * not to each challenge, and is replenished only after success: the CONSUME
-     * script deletes the code and attempts in the same atomic operation.
+     * Generates a code without touching the attempt budget: resetting it here
+     * would let an attacker retry the second factor without limit, by simply
+     * requesting a new code after each failed guess.
+     * @param key Redis key the code is stored under
+     * @param ttl how long the generated code stays valid
+     * @return the freshly generated 6-digit code
      */
     public String generate(String key, Duration ttl) {
-        String code = String.format("%06d", RANDOM.nextInt(1_000_000));
+        String code = String.format("%06d", RANDOM.nextInt(OTP_MODULUS));
         redis.opsForValue().set(key, code, ttl);
         return code;
     }
 
     /**
      * Returns the same error for wrong, expired, and unknown codes.
+     * @param key Redis key the code was stored under
+     * @param code the code supplied by the caller to verify
      */
     public void verify(String key, String code) {
         Long consumed = redis.execute(CONSUME, List.of(key, attemptsKey(key)), code);

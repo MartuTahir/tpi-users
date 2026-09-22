@@ -5,7 +5,20 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 
 import java.time.Instant;
 
-/** Row for the ADMIN's user directory. Active accounts only. */
+/**
+ * Row for the ADMIN's user directory. Active accounts only.
+ * @param id the account's id
+ * @param firstNames the account holder's first names
+ * @param lastNames the account holder's last names
+ * @param legajo the account holder's student/staff file number
+ * @param email the account holder's email
+ * @param role the account's role
+ * @param accountStatus the account's current status
+ * @param createdAt when the account was created
+ */
+// 8-component record: checkstyle requires one @param per component, which
+// unavoidably exceeds PMD's 6-line CommentSize cap for a record this wide.
+@SuppressWarnings("PMD.CommentSize")
 public record UserListItemResponse(String id, String firstNames, String lastNames, String legajo,
                                    String email, Role role, AccountStatus accountStatus,
                                    Instant createdAt) { }
