@@ -3,7 +3,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.AuditedTable;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseSoftDeletableEntity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -11,21 +15,44 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 
+/**
+ * Authorized emails: an address lands here before registration, with the role
+ * it will receive. Rows are never deleted, only soft-deleted, so the
+ * authorization history stays auditable.
+ */
 @Entity
 @Table(name = "email_whitelist")
 @AuditedTable
 public class EmailWhitelist extends BaseSoftDeletableEntity {
 
+    /** Authorized email, stored in lowercase. */
     private String email;
+
+    /** Role the email is authorized to receive. */
     @Enumerated(EnumType.STRING)
     @Column(name = "role")
     private Role role;
+
+    /** Admin who authorized the email. */
     @Column(name = "added_by", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID addedBy;
 
-    protected EmailWhitelist() { }
+    /**
+     * JPA only: entities are created through {@link #create}.
+     */
+    protected EmailWhitelist() {
+        // Empty: JPA instantiates entities through this constructor.
+    }
 
+    /**
+     * Creates a whitelist entry for the given email and role.
+     *
+     * @param email the authorized email, stored in lowercase
+     * @param role the role granted to that email
+     * @param addedBy the admin who authorized it
+     * @return the new whitelist entry
+     */
     public static EmailWhitelist create(String email, Role role, UUID addedBy) {
         EmailWhitelist w = new EmailWhitelist();
         w.setId(UUID.randomUUID());
@@ -38,8 +65,28 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
         return w;
     }
 
-    public void remove() { setDeletedAt(Instant.now()); }
+    /**
+     * Marks the entry as deleted, keeping the row for the audit trail.
+     */
+    public void remove() {
+        setDeletedAt(Instant.now());
+    }
 
-    public String getEmail() { return email; }
-    public Role getRole() { return role; }
+    /**
+     * Returns the authorized email.
+     *
+     * @return the email, in lowercase
+     */
+    public String getEmail() {
+        return email;
+    }
+
+    /**
+     * Returns the role granted to the email.
+     *
+     * @return the authorized role
+     */
+    public Role getRole() {
+        return role;
+    }
 }

@@ -34,21 +34,53 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
+/**
+ * Hibernate listener that stamps the audit columns of every
+ * {@code @AuditedTable} entity on insert and update, and copies the previous
+ * row into its audit table before an update. Physical deletes of audited
+ * entities are rejected: they are soft-deleted, so history is never lost.
+ */
 @Component
 public class AuditHibernateListener
         implements PreInsertEventListener, PreUpdateEventListener, PreDeleteEventListener {
 
+    /** SQL identifiers allowed in the dynamically built audit statements. */
     private static final Pattern SQL_IDENTIFIER = Pattern.compile("[A-Za-z0-9_]+");
+
+    /** W3C trace id format: 32 lowercase hex characters. */
     private static final Pattern TRACE_ID = Pattern.compile("[0-9a-f]{32}");
 
+    /** Length of the {@code get} prefix of a JavaBean getter. */
+    private static final int GETTER_PREFIX_LENGTH = 3;
+
+    /** Rows the audit copy statement must affect: exactly the updated one. */
+    private static final int EXPECTED_AUDIT_ROWS = 1;
+
+    /** Clock used to stamp the audit timestamps. */
     private final Clock clock;
+
+    /** Resolved audit metadata, cached by entity name. */
     private final Map<String, AuditMetadata> metadataCache = new ConcurrentHashMap<>();
+
+    /** Key that binds the audit state to the current transaction. */
     private final Object transactionResourceKey = new Object();
 
-    public AuditHibernateListener(Clock clock) {
-        this.clock = clock;
+    /**
+     * Creates the listener with the clock used for the audit timestamps.
+     *
+     * @param auditClock the clock to read the current instant from
+     */
+    public AuditHibernateListener(Clock auditClock) {
+        this.clock = auditClock;
     }
 
+    /**
+     * Stamps the audit columns on insert and tracks the entity for the
+     * transaction.
+     *
+     * @param event the Hibernate pre-insert event
+     * @return {@code false} so the insert is never vetoed
+     */
     @Override
     public boolean onPreInsert(PreInsertEvent event) {
         if (!isAudited(event.getPersister())) {
@@ -75,6 +107,13 @@ public class AuditHibernateListener
         return false;
     }
 
+    /**
+     * Copies the previous row into the audit table once per transaction, then
+     * stamps the audit columns.
+     *
+     * @param event the Hibernate pre-update event
+     * @return {@code false} so the update is never vetoed
+     */
     @Override
     public boolean onPreUpdate(PreUpdateEvent event) {
         if (!isAudited(event.getPersister())) {
@@ -102,6 +141,13 @@ public class AuditHibernateListener
         return false;
     }
 
+    /**
+     * Rejects the physical deletion of an audited entity: deletion is logical.
+     *
+     * @param event the Hibernate pre-delete event
+     * @return {@code false} when the entity is not audited
+     * @throws HibernateException when the entity is audited
+     */
     @Override
     public boolean onPreDelete(PreDeleteEvent event) {
         if (isAudited(event.getPersister())) {
@@ -121,7 +167,7 @@ public class AuditHibernateListener
             try (PreparedStatement statement = connection.prepareStatement(metadata.insertSelectSql())) {
                 statement.setString(1, event.getId().toString());
                 int affectedRows = statement.executeUpdate();
-                if (affectedRows != 1) {
+                if (affectedRows != EXPECTED_AUDIT_ROWS) {
                     throw new HibernateException(
                             "Audit copy expected one row for "
                                     + event.getPersister().getEntityName()
@@ -139,7 +185,7 @@ public class AuditHibernateListener
                 ? mainTable + "_audit"
                 : validateIdentifier(auditedTable.auditTable());
         Set<String> excludedProperties = excludedProperties(entityClass);
-        LinkedHashSet<String> columns = new LinkedHashSet<>();
+        Set<String> columns = new LinkedHashSet<>();
 
         if (!(persister.getIdentifierMapping() instanceof BasicValuedModelPart identifier)) {
             throw new HibernateException("Audited entities require a simple identifier");
@@ -212,8 +258,8 @@ public class AuditHibernateListener
 
     private String propertyName(Method method) {
         String name = method.getName();
-        if (name.startsWith("get") && name.length() > 3) {
-            return Introspector.decapitalize(name.substring(3));
+        if (name.startsWith("get") && name.length() > GETTER_PREFIX_LENGTH) {
+            return Introspector.decapitalize(name.substring(GETTER_PREFIX_LENGTH));
         }
         if (name.startsWith("is") && name.length() > 2) {
             return Introspector.decapitalize(name.substring(2));
