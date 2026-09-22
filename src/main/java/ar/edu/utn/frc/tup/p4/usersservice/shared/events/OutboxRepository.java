@@ -12,12 +12,18 @@ import org.springframework.data.jpa.repository.QueryHints;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Provides persistence and locked batch retrieval for transactional outbox events.
+ */
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 
     /**
-     * DEC-45b: SKIP LOCKED is what allows more than one instance without
-     * publishing duplicates — each poller takes different rows instead of
-     * blocking against the other. MySQL 8 supports it.
+     * Claims a DEC-45b batch using SKIP LOCKED so concurrent pollers select
+     * different rows instead of publishing duplicates.
+     *
+     * @param status status of the events to claim
+     * @param limit maximum number of events to claim
+     * @return the claimed events ordered from oldest to newest
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))

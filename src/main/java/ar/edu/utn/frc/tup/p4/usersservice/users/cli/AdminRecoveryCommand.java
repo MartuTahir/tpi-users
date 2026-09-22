@@ -12,33 +12,56 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 
 /**
- * RF-ROL-04 - the legitimate, audited back door. A CLI command, with NO
- * HTTP endpoint: as an endpoint it would be a privilege escalation to
- * within one request distance.
- *
- * Scenario: the platform was left without any active ADMIN (bug, backup
- * restore, human error). validateNotLastAdmin prevents reaching zero through
- * normal paths, but if it happens anyway there is no way in through the UI.
+ * Provides the audited RF-ROL-04 command for recovering administrator access.
+ * It intentionally has no HTTP endpoint and is reserved for installations
+ * left without an active administrator.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class AdminRecoveryCommand {
 
-    private static final Logger log = LoggerFactory.getLogger(AdminRecoveryCommand.class);
+    /** Security audit logger for break-glass use. */
+    private static final Logger LOG = LoggerFactory.getLogger(AdminRecoveryCommand.class);
 
+    /** Persists the recovered administrator account. */
     private final UserRepository repo;
+    /** Verifies the installation secret and hashes the new password. */
     private final PasswordEncoder encoder;
+    /** Configured hash of the installation recovery secret. */
     private final String secretHash;
+    /** Legal terms version accepted by the recovered account. */
     private final String currentTermsVersion;
 
-    public AdminRecoveryCommand(UserRepository repo, PasswordEncoder encoder,
-                                 @Value("${users.breakglass.secret-hash:}") String secretHash,
-                                 @Value("${users.legal.terms-version}") String currentTermsVersion) {
-        this.repo = repo;
-        this.encoder = encoder;
-        this.secretHash = secretHash;
-        this.currentTermsVersion = currentTermsVersion;
+    /**
+     * Creates the recovery command from its persistence and security dependencies.
+     *
+     * @param repoDependency user repository
+     * @param passwordEncoder password verifier and encoder
+     * @param configuredSecretHash hash of the installation recovery secret
+     * @param termsVersion currently accepted legal terms version
+     */
+    public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
+                                @Value("${users.breakglass.secret-hash:}") String configuredSecretHash,
+                                @Value("${users.legal.terms-version}") String termsVersion) {
+        this.repo = repoDependency;
+        this.encoder = passwordEncoder;
+        this.secretHash = configuredSecretHash;
+        this.currentTermsVersion = termsVersion;
     }
 
+    /**
+     * Creates and persists an administrator after validating the installation secret.
+     * Subclasses overriding this operation must retain secret and password validation,
+     * synchronous persistence, and the break-glass audit alert.
+     *
+     * @param secret installation recovery secret
+     * @param firstNames administrator first names
+     * @param lastNames administrator last names
+     * @param email administrator email address
+     * @param password administrator plain-text password
+     * @return identifier of the recovered administrator account
+     * @throws SecurityException if the installation secret is absent or invalid
+     */
     public UUID recover(String secret, String firstNames, String lastNames,
                         String email, String password) {
         // Point 1 of the RF: installation secret, compared against a hash.
@@ -57,8 +80,10 @@ public class AdminRecoveryCommand {
 
     /**
      * DEC-32 - log-only alert. The admin IS created regardless.
+     *
+     * @param adminId identifier of the created administrator
      */
     private void alert(UUID adminId) {
-        log.error("BREAKGLASS_USED adminCreated={}", adminId);
+        LOG.error("BREAKGLASS_USED adminCreated={}", adminId);
     }
 }

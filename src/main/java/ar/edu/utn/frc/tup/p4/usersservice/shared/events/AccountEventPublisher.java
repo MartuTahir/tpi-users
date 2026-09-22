@@ -13,16 +13,39 @@ import java.util.UUID;
  * Writes standard Kafka events to the transactional outbox.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class AccountEventPublisher {
 
+    /** Persists events in the transactional outbox. */
     private final OutboxRepository outbox;
+    /** Serializes event envelopes for broker delivery. */
     private final ObjectMapper mapper;
 
-    public AccountEventPublisher(OutboxRepository outbox, ObjectMapper mapper) {
-        this.outbox = outbox;
-        this.mapper = mapper;
+    /**
+     * Creates a publisher backed by the outbox repository.
+     *
+     * @param outboxRepository transactional outbox repository
+     * @param objectMapper event-envelope serializer
+     */
+    public AccountEventPublisher(OutboxRepository outboxRepository, ObjectMapper objectMapper) {
+        this.outbox = outboxRepository;
+        this.mapper = objectMapper;
     }
 
+    /**
+     * Serializes an event envelope and stores it in the caller's transaction.
+     * Subclasses overriding this method must preserve the mandatory transaction
+     * and write the event atomically with the associated aggregate change.
+     *
+     * @param topic destination Kafka topic
+     * @param messageKey broker partitioning key
+     * @param eventType event contract name
+     * @param eventVersion event contract version
+     * @param aggregateType aggregate category associated with the event
+     * @param aggregateId aggregate identifier associated with the event
+     * @param payload event-specific payload
+     * @throws IllegalStateException if the envelope cannot be serialized
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void publish(
             String topic,

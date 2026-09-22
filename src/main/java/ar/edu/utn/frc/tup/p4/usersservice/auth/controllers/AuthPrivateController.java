@@ -16,8 +16,15 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Exposes authenticated operations on the current person's session.
+ */
 @Tag(name = "Auth (session)",
      description = "Operations on the current session. They require a valid access token.")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
@@ -25,23 +32,34 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("${app.api.private-path}/auth")
 public class AuthPrivateController {
 
+    /** Coordinates session termination. */
     private final AuthService auth;
+    /** Changes and validates account passwords. */
     private final PasswordService passwordService;
+    /** Creates the response cookies used by the session endpoints. */
     private final SessionCookieService cookies;
 
-    public AuthPrivateController(AuthService auth, PasswordService passwordService, SessionCookieService cookies) {
-        this.auth = auth;
-        this.passwordService = passwordService;
-        this.cookies = cookies;
+    /**
+     * Creates the controller with its authentication and cookie collaborators.
+     *
+     * @param authService session operations
+     * @param passwords password operations
+     * @param sessionCookies session cookie factory
+     */
+    public AuthPrivateController(AuthService authService, PasswordService passwords,
+                                 SessionCookieService sessionCookies) {
+        this.auth = authService;
+        this.passwordService = passwords;
+        this.cookies = sessionCookies;
     }
 
     /**
-     * Exempt from ALL three gates: someone with a pending account, a forced
-     * password change or pending onboarding still has to be able to log out.
-     * The exit endpoint of a gate is exempt from both fine-grained gates.
+     * Closes a person's session regardless of pending account gates and clears
+     * its HttpOnly cookies, optionally revoking the refresh-token family.
      *
-     * The refresh token to revoke travels in the fu_rt cookie, not in the body:
-     * HttpOnly prevents the frontend from reading and sending it itself.
+     * @param p authenticated gateway principal
+     * @param refreshJti optional refresh-token identifier from the session cookie
+     * @param response response receiving cookie-clearing headers
      */
     @Operation(summary = "Closes the session",
                description = """
@@ -69,11 +87,12 @@ public class AuthPrivateController {
     }
 
     /**
-     * Exempt from PASSWORD (it is that gate's way out) and from ONBOARDING too.
-     * Without the second, RF-USR-01's initial ADMIN is locked out: it is born
-     * with mustChangePassword=true AND firstLogin=true, so this route would be
-     * cut by the onboarding gate while /me/onboarding would be cut by the
-     * password one. See the exemption rule in task 8.
+     * Changes the current password, closes the session, and clears its cookies.
+     * Both password and onboarding gates are skipped to avoid an account trap.
+     *
+     * @param p authenticated gateway principal
+     * @param req current and replacement passwords
+     * @param response response receiving cookie-clearing headers
      */
     @Operation(summary = "Changes the current user's password",
                description = """
@@ -108,16 +127,14 @@ public class AuthPrivateController {
     }
 
     /**
-     * These two routes operate on a PERSON'S session. A principal of type
-     * "service" arrives with id() == null (GatewayIdentityFilter), and the
-     * AccountGateInterceptor allows it through because the gates apply to accounts.
-     * Without this check, a service token would still enter and operate on the
-     * session:null key.
+     * Requires a person principal so service identities cannot access a null
+     * session; a wrong identity kind is denied with 403 rather than 401.
      *
-     * 403, not 401: identity is not missing; it is the wrong kind. A 401 would
-     * redirect to login (rule 3).
+     * @param p gateway principal to validate
      */
     private void requirePerson(GatewayPrincipal p) {
-        if (p == null || !p.isPerson() || p.id() == null) throw ApiException.accessDenied();
+        if (p == null || !p.isPerson() || p.id() == null) {
+            throw ApiException.accessDenied();
+        }
     }
 }
