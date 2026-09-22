@@ -1,12 +1,5 @@
-package ar.edu.utn.frc.tup.p4.users;
+package ar.edu.utn.frc.tup.p4.usersservice.users;
 
-import ar.edu.utn.frc.tup.p4.users.dto.AdminDeactivationRequest;
-import ar.edu.utn.frc.tup.p4.users.dto.UserListItemResponse;
-import ar.edu.utn.frc.tup.p4.users.entities.User;
-import ar.edu.utn.frc.tup.p4.users.enums.AccountStatus;
-import ar.edu.utn.frc.tup.p4.users.enums.Role;
-import ar.edu.utn.frc.tup.p4.users.repositories.UserRepository;
-import ar.edu.utn.frc.tup.p4.users.services.UserService;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.TestOtpSpy;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
@@ -14,7 +7,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;

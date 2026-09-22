@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.p4.configs;
+package ar.edu.utn.frc.tup.p4.usersservice.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Name;

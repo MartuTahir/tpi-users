@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.p4;
+package ar.edu.utn.frc.tup.p4.usersservice;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;

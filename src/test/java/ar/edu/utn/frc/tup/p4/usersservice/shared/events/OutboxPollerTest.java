@@ -1,11 +1,10 @@
-package ar.edu.utn.frc.tup.p4.shared.events;
+package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Limit;
 import org.springframework.kafka.core.KafkaTemplate;
-
-import ar.edu.utn.frc.tup.p4.shared.events.entities.OutboxEvent;
-import ar.edu.utn.frc.tup.p4.shared.events.entities.OutboxStatus;
 
 import java.util.List;
 import java.util.UUID;

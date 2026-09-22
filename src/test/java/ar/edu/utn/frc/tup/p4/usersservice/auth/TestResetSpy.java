@@ -1,11 +1,10 @@
-package ar.edu.utn.frc.tup.p4.auth;
+package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
-import ar.edu.utn.frc.tup.p4.shared.events.AccountEventPublisher;
-import ar.edu.utn.frc.tup.p4.shared.notifications.EmailTemplateService;
-import ar.edu.utn.frc.tup.p4.shared.notifications.EmailType;
-import ar.edu.utn.frc.tup.p4.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailTemplateService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
