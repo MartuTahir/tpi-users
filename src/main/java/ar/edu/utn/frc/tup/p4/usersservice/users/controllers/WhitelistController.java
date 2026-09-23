@@ -1,0 +1,179 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AddEmailRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateWhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ResolveWhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Exposes email-whitelist administration and authorization-request review.
+ */
+@Tag(name = "Whitelist",
+     description = """
+             Emails authorized for professor registration, and the request queue reviewed
+             by an ADMIN.""")
+@SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+@RestController
+@RequestMapping("${app.api.private-path}/whitelist")
+public class WhitelistController {
+
+    /** Successful response code shared by whitelist operations. */
+    private static final String HTTP_OK = "200";
+    /** Authorization expression shared by administrator and manager operations. */
+    private static final String ADMIN_OR_MANAGER = "hasAnyRole('ADMIN', 'GESTOR')";
+
+    /** Applies whitelist and authorization-request business rules. */
+    private final WhitelistService whitelist;
+
+    /**
+     * Creates the controller with its whitelist service.
+     *
+     * @param whitelistService whitelist application service
+     */
+    public WhitelistController(WhitelistService whitelistService) {
+        this.whitelist = whitelistService;
+    }
+
+    /**
+     * Directly authorizes an email for professor or manager registration.
+     * Subclasses overriding this endpoint must preserve its role authorization.
+     *
+     * @param p administrator or manager authorizing the email
+     * @param r email and optional role to authorize
+     * @return map containing the created whitelist-entry identifier
+     */
+    @Operation(summary = "Authorizes an email (ADMIN/GESTOR)",
+               description = """
+                        Direct addition without passing through the request queue. The email can
+                        then self-register as PROFESSOR or GESTOR, according to `role`.
+
+                        `role` is OPTIONAL and defaults to `PROFESSOR`; only `PROFESSOR` and
+                        `GESTOR` are accepted (the whitelist never grants `ADMIN`).""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Authorized. Returns the `id`.")
+    @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`. Already authorized.")
+    @PostMapping
+    @PreAuthorize(ADMIN_OR_MANAGER)
+    public Map<String, String> add(@AuthenticationPrincipal GatewayPrincipal p,
+                                   @Valid @RequestBody AddEmailRequest r) {
+        return Map.of("id", whitelist.add(p.id(), r.email(), r.role()).toString());
+    }
+
+    /**
+     * Lists all currently authorized email addresses.
+     * Subclasses overriding this endpoint must preserve its role authorization.
+     *
+     * @return authorized whitelist entries
+     */
+    @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)")
+    @ApiResponse(responseCode = HTTP_OK, description = "Each row contains `id`, `email`, `role`, and `createdAt`.")
+    @GetMapping
+    @PreAuthorize(ADMIN_OR_MANAGER)
+    public List<WhitelistEntryResponse> list() {
+        return whitelist.list();
+    }
+
+    /**
+     * Removes an email authorization without changing existing accounts.
+     * Subclasses overriding this endpoint must preserve its role authorization.
+     *
+     * @param id whitelist-entry identifier to remove
+     */
+    @Operation(summary = "Removes an email from the whitelist (ADMIN/GESTOR)",
+               description = """
+                        Does not affect accounts ALREADY created with that email: it removes
+                        authorization to register and does not deactivate anyone.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Removed.")
+    @DeleteMapping("/{id}")
+    @PreAuthorize(ADMIN_OR_MANAGER)
+    public void remove(@PathVariable UUID id) {
+        whitelist.remove(id);
+    }
+
+    /**
+     * Creates a pending email-authorization request for ADMIN or GESTOR review.
+     * Subclasses overriding this endpoint must preserve professor authorization.
+     *
+     * @param p professor requesting authorization
+     * @param r requested email and justification
+     * @return map containing the created request identifier
+     */
+    @Operation(summary = "Requests email authorization (PROFESSOR)",
+               description = """
+                        The path for a professor who wants to add someone but cannot authorize the
+                        email directly: the professor submits a request for an ADMIN to resolve.
+
+                        There can be only ONE pending request per email.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Request created. Returns the `id`.")
+    @ApiResponse(responseCode = "409", description = """
+            `type`: `duplicate-email`. A pending request already exists for that email.""")
+    @PostMapping("/requests")
+    @PreAuthorize("hasRole('PROFESSOR')")
+    public Map<String, String> request(@AuthenticationPrincipal GatewayPrincipal p,
+                                       @Valid @RequestBody CreateWhitelistRequest r) {
+        return Map.of("id", whitelist.request(p.id(), r.email(), r.reason()).toString());
+    }
+
+    /**
+     * Returns the ADMIN/GESTOR review queue, including resolved requests.
+     *
+     * @return pending and resolved requests ordered from newest to oldest
+     */
+    @Operation(summary = "Request review queue (ADMIN/GESTOR)",
+               description = """
+                        Pending AND resolved requests, newest first. Resolved requests deliberately
+                        remain visible: without them there is no way to see what was rejected or why.""")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+            Each row contains `id`, `email`, `requestedBy`, `status`, `reason`, `rejectionReason`,
+            and `createdAt`.""")
+    @GetMapping("/requests")
+    @PreAuthorize(ADMIN_OR_MANAGER)
+    public List<WhitelistRequestResponse> listRequests() {
+        return whitelist.listRequests();
+    }
+
+    /**
+     * Approves or rejects a pending authorization request.
+     * Subclasses overriding this endpoint must preserve its role authorization.
+     *
+     * @param p administrator or manager resolving the request
+     * @param id request identifier
+     * @param r resolution and optional rejection reason
+     */
+    @Operation(summary = "Approves or rejects a request (ADMIN/GESTOR)",
+               description = """
+                        Approval authorizes the email as PROFESSOR. `rejectionReason` is required
+                        when `approve` is `false`: a rejection without a reason is not useful.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Request resolved.")
+    @ApiResponse(responseCode = "400", description = """
+            `type`: `validation`. Missing `rejectionReason` for a rejection, an already resolved
+            request, or an email already authorized in the whitelist under another role.""")
+    @PatchMapping("/requests/{id}")
+    @PreAuthorize(ADMIN_OR_MANAGER)
+    public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
+                        @Valid @RequestBody ResolveWhitelistRequest r) {
+        whitelist.resolve(p.id(), id, r.approve(), r.rejectionReason());
+    }
+}

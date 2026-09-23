@@ -1,0 +1,95 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * THE DOOR between modules. auth/ consumes it through a direct Java call,
+ * NEVER over HTTP: there is no network hop between auth/ and users/.
+ * The password hash never leaves this call.
+ */
+// VerifiedCredentials has 6 components: checkstyle requires one @param per
+// component, which unavoidably exceeds PMD's 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
+public interface CredentialService {
+
+    /**
+     * Result of a successful credential check.
+     *
+     * @param userId the user id
+     * @param roles the user's roles
+     * @param accountStatus the account status
+     * @param mustChangePassword whether a password change is pending
+     * @param email the user's email
+     * @param firstNames the user's first names
+     */
+    record VerifiedCredentials(UUID userId, List<Role> roles, AccountStatus accountStatus,
+                                   boolean mustChangePassword, String email, String firstNames) { }
+
+    /**
+     * Checks an email and password pair.
+     *
+     * @param email the login email
+     * @param plainPassword the plain password
+     * @return the verified credentials, or {@code null} if the user does not
+     *     exist OR the password is wrong - without telling them apart
+     */
+    VerifiedCredentials verifyCredentials(String email, String plainPassword);
+
+    /**
+     * DEC-23 - the est/pwd/onb claims come from the row, not from another token.
+     * AuthService consumes it when issuing and when refreshing (tasks 13 and 14).
+     * @param roles the user's roles
+     * @param accountStatus the account status
+     * @param mustChangePassword whether a password change is pending
+     * @param firstLogin whether onboarding is still pending
+     */
+    record TokenData(List<Role> roles, AccountStatus accountStatus,
+                      boolean mustChangePassword, boolean firstLogin) { }
+
+    /**
+     * Reads the data that goes into a user's token claims.
+     *
+     * @param userId the token owner
+     * @return the claims data, read from the user row
+     */
+    TokenData tokenData(UUID userId);
+
+    /**
+     * Data needed to send a password reset email.
+     *
+     * @param userId the user id
+     * @param email the user's email
+     * @param firstNames the user's first names
+     */
+    record ResetData(UUID userId, String email, String firstNames) { }
+
+    /**
+     * Looks up a user for a password reset. The constant response is built by
+     * PasswordService (task 15).
+     *
+     * @param email the email the reset was requested for
+     * @return the reset data, or {@code null} if it does not exist
+     */
+    ResetData findForPasswordReset(String email);
+
+    /**
+     * Replaces a user's password.
+     *
+     * @param userId the user whose password changes
+     * @param newPlainPassword the new plain password
+     */
+    void updatePassword(UUID userId, String newPlainPassword);
+
+    /**
+     * Checks a user's current password.
+     *
+     * @param userId the user to check
+     * @param plainPassword the plain password to verify
+     * @return {@code true} if the password matches
+     */
+    boolean verifyPasswordOf(UUID userId, String plainPassword);
+}
