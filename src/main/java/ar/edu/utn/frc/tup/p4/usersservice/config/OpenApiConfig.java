@@ -28,6 +28,9 @@ import java.util.Map;
  * {@code servers} entry: same origin as the API, so "Try it out" works.
  */
 @Configuration
+// Javadoc kept whole: it carries either one @param per dependency or the
+// decision behind the endpoint, and six lines do not fit it.
+@SuppressWarnings("PMD.CommentSize")
 public class OpenApiConfig {
 
     /** The name private controllers use to reference the scheme. */

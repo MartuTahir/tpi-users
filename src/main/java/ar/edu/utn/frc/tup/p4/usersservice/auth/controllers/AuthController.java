@@ -35,6 +35,9 @@ import java.util.regex.Pattern;
      description = "Two-phase login, refresh, and password recovery. Anonymous: no token required.")
 @RestController
 @RequestMapping("${app.api.public-path}/auth")
+// Javadoc kept whole: it carries either one @param per dependency or the
+// decision behind the endpoint, and six lines do not fit it.
+@SuppressWarnings("PMD.CommentSize")
 public class AuthController {
 
     /** HTTP 200 status code used in @ApiResponse annotations. */
