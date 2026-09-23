@@ -9,6 +9,14 @@ import java.util.regex.Pattern;
 
 /**
  * Common Kafka event envelope defined by the platform standard.
+ *
+ * @param <T>          the payload type
+ * @param eventId      the unique event identifier
+ * @param eventType    the event type, uppercase words separated by hyphens
+ * @param eventVersion the schema version of the event
+ * @param timestamp    when the event was created
+ * @param producer     the service that produced the event
+ * @param payload      the event payload
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventEnvelope<T>(
@@ -19,10 +27,19 @@ public record EventEnvelope<T>(
         String producer,
         T payload) {
 
+    /** Producer identifier of the users service. */
     public static final String PRODUCER = "tema-01-users";
+
+    /** Pattern of valid event types: uppercase words separated by hyphens. */
     private static final Pattern EVENT_TYPE_PATTERN =
             Pattern.compile("[A-Z0-9]+(?:-[A-Z0-9]+)*");
 
+    /** The minimum supported event schema version. */
+    private static final int MIN_EVENT_VERSION = 1;
+
+    /**
+     * Validates the invariants of the envelope.
+     */
     public EventEnvelope {
         Objects.requireNonNull(eventId, "eventId is required");
         Objects.requireNonNull(eventType, "eventType is required");
@@ -33,7 +50,7 @@ public record EventEnvelope<T>(
             throw new IllegalArgumentException(
                     "eventType must use uppercase words separated by hyphens");
         }
-        if (eventVersion < 1) {
+        if (eventVersion < MIN_EVENT_VERSION) {
             throw new IllegalArgumentException("eventVersion must be a positive integer");
         }
         if (producer.isBlank()) {
@@ -41,6 +58,15 @@ public record EventEnvelope<T>(
         }
     }
 
+    /**
+     * Creates a new envelope with a random id and the current timestamp.
+     *
+     * @param eventType    the event type
+     * @param eventVersion the event schema version
+     * @param payload      the event payload
+     * @param <T>          the payload type
+     * @return the created envelope
+     */
     public static <T> EventEnvelope<T> create(String eventType, int eventVersion, T payload) {
         return new EventEnvelope<>(
                 UUID.randomUUID(),
