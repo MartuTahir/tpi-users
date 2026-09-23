@@ -20,6 +20,10 @@ import java.util.Map;
  * REST controller for account registration and email activation endpoints.
  * Subclasses may safely extend this controller to customize registration behavior.
  */
+// RF-USR-04, step 2: proof of email ownership. Activation is deliberately a
+// POST: the email link points to a frontend screen that calls it, because
+// institutional email scanners would consume a GET /activate?token= before
+// the person arrived.
 @Tag(name = "Registration",
      description = "Account registration and email verification. Anonymous: no token required.")
 @RestController

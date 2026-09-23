@@ -16,6 +16,12 @@ import java.time.Duration;
  * @param scope OAuth scopes requested during authorization
  * @param stateTtl time-to-live for OAuth state tokens
  */
+// `enabled` and `client-id` used to be independent: the adapter registered on
+// `client-id` alone while onboarding read `enabled` alone. That left two
+// broken states - enabled=true with no client-id locked every user behind the
+// onboarding gate with no way out, and a client-id with enabled=false kept
+// the endpoints live while silently dropping the requirement. Both flags now
+// gate registration together, so enabled=false is a real kill switch.
 @ConfigurationProperties(prefix = "users.git-providers.github")
 @SuppressWarnings("PMD.CommentSize")
 public record GitProviderProperties(
