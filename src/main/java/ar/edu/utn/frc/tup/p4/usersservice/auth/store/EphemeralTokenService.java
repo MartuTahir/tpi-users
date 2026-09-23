@@ -13,19 +13,38 @@ import java.util.Optional;
  */
 public interface EphemeralTokenService {
 
+    /**
+     * Stores a value under the key with a time-to-live.
+     *
+     * @param key the storage key
+     * @param value the value to store
+     * @param ttl the time-to-live of the entry
+     */
     void save(String key, String value, Duration ttl);
 
-    /** Reads and deletes a token atomically. */
+    /**
+     * Reads and deletes a token atomically.
+     *
+     * @param key the storage key
+     * @return the stored value, or an empty {@code Optional} when it is gone
+     */
     Optional<String> consume(String key);
 
-    /** Reads a token without deleting it. */
+    /**
+     * Reads a token without deleting it.
+     *
+     * @param key the storage key
+     * @return the stored value, or an empty {@code Optional} when it is absent
+     */
     Optional<String> find(String key);
 
     /**
      * Verifies and CONSUMES {@code userId}'s single-use second factor, throwing
-     * if it does not match. Delegates to {@code auth/}'s SecondFactorProvider:
-     * the strategy (e-mail OTP today, TOTP later) stays private to {@code auth/}
-     * and {@code users/} never learns which one is in play.
+     * if it does not match. Delegates to {@code auth/}'s SecondFactorProvider,
+     * so the strategy (e-mail OTP, TOTP later) stays private to {@code auth/}.
+     *
+     * @param userId the user proving the second factor
+     * @param code the code supplied by the user
      */
     void verifySecondFactor(UUID userId, String code);
 
@@ -33,26 +52,30 @@ public interface EphemeralTokenService {
      * Deletes {@code userId}'s single session — DEC-22. Deactivation and role
      * change are two of the deletions of {@code session:{userId}}; the other is
      * logout.
+     *
+     * @param userId the id of the user whose session is deleted
      */
     void deleteSession(UUID userId);
 
+    // `users/` needs the counter for `/resend-activation`: a PUBLIC endpoint
+    // that sends mail, exactly like `/password/reset`, and the only one of the
+    // two that had no budget of its own. The gateway's per-IP bucket does not
+    // replace it - it protects the service from a flood, not a MAILBOX from
+    // being targeted, since changing IP keeps hitting the same address and
+    // every request appends a row to `outbox_events`.
+    //
+    // It lives on this interface rather than letting `users/` reach for
+    // `TokenStore`, where the counter actually is: rule U4 makes this the only
+    // crossing, and ArchUnit enforces it. Same shape as deleteSession - a
+    // capability `users/` needs, exposed here, implemented by delegating
+    // inside `auth/`.
     /**
      * Window-based counter, returning the value AFTER incrementing.
      *
-     * <p>{@code users/} needs it for {@code /resend-activation}: a PUBLIC
-     * endpoint that sends mail, exactly like {@code /password/reset}, and the
-     * only one of the two that had no budget of its own. The gateway's per-IP
-     * bucket does not replace it — it protects the service from a flood, not a
-     * MAILBOX from being targeted, since changing IP keeps hitting the same
-     * address and every request appends a row to {@code outbox_events}.
-     *
-     * <p>It goes on this interface rather than letting {@code users/} reach for
-     * {@code TokenStore}, which is where the counter actually lives: rule U4
-     * makes this the single crossing, and ArchUnit enforces it. Same shape as
-     * {@link #deleteSession} — a capability {@code users/} needs, exposed here,
-     * implemented by delegating inside {@code auth/}.
-     *
      * @param bucket namespace, so two limits never share a budget
+     * @param key the value being counted
+     * @param window the length of the sliding window
+     * @return the usage count within the window, including this one
      */
     int incrementUsage(String bucket, String key, Duration window);
 }

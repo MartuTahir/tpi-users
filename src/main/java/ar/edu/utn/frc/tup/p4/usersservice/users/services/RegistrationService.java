@@ -30,42 +30,116 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Self-registration for STUDENT, PROFESSOR and GESTOR, plus account
+ * activation and the anti-enumeration resend.
+ */
 @Service
+// The constructor (11 dependencies) and registerStudent (7 parameters) need
+// one @param line per parameter; the 6-line Javadoc cap cannot fit them.
+@SuppressWarnings("PMD.CommentSize")
 public class RegistrationService {
 
+    /** Anti-enumeration response: identical whether or not the email exists. */
     private static final String CONSTANT_RESPONSE = "Si el email existe, te enviamos un enlace.";
+
+    /** Source of the activation tokens. */
     private static final SecureRandom RANDOM = new SecureRandom();
+
     /** 24 h. With a 256-bit token there is no tension between lifetime and brute force. */
     private static final Duration ACTIVATION_TTL = Duration.ofHours(24);
 
+    /** Random bytes behind an activation token. */
+    private static final int ACTIVATION_TOKEN_BYTES = 32;
+
+    /** Repository of users. */
     private final UserRepository repo;
+
+    /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
+
+    /** Encoder applied to the initial password. */
     private final PasswordEncoder encoder;
+
+    /** Ephemeral store for invitation codes and activation tokens. */
     private final EphemeralTokenService ephemeralTokens;
+
+    /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
+
+    /** Publisher of account events to the outbox. */
     private final AccountEventPublisher events;
+
+    /** Kafka topics for the published events. */
     private final KafkaTopicsProperties topics;
+
+    /** Per-email rate limit configuration. */
     private final RateLimitProperties rate;
+
+    /** Policy for institutional email domains. */
     private final InstitutionalEmailPolicy institutionalEmail;
+
+    /** Terms version currently in force. */
     private final String currentTermsVersion;
+
+    /** Public URL of the frontend, used in the activation links. */
     private final String frontUrl;
 
-    public RegistrationService(UserRepository repo, EmailWhitelistRepository whitelist,
-                            PasswordEncoder encoder, EphemeralTokenService ephemeralTokens,
-                            NotificationEventPublisher mails, AccountEventPublisher events,
-                            KafkaTopicsProperties topics, RateLimitProperties rate,
-                            InstitutionalEmailPolicy institutionalEmail,
-                            @Value("${users.legal.terms-version}") String currentTermsVersion,
-                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontUrl) {
-        this.repo = repo; this.whitelist = whitelist; this.encoder = encoder;
-        this.ephemeralTokens = ephemeralTokens; this.mails = mails;
-        this.events = events; this.topics = topics; this.rate = rate;
-        this.institutionalEmail = institutionalEmail;
-        this.currentTermsVersion = currentTermsVersion;
-        this.frontUrl = frontUrl;
+    /**
+     * Creates the service with its collaborators and configuration.
+     *
+     * @param userRepository repository of users
+     * @param whitelistRepository repository of authorized emails
+     * @param passwordEncoder encoder applied to the initial password
+     * @param ephemeralTokenService store for invitation codes and tokens
+     * @param mailPublisher publisher that queues notification emails
+     * @param eventPublisher publisher of account events to the outbox
+     * @param kafkaTopics Kafka topics for the published events
+     * @param rateLimitProperties per-email rate limit configuration
+     * @param emailPolicy policy for institutional email domains
+     * @param termsVersion terms version currently in force
+     * @param frontendUrl public URL of the frontend
+     */
+    public RegistrationService(UserRepository userRepository,
+                            EmailWhitelistRepository whitelistRepository,
+                            PasswordEncoder passwordEncoder,
+                            EphemeralTokenService ephemeralTokenService,
+                            NotificationEventPublisher mailPublisher,
+                            AccountEventPublisher eventPublisher,
+                            KafkaTopicsProperties kafkaTopics,
+                            RateLimitProperties rateLimitProperties,
+                            InstitutionalEmailPolicy emailPolicy,
+                            @Value("${users.legal.terms-version}") String termsVersion,
+                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
+        this.repo = userRepository;
+        this.whitelist = whitelistRepository;
+        this.encoder = passwordEncoder;
+        this.ephemeralTokens = ephemeralTokenService;
+        this.mails = mailPublisher;
+        this.events = eventPublisher;
+        this.topics = kafkaTopics;
+        this.rate = rateLimitProperties;
+        this.institutionalEmail = emailPolicy;
+        this.currentTermsVersion = termsVersion;
+        this.frontUrl = frontendUrl;
     }
 
+    /**
+     * Payload of the STUDENT-REGISTERED event.
+     *
+     * @param userId the new user id
+     * @param studentNumber the student number
+     * @param invitationCode the invitation code to route in Courses
+     */
     public record StudentRegisteredPayload(String userId, String studentNumber, String invitationCode) {
+
+        /**
+         * Validates that every component is present.
+         *
+         * @param userId the new user id
+         * @param studentNumber the student number
+         * @param invitationCode the invitation code to route in Courses
+         */
         public StudentRegisteredPayload {
             Objects.requireNonNull(userId, "userId is required");
             Objects.requireNonNull(studentNumber, "studentNumber is required");
@@ -73,6 +147,17 @@ public class RegistrationService {
         }
     }
 
+    /**
+     * Registers a STUDENT: institutional domain, legajo and invitation code.
+     *
+     * @param firstNames the account holder's first names
+     * @param lastNames the account holder's last names
+     * @param legajo the student number
+     * @param email the account email
+     * @param password the initial password
+     * @param invitationCode the invitation code from Courses
+     * @param termsVersion the accepted terms version
+     */
     @Transactional
     public void registerStudent(String firstNames, String lastNames, String legajo, String email,
                                 String password, String invitationCode, String termsVersion) {
@@ -84,11 +169,21 @@ public class RegistrationService {
         u.setLegajo(legajo);
         repo.saveAndFlush(u);
         // The invitation code is NOT persisted in users: it is Courses' data.
-        // It lives ephemerally in Redis until the account is activated, and travels in the event.
+        // It lives ephemerally in Redis until the account is activated and
+        // travels in the event.
         saveInvitationCode(u, invitationCode);
         sendActivationLink(u);
     }
 
+    /**
+     * Registers a PROFESSOR whose email is already whitelisted.
+     *
+     * @param firstNames the account holder's first names
+     * @param lastNames the account holder's last names
+     * @param email the account email
+     * @param password the initial password
+     * @param termsVersion the accepted terms version
+     */
     @Transactional
     public void registerProfessor(String firstNames, String lastNames, String email,
                                   String password, String termsVersion) {
@@ -102,6 +197,15 @@ public class RegistrationService {
         sendActivationLink(u);
     }
 
+    /**
+     * Registers a GESTOR whose email is already whitelisted.
+     *
+     * @param firstNames the account holder's first names
+     * @param lastNames the account holder's last names
+     * @param email the account email
+     * @param password the initial password
+     * @param termsVersion the accepted terms version
+     */
     @Transactional
     public void registerManager(String firstNames, String lastNames, String email,
                                 String password, String termsVersion) {
@@ -133,21 +237,21 @@ public class RegistrationService {
     }
 
     /**
-     * RF-USR-04 - proving possession of the e-mail is a single-use LINK, not a
-     * typed code. The token is 256 bits: there is nothing to brute-force, so the
-     * TTL can be 24 h and no attempt counter is needed.
+     * RF-USR-04 - possession of the e-mail is proved with a single-use LINK.
+     * The token is 256 bits, so no attempt counter is needed.
      *
-     * It is stored HASHED under two keys:
-     *   activacion:{sha256(token)}  -> userId   (used when the link is submitted)
-     *   activacion:email:{email}    -> sha256   (index used to invalidate on resend)
-     * Without the index, every resend would leave the old link valid too.
+     * @param u the user to send the activation link to
      */
     private void sendActivationLink(User u) {
+        // The token is stored HASHED under two keys:
+        //   activacion:{sha256(token)} -> userId (used when the link is submitted)
+        //   activacion:email:{email}   -> sha256 (index used to invalidate on resend)
+        // Without the index, every resend would leave the old link valid too.
         // On resend, the previous link expires. Two links are never valid at once.
         ephemeralTokens.consume(indexKey(u.getEmail()))
                 .ifPresent(oldHash -> ephemeralTokens.consume(activationKey(oldHash)));
 
-        byte[] bytes = new byte[32];
+        byte[] bytes = new byte[ACTIVATION_TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String hash = hash(token);
@@ -165,6 +269,11 @@ public class RegistrationService {
                        "enlace", frontUrl + "/activate?token=" + token));
     }
 
+    /**
+     * Activates the account behind the single-use token.
+     *
+     * @param token the activation token sent by email
+     */
     @Transactional
     public void activate(String token) {
         UUID userId = ephemeralTokens.consume(activationKey(hash(token))) // Single-use, atomic.
@@ -195,7 +304,12 @@ public class RegistrationService {
         }
     }
 
-    /** Anti-enumeration: the same response whether or not the account exists. */
+    /**
+     * Anti-enumeration: the same response whether or not the account exists.
+     *
+     * @param email the email whose activation link is resent
+     * @return the constant confirmation response
+     */
     @Transactional
     public String resendActivation(String email) {
         // Counted BEFORE looking the account up, and against the address as
@@ -226,16 +340,25 @@ public class RegistrationService {
         return CONSTANT_RESPONSE;
     }
 
-    private String activationKey(String hash) { return "activacion:" + hash; }
+    private String activationKey(String hash) {
+        return "activacion:" + hash;
+    }
 
-    private String indexKey(String email) { return "activacion:email:" + email; }
+    private String indexKey(String email) {
+        return "activacion:email:" + email;
+    }
 
-    private String invitationKey(String email) { return "invitacion:" + email; }
+    private String invitationKey(String email) {
+        return "invitacion:" + email;
+    }
 
     /**
      * The token is stored hashed: whoever can read Redis must not be able to
      * activate another person's account. Plain SHA-256 is sufficient because
      * the token is already 256 random bits, so a dictionary is useless.
+     *
+     * @param token the activation token in clear
+     * @return the Base64url SHA-256 hash of the token
      */
     private String hash(String token) {
         try {
@@ -248,16 +371,18 @@ public class RegistrationService {
     }
 
     /**
-     * The invitation code is NOT our data: it lives ephemerally until the
-     * account is activated, with the same TTL as the link (not the OTP TTL). If
-     * the link lived for 24 hours and the code for 30 minutes, a late activation
-     * would publish STUDENT-REGISTERED with a null invitationCode and Courses
-     * could not route the request. It is stored through EphemeralTokenService
-     * (the permitted users/ boundary into Redis), not OtpService: that engine is
-     * for six-digit codes verified by a person, not for carrying data between
-     * two steps of the same flow.
+     * Stores the invitation code with the same TTL as the activation link.
+     *
+     * @param u the user the code belongs to
+     * @param code the invitation code from Courses
      */
     private void saveInvitationCode(User u, String code) {
+        // The code is NOT our data: if the link lived for 24 hours and the code
+        // for 30 minutes, a late activation would publish STUDENT-REGISTERED
+        // with a null invitationCode and Courses could not route the request.
+        // It is stored through EphemeralTokenService (the permitted users/
+        // boundary into Redis), not OtpService: that engine is for six-digit
+        // codes verified by a person, not for carrying data between two steps.
         ephemeralTokens.save(invitationKey(u.getEmail()), code, ACTIVATION_TTL);
     }
 

@@ -16,18 +16,39 @@ import java.time.Duration;
 @Service
 public class TokenService {
 
+    /** Provider of the active signing key. */
     private final SigningKeyProvider keys;
+
+    /** Token lifetimes and issuer. */
     private final JwtProperties properties;
 
-    public TokenService(SigningKeyProvider keys, JwtProperties properties) {
-        this.keys = keys;
-        this.properties = properties;
+    /**
+     * Creates the service with the key provider and the JWT configuration.
+     *
+     * @param keyProvider the provider of the active signing key
+     * @param jwtProperties the JWT configuration
+     */
+    public TokenService(SigningKeyProvider keyProvider, JwtProperties jwtProperties) {
+        this.keys = keyProvider;
+        this.properties = jwtProperties;
     }
 
+    /**
+     * Signs an access token for a person.
+     *
+     * @param claims the claims to sign
+     * @return the compact RS256 token
+     */
     public String signPersonToken(TokenClaims claims) {
         return sign(claims, properties.accessTtl());
     }
 
+    /**
+     * Signs a service token.
+     *
+     * @param claims the claims to sign
+     * @return the compact RS256 token
+     */
     public String signServiceToken(TokenClaims claims) {
         return sign(claims, properties.serviceTtl());
     }
