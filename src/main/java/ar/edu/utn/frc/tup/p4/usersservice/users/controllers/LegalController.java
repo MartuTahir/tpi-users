@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
@@ -46,7 +47,7 @@ public class LegalController {
     @ApiResponse(responseCode = "200",
                   description = "`version` (the current version) and `texto` (the Markdown content).")
     @GetMapping("/terms")
-    public Map<String, String> terms() throws Exception {
+    public Map<String, String> terms() throws IOException {
         String content = new String(new ClassPathResource("legal/terms-" + version + ".md")
                 .getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         return Map.of("version", version, "texto", content);

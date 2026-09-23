@@ -130,6 +130,13 @@ public class GitProviderLinkController {
     @ApiResponse(responseCode = "200", description = "Linked.")
     @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
     @PostMapping("/{provider}/callback")
+    // The normalisation to invalid-link-state and provider-unavailable is
+    // deliberate: chaining the cause would put the stored state, the provider
+    // response or the authorization code in the log, and would change the
+    // problem type the client sees. The ApiException passthrough exists so a
+    // domain error does not fall into the RuntimeException catch below and come
+    // out as a different HTTP status.
+    @SuppressWarnings({"PMD.PreserveStackTrace", "PMD.AvoidRethrowingException"})
     public GitLinkResponse callback(@AuthenticationPrincipal GatewayPrincipal p,
                                     @PathVariable String provider,
                                     @Valid @RequestBody GitLinkCallbackRequest body) {
@@ -218,6 +225,9 @@ public class GitProviderLinkController {
      * @param raw provider name from the request path
      * @return parsed provider
      */
+    // Normalised to provider-not-supported on purpose: the cause carries the
+    // raw value the caller sent.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     private GitProvider parseProvider(String raw) {
         try {
             return GitProvider.valueOf(raw.toUpperCase(Locale.ROOT));
