@@ -21,18 +21,28 @@ import org.springframework.transaction.annotation.Transactional;
         matchIfMissing = true)
 public class OutboxPoller {
 
+    /** Logger for outbox publish outcomes. */
     private static final Logger LOG = LoggerFactory.getLogger(OutboxPoller.class);
+    /** Max number of pending rows processed per poll. */
     private static final int BATCH_SIZE = 100;
+    /** Max publish attempts before a row is left permanently failed. */
     static final int MAX_ATTEMPTS = 5;
 
+    /** Source of pending outbox rows. */
     private final OutboxRepository outbox;
+    /** Kafka client used to publish each row's payload. */
     private final KafkaTemplate<String, String> kafka;
 
-    public OutboxPoller(OutboxRepository outbox, KafkaTemplate<String, String> kafka) {
-        this.outbox = outbox;
-        this.kafka = kafka;
+    /**
+     * @param outboxRepository source of pending outbox rows
+     * @param kafkaTemplate Kafka client used to publish each row's payload
+     */
+    public OutboxPoller(OutboxRepository outboxRepository, KafkaTemplate<String, String> kafkaTemplate) {
+        this.outbox = outboxRepository;
+        this.kafka = kafkaTemplate;
     }
 
+    /** Publishes pending rows, retrying failures on the next poll. */
     @Scheduled(fixedDelayString = "${users.outbox.polling-delay:PT3S}")
     @Transactional
     public void publishPending() {
