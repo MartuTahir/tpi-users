@@ -13,11 +13,6 @@
     <suppress files=".*[\\/]src[\\/](test)([^\\/]*)?[\\/]" checks="MissingJavadocType" />
     <suppress files=".+Application\.java" checks="UncommentedMain" />
 
-    <!-- Constructor injection with more than seven collaborators. Splitting these
-         four services was ruled out: the dependency count is the shape of the
-         service, not an accident, and refactoring them would change wiring that
-         the integration suite pins. Narrowed to the four files, so ParameterNumber
-         still applies everywhere else. -->
     <suppress files="[\\/]users[\\/]services[\\/]UserService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]RegistrationService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]cli[\\/]AdminBootstrap\.java$" checks="ParameterNumber" />
