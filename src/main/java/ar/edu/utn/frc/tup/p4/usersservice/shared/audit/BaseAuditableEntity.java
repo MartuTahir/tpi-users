@@ -16,6 +16,7 @@ import java.util.UUID;
  * {@link AuditHibernateListener} stamps the audit columns of audited tables.
  */
 @MappedSuperclass
+@SuppressWarnings({"PMD.AbstractClassWithoutAbstractMethod", "PMD.AtLeastOneConstructor"})
 public abstract class BaseAuditableEntity {
 
     /** Column length of the service names in the audit columns. */

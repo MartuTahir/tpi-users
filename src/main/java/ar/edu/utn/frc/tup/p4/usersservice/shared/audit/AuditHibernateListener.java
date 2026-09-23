@@ -41,6 +41,7 @@ import java.util.regex.Pattern;
  * entities are rejected: they are soft-deleted, so history is never lost.
  */
 @Component
+@SuppressWarnings("PMD.GodClass")
 public class AuditHibernateListener
         implements PreInsertEventListener, PreUpdateEventListener, PreDeleteEventListener {
 

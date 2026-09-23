@@ -22,6 +22,10 @@ import java.util.UUID;
  * refresh rotation and logout.
  */
 @Service
+// The constructor Javadoc needs one @param per dependency, which Checkstyle
+// requires and PMD then counts as an oversized comment. Suppressed here, not
+// trimmed: dropping the tags would only move the complaint to Checkstyle.
+@SuppressWarnings("PMD.CommentSize")
 public class AuthService {
 
     /** The gateway to users/: credential checks and token data. */

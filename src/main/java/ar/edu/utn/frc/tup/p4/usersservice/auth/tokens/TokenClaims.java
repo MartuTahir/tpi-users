@@ -204,6 +204,7 @@ public final class TokenClaims {
          * @param actor acting user id, or {@code null} to clear
          * @return this builder
          */
+        @SuppressWarnings("PMD.NullAssignment")
         public Builder withOnBehalfOf(UUID actor) {
             if (!TYPE_SERVICE.equals(type)) {
                 throw new IllegalStateException("on_behalf_of only applies to service tokens");
