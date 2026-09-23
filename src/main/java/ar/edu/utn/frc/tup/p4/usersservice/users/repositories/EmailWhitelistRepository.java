@@ -12,6 +12,9 @@ import java.util.UUID;
  * <p>Only active rows ({@code deletedAt IS NULL}) are queried, preserving the
  * uniqueness contract required by non-negotiable 6.
  */
+// Javadoc kept whole: it carries either one @param per dependency or the
+// decision behind the endpoint, and six lines do not fit it.
+@SuppressWarnings("PMD.CommentSize")
 public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, UUID> {
 
     /**

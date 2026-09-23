@@ -28,6 +28,9 @@ import java.util.UUID;
 @Entity
 @Table(name = "service_clients")
 @AuditedTable
+// Javadoc kept whole: it carries either one @param per dependency or the
+// decision behind the endpoint, and six lines do not fit it.
+@SuppressWarnings("PMD.CommentSize")
 public class ServiceClient extends BaseSoftDeletableEntity {
 
     /** Public identifier the client presents when authenticating. */
@@ -47,7 +50,9 @@ public class ServiceClient extends BaseSoftDeletableEntity {
     private Set<String> allowedScopes = new HashSet<>();
 
     /** Required by JPA. */
-    protected ServiceClient() { }
+    protected ServiceClient() {
+        // Hibernate instantiates the entity through this; nothing to set up here.
+    }
 
     /**
      * Factory that builds a new client with timestamps populated.

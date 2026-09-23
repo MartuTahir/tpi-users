@@ -15,6 +15,9 @@ import java.util.UUID;
  * through the outbox-backed notification publisher.
  */
 @Component
+// Javadoc kept whole: it carries either one @param per dependency or the
+// decision behind the endpoint, and six lines do not fit it.
+@SuppressWarnings("PMD.CommentSize")
 public class EmailOtpProvider implements SecondFactorProvider {
 
     /** Service that owns the OTP lifecycle (generate / verify / TTL). */

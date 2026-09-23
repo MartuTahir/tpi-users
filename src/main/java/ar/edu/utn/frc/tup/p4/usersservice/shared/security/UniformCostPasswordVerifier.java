@@ -14,6 +14,9 @@ import java.util.Base64;
  * enumeration oracle. The fix is to spend the BCrypt against a decoy hash.
  */
 @Component
+// Javadoc kept whole: it carries either one @param per dependency or the
+// decision behind the endpoint, and six lines do not fit it.
+@SuppressWarnings("PMD.CommentSize")
 public class UniformCostPasswordVerifier {
 
     /** Size of the random noise used to seed the decoy hash (bytes). */
