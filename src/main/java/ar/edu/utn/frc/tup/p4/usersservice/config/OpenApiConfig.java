@@ -23,9 +23,15 @@ import java.util.Map;
  *
  * <p>Auth is documented as a cookie, not Bearer and not the X-* headers. This
  * service does NOT validate JWTs (DEC-08): it trusts {@code X-User-Id} /
- * {@code X-User-Roles} injected by the gateway (X-* is reserved, non-negotiable 1,
- * and a person token in {@code Authorization} is rejected with 401). No
- * {@code servers} entry: same origin as the API, so "Try it out" works.
+ * {@code X-User-Roles} injected by the gateway. Readers open this page through
+ * nginx:3000, so "Try it out" goes nginx -&gt; gateway -&gt; here and the
+ * gateway adds the X-* headers; documenting them as client-supplied would
+ * document the vulnerability of non-negotiable 1 and invite exactly what it
+ * prohibits. Not Bearer either: the gateway requires a person principal in
+ * the {@code fu_at} cookie and rejects the same token in {@code Authorization}
+ * with 401, so a Bearer example would produce a misleading 401. No
+ * {@code servers} entry: same origin as the API, so relative paths work, and
+ * an absolute URL would break when the compose port or host changes.
  */
 @Configuration
 // Javadoc kept whole: it carries either one @param per dependency or the

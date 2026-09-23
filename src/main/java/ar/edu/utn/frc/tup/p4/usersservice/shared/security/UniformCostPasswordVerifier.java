@@ -13,6 +13,10 @@ import java.util.Base64;
  * (BCrypt at cost 12, DEC-38), turning {@code POST /auth/login} into an
  * enumeration oracle. The fix is to spend the BCrypt against a decoy hash.
  */
+// Non-negotiable 5: the two checks answered the same, but took ~1 ms and
+// ~100 ms - the timing was the oracle. The decoy hash is seeded from random
+// bytes at startup instead of hardcoded: if DEC-38's cost is raised later, a
+// constant would silently stop costing the same as the real comparison.
 @Component
 // Javadoc kept whole: it carries either one @param per dependency or the
 // decision behind the endpoint, and six lines do not fit it.

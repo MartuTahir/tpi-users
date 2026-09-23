@@ -83,6 +83,9 @@ public class GitProviderLinkController {
         this.stateTtl = configuredStateTtl;
     }
 
+    // Step 1. POST, not GET: it allocates single-use state, so a cross-site
+    // <img> must not be able to trigger it. With an active link it answers
+    // 409 immediately, without sending anyone to the provider (DEC-GL-18).
     /**
      * Allocates single-use state and returns a consent URL unless an active
      * link already exists (DEC-GL-18).
@@ -188,6 +191,7 @@ public class GitProviderLinkController {
         return new GitLinkResponse(gp, identity.username());
     }
 
+    // Profile operation, not a gate exit: the full gates apply.
     /**
      * Removes an active provider link while applying the full account gates.
      *
@@ -205,6 +209,7 @@ public class GitProviderLinkController {
         return ResponseEntity.noContent().build();
     }
 
+    // Profile read, not a gate exit: the full gates apply (DEC-GL-13).
     /**
      * Lists active provider links while applying the full account gates.
      *

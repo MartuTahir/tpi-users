@@ -26,6 +26,12 @@ import java.util.Map;
  * Keeps the provider wire protocol and transient access tokens outside the
  * domain, according to the git-provider linking specification.
  */
+// Only this class knows the provider wire protocol. The domain sees
+// identities, never tokens (DEC-GL-02): the access token is used once for
+// GET /user and discarded (DEC-GL-04); avatar_url is never read or stored
+// (DEC-GL-21); nothing is logged, never the client_secret, the code or the
+// token. It registers only when linking is enabled AND a client-id is set
+// (DEC-GL-05), otherwise every endpoint answers provider-not-supported.
 @Component
 @ConditionalOnExpression(GitProviderProperties.ACTIVE_CONDITION)
 public class GithubProviderClient implements GitProviderClient {
@@ -42,6 +48,9 @@ public class GithubProviderClient implements GitProviderClient {
     /** GitHub user-profile endpoint path. */
     private static final String USER_PATH = "/user";
 
+    // Both timeouts are required: the callback runs on a Tomcat worker, so a
+    // provider that accepts the connection and then goes quiet would pin that
+    // thread for good and the provider-unavailable path would never run.
     /** Maximum duration allowed to establish a provider connection. */
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
