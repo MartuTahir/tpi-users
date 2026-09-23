@@ -53,9 +53,14 @@ public class AuthPrivateController {
         this.cookies = sessionCookies;
     }
 
+    // Exempt from ALL three gates: someone with a pending account, a forced
+    // password change or pending onboarding still has to be able to log out.
+    // The exit endpoint of a gate is exempt from both fine-grained gates.
+    //
+    // The refresh token to revoke travels in the fu_rt cookie, not in the
+    // body: HttpOnly prevents the frontend from reading and sending it itself.
     /**
-     * Closes a person's session regardless of pending account gates and clears
-     * its HttpOnly cookies, optionally revoking the refresh-token family.
+     * Closes a person's session and clears its session cookies.
      *
      * @param p authenticated gateway principal
      * @param refreshJti optional refresh-token identifier from the session cookie
@@ -86,9 +91,13 @@ public class AuthPrivateController {
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
     }
 
+    // Exempt from PASSWORD (it is that gate's way out) and from ONBOARDING too.
+    // Without the second, RF-USR-01's initial ADMIN is locked out: it is born
+    // with mustChangePassword=true AND firstLogin=true, so this route would be
+    // cut by the onboarding gate while /me/onboarding would be cut by the
+    // password one. See the exemption rule in task 8.
     /**
      * Changes the current password, closes the session, and clears its cookies.
-     * Both password and onboarding gates are skipped to avoid an account trap.
      *
      * @param p authenticated gateway principal
      * @param req current and replacement passwords
@@ -126,9 +135,16 @@ public class AuthPrivateController {
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
     }
 
+    // These two routes operate on a PERSON'S session. A principal of type
+    // "service" arrives with id() == null (GatewayIdentityFilter), and the
+    // AccountGateInterceptor allows it through because the gates apply to
+    // accounts. Without this check, a service token would still enter and
+    // operate on the session:null key.
+    //
+    // 403, not 401: identity is not missing; it is the wrong kind. A 401 would
+    // redirect to login (rule 3).
     /**
-     * Requires a person principal so service identities cannot access a null
-     * session; a wrong identity kind is denied with 403 rather than 401.
+     * Requires an authenticated person principal.
      *
      * @param p gateway principal to validate
      */

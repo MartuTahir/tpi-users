@@ -49,10 +49,10 @@ public class AdminRecoveryCommand {
         this.currentTermsVersion = termsVersion;
     }
 
+    // Subclasses overriding this operation must retain secret and password
+    // validation, synchronous persistence, and the break-glass audit alert.
     /**
-     * Creates and persists an administrator after validating the installation secret.
-     * Subclasses overriding this operation must retain secret and password validation,
-     * synchronous persistence, and the break-glass audit alert.
+     * Creates an administrator after validating the installation secret.
      *
      * @param secret installation recovery secret
      * @param firstNames administrator first names

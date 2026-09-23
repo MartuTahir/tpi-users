@@ -137,6 +137,11 @@ public class GitProviderLinkController {
         GitProvider gp = parseProvider(provider);
         registry.require(gp);
 
+        // Step 2, in the non-negotiable order of §3.1. The state is consumed
+        // FIRST (DEC-GL-22): any later failure still burns it, so a state is
+        // one attempt, never an oracle to probe. The userId comes from the
+        // state; the X-* headers only confirm it (DEC-GL-03). A mismatch is
+        // 409, never 401 (DEC-GL-16).
         String saved = ephemeral.consume("gitlink:" + body.state())
                 .orElseThrow(ApiException::invalidLinkState);
         int sep = saved.lastIndexOf(':');

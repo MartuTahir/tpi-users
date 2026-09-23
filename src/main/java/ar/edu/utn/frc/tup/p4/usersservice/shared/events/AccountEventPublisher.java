@@ -32,10 +32,10 @@ public class AccountEventPublisher {
         this.mapper = objectMapper;
     }
 
+    // Subclasses overriding this method must preserve the mandatory transaction
+    // and write the event atomically with the associated aggregate change.
     /**
      * Serializes an event envelope and stores it in the caller's transaction.
-     * Subclasses overriding this method must preserve the mandatory transaction
-     * and write the event atomically with the associated aggregate change.
      *
      * @param topic destination Kafka topic
      * @param messageKey broker partitioning key
