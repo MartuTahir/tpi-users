@@ -77,6 +77,7 @@ public class User extends BaseSoftDeletableEntity {
     /** Whether the user must change the password on next login. */
     // PMD AvoidFieldNameMatchingMethodName: JPA name; rename breaks audit keys.
     @Column(name = "must_change_password")
+    @SuppressWarnings("PMD.AvoidFieldNameMatchingMethodName")
     private boolean mustChangePassword;
 
     /** Mirrored GitHub username from a verified provider link. */
@@ -221,6 +222,7 @@ public class User extends BaseSoftDeletableEntity {
     /**
      * DEC-GL-13 / DEC-GL-15: unlink clears the mirror so GET /me stays honest.
      */
+    @SuppressWarnings("PMD.NullAssignment")
     public void clearGithubUsername() {
         // PMD NullAssignment: intentional - DEC-GL-13/15 unlink clears mirror.
         this.githubUsername = null;

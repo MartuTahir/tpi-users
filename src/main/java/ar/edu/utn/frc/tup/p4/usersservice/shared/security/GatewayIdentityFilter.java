@@ -25,6 +25,7 @@ import java.util.UUID;
  * port and this filter becomes a complete security hole.
  */
 @Component
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 public class GatewayIdentityFilter extends OncePerRequestFilter {
 
     /** Principal type of a person, as sent by the gateway. */

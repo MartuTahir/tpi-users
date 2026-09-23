@@ -27,6 +27,10 @@ import java.util.Locale;
  */
 @Component
 @ConditionalOnProperty(name = "users.bootstrap.enabled", havingValue = "true", matchIfMissing = true)
+// The constructor Javadoc needs one @param per dependency, which Checkstyle
+// requires and PMD then counts as an oversized comment. Suppressed here, not
+// trimmed: dropping the tags would only move the complaint to Checkstyle.
+@SuppressWarnings("PMD.CommentSize")
 public class AdminBootstrap implements ApplicationRunner {
 
     /** Logger for the bootstrap outcome. */
