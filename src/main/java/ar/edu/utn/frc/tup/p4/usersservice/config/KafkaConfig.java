@@ -13,21 +13,22 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * DEC-34 - the incoming Kafka boundary. The only listener is
- * CourseValidationListener; every envelope is read as a raw JSON String and
- * parsed with Jackson, so the value deserializer is StringDeserializer and no
- * type mapping is bound to the container.
- *
- * The factory is built here rather than tweaking the auto-configured one so
- * that `users.kafka.listener-auto-startup` can gate container startup: the
- * integration suite has no broker and invokes the listener directly, so it sets
- * the flag to false to keep the container from looping on a refused connection.
- * In production the property is absent and defaults to true.
+ * Configures the incoming Kafka boundary described by DEC-34.
+ * Messages remain raw JSON strings, while listener startup can be disabled in
+ * environments without a broker.
  */
 @Configuration
 @EnableKafka
 public class KafkaConfig {
 
+    /**
+     * Builds the listener factory; overrides must preserve its configuration.
+     * @param bootstrapServers Kafka bootstrap servers
+     * @param groupId consumer group identifier
+     * @param autoOffsetReset initial offset policy
+     * @param autoStartup whether listeners start automatically
+     * @return configured listener container factory
+     */
     @Bean
     ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
             @Value("${spring.kafka.bootstrap-servers:localhost:9092}") String bootstrapServers,
