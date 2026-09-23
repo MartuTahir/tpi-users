@@ -6,9 +6,42 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Spring Data repository for {@link EmailWhitelist} rows.
+ *
+ * <p>Only active rows ({@code deletedAt IS NULL}) are queried, preserving the
+ * uniqueness contract required by non-negotiable 6.
+ */
 public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, UUID> {
+
+    /**
+     * Checks whether an active whitelist row exists for the given e-mail.
+     *
+     * @param email the e-mail address to look up.
+     * @return {@code true} when an active row matches, {@code false} otherwise.
+     */
     boolean existsByEmailAndDeletedAtIsNull(String email);
+
+    /**
+     * Checks whether an active whitelist row exists for the given e-mail and role.
+     *
+     * @param email the e-mail address to look up.
+     * @param role  the role to match against the row.
+     * @return {@code true} when an active row matches both fields, {@code false} otherwise.
+     */
     boolean existsByEmailAndRoleAndDeletedAtIsNull(String email, Role role);
+
+    /**
+     * Lists every active whitelist row.
+     *
+     * @return all rows with {@code deletedAt IS NULL}, in no guaranteed order.
+     */
     List<EmailWhitelist> findAllByDeletedAtIsNull();
+
+    /**
+     * Lists every active whitelist row, newest first.
+     *
+     * @return all rows with {@code deletedAt IS NULL}, ordered by {@code createdAt} descending.
+     */
     List<EmailWhitelist> findAllByDeletedAtIsNullOrderByCreatedAtDesc();
 }

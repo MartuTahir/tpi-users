@@ -21,34 +21,11 @@ import java.util.Map;
 /**
  * The service's OpenAPI specification.
  *
- * <p><b>Why the scheme is a cookie rather than Bearer or the X-* headers.</b>
- * This service does NOT validate JWTs (DEC-08): it receives an identity already
- * resolved in {@code X-User-Id} / {@code X-User-Roles}, which the gateway
- * injects. Documenting those headers as the authentication mechanism would be
- * wrong for two reasons:
- *
- * <ol>
- *   <li>Readers open this page through nginx:3000, so "Try it out" goes through
- *       nginx -> gateway -> here. The gateway adds the X-* headers along the
- *       way; the client never sends them.</li>
- *   <li>Documenting X-* as client-supplied would document the vulnerability
- *       covered by non-negotiable 1: those headers are reserved and the gateway
- *       overwrites them. A copyable example that sends them manually would
- *       invite exactly what the design prohibits.</li>
- * </ol>
- *
- * <p>It is not a Bearer header either: the gateway ("Cookie Sessions" spec,
- * decision 3 of {@code PrivateRouteGuard}) requires a person principal to
- * arrive in the {@code fu_at} cookie and rejects the same token with 401 if it
- * travels in {@code Authorization}. Documenting Bearer would invite users to
- * paste the access token into Swagger UI's header and see a misleading 401.
- * Since this page is served from the same origin as the API, the browser sends
- * the cookie automatically after login; there is nothing to type.
- *
- * <p>No {@code servers} entry is declared: the specification is served from the
- * same origin as the API (nginx:3000), so Swagger UI resolves paths relatively
- * and "Try it out" works without configuration. An absolute URL here would
- * break whenever the compose port or host changes.
+ * <p>Auth is documented as a cookie, not Bearer and not the X-* headers. This
+ * service does NOT validate JWTs (DEC-08): it trusts {@code X-User-Id} /
+ * {@code X-User-Roles} injected by the gateway (X-* is reserved, non-negotiable 1,
+ * and a person token in {@code Authorization} is rejected with 401). No
+ * {@code servers} entry: same origin as the API, so "Try it out" works.
  */
 @Configuration
 public class OpenApiConfig {
@@ -56,6 +33,21 @@ public class OpenApiConfig {
     /** The name private controllers use to reference the scheme. */
     public static final String COOKIE_SCHEME = "cookieAuth";
 
+    /** The name of the reusable error-body schema. */
+    private static final String PROBLEM = "ProblemDetail";
+
+    /** Example status used in the {@code invalid-credentials} problem body. */
+    private static final int EXAMPLE_INVALID_CREDENTIALS_STATUS = 401;
+
+    /**
+     * Builds the OpenAPI document for the service.
+     *
+     * <p>Safe to extend: callers overriding this should keep the cookie scheme
+     * declared (it is the gateway-validated mechanism) and should not introduce
+     * a {@code servers} entry (it would break "Try it out" on relative paths).
+     *
+     * @return the {@link OpenAPI} bean consumed by springdoc.
+     */
     @Bean
     OpenAPI usersServiceOpenApi() {
         return new OpenAPI()
@@ -98,21 +90,17 @@ public class OpenApiConfig {
                                         BCrypt cost 12 is slow on a cold JVM.""")));
     }
 
-    /** The name of the reusable error-body schema. */
-    private static final String PROBLEM = "ProblemDetail";
-
     /**
-     * Error responses shared by EVERY endpoint, added in one place.
+     * Error responses shared by every endpoint, added in one place.
      *
-     * <p>The error contract is uniform across the service (non-negotiable 2):
-     * same media type, same body, and clients branch on {@code type}. Repeating
-     * four {@code @ApiResponse} annotations on each of about 28 methods would
-     * copy a single decision 112 times, and one omission on a new endpoint would
-     * make the documentation claim that it fails differently from the rest.
+     * <p>Non-negotiable 2: same media type, same body, clients branch on
+     * {@code type}. Repeating four {@code @ApiResponse} annotations on ~28 methods
+     * copies a single decision 112 times. 401/403 are added ONLY to private
+     * routes: a public route cannot return 401 (non-negotiable 3).
      *
-     * <p>401/403 are added ONLY to private routes. Adding them everywhere would
-     * be misleading in the most costly direction: it would suggest that a
-     * public route can return 401, exactly what non-negotiable 3 prohibits.
+     * @param publicPath the {@code app.api.public-path} prefix; routes under it
+     *                   stay anonymous in the spec.
+     * @return a customizer that mutates the spec with the shared error bodies.
      */
     @Bean
     OpenApiCustomizer errorResponses(@Value("${app.api.public-path}") String publicPath) {
@@ -140,21 +128,26 @@ public class OpenApiConfig {
      * not a project convention - but it is still anonymous: SecurityConfig
      * allows it with permitAll. Without this exception it would be documented
      * as if it could return 401.
+     *
+     * @param path       the OpenAPI path being inspected.
+     * @param publicPath the {@code app.api.public-path} prefix.
+     * @return {@code true} when the path requires authentication in the spec.
      */
     private boolean isPrivate(String path, String publicPath) {
         return !path.startsWith(publicPath) && !path.startsWith("/.well-known");
     }
 
     /**
-     * Adds the status code ONLY if the endpoint has not documented it already.
+     * Adds the status code only if the endpoint has not documented it already.
      *
-     * <p>This is not an optimization; it is correctness. Several endpoints have
-     * a 400 that is NOT `validation` - {@code invalid-code} and
-     * {@code invalid-link} are also 400 - and describing that distinction is
-     * what makes the page useful. An unconditional {@code addApiResponse} would
-     * overwrite them because the customizer runs AFTER springdoc reads the
-     * annotations, and the documentation would say "validation failed" where
-     * 400 actually means "the link expired".
+     * <p>This is correctness, not optimization. Several endpoints have a 400 that
+     * is NOT {@code validation} ({@code invalid-code} and {@code invalid-link});
+     * an unconditional {@code addApiResponse} would overwrite them because the
+     * customizer runs AFTER springdoc reads the annotations.
+     *
+     * @param op          the operation being customized.
+     * @param code        the HTTP status code as a string (e.g. {@code "400"}).
+     * @param description the human-readable description for the spec.
      */
     private void addIfMissing(io.swagger.v3.oas.models.Operation op, String code, String description) {
         if (op.getResponses().get(code) == null) {
@@ -180,7 +173,8 @@ public class OpenApiConfig {
                         .description("The error identity. This is the field clients branch on.")
                         .example("https://tpi.utn.frc/errors/invalid-credentials"),
                 "title", new StringSchema().example("Invalid credentials"),
-                "status", new Schema<Integer>().type("integer").format("int32").example(401),
+                "status", new Schema<Integer>().type("integer").format("int32")
+                        .example(EXAMPLE_INVALID_CREDENTIALS_STATUS),
                 "detail", new StringSchema().example("The e-mail address or password does not match."),
                 "instance", new StringSchema()
                         .description("The path of the failed request.")

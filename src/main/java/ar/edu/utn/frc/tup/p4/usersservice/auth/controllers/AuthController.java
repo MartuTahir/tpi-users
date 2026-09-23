@@ -1,6 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.*;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
@@ -11,27 +17,69 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 import java.util.regex.Pattern;
 
+/**
+ * Public authentication endpoints: two-phase login, refresh, and password
+ * recovery. All routes are anonymous — they sit under the public prefix
+ * and the gateway forwards them without a JWT.
+ */
 @Tag(name = "Auth (public)",
      description = "Two-phase login, refresh, and password recovery. Anonymous: no token required.")
 @RestController
 @RequestMapping("${app.api.public-path}/auth")
 public class AuthController {
 
+    /** HTTP 200 status code used in @ApiResponse annotations. */
+    private static final String HTTP_OK = "200";
+
+    /**
+     * The jti is a UUID. Without this check, a malformed fu_rt cookie does not
+     * produce 400; it reaches Redis and uses a key that never matches, making it
+     * indistinguishable from a closed session. Before moving the refresh token to
+     * the cookie, RefreshRequest's @Pattern validated it through @Valid.
+     */
+    private static final Pattern JTI_PATTERN =
+            Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+
+    /** Phase 1/2 auth and session orchestration. */
     private final AuthService auth;
+    /** Password reset flow (link generation, confirmation). */
     private final PasswordService passwordService;
+    /** Builds the session cookies issued on login/refresh. */
     private final SessionCookieService cookies;
 
-    public AuthController(AuthService auth, PasswordService passwordService, SessionCookieService cookies) {
-        this.auth = auth;
-        this.passwordService = passwordService;
-        this.cookies = cookies;
+    /**
+     * Builds the controller with its collaborators.
+     *
+     * @param incomingAuth            the auth service driving login/verify/refresh.
+     * @param incomingPasswordService the password reset service.
+     * @param incomingCookies         the session cookie builder.
+     */
+    public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
+                          SessionCookieService incomingCookies) {
+        this.auth = incomingAuth;
+        this.passwordService = incomingPasswordService;
+        this.cookies = incomingCookies;
     }
 
+    /**
+     * Login phase 1: validates credentials and triggers 2FA.
+     *
+     * <p>Safe to extend: callers overriding this should keep the
+     * "credentials first, then 2FA" two-phase contract and the
+     * outbox-backed mail delivery used by the stack.
+     *
+     * @param req the credentials body (e-mail + password).
+     * @return the {@link LoginResponse} carrying the 2FA challenge id.
+     */
     @Operation(summary = "Login phase 1: validates credentials and triggers 2FA",
                 description = """
                         **Does NOT return tokens.** Returns a `challengeId` and sends a six-digit
@@ -39,7 +87,7 @@ public class AuthController {
 
                         The stack has no mail server: the code is queued in `outbox_events` and
                         can be read from the development inbox (`/dev/`).""")
-    @ApiResponse(responseCode = "200", description = "Credentials accepted. The code is sent by email.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Credentials accepted. The code is sent by email.")
     @ApiResponse(responseCode = "401", description = "`type`: `invalid-credentials`.")
     @ApiResponse(responseCode = "429", description = """
              `type`: `too-many-attempts`. Two distinct, separate budgets apply: login failures
@@ -50,9 +98,20 @@ public class AuthController {
         return auth.login(req.email(), req.password());
     }
 
+    /**
+     * Login phase 2: verifies the code and issues tokens.
+     *
+     * <p>Safe to extend: callers overriding this should preserve the response
+     * shape (tokens set as cookies + body) and the anti-enumeration policy
+     * (the same response for unknown, expired, and incorrect codes).
+     *
+     * @param req      the 2FA body (challengeId + code).
+     * @param response the HTTP response used to set the new session cookies.
+     * @return the {@link SessionResponse} built from the issued tokens.
+     */
     @Operation(summary = "Login phase 2: verifies the code and issues tokens",
                description = "The only endpoint that issues a person's access and refresh token pair.")
-    @ApiResponse(responseCode = "200", description = "Tokens issued.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = "400", description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
              The same error is returned for an incorrect code, an expired code, and an unknown
@@ -71,6 +130,10 @@ public class AuthController {
      * PUBLIC route: the refresh token travels in the fu_rt cookie, never in the body.
      * Without the cookie, there is no way to distinguish "there was never a session"
      * from "the session was closed"; both use the same type as an invalid jti.
+     *
+     * @param refreshJti the refresh token id read from the {@code fu_rt} cookie.
+     * @param response   the HTTP response used to set the new session cookies.
+     * @return a new {@link SessionResponse} built from the rotated tokens.
      */
     @Operation(summary = "Rotates the refresh token and issues a new access token",
                 description = """
@@ -80,7 +143,7 @@ public class AuthController {
 
                         The refresh token is ROTATED on every use. Reusing an old one is treated
                         as a theft signal and revokes the entire token family.""")
-    @ApiResponse(responseCode = "200", description = "New pair issued. The previous refresh token is invalidated.")
+    @ApiResponse(responseCode = HTTP_OK, description = "New pair issued. The previous refresh token is invalidated.")
     @ApiResponse(responseCode = "401", description = """
              Two distinct `type` values correspond to different client screens: `session-closed`
              (the session no longer exists because of logout, password change, detected reuse,
@@ -101,40 +164,44 @@ public class AuthController {
         return SessionResponse.from(tokens);
     }
 
-    /**
-     * The jti is a UUID. Without this check, a malformed fu_rt cookie does not
-     * produce 400; it reaches Redis and uses a key that never matches, making it
-     * indistinguishable from a closed session. Before moving the refresh token to
-     * the cookie, RefreshRequest's @Pattern validated it through @Valid.
-     */
-    private static final Pattern JTI_PATTERN =
-            Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
-
     private void setSessionCookies(HttpServletResponse response, TokenResponse tokens) {
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.access(tokens.accessToken()).toString());
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.refresh(tokens.refreshToken()).toString());
     }
 
+    /**
+     * Requests a password reset link.
+     *
+     * <p>Safe to extend: callers overriding this must keep the constant
+     * response (anti-enumeration, non-negotiable 5).
+     *
+     * @param req the reset request body (e-mail).
+     * @return a constant message map, identical whether or not the account exists.
+     */
     @Operation(summary = "Requests a password reset link",
                 description = """
                         **Returns the SAME response whether or not the account exists**
                         (non-negotiable 5). Different responses would create an oracle for
                         discovering which addresses are registered.""")
-    @ApiResponse(responseCode = "200", description = "Constant response. Does not reveal whether the email exists.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Constant response. Does not reveal whether the email exists.")
     @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`. Request limit per email.")
     @PostMapping("/password/reset")
     public Map<String, String> requestReset(@Valid @RequestBody ResetRequest req) {
         return Map.of("message", passwordService.requestReset(req.email()));
     }
 
-    /** DEC-16: its OWN path. flujos §06 drew both halves as the same POST,
-     *  which is not implementable: a single @Valid cannot validate two DTOs. */
+    /**
+     * DEC-16: its OWN path. flujos §06 drew both halves as the same POST,
+     * which is not implementable: a single @Valid cannot validate two DTOs.
+     *
+     * @param req the reset confirmation body (token + new password).
+     */
     @Operation(summary = "Confirms the reset using the link token",
                 description = """
                         Uses its own path rather than the same POST as `/password/reset` (DEC-16):
                         a single `@Valid` cannot validate two DTOs, and OpenAPI cannot describe
                         two schemas for one operation.""")
-    @ApiResponse(responseCode = "200", description = "Password changed. The session is closed.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Password changed. The session is closed.")
     @ApiResponse(responseCode = "400", description = """
              `type`: `invalid-link` (or `validation` if the body does not match the schema).
              The same error is returned for an expired, previously used, or nonexistent link.

@@ -7,42 +7,32 @@ import java.security.SecureRandom;
 import java.util.Base64;
 
 /**
- * Verifies a password in the SAME time whether or not the account exists.
+ * Verifies a password in the same time whether or not the account exists.
  *
- * <p>Non-negotiable 5 forbids enumeration oracles, and the two credential
- * checks of this service both had one. Not in what they ANSWER — that is
- * correctly identical, and there are tests for it — but in how long they take
- * to answer it.
- *
- * <p>The shape that causes it is this one, and it reads as obviously correct:
- *
- * <pre>
- *   repo.findByEmailAndDeletedAtIsNull(email)
- *       .filter(u -&gt; encoder.matches(plainPassword, u.getPasswordHash()))
- * </pre>
- *
- * <p>{@code filter} only runs when the row was found, so an unknown e-mail
- * answers in ~1 ms and a registered one in ~100 ms — BCrypt at cost 12
- * (DEC-38) is expensive ON PURPOSE, which is exactly what makes the gap easy to
- * measure over the network. {@code POST /auth/login} became a reliable "is this
- * address registered?" endpoint, which is the very thing the identical error
- * message exists to prevent.
- *
- * <p>The fix is to spend the BCrypt anyway, against a decoy hash. It is
- * generated once at startup from random bytes rather than hardcoded, so it
- * keeps costing the same as the real comparison even if DEC-38's cost is raised
- * later — a hardcoded constant would silently stop matching the moment someone
- * changes the encoder.
+ * <p>Without this, an unknown e-mail returns ~1 ms and a registered one ~100 ms
+ * (BCrypt at cost 12, DEC-38), turning {@code POST /auth/login} into an
+ * enumeration oracle. The fix is to spend the BCrypt against a decoy hash.
  */
 @Component
 public class UniformCostPasswordVerifier {
 
+    /** Size of the random noise used to seed the decoy hash (bytes). */
+    private static final int DECOY_NOISE_BYTES = 32;
+
+    /** Encoder reused for both the decoy and the real comparison. */
     private final PasswordEncoder encoder;
+    /** BCrypt hash of a never-revealed plaintext; forces uniform cost. */
     private final String decoyHash;
 
-    public UniformCostPasswordVerifier(PasswordEncoder encoder) {
-        this.encoder = encoder;
-        byte[] noise = new byte[32];
+    /**
+     * Builds the verifier and seeds the decoy hash from random bytes.
+     *
+     * @param incomingEncoder the password encoder used for both the decoy and
+     *                        real comparisons.
+     */
+    public UniformCostPasswordVerifier(PasswordEncoder incomingEncoder) {
+        this.encoder = incomingEncoder;
+        byte[] noise = new byte[DECOY_NOISE_BYTES];
         new SecureRandom().nextBytes(noise);
         // The plaintext is discarded here and nobody — this process included —
         // ever holds it, so no input can match this hash.
@@ -50,9 +40,15 @@ public class UniformCostPasswordVerifier {
     }
 
     /**
-     * @param storedHash the account's hash, or {@code null} when there is no
-     *                   account. {@code null} spends the same BCrypt against
-     *                   the decoy and then returns false.
+     * Compares a candidate password against the stored hash, or against the
+     * decoy hash when no account exists, to keep the response time uniform.
+     *
+     * @param rawPassword the plaintext password typed by the user (may be null).
+     * @param storedHash  the account's hash, or {@code null} when there is no
+     *                    account. {@code null} spends the same BCrypt against
+     *                    the decoy and then returns false.
+     * @return {@code true} when the password matches the stored hash,
+     *         {@code false} otherwise (including when there is no account).
      */
     public boolean matches(String rawPassword, String storedHash) {
         String candidate = rawPassword == null ? "" : rawPassword;
