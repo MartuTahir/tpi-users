@@ -9,17 +9,31 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** DEC-38 - length, not complexity. */
+/**
+ * Password validation policy enforcing length,
+ * size limits and common dictionary checks.
+ */
 public final class PasswordPolicy {
 
+    /** Minimum required password length in characters. */
     public static final int MIN_CHARACTERS = 12;
+
     /** BCrypt truncates at 72 BYTES. This is not a cosmetic limit. */
     public static final int MAX_BYTES = 72;
 
+    /** Unmodifiable set of blacklisted common passwords. */
     private static final Set<String> COMMON = loadCommonPasswords();
 
-    private PasswordPolicy() { }
+    /** Private constructor for utility class. */
+    private PasswordPolicy() {
+        // Utility class.
+    }
 
+    /**
+     * Validates password against length, byte limits and dictionary.
+     *
+     * @param plain plaintext password to validate
+     */
     public static void validate(String plain) {
         if (plain == null || plain.length() < MIN_CHARACTERS) {
             throw ApiException.validation(
@@ -36,13 +50,16 @@ public final class PasswordPolicy {
     }
 
     private static Set<String> loadCommonPasswords() {
-        var in = PasswordPolicy.class.getResourceAsStream("/security/common-passwords.txt");
-        if (in == null) return Set.of();
-        try (var r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            return r.lines().map(String::trim).filter(s -> !s.isEmpty())
-                    .map(s -> s.toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
+        try (var in = PasswordPolicy.class.getResourceAsStream("/security/common-passwords.txt")) {
+            if (in == null) {
+                return Set.of();
+            }
+            try (var r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                return r.lines().map(String::trim).filter(s -> !s.isEmpty())
+                        .map(s -> s.toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
+            }
         } catch (Exception e) {
             throw new IllegalStateException("Could not load the common-password list", e);
         }
     }
-}
+}
