@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkCallbackRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkStartResponse;
@@ -21,7 +21,13 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.security.SecureRandom;
 import java.time.Duration;
@@ -44,27 +50,46 @@ import java.util.UUID;
 @RequestMapping("${app.api.private-path}/me/git-links")
 public class GitProviderLinkController {
 
+    /** Number of random bytes used to create an OAuth state value. */
+    private static final int STATE_BYTES = 24;
+    /** Cryptographically secure generator for single-use OAuth state values. */
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    /** Applies provider-link persistence and account rules. */
     private final GitProviderLinkService links;
+    /** Resolves enabled provider adapters. */
     private final GitProviderClientRegistry registry;
+    /** Stores and atomically consumes single-use OAuth state. */
     private final EphemeralTokenService ephemeral;
+    /** Lifetime of an unconsumed OAuth state value. */
     private final Duration stateTtl;
 
-    public GitProviderLinkController(GitProviderLinkService links,
-                                     GitProviderClientRegistry registry,
-                                     EphemeralTokenService ephemeral,
-                                     @Value("${users.git-providers.github.state-ttl:PT5M}") Duration stateTtl) {
-        this.links = links;
-        this.registry = registry;
-        this.ephemeral = ephemeral;
-        this.stateTtl = stateTtl;
+    /**
+     * Creates the two-step provider-link controller.
+     *
+     * @param linkService provider-link application service
+     * @param clientRegistry enabled provider-client registry
+     * @param tokenService single-use state storage
+     * @param configuredStateTtl lifetime of provider-link state values
+     */
+    public GitProviderLinkController(GitProviderLinkService linkService,
+                                     GitProviderClientRegistry clientRegistry,
+                                     EphemeralTokenService tokenService,
+                                     @Value("${users.git-providers.github.state-ttl:PT5M}")
+                                     Duration configuredStateTtl) {
+        this.links = linkService;
+        this.registry = clientRegistry;
+        this.ephemeral = tokenService;
+        this.stateTtl = configuredStateTtl;
     }
 
     /**
-     * Step 1. POST, not GET: it allocates single-use state, so a cross-site
-     * {@code <img>} must not be able to trigger it. DEC-GL-18: with an active
-     * link this answers 409 immediately, without sending anyone to the provider.
+     * Allocates single-use state and returns a consent URL unless an active
+     * link already exists (DEC-GL-18).
+     *
+     * @param p authenticated person starting the flow
+     * @param provider provider name from the request path
+     * @return provider consent URL containing a new single-use state
      */
     @Operation(summary = "Starts the provider linking flow",
             description = "Returns the provider consent URL. Exit of the onboarding gate, "
@@ -79,9 +104,11 @@ public class GitProviderLinkController {
         GitProvider gp = parseProvider(provider);
         boolean alreadyLinked = links.listActive(userId).stream()
                 .anyMatch(v -> v.provider() == gp);
-        if (alreadyLinked) throw ApiException.providerAlreadyLinked();
+        if (alreadyLinked) {
+            throw ApiException.providerAlreadyLinked();
+        }
 
-        byte[] raw = new byte[24];
+        byte[] raw = new byte[STATE_BYTES];
         RANDOM.nextBytes(raw);
         String state = HexFormat.of().formatHex(raw);
         // DEC-GL-09: plain "userId:provider" — no JSON until a third field is needed.
@@ -90,11 +117,12 @@ public class GitProviderLinkController {
     }
 
     /**
-     * Step 2, in the non-negotiable order of §3.1. The state is consumed FIRST
-     * (DEC-GL-22): any later failure still burns it, so a state is one attempt,
-     * never an oracle to probe. The userId comes from the state; the X-*
-     * headers only confirm it (DEC-GL-03). A mismatch is 409, never 401
-     * (DEC-GL-16).
+     * Consumes the single-use state before redeeming and persisting the grant.
+     *
+     * @param p authenticated person completing the flow
+     * @param provider provider name from the request path
+     * @param body provider authorization code and single-use state
+     * @return the newly linked provider and provider username
      */
     @Operation(summary = "Completes the provider linking flow",
             description = "Redeems the provider grant and persists the link. A successful link "
@@ -109,10 +137,17 @@ public class GitProviderLinkController {
         GitProvider gp = parseProvider(provider);
         registry.require(gp);
 
+        // Step 2, in the non-negotiable order of §3.1. The state is consumed
+        // FIRST (DEC-GL-22): any later failure still burns it, so a state is
+        // one attempt, never an oracle to probe. The userId comes from the
+        // state; the X-* headers only confirm it (DEC-GL-03). A mismatch is
+        // 409, never 401 (DEC-GL-16).
         String saved = ephemeral.consume("gitlink:" + body.state())
                 .orElseThrow(ApiException::invalidLinkState);
         int sep = saved.lastIndexOf(':');
-        if (sep < 0) throw ApiException.invalidLinkState();
+        if (sep < 0) {
+            throw ApiException.invalidLinkState();
+        }
         UUID stateUser;
         try {
             stateUser = UUID.fromString(saved.substring(0, sep));
@@ -127,8 +162,12 @@ public class GitProviderLinkController {
         } catch (IllegalArgumentException e) {
             throw ApiException.invalidLinkState();
         }
-        if (stateProvider != gp) throw ApiException.invalidLinkState();
-        if (!stateUser.equals(callerId)) throw ApiException.linkUserMismatch();
+        if (stateProvider != gp) {
+            throw ApiException.invalidLinkState();
+        }
+        if (!stateUser.equals(callerId)) {
+            throw ApiException.linkUserMismatch();
+        }
 
         GitProviderIdentity identity;
         try {
@@ -142,7 +181,13 @@ public class GitProviderLinkController {
         return new GitLinkResponse(gp, identity.username());
     }
 
-    /** Profile operation, not a gate exit: the full gates apply. */
+    /**
+     * Removes an active provider link while applying the full account gates.
+     *
+     * @param p authenticated person whose provider link is removed
+     * @param provider provider name from the request path
+     * @return an empty response with status 204
+     */
     @Operation(summary = "Unlinks the provider account")
     @ApiResponse(responseCode = "204", description = "Unlinked.")
     @ApiResponse(responseCode = "404", description = "`type`: `provider-not-linked`.")
@@ -153,7 +198,12 @@ public class GitProviderLinkController {
         return ResponseEntity.noContent().build();
     }
 
-    /** Profile read, not a gate exit: the full gates apply (DEC-GL-13). */
+    /**
+     * Lists active provider links while applying the full account gates.
+     *
+     * @param p authenticated person whose links are requested
+     * @return active provider links, or an empty list when none exist
+     */
     @Operation(summary = "Lists the active provider links")
     @ApiResponse(responseCode = "200", description = "Active links (empty when none).")
     @GetMapping
@@ -164,6 +214,9 @@ public class GitProviderLinkController {
     /**
      * The {provider} path segment is parsed by NAME. Unknown values are 400
      * provider-not-supported — never a conversion 500 or the generic 404 (§3.3).
+     *
+     * @param raw provider name from the request path
+     * @return parsed provider
      */
     private GitProvider parseProvider(String raw) {
         try {
@@ -176,9 +229,14 @@ public class GitProviderLinkController {
     /**
      * 403, not 401: the identity is present but of the wrong kind (a service
      * token has no account to link). Same rule as AuthPrivateController.
+     *
+     * @param p gateway principal to validate
+     * @return identifier of the authenticated person
      */
     private UUID requirePerson(GatewayPrincipal p) {
-        if (p == null || !p.isPerson() || p.id() == null) throw ApiException.accessDenied();
+        if (p == null || !p.isPerson() || p.id() == null) {
+            throw ApiException.accessDenied();
+        }
         return p.id();
     }
 }

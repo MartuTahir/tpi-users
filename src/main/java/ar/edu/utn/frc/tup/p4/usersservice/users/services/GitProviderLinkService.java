@@ -19,29 +19,51 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Manages provider-link lifecycle, uniqueness, and onboarding side effects.
+ */
 @Service
 public class GitProviderLinkService {
 
     /** The unique index of V42 that guards one provider account per person. */
     private static final String PROVIDER_ACCOUNT_INDEX = "uq_git_link_active_provider_account";
 
+    /** Stores active and soft-deleted provider links. */
     private final GitProviderLinkRepository links;
+    /** Loads and updates the account owning each provider link. */
     private final UserRepository users;
+    /** Whether onboarding requires an active GitHub link. */
     private final boolean githubLinkRequired;
 
-    public GitProviderLinkService(GitProviderLinkRepository links, UserRepository users,
+    /**
+     * Creates the service and determines whether GitHub linking can be required.
+     *
+     * @param linkRepository provider-link repository
+     * @param userRepository user repository
+     * @param registry available provider-client registry
+     * @param githubEnabled configured GitHub feature flag
+     */
+    public GitProviderLinkService(GitProviderLinkRepository linkRepository,
+                                  UserRepository userRepository,
                                   GitProviderClientRegistry registry,
                                   @Value("#{" + GitProviderProperties.ACTIVE_CONDITION + "}")
                                   boolean githubEnabled) {
-        this.links = links;
-        this.users = users;
+        this.links = linkRepository;
+        this.users = userRepository;
         // Requiring a link is only safe while an adapter can actually produce
         // one. Reading the flag alone used to lock every user out of the app
         // when it was on without credentials.
         this.githubLinkRequired = githubEnabled && registry.supports(GitProvider.GITHUB);
     }
 
-    /** Idempotency NO: if there is already an active link for that provider, fail (DEC-GL-06). */
+    /**
+     * Creates an active provider link and updates onboarding state when applicable.
+     * This operation is not idempotent: an existing provider link fails (DEC-GL-06).
+     *
+     * @param userId user receiving the provider link
+     * @param provider provider being linked
+     * @param identity verified identity returned by the provider
+     */
     @Transactional
     public void link(UUID userId, GitProvider provider, GitProviderIdentity identity) {
         User user = requireActiveUser(userId);
@@ -71,7 +93,12 @@ public class GitProviderLinkService {
         users.save(user);
     }
 
-    /** Soft-delete. After this, linking again is allowed (DEC-GL-15). */
+    /**
+     * Soft-deletes an active provider link so the provider can be linked again.
+     *
+     * @param userId owner of the provider link
+     * @param provider provider to unlink
+     */
     @Transactional
     public void unlink(UUID userId, GitProvider provider) {
         User user = requireActiveUser(userId);
@@ -86,9 +113,10 @@ public class GitProviderLinkService {
     }
 
     /**
-     * DEC-GL-17: release every active link in the same transaction as account deactivation.
-     * Must not require ACTIVE: deactivation itself is allowed from PENDING_EMAIL and
-     * other live states. Does not reopen onboarding.
+     * Releases every active link in the account-deactivation transaction (DEC-GL-17).
+     * This accepts other live states and does not reopen onboarding.
+     *
+     * @param userId account whose active links are released
      */
     @Transactional
     public void unlinkAllActive(UUID userId) {
@@ -105,6 +133,14 @@ public class GitProviderLinkService {
         }
     }
 
+    /**
+     * Returns the active provider links owned by an active user.
+     * Subclasses overriding this query must preserve the active-account check and
+     * exclude soft-deleted links.
+     *
+     * @param userId owner of the requested provider links
+     * @return active provider-link views
+     */
     @Transactional(readOnly = true)
     public List<GitProviderLinkView> listActive(UUID userId) {
         requireActiveUser(userId);
@@ -115,17 +151,27 @@ public class GitProviderLinkService {
 
     /**
      * DEC-GL-14. Called from link() and from completeOnboarding().
-     * With GitHub linking live, first_login clears only when the tour is done AND there is an
-     * active link. With it off — the flag down, or no adapter registered to produce a link —
-     * the tour alone is enough (DEC-GL-05 escape).
+     * With GitHub linking live, first_login clears only when the tour is done AND
+     * there is an active link. With it off, the tour alone is enough (DEC-GL-05).
+     *
+     * @param user account whose onboarding state may be closed
      */
     void closeOnboardingIfReady(User user) {
-        if (!user.isGuidedTourCompleted()) return;
-        if (githubLinkRequired && !hasActiveGitHubLink(user.getId())) return;
+        if (!user.isGuidedTourCompleted()) {
+            return;
+        }
+        if (githubLinkRequired && !hasActiveGitHubLink(user.getId())) {
+            return;
+        }
         user.clearFirstLogin();
     }
 
-    /** Keeps the two conflicts of DEC-GL-06 apart when the race, not the check, catches them. */
+    /**
+     * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
+     *
+     * @param e persistence exception raised by the conflicting insert
+     * @return API exception identifying the violated provider-link constraint
+     */
     private ApiException duplicateLink(DataIntegrityViolationException e) {
         String cause = e.getMostSpecificCause().getMessage();
         return cause != null && cause.contains(PROVIDER_ACCOUNT_INDEX)
