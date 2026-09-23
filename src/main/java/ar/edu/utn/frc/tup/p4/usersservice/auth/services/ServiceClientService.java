@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.auth.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
+import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Service;
@@ -28,20 +28,26 @@ public class ServiceClientService {
     /** Issues signed JWTs for authenticated clients. */
     private final TokenService tokens;
 
+    /** Closed catalogue of scopes that can be issued over HTTP. */
+    private final ScopeCatalog scopeCatalog;
+
     /**
      * Creates the service with its collaborators.
      *
      * @param clientRepository repository of registered service clients
      * @param secretVerifier constant-time verifier for client secrets
      * @param tokenService issues signed JWTs for authenticated clients
+     * @param catalog closed catalogue of issuable scopes
      */
     public ServiceClientService(
             ServiceClientRepository clientRepository,
             UniformCostPasswordVerifier secretVerifier,
-            TokenService tokenService) {
+            TokenService tokenService,
+            ScopeCatalog catalog) {
         this.repository = clientRepository;
         this.secrets = secretVerifier;
         this.tokens = tokenService;
+        this.scopeCatalog = catalog;
     }
 
     /**
@@ -80,15 +86,15 @@ public class ServiceClientService {
                 throw ApiException.validation(
                         "Scope '" + requestedScope + "' is not allowed for this client.");
             }
-            if (!ScopeCatalog.isIssuable(requestedScope)) {
+            if (!scopeCatalog.isIssuable(requestedScope)) {
                 throw ApiException.validation(
                         "Scope '" + requestedScope + "' cannot be issued with client_credentials. Issuable scopes: "
-                                + ScopeCatalog.issuableScopes());
+                                + scopeCatalog.issuableScopes());
             }
         }
 
         Set<String> destinations = requestedScopes.stream()
-                .map(ScopeCatalog::audienceFor)
+                .map(scopeCatalog::audienceFor)
                 .collect(Collectors.toSet());
         if (destinations.size() > SINGLE_AUDIENCE) {
             throw ApiException.validation(

@@ -174,7 +174,7 @@ src/main/java/…/auth/controllers/TokenController.java
 src/main/java/…/auth/tokens/TokenClaims.java
 src/main/java/…/auth/services/TokenService.java
 src/main/java/…/auth/services/ServiceClientService.java
-src/main/java/…/auth/ScopeCatalog.java
+src/main/java/…/config/ScopeCatalog.java
 src/main/java/…/auth/dto/ClientCredentialsRequest.java
 src/main/java/…/config/JwtProperties.java
 src/test/java/…/auth/keys/SigningKeyProviderTest.java
