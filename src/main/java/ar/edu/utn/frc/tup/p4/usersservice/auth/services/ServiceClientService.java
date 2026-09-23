@@ -16,19 +16,42 @@ import java.util.stream.Collectors;
 @Service
 public class ServiceClientService {
 
+    /** A service token may target only one destination audience. */
+    private static final int SINGLE_AUDIENCE = 1;
+
+    /** Repository of registered service clients. */
     private final ServiceClientRepository repository;
+
+    /** Constant-time verifier for client secrets. */
     private final UniformCostPasswordVerifier secrets;
+
+    /** Issues signed JWTs for authenticated clients. */
     private final TokenService tokens;
 
+    /**
+     * Creates the service with its collaborators.
+     *
+     * @param clientRepository repository of registered service clients
+     * @param secretVerifier constant-time verifier for client secrets
+     * @param tokenService issues signed JWTs for authenticated clients
+     */
     public ServiceClientService(
-            ServiceClientRepository repository,
-            UniformCostPasswordVerifier secrets,
-            TokenService tokens) {
-        this.repository = repository;
-        this.secrets = secrets;
-        this.tokens = tokens;
+            ServiceClientRepository clientRepository,
+            UniformCostPasswordVerifier secretVerifier,
+            TokenService tokenService) {
+        this.repository = clientRepository;
+        this.secrets = secretVerifier;
+        this.tokens = tokenService;
     }
 
+    /**
+     * Issues a service token; keep uniform-cost check and single audience.
+     * @param clientId public client id
+     * @param secret client secret
+     * @param scope requested scopes
+     * @param audience destination service
+     * @return signed service JWT
+     */
     @Transactional(readOnly = true)
     public String issueServiceToken(String clientId, String secret, String scope, String audience) {
         // Same reasoning as the person login: an Optional.filter(...) here only
@@ -67,7 +90,7 @@ public class ServiceClientService {
         Set<String> destinations = requestedScopes.stream()
                 .map(ScopeCatalog::audienceFor)
                 .collect(Collectors.toSet());
-        if (destinations.size() > 1) {
+        if (destinations.size() > SINGLE_AUDIENCE) {
             throw ApiException.validation(
                     "Requested scopes target more than one service " + destinations
                             + ". Request one token for each audience.");
