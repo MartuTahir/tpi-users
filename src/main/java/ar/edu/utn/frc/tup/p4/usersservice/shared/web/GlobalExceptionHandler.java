@@ -22,7 +22,8 @@ import java.net.URI;
 import java.util.stream.Collectors;
 
 /** One single place. Never try/catch scattered across the controllers. */
-// PMD AtLeastOneConstructor pending: fix via ignoredAnnotations (+advice).
+// Stateless bean: nothing to inject.
+@SuppressWarnings("PMD.AtLeastOneConstructor")
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
