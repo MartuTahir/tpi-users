@@ -1,0 +1,261 @@
+package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
+
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import org.springframework.http.HttpStatus;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Every error this service can return, one factory per situation.
+ *
+ * <p>{@code title} and {@code detail} are in English on purpose: they are the
+ * developer-facing half of RFC 9457. The frontend maps {@code type} to its
+ * own Spanish copy, so a Spanish-speaking user never depends on this text.
+ */
+public final class ApiException extends RuntimeException {
+
+    // `title` and `detail` are in English on purpose. They are the
+    // developer-facing half of RFC 9457: what a log line, a test report or
+    // another team's engineer reads. The sentence the student reads is NOT
+    // this one - the frontend maps `type` to its own Spanish copy, so the
+    // wording can change without touching the backend and a Spanish-speaking
+    // user never depends on an English string leaking through.
+
+    private static final long serialVersionUID = 1L;
+
+    /** HTTP status this error is reported with. */
+    private final HttpStatus status;
+    /** RFC 9457 problem type URI, distinct per error. */
+    private final URI type;
+    /** Short, developer-facing summary of the problem. */
+    private final String title;
+    /** Extra fields merged into the JSON error body. */
+    private final Map<String, Object> extras = new LinkedHashMap<>();
+
+    /**
+     * @param httpStatus HTTP status to report
+     * @param problemType RFC 9457 problem type URI
+     * @param shortTitle short, developer-facing summary
+     * @param detail developer-facing detail, passed as the exception message
+     */
+    private ApiException(HttpStatus httpStatus, URI problemType, String shortTitle, String detail) {
+        super(detail);
+        this.status = httpStatus;
+        this.type = problemType;
+        this.title = shortTitle;
+    }
+
+    private ApiException with(String key, Object value) {
+        extras.put(key, value);
+        return this;
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @return a 400 for a request that failed validation
+     */
+    public static ApiException validation(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.VALIDATION, "Invalid request", detail);
+    }
+
+    /**
+     * Anti-enumeration: the detail NEVER tells "does not exist" from "wrong password".
+     *
+     * @return a 401 for a login attempt with a wrong username or password
+     */
+    public static ApiException invalidCredentials() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.INVALID_CREDENTIALS,
+                "Invalid credentials", "Wrong username or password.");
+    }
+
+    /**
+     * The refresh token no longer works because the session ended: logout,
+     * reuse detection or a revoked family. It is NOT "invalid credentials": the
+     * person typed nothing wrong, and the frontend has to tell them to sign in
+     * again.
+     *
+     * @return a 401 for a session that is no longer active
+     */
+    public static ApiException sessionClosed() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_CLOSED,
+                "Session closed", "The session is no longer active. Sign in again.");
+    }
+
+    /**
+     * Single session: a newer login happened and this one was displaced.
+     *
+     * @return a 401 for a session displaced by a newer login
+     */
+    public static ApiException sessionSuperseded() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_SUPERSEDED,
+                "Session superseded", "You signed in on another device.");
+    }
+
+    /**
+     * A route that does not exist. Never a 401: a URL typo is not an expired session.
+     *
+     * @return a 404 for a route that does not exist
+     */
+    public static ApiException routeNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
+                "Route not found", "The requested route does not exist.");
+    }
+
+    /**
+     * Anti-enumeration: the same error for an expired link, an already used one
+     * and one that never existed. The detail does not say which of the three
+     * happened.
+     *
+     * @return a 400 for an invalid or expired link
+     */
+    public static ApiException invalidLink() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_LINK,
+                "Invalid link", "The link is not valid or has expired. Request a new one.");
+    }
+
+    /**
+     * Anti-enumeration: same error for a wrong code, an expired one, unknown e-mail.
+     *
+     * @return a 400 for an invalid or expired code
+     */
+    public static ApiException invalidCode() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_CODE,
+                "Invalid code", "The code is wrong or has expired.");
+    }
+
+    /**
+     * @param status the account status blocking the request
+     * @return a 403 for an account pending validation
+     */
+    public static ApiException pendingAccount(AccountStatus status) {
+        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PENDING_ACCOUNT,
+                "Account pending validation", "The account is not active.")
+                .with("accountStatus", status.name());
+    }
+
+    /** @return a 403 requiring a password change before continuing */
+    public static ApiException passwordChangeRequired() {
+        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PASSWORD_CHANGE_REQUIRED,
+                "Password change required", "You must change your password before continuing.");
+    }
+
+    /** @return a 403 requiring onboarding to be completed */
+    public static ApiException onboardingPending() {
+        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.ONBOARDING_PENDING,
+                "Onboarding pending", "Complete the onboarding before continuing.");
+    }
+
+    /**
+     * @param detail why the e-mail is not whitelisted
+     * @return a 403 for an e-mail that is not whitelisted
+     */
+    public static ApiException emailNotWhitelisted(String detail) {
+        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.EMAIL_NOT_WHITELISTED,
+                "E-mail not whitelisted", detail);
+    }
+
+    /** @return a 403 for an operation the caller is not allowed to perform */
+    public static ApiException accessDenied() {
+        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.ACCESS_DENIED,
+                "Access denied", "You do not have permission for this operation.");
+    }
+
+    /** @return a 409 for an operation that would leave the platform without an ADMIN */
+    public static ApiException lastAdmin() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.LAST_ADMIN,
+                "Last ADMIN", "The platform cannot be left without an active ADMIN.");
+    }
+
+    /** @return a 409 for an e-mail already used by an active account */
+    public static ApiException duplicateEmail() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.DUPLICATE_EMAIL,
+                "Duplicate e-mail", "An active account with that e-mail already exists.");
+    }
+
+    /**
+     * @param retryAfter how long the caller must wait before retrying
+     * @return a 429 for a caller that exceeded an attempt limit
+     */
+    public static ApiException tooManyAttempts(Duration retryAfter) {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.TOO_MANY_ATTEMPTS,
+                "Too many attempts", "Attempt limit exceeded. Try again later.")
+                .with("retryAfterSeconds", retryAfter.toSeconds());
+    }
+
+    /** @return a 400 for a git hosting provider that is not supported */
+    public static ApiException providerNotSupported() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.PROVIDER_NOT_SUPPORTED,
+                "Provider not supported", "That git hosting provider is not available.");
+    }
+
+    /** @return a 400 for an invalid or expired OAuth link state */
+    public static ApiException invalidLinkState() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_LINK_STATE,
+                "Invalid link state", "The link state is not valid or has expired.");
+    }
+
+    /**
+     * DEC-GL-16: never 401 — a crossed callback must not log the person out.
+     *
+     * @return a 409 for an authorization started by another session
+     */
+    public static ApiException linkUserMismatch() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.LINK_USER_MISMATCH,
+                "Link user mismatch", "This authorization was started by another session.");
+    }
+
+    /**
+     * DEC-GL-06: distinct from provider-account-taken.
+     *
+     * @return a 409 for a provider that is already linked to this user
+     */
+    public static ApiException providerAlreadyLinked() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ALREADY_LINKED,
+                "Provider already linked", "An active link for that provider already exists.");
+    }
+
+    /**
+     * DEC-GL-06: distinct from provider-already-linked.
+     *
+     * @return a 409 for a provider account already linked to another user
+     */
+    public static ApiException providerAccountTaken() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ACCOUNT_TAKEN,
+                "Provider account taken", "That provider account is already linked to another user.");
+    }
+
+    /** @return a 404 for a provider with no active link */
+    public static ApiException providerNotLinked() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.PROVIDER_NOT_LINKED,
+                "Provider not linked", "There is no active link for that provider.");
+    }
+
+    /** @return a 502 for a git hosting provider that did not respond */
+    public static ApiException providerUnavailable() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.PROVIDER_UNAVAILABLE,
+                "Provider unavailable", "The git hosting provider did not respond.");
+    }
+
+    /** @return the HTTP status to report */
+    public HttpStatus getStatus() {
+        return status;
+    }
+
+    /** @return the RFC 9457 problem type URI */
+    public URI getType() {
+        return type;
+    }
+
+    /** @return the short, developer-facing summary */
+    public String getTitle() {
+        return title;
+    }
+
+    /** @return extra fields merged into the JSON error body */
+    public Map<String, Object> getExtras() {
+        return extras;
+    }
+}

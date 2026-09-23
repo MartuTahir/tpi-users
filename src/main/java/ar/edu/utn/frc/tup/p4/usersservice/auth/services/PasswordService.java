@@ -1,0 +1,190 @@
+package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Handles password reset and change, including the self-service reset flow.
+ */
+@Service
+public class PasswordService {
+
+    /** Generic response for {@link #requestReset(String)}, e-mail exists or not. */
+    private static final String CONSTANT_RESPONSE = "Si el email existe, te enviamos las instrucciones.";
+    /** Source of randomness for reset tokens. */
+    private static final SecureRandom RANDOM = new SecureRandom();
+    /** Number of random bytes used to build a reset token. */
+    private static final int RESET_TOKEN_BYTES = 32;
+    /**
+     * DEC-16. Deliberately short: an active reset token can be used to
+     * take over an account.
+     */
+    private static final Duration RESET_TTL = Duration.ofMinutes(15);
+
+    /** Reads and updates stored user credentials. */
+    private final CredentialService credentials;
+    /** Stores single-use, time-limited tokens (reset links, activation links). */
+    private final EphemeralTokenService ephemeralTokens;
+    /** Session storage, used to close sessions after a password change. */
+    private final TokenStore store;
+    /** Publishes password-related notification e-mails. */
+    private final NotificationEventPublisher mails;
+    /** Rate limits for the public reset endpoint. */
+    private final RateLimitProperties rate;
+    /** Base URL used to build the reset link sent by e-mail. */
+    private final String frontendUrl;
+
+    /**
+     * @param credentialService reads and updates stored user credentials
+     * @param ephemeralTokenService stores single-use, time-limited tokens
+     * @param tokenStore session storage, used to close sessions after a change
+     * @param notificationPublisher publishes password-related e-mails
+     * @param rateLimitProperties rate limits for the public reset endpoint
+     * @param frontendUrlValue base URL used to build the reset link
+     */
+    public PasswordService(CredentialService credentialService, EphemeralTokenService ephemeralTokenService,
+                           TokenStore tokenStore, NotificationEventPublisher notificationPublisher,
+                           RateLimitProperties rateLimitProperties,
+                           @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrlValue) {
+        this.credentials = credentialService; this.ephemeralTokens = ephemeralTokenService;
+        this.store = tokenStore; this.mails = notificationPublisher;
+        this.rate = rateLimitProperties; this.frontendUrl = frontendUrlValue;
+    }
+
+    /**
+     * Changes the password of an already authenticated user and closes their
+     * existing sessions.
+     *
+     * @param userId id of the user changing their password
+     * @param currentPassword the password currently in use, to prove ownership
+     * @param newPassword the password to set
+     */
+    @Transactional
+    public void change(UUID userId, String currentPassword, String newPassword) {
+        if (!credentials.verifyPasswordOf(userId, currentPassword)) {
+            throw ApiException.invalidCredentials();
+        }
+        credentials.updatePassword(userId, newPassword);
+        store.deleteSession(userId);     // Close old sessions.
+    }
+
+    /**
+     * DEC-16 - half 1: REQUEST. Always returns the same response, e-mail or not.
+     *
+     * @param email address to send the reset link to, if it belongs to an account
+     * @return the same constant message regardless of whether the e-mail exists
+     */
+    @Transactional
+    public String requestReset(String email) {
+        // DEC-33: this does NOT become a 6-digit code. Guessing a reset IS
+        // taking an account; activating an email does not grant anyone
+        // access. Different impact, different mechanism.
+        //
+        // Count against the limit BEFORE looking up the account and use the email
+        // provided, whether it exists or not. Reversing the order would leak data:
+        // only registered addresses would reach the limit. Count attempts rather
+        // than failures because there is no successful outcome that can clear the budget.
+        //
+        // Without this, the public endpoint is unbounded: unlimited email to any
+        // address and uncontrolled growth of outbox_events.
+        String key = email.toLowerCase(Locale.ROOT);
+        if (store.incrementUsage("reset", key, rate.resetWindow()) > rate.resetMaxRequests()) {
+            throw ApiException.tooManyAttempts(rate.resetWindow());
+        }
+
+        var resetData = credentials.findForPasswordReset(email);
+        if (resetData != null) {
+            // Same structure as the activation link (RegistrationService):
+            //   reset:{sha256(token)}   -> userId   (entry point for the link)
+            //   reset:email:{email}     -> sha256   (index used to invalidate on resend)
+            // Without the index, each request would leave the previous link active,
+            // accumulating N valid links at the same time.
+            ephemeralTokens.consume(indexKey(resetData.email()))
+                    .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(previousHash)));
+
+            byte[] bytes = new byte[RESET_TOKEN_BYTES];
+            RANDOM.nextBytes(bytes);
+            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            String hash = hash(token);
+
+            ephemeralTokens.save(resetKey(hash), resetData.userId().toString(), RESET_TTL);
+            ephemeralTokens.save(indexKey(resetData.email()), hash, RESET_TTL);
+            mails.send(EmailType.RESET_PASSWORD, resetData.userId(), resetData.email(), Map.of(
+                    "firstNames", resetData.firstNames(),
+                    "enlace", frontendUrl + "/reset?token=" + token));
+        }
+        return CONSTANT_RESPONSE;
+    }
+
+    /**
+     * DEC-16 - half 2: CONFIRM. Its own path, its own body.
+     *
+     * @param token the reset token received in the link
+     * @param newPassword the password to set once the token is validated
+     */
+    @Transactional
+    public void confirmReset(String token, String newPassword) {
+        // Validate the policy BEFORE consuming the token. consume() deletes the
+        // Redis key, and Redis is outside the @Transactional rollback: with the
+        // previous order, entering a password that failed the policy returned 400
+        // AND invalidated the link. A typing mistake forced another email request.
+        PasswordPolicy.validate(newPassword);
+
+        UUID userId = ephemeralTokens.consume(resetKey(hash(token)))   // Single-use and atomic.
+                .map(UUID::fromString)
+                .orElseThrow(ApiException::invalidCode);
+
+        credentials.updatePassword(userId, newPassword);
+        store.deleteSession(userId);
+    }
+
+    private String resetKey(String hash) {
+        return "reset:" + hash;
+    }
+
+    private String indexKey(String email) {
+        return "reset:email:" + email;
+    }
+
+    /**
+     * The token is stored HASHED: access to Redis must not enable account takeover.
+     *
+     * @param token the raw reset token
+     * @return the hashed, URL-safe representation of {@code token}
+     */
+    private String hash(String token) {
+        // A dump, replica, backup, or MONITOR command would otherwise expose
+        // a working reset link for every active request.
+        //
+        // Plain SHA-256 is sufficient for the same reason as in
+        // RegistrationService: the token already contains 256 random bits,
+        // so there is no dictionary to attack and no need to incur BCrypt's
+        // cost on the hot path.
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+}
