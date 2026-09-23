@@ -19,6 +19,10 @@ import java.util.regex.Pattern;
  * @param payload      the event payload
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
+// Comments kept whole: the javadoc here carries either one @param per
+// component or the decision record behind the method, and trimming it to six
+// lines would drop exactly what stops the next edit from breaking it.
+@SuppressWarnings("PMD.CommentSize")
 public record EventEnvelope<T>(
         UUID eventId,
         String eventType,

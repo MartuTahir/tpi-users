@@ -28,6 +28,10 @@ import java.util.UUID;
  * Business rules of the users module: profiles, onboarding, deactivation,
  * role changes and manual registration.
  */
+// Comments kept whole: the javadoc here carries either one @param per
+// component or the decision record behind the method, and trimming it to six
+// lines would drop exactly what stops the next edit from breaking it.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class UserService {
 
@@ -61,7 +65,6 @@ public class UserService {
      * @param gitLinkService      the service for git provider links
      */
     // 8 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
-    @SuppressWarnings("PMD.CommentSize")
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher,
@@ -99,7 +102,6 @@ public class UserService {
          * @param deactivatedAt when the deactivation was committed
          */
         // 4 components: one @param per component exceeds PMD's 6-line cap.
-        @SuppressWarnings("PMD.CommentSize")
         public AccountDeactivatedPayload {
             Objects.requireNonNull(userId, "userId is required");
             Objects.requireNonNull(role, "role is required");
@@ -213,7 +215,6 @@ public class UserService {
      * @param req      the reinforced confirmation (username, password and 2FA code)
      */
     // Security ordering rationale exceeds PMD's 6-line CommentSize cap.
-    @SuppressWarnings("PMD.CommentSize")
     @Transactional
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req) {
         User target = find(targetId);
