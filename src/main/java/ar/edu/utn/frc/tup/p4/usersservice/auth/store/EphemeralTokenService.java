@@ -39,9 +39,9 @@ public interface EphemeralTokenService {
     Optional<String> find(String key);
 
     /**
-     * Verifies and CONSUMES {@code userId}'s single-use second factor, throwing
-     * if it does not match. Delegates to {@code auth/}'s SecondFactorProvider,
-     * so the strategy (e-mail OTP, TOTP later) stays private to {@code auth/}.
+     * Verifies and CONSUMES {@code userId}'s single-use second factor, throwing if
+     * it does not match. The strategy (e-mail OTP, TOTP later) stays private to
+     * {@code auth/}; {@code users/} never learns which one is in play.
      *
      * @param userId the user proving the second factor
      * @param code the code supplied by the user

@@ -238,7 +238,8 @@ public class RegistrationService {
 
     /**
      * RF-USR-04 - possession of the e-mail is proved with a single-use LINK.
-     * The token is 256 bits, so no attempt counter is needed.
+     * The token is 256 bits: there is nothing to brute-force, so the TTL can
+     * be 24 h and no attempt counter is needed.
      *
      * @param u the user to send the activation link to
      */
