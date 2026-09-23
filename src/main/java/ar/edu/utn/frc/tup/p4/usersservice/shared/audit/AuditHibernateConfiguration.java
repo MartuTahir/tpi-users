@@ -10,14 +10,23 @@ import org.springframework.context.annotation.Configuration;
 
 import java.time.Clock;
 
+/** Wires the {@link AuditHibernateListener} into Hibernate's event pipeline. */
 @Configuration
 public class AuditHibernateConfiguration {
 
+    /**
+     * @return the clock used to stamp audit fields, overridable as a bean in tests
+     */
     @Bean
     Clock auditClock() {
         return Clock.systemUTC();
     }
 
+    /**
+     * @param entityManagerFactory used to reach the Hibernate session factory
+     * @param listener the audit listener to register
+     * @return a callback that registers {@code listener} for insert/update/delete
+     */
     @Bean
     InitializingBean auditHibernateListenerRegistration(
             EntityManagerFactory entityManagerFactory,
