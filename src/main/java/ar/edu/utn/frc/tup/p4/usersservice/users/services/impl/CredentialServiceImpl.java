@@ -14,18 +14,27 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+/** {@link CredentialService} implementation: password storage and checks. */
 @Service
 public class CredentialServiceImpl implements CredentialService {
 
+    /** Repository used to look up and persist accounts. */
     private final UserRepository repo;
+    /** Encodes and matches password hashes. */
     private final PasswordEncoder encoder;
+    /** Verifies passwords in constant time, account-exists or not. */
     private final UniformCostPasswordVerifier passwords;
 
-    public CredentialServiceImpl(UserRepository repo, PasswordEncoder encoder,
-                                 UniformCostPasswordVerifier passwords) {
-        this.repo = repo;
-        this.encoder = encoder;
-        this.passwords = passwords;
+    /**
+     * @param userRepository used to look up and persist accounts
+     * @param passwordEncoder encodes and matches password hashes
+     * @param passwordVerifier verifies passwords in constant time
+     */
+    public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                                 UniformCostPasswordVerifier passwordVerifier) {
+        this.repo = userRepository;
+        this.encoder = passwordEncoder;
+        this.passwords = passwordVerifier;
     }
 
     /**
@@ -47,6 +56,7 @@ public class CredentialServiceImpl implements CredentialService {
                 u.mustChangePassword(), u.getEmail(), u.getFirstNames());
     }
 
+    /** Validates the new password ({@link PasswordPolicy}) and persists it. */
     @Override
     @Transactional
     public void updatePassword(UUID userId, String newPlainPassword) {
@@ -56,6 +66,7 @@ public class CredentialServiceImpl implements CredentialService {
         repo.save(u);
     }
 
+    /** True if it matches; false for a wrong password or unknown id alike. */
     @Override
     @Transactional(readOnly = true)
     public boolean verifyPasswordOf(UUID userId, String plainPassword) {
@@ -64,6 +75,7 @@ public class CredentialServiceImpl implements CredentialService {
                 .orElse(false);
     }
 
+    /** Row-sourced claims for issuing or refreshing a token (DEC-23). */
     @Override
     @Transactional(readOnly = true)
     public TokenData tokenData(UUID userId) {
@@ -73,6 +85,7 @@ public class CredentialServiceImpl implements CredentialService {
                 u.mustChangePassword(), u.isFirstLogin());
     }
 
+    /** Data to start a password reset, or null if the email is unknown. */
     @Override
     @Transactional(readOnly = true)
     public ResetData findForPasswordReset(String email) {

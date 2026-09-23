@@ -8,45 +8,66 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 
 /**
- * The only place that builds session Set-Cookie headers ("Cookie Sessions"
- * specification, S02.1). fu_rt uses Path=/api/users/ rather than Path=/ because
- * a cookie supports only one Path value: this is the narrowest prefix covering
- * both routes that consume it (/api/users/public/auth/refresh and
- * /api/users/auth/logout).
- *
- * Logout must clear the cookie with the SAME Path used when issuing it; see
- * {@link #clearAccess()} and {@link #clearRefresh()}. Otherwise, the browser
- * treats it as a different cookie and leaves the old one active.
+ * Builds every session Set-Cookie header (spec S02.1). fu_rt uses
+ * Path=/api/users/, not Path=/, since a cookie has one Path value and this
+ * is the narrowest prefix covering both routes that read it.
+ * Clearing must reuse that same Path — see {@link #clearAccess()} and
+ * {@link #clearRefresh()} — or the browser treats it as a different cookie.
  */
 @Component
 public class SessionCookieService {
 
+    /** Name of the cookie carrying the short-lived access token. */
     public static final String ACCESS_COOKIE = "fu_at";
+    /** Name of the cookie carrying the refresh token identifier. */
     public static final String REFRESH_COOKIE = "fu_rt";
+    /** Narrowest Path shared by the two routes reading the refresh cookie. */
     private static final String REFRESH_PATH = "/api/users/";
+    /** Path scope for the access cookie: every route behind the gateway. */
     private static final String ACCESS_PATH = "/";
 
+    /** Whether cookies must be issued with the Secure attribute. */
     private final CookieProperties cookieProps;
+    /** Configured TTLs for access and refresh tokens. */
     private final JwtProperties jwt;
 
-    public SessionCookieService(CookieProperties cookieProps, JwtProperties jwt) {
-        this.cookieProps = cookieProps;
-        this.jwt = jwt;
+    /**
+     * @param cookieProperties whether cookies must be issued as Secure
+     * @param jwtProperties configured TTLs for access and refresh tokens
+     */
+    public SessionCookieService(CookieProperties cookieProperties, JwtProperties jwtProperties) {
+        this.cookieProps = cookieProperties;
+        this.jwt = jwtProperties;
     }
 
+    /**
+     * @param accessToken the signed access token to carry
+     * @return the Set-Cookie header carrying the access token
+     */
     public ResponseCookie access(String accessToken) {
         return build(ACCESS_COOKIE, accessToken, ACCESS_PATH, jwt.accessTtl());
     }
 
+    /**
+     * @param refreshJti id of the refresh token to carry
+     * @return the Set-Cookie header carrying the refresh token identifier
+     */
     public ResponseCookie refresh(String refreshJti) {
         return build(REFRESH_COOKIE, refreshJti, REFRESH_PATH, jwt.refreshTtl());
     }
 
-    /** A Set-Cookie header with Max-Age=0 instructs the browser to delete it immediately. */
+    /**
+     * A Set-Cookie header with Max-Age=0 tells the browser to delete it now.
+     * @return the header that clears the access cookie
+     */
     public ResponseCookie clearAccess() {
         return build(ACCESS_COOKIE, "", ACCESS_PATH, Duration.ZERO);
     }
 
+    /**
+     * A Set-Cookie header with Max-Age=0 tells the browser to delete it now.
+     * @return the header that clears the refresh cookie
+     */
     public ResponseCookie clearRefresh() {
         return build(REFRESH_COOKIE, "", REFRESH_PATH, Duration.ZERO);
     }

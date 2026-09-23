@@ -3,7 +3,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.*;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateUserRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OnboardingRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -12,12 +18,20 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/** REST endpoints for the caller's own account and for user administration. */
 @Tag(name = "Users",
      description = "Own account, profiles, and user administration.")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
@@ -25,14 +39,23 @@ import java.util.UUID;
 @RequestMapping("${app.api.private-path}")
 public class UserController {
 
+    /** Response code shared by every successful operation in this controller. */
+    private static final String OK = "200";
+
+    /** Use case layer this controller delegates every operation to. */
     private final UserService users;
 
-    public UserController(UserService users) { this.users = users; }
+    /** @param userService use case layer this controller delegates to */
+    public UserController(UserService userService) {
+        this.users = userService;
+    }
 
     /**
      * Exempt from all three gates. This route tells the person WHY access is
      * blocked: if a gate intercepted it, the account would be a black box and
      * the frontend could not explain the block.
+     * @param p the authenticated caller
+     * @return the caller's own account
      */
     @Operation(summary = "The complete current account",
                description = """
@@ -42,7 +65,7 @@ public class UserController {
 
                         Inspect `accountStatus`, `mustChangePassword`, and `firstLogin` to determine
                         which screen to show before allowing access to the rest of the application.""")
-    @ApiResponse(responseCode = "200", description = "The current account, including email and legajo.")
+    @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})
     @GetMapping("/me")
@@ -54,6 +77,8 @@ public class UserController {
      * Exit of the onboarding tour step. Exempt from both fine-grained gates
      * (non-negotiable 4). With GitHub enabled this alone does NOT clear
      * first_login — that needs a successful link (DEC-GL-14).
+     * @param p the authenticated caller
+     * @param r the tour completion flag
      */
     @Operation(summary = "Confirms the guided tour",
                description = """
@@ -64,7 +89,7 @@ public class UserController {
 
                         Body: `{ "tourOk": true }` only. Username and avatar are no longer accepted
                         (DEC-GL-11, DEC-GL-21).""")
-    @ApiResponse(responseCode = "200", description = "Tour recorded. The onboarding gate may still block until GitHub is linked.")
+    @ApiResponse(responseCode = OK, description = "Tour recorded. The onboarding gate may still block until GitHub is linked.")
     @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
     @PatchMapping("/me/onboarding")
     public void onboarding(@AuthenticationPrincipal GatewayPrincipal p,
@@ -72,12 +97,18 @@ public class UserController {
         users.completeOnboarding(p.id(), r.tourOk());
     }
 
+    /**
+     * Another person's public profile: name, GitHub username, and avatar.
+     * Does not include email, legajo, or account status.
+     * @param id id of the account whose profile is requested
+     * @return the public, non-sensitive profile fields
+     */
     @Operation(summary = "Another person's public profile",
                description = """
                         What any classmate can see: name, GitHub username, and avatar.
                         **Does NOT include email, legajo, or account status**; use `/me` for that,
                         which returns the current user's OWN account.""")
-    @ApiResponse(responseCode = "200", description = "Public profile.")
+    @ApiResponse(responseCode = OK, description = "Public profile.")
     @ApiResponse(responseCode = "403", description = """
             `type`: `access-denied`. A service token without the `users.profile.read` scope.""")
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
@@ -97,14 +128,18 @@ public class UserController {
         return users.profile(id);
     }
 
-    /** ADMIN/GESTOR directory. Only active accounts, newest first. */
+    /**
+     * ADMIN/GESTOR directory. Only active accounts, newest first.
+     * @param p the authenticated caller, used to scope a GESTOR's view
+     * @return the accounts visible to the caller's role
+     */
     @Operation(summary = "User directory (ADMIN/GESTOR)",
                description = """
                         ACTIVE accounts only, newest first.
 
                         ADMIN sees the complete directory. GESTOR sees only PROFESSOR/GESTOR
                         accounts, never ADMIN or STUDENT.""")
-    @ApiResponse(responseCode = "200", description = "List of active accounts.")
+    @ApiResponse(responseCode = OK, description = "List of active accounts.")
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
     public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
@@ -116,6 +151,8 @@ public class UserController {
      * (does it leave the platform without an ADMIN?). ADMIN-only: it creates
      * only ADMIN accounts (see CreateUserRequest) — GESTOR accounts come in
      * through the whitelist, like PROFESSOR.
+     * @param r the new ADMIN's data
+     * @return the id of the created account
      */
     @Operation(summary = "Creates an ADMIN (ADMIN)",
                description = """
@@ -125,7 +162,7 @@ public class UserController {
                         making the account impossible to activate.
 
                         The account starts with a forced password change and pending onboarding.""")
-    @ApiResponse(responseCode = "200", description = "Created. Returns the `id`.")
+    @ApiResponse(responseCode = OK, description = "Created. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
@@ -134,7 +171,13 @@ public class UserController {
                 r.password()).toString());
     }
 
-    /** Layer 1 here, layer 2 (a GESTOR may only touch PROFESSOR/GESTOR) in the service. */
+    /**
+     * Layer 1 here, layer 2 (a GESTOR may only touch PROFESSOR/GESTOR) in
+     * the service.
+     * @param p the authenticated caller, reauthenticated inside {@code req}
+     * @param id id of the account to deactivate
+     * @param req current password, a fresh 2FA code, and the target's username
+     */
     @Operation(summary = "Deactivates an account (ADMIN/GESTOR)",
                description = """
                         LOGICAL deactivation: nothing is physically deleted (non-negotiable 6).
@@ -157,7 +200,7 @@ public class UserController {
 
                         On success the target's session is closed (`session:{userId}` is deleted,
                         DEC-22) and an `ACCOUNT-DEACTIVATED` event goes out on `user-events`.""")
-    @ApiResponse(responseCode = "200", description = "Account deactivated.")
+    @ApiResponse(responseCode = OK, description = "Account deactivated.")
     @ApiResponse(responseCode = "400", description = """
             `type`: `invalid-code`. The 2FA code is wrong or expired. Ask for a new one; five
             failures within an hour discard the challenge.""")
@@ -172,6 +215,12 @@ public class UserController {
         users.deactivate(p.id(), id, req);
     }
 
+    /**
+     * Changes an account's role. Same two-layer defense as {@link #deactivate}.
+     * @param p the authenticated caller
+     * @param id id of the account whose role is being changed
+     * @param req the new role
+     */
     @Operation(summary = "Changes an account role (ADMIN/GESTOR)",
                description = """
                         The same two defensive layers as deactivation: demoting the last active
@@ -185,7 +234,7 @@ public class UserController {
                         On success the target's session is closed (`session:{userId}` is deleted,
                         same as deactivation) so a token issued under the previous role stops being
                         accepted and the next login carries the new one.""")
-    @ApiResponse(responseCode = "200", description = "Role changed.")
+    @ApiResponse(responseCode = OK, description = "Role changed.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. A GESTOR attempted to exceed the PROFESSOR/GESTOR scope.")
     @ApiResponse(responseCode = "409", description = "`type`: `last-admin`.")
     @PatchMapping("/{id}/role")

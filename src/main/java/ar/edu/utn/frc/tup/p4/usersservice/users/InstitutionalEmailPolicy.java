@@ -8,29 +8,30 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * SPEC §16.1 - self-registration is restricted to the institutional domain(s).
- *
- * The rule lives here, apart from {@link ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService},
- * on purpose: today only the student path applies it. Extending it to PROFESSOR
- * or GESTOR is a single {@code validate(email)} call in the corresponding
- * {@code register*} method, with no change to this class.
- *
- * The allowed domains come from configuration
- * ({@code users.registration.allowed-domains}); nothing here is hardcoded.
+ * SPEC §16.1: self-registration limited to configured institutional domains.
+ * Kept apart from RegistrationService so other roles can reuse
+ * {@code validate(email)} without changing this class.
+ * Domains come from {@code users.registration.allowed-domains}.
  */
 @Component
 public class InstitutionalEmailPolicy {
 
+    /** Normalized institutional domains allowed for self-registration. */
     private final List<String> allowedDomains;
 
+    /**
+     * Loads the allowed domains from registration properties.
+     *
+     * @param properties registration configuration holding allowed domains
+     */
     public InstitutionalEmailPolicy(RegistrationProperties properties) {
         this.allowedDomains = normalize(properties.allowedDomains());
     }
 
     /**
-     * 403 {@code email-not-whitelisted}, the same {@code type} SPEC §17.2
-     * catalogues for a non-institutional domain. Reusing it keeps the frontend's
-     * error handling to a single branch.
+     * Rejects non-institutional emails with 403 {@code email-not-whitelisted}.
+     *
+     * @param email the address to validate
      */
     public void validate(String email) {
         if (!isAllowed(email)) {
@@ -40,23 +41,46 @@ public class InstitutionalEmailPolicy {
         }
     }
 
+    /**
+     * Whether the email's domain is in the configured allow-list.
+     * Subclasses that override must keep the domain normalization rules.
+     *
+     * @param email the address to check
+     * @return {@code true} when the domain is allowed
+     */
     public boolean isAllowed(String email) {
         String domain = domainOf(email);
         return domain != null && allowedDomains.contains(domain);
     }
 
-    /** The lowercased part after the last {@code @}, or null when there is none. */
+    /**
+     * The lowercased part after the last {@code @}, or null when there is none.
+     *
+     * @param email the raw email address
+     * @return the domain, or {@code null} when absent
+     */
     private static String domainOf(String email) {
-        if (email == null) return null;
+        if (email == null) {
+            return null;
+        }
         int at = email.lastIndexOf('@');
-        if (at < 0 || at == email.length() - 1) return null;
+        if (at < 0 || at == email.length() - 1) {
+            return null;
+        }
         String domain = email.substring(at + 1).trim().toLowerCase(Locale.ROOT);
         return domain.isEmpty() ? null : domain;
     }
 
-    /** Normalized so " FRC.UTN.EDU.AR " and "@frc.utn.edu.ar" match the same way. */
+    /**
+     * Normalizes configured domains for case- and prefix-insensitive matching.
+     *
+     * @param domains raw domains from configuration
+     * @return normalized domain list
+     */
     private static List<String> normalize(List<String> domains) {
-        if (domains == null) return List.of();
+        if (domains == null) {
+            return List.of();
+        }
         return domains.stream()
                 .filter(d -> d != null && !d.isBlank())
                 .map(d -> d.trim().toLowerCase(Locale.ROOT))

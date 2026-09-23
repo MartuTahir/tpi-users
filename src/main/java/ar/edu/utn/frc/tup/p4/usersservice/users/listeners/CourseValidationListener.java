@@ -20,26 +20,47 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Map;
 import java.util.UUID;
 
+/** Consumes course-validation events and activates STUDENT accounts. */
 @Component
 public class CourseValidationListener {
 
-    private static final Logger log = LoggerFactory.getLogger(CourseValidationListener.class);
+    /** Logs malformed, duplicate, unrecognized, or unsupported events. */
+    private static final Logger LOG = LoggerFactory.getLogger(CourseValidationListener.class);
 
+    /** Deserializes the raw Kafka message into an {@link EventEnvelope}. */
     private final ObjectMapper mapper;
+    /** Repository used to activate the account once validated. */
     private final UserRepository repo;
+    /** Idempotency guard: records each event id already processed (DEC-13). */
     private final ProcessedEventRepository processedEvents;
+    /** Publishes the outgoing notification once the account is activated. */
     private final NotificationEventPublisher mails;
+    /** Expected event type, version, producer, and payload field names. */
     private final CourseValidationContractProperties contract;
 
-    public CourseValidationListener(ObjectMapper mapper, UserRepository repo,
-                                   ProcessedEventRepository processedEvents,
-                                   NotificationEventPublisher mails,
-                                   CourseValidationContractProperties contract) {
-        this.mapper = mapper; this.repo = repo;
-        this.processedEvents = processedEvents; this.mails = mails;
-        this.contract = contract;
+    /**
+     * @param objectMapper deserializes the raw Kafka message
+     * @param userRepository used to activate the account once validated
+     * @param processedEventRepository idempotency guard (DEC-13)
+     * @param notificationPublisher publishes the outgoing notification
+     * @param contractProperties expected event type, version, producer, and
+     *                            payload field names
+     */
+    public CourseValidationListener(ObjectMapper objectMapper, UserRepository userRepository,
+                                   ProcessedEventRepository processedEventRepository,
+                                   NotificationEventPublisher notificationPublisher,
+                                   CourseValidationContractProperties contractProperties) {
+        this.mapper = objectMapper; this.repo = userRepository;
+        this.processedEvents = processedEventRepository; this.mails = notificationPublisher;
+        this.contract = contractProperties;
     }
 
+    /**
+     * Kafka listener for course-validation results. Validates the envelope's
+     * type/version/producer against the configured contract, guards against
+     * duplicate delivery (DEC-13), and activates the account.
+     * @param message the raw Kafka record value, a JSON-encoded EventEnvelope
+     */
     @KafkaListener(topics = "${users.kafka.topics.course-events}")
     @Transactional
     public void consume(String message) {
@@ -47,22 +68,22 @@ public class CourseValidationListener {
         try {
             envelope = mapper.readValue(
                     message,
-                    new TypeReference<EventEnvelope<JsonNode>>() {
+                    new TypeReference<>() {
                     });
         } catch (Exception exception) {
-            log.error("KAFKA_EVENT_INVALID topic=course-events", exception);
+            LOG.error("KAFKA_EVENT_INVALID topic=course-events", exception);
             return;
         }
 
         if (!contract.eventType().equals(envelope.eventType())) {
-            log.info(
+            LOG.info(
                     "KAFKA_EVENT_UNKNOWN eventId={} eventType={}",
                     envelope.eventId(),
                     envelope.eventType());
             return;
         }
         if (envelope.eventVersion() != contract.eventVersion()) {
-            log.warn(
+            LOG.warn(
                     "KAFKA_EVENT_VERSION_UNSUPPORTED eventId={} eventType={} eventVersion={}",
                     envelope.eventId(),
                     envelope.eventType(),
@@ -70,7 +91,7 @@ public class CourseValidationListener {
             return;
         }
         if (!contract.producer().equals(envelope.producer())) {
-            log.error(
+            LOG.error(
                     "KAFKA_EVENT_PRODUCER_INVALID eventId={} eventType={} producer={}",
                     envelope.eventId(),
                     envelope.eventType(),
@@ -84,7 +105,7 @@ public class CourseValidationListener {
                 || !payload.path(fields.userId()).isTextual()
                 || !payload.path(fields.result()).isTextual()
                 || !payload.path(fields.courseId()).isTextual()) {
-            log.error(
+            LOG.error(
                     "KAFKA_EVENT_PAYLOAD_INVALID eventId={} eventType={} eventVersion={}",
                     envelope.eventId(),
                     envelope.eventType(),
@@ -96,7 +117,7 @@ public class CourseValidationListener {
         try {
             userId = UUID.fromString(payload.path(fields.userId()).textValue());
         } catch (IllegalArgumentException exception) {
-            log.error(
+            LOG.error(
                     "KAFKA_EVENT_PAYLOAD_INVALID eventId={} field={}",
                     envelope.eventId(),
                     fields.userId());
@@ -110,7 +131,7 @@ public class CourseValidationListener {
             processedEvents.saveAndFlush(
                     new ProcessedEvent(envelope.eventId().toString(), envelope.eventType()));
         } catch (DataIntegrityViolationException alreadyProcessed) {
-            log.debug("KAFKA_EVENT_DUPLICATE eventId={}", envelope.eventId());
+            LOG.debug("KAFKA_EVENT_DUPLICATE eventId={}", envelope.eventId());
             return;
         }
 
