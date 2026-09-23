@@ -5,7 +5,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -16,12 +18,24 @@ import java.util.Map;
 @RequestMapping("${app.api.public-path}/legal")
 public class LegalController {
 
+    /** Terms version currently in force, from configuration. */
     private final String version;
 
-    public LegalController(@Value("${users.legal.terms-version}") String version) {
-        this.version = version;
+    /**
+     * Creates the controller with the current terms version.
+     *
+     * @param termsVersion the version of the terms currently in force
+     */
+    public LegalController(@Value("${users.legal.terms-version}") String termsVersion) {
+        this.version = termsVersion;
     }
 
+    /**
+     * Returns the current terms, both the version and the Markdown text.
+     *
+     * @return the terms version and content
+     * @throws Exception when the terms resource cannot be read
+     */
     @Operation(summary = "Current terms and conditions",
                description = """
                         Deliberately public and available WITHOUT a token: it must be readable

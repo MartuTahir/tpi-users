@@ -22,9 +22,17 @@ import java.util.stream.Stream;
 @Component
 public class FileSystemSigningKeyProvider implements SigningKeyProvider {
 
-    private final RSAKey signingKey;
-    private final JWKSet publicJwks;
+    /** Active RSA key: it signs the tokens and publishes its public half. */
+    private final RSAKey activeSigningKey;
 
+    /** Every public key served through the JWKS endpoint. */
+    private final JWKSet publicKeySet;
+
+    /**
+     * Loads the mounted key material, refusing to start without it.
+     *
+     * @param properties paths of the private key and of the public key directory
+     */
     public FileSystemSigningKeyProvider(JwtProperties properties) {
         Path privateKeyPath = Path.of(properties.privateKeyPath());
         if (!Files.isReadable(privateKeyPath)) {
@@ -47,7 +55,7 @@ public class FileSystemSigningKeyProvider implements SigningKeyProvider {
                     .parseFromPEMEncodedObjects(Files.readString(privateKeyPath))
                     .toRSAKey()
                     .toPrivateKey();
-            this.signingKey = new RSAKey.Builder(activePublicKey)
+            this.activeSigningKey = new RSAKey.Builder(activePublicKey)
                     .privateKey(privateKey)
                     .keyID(properties.activeKid())
                     .build();
@@ -55,7 +63,7 @@ public class FileSystemSigningKeyProvider implements SigningKeyProvider {
             throw new IllegalStateException("Cannot parse private key at " + privateKeyPath, exception);
         }
 
-        this.publicJwks = new JWKSet(publicKeys);
+        this.publicKeySet = new JWKSet(publicKeys);
     }
 
     private List<JWK> readPublicKeys(Path directory) {
@@ -88,13 +96,23 @@ public class FileSystemSigningKeyProvider implements SigningKeyProvider {
         }
     }
 
+    /**
+     * Returns the key that signs new tokens.
+     *
+     * @return the active RSA signing key
+     */
     @Override
     public RSAKey signingKey() {
-        return signingKey;
+        return activeSigningKey;
     }
 
+    /**
+     * Returns the public keys published through the JWKS endpoint.
+     *
+     * @return the public half of every mounted key
+     */
     @Override
     public JWKSet publicJwks() {
-        return publicJwks.toPublicJWKSet();
+        return publicKeySet.toPublicJWKSet();
     }
 }

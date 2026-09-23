@@ -3,7 +3,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
-/** Shared shape for the two self-registration routes gated by the whitelist: PROFESSOR and GESTOR. */
+/**
+ * Shared shape for the two whitelist-gated self-registration routes.
+ * @param firstNames the account holder's first names
+ * @param lastNames the account holder's last names
+ * @param email the account email
+ * @param password the initial password
+ * @param termsVersion the accepted terms version
+ */
 public record StaffRegistrationRequest(@NotBlank String firstNames, @NotBlank String lastNames,
                                       @NotBlank @Email String email, @NotBlank String password,
                                       @NotBlank String termsVersion) { }
