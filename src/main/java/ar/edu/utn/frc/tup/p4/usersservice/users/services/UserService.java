@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountCreatedByAdminPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -325,8 +327,14 @@ public class UserService {
                 && repo.lockActive(Role.ADMIN).size() <= 1) {
             throw ApiException.lastAdmin();
         }
+        Role oldRole = target.getRole();
         target.changeRole(newRole);
         repo.save(target);
+
+        events.publish(topics.userEvents(), targetId.toString(), "ROLE-CHANGED", 1,
+                "user", targetId,
+                new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
+                        actorId.toString()));
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without
@@ -368,6 +376,7 @@ public class UserService {
     /**
      * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
      *
+     * @param actorId    the id of the operator creating the account
      * @param firstNames the account holder's first names
      * @param lastNames  the account holder's last names
      * @param email      the account email
@@ -375,7 +384,7 @@ public class UserService {
      * @return the id of the created account
      */
     @Transactional
-    public UUID create(String firstNames, String lastNames, String email, String password) {
+    public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
         if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
@@ -384,6 +393,12 @@ public class UserService {
 
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
+
+        events.publish(topics.userEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
+                "user", u.getId(),
+                new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
+                        actorId.toString()));
+
         return u.getId();
     }
 

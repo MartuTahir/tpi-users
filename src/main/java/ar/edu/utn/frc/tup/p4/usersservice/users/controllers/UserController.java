@@ -166,8 +166,9 @@ public class UserController {
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, String> create(@Valid @RequestBody CreateUserRequest r) {
-        return Map.of("id", users.create(r.firstNames(), r.lastNames(), r.email(),
+    public Map<String, String> create(@AuthenticationPrincipal GatewayPrincipal p,
+                                      @Valid @RequestBody CreateUserRequest r) {
+        return Map.of("id", users.create(p.id(), r.firstNames(), r.lastNames(), r.email(),
                 r.password()).toString());
     }
 

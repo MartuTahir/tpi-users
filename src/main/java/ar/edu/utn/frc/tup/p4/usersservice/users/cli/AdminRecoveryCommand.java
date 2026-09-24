@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.cli;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -8,7 +11,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -31,6 +36,12 @@ public class AdminRecoveryCommand {
     private final String secretHash;
     /** Legal terms version accepted by the recovered account. */
     private final String currentTermsVersion;
+    /** Template that wraps the creation in a transaction. */
+    private final TransactionTemplate tx;
+    /** Publisher of the break-glass audit event. */
+    private final AccountEventPublisher events;
+    /** Kafka topic names. */
+    private final KafkaTopicsProperties topics;
 
     /**
      * Creates the recovery command from its persistence and security dependencies.
@@ -39,14 +50,23 @@ public class AdminRecoveryCommand {
      * @param passwordEncoder password verifier and encoder
      * @param configuredSecretHash hash of the installation recovery secret
      * @param termsVersion currently accepted legal terms version
+     * @param transactionTemplate template that wraps the creation in a transaction
+     * @param eventPublisher publisher of the break-glass audit event
+     * @param topicProperties Kafka topic properties
      */
     public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
                                 @Value("${users.breakglass.secret-hash:}") String configuredSecretHash,
-                                @Value("${users.legal.terms-version}") String termsVersion) {
+                                @Value("${users.legal.terms-version}") String termsVersion,
+                                TransactionTemplate transactionTemplate,
+                                AccountEventPublisher eventPublisher,
+                                KafkaTopicsProperties topicProperties) {
         this.repo = repoDependency;
         this.encoder = passwordEncoder;
         this.secretHash = configuredSecretHash;
         this.currentTermsVersion = termsVersion;
+        this.tx = transactionTemplate;
+        this.events = eventPublisher;
+        this.topics = topicProperties;
     }
 
     // Subclasses overriding this operation must retain secret and password
@@ -70,9 +90,18 @@ public class AdminRecoveryCommand {
         }
         PasswordPolicy.validate(password);
 
-        User admin = User.createAdmin(firstNames, lastNames, email,
-                encoder.encode(password), currentTermsVersion);
-        UUID id = repo.saveAndFlush(admin).getId();
+        String normalizedEmail = email.toLowerCase(Locale.ROOT);
+        UUID id = tx.execute(s -> {
+            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
+                    encoder.encode(password), currentTermsVersion);
+            repo.saveAndFlush(admin);
+
+            events.publish(topics.userEvents(), admin.getId().toString(), "ADMIN-BREAKGLASS-RECOVERY", 1,
+                    "user", admin.getId(),
+                    new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
+
+            return admin.getId();
+        });
 
         alert(id);
         return id;

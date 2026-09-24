@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.TestOtpSpy;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -15,7 +14,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,8 +49,6 @@ class AdminRulesIT extends AbstractIntegrationTest {
     @Autowired SecondFactorProvider secondFactor;
     @Autowired TestOtpSpy otpSpy;
     @Autowired TokenStore tokens;
-    @Autowired OutboxRepository outbox;
-    @Autowired ObjectMapper json;
 
     @BeforeEach
     void deactivate_existing_admins() {
@@ -221,11 +217,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
         users.deactivate(manager.getId(), target.getId(),
                 reinforced(manager, target.getEmail()));
 
-        OutboxEvent event = outbox.findAll().stream()
-                .filter(e -> target.getId().equals(e.getAggregateId()))
-                .filter(e -> "ACCOUNT-DEACTIVATED".equals(e.getEventType()))
-                .findFirst().orElseThrow(() ->
-                        new AssertionError("No ACCOUNT-DEACTIVATED event was written to the outbox"));
+        OutboxEvent event = findOutboxEvent(target.getId(), "ACCOUNT-DEACTIVATED");
 
         // The message key orders every event of the same user on one partition.
         assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
@@ -233,7 +225,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
         // Parsed, not string-matched: the envelope's serialization is not the
         // contract, its fields are (KAFKA-EVENT-CONTRACTS.md).
-        JsonNode envelope = json.readTree(event.getPayload());
+        JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-DEACTIVATED");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
@@ -386,6 +378,76 @@ class AdminRulesIT extends AbstractIntegrationTest {
         // until the token expires: the gateway's AccountStateGuard reads the
         // role from the token, not from this table.
         assertThat(tokens.findSessionId(target.getId())).isEmpty();
+    }
+
+    @Test
+    void role_change_publishes_a_ROLE_CHANGED_event() throws Exception {
+        User manager = withRole(Role.GESTOR, "role-event-manager@utn.edu.ar");
+        User target = withRole(Role.PROFESSOR, "role-event-target@utn.edu.ar");
+
+        users.changeRole(manager.getId(), target.getId(), Role.GESTOR);
+
+        OutboxEvent event = findOutboxEvent(target.getId(), "ROLE-CHANGED");
+
+        assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
+        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+
+        JsonNode envelope = outboxEnvelope(event);
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE-CHANGED");
+        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+
+        JsonNode payload = envelope.get("payload");
+        assertThat(payload.get("userId").asText()).isEqualTo(target.getId().toString());
+        assertThat(payload.get("oldRole").asText()).isEqualTo(Role.PROFESSOR.name());
+        assertThat(payload.get("newRole").asText()).isEqualTo(Role.GESTOR.name());
+        assertThat(payload.get("changedBy").asText()).isEqualTo(manager.getId().toString());
+    }
+
+    @Test
+    void admin_creation_publishes_an_ACCOUNT_CREATED_BY_ADMIN_event() throws Exception {
+        User actor = admin("create-actor@utn.edu.ar");
+
+        var createdId = users.create(actor.getId(), "New", "Admin",
+                "create-target@utn.edu.ar", "validpassword1");
+
+        OutboxEvent event = findOutboxEvent(createdId, "ACCOUNT-CREATED-BY-ADMIN");
+
+        assertThat(event.getMessageKey()).isEqualTo(createdId.toString());
+        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+
+        JsonNode envelope = outboxEnvelope(event);
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-CREATED-BY-ADMIN");
+        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+
+        JsonNode payload = envelope.get("payload");
+        assertThat(payload.get("userId").asText()).isEqualTo(createdId.toString());
+        assertThat(payload.get("email").asText()).isEqualTo("create-target@utn.edu.ar");
+        assertThat(payload.get("role").asText()).isEqualTo(Role.ADMIN.name());
+        assertThat(payload.get("createdBy").asText()).isEqualTo(actor.getId().toString());
+    }
+
+    @Test
+    void a_duplicate_email_on_admin_creation_leaves_no_event_in_the_outbox() {
+        User actor = admin("dup-create-actor@utn.edu.ar");
+        users.create(actor.getId(), "First", "Admin", "dup-create-target@utn.edu.ar", "validpassword1");
+
+        long before = totalOutboxEvents();
+        assertThatThrownBy(() -> users.create(actor.getId(), "Second", "Admin",
+                "dup-create-target@utn.edu.ar", "validpassword1"))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+    }
+
+    @Test
+    void the_last_ADMIN_role_change_lock_leaves_no_event_in_the_outbox() {
+        User onlyAdmin = admin("role-lock-event@utn.edu.ar");
+
+        long before = totalOutboxEvents();
+        assertThatThrownBy(() -> users.changeRole(onlyAdmin.getId(), onlyAdmin.getId(), Role.PROFESSOR))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(totalOutboxEvents()).isEqualTo(before);
     }
 
     @Test
