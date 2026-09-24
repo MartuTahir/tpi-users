@@ -147,10 +147,10 @@ public class UserController {
     }
 
     /**
-     * Layer 1 in the annotation (does it have the role?). Layer 2 in the service
-     * (does it leave the platform without an ADMIN?). ADMIN-only: it creates
-     * only ADMIN accounts (see CreateUserRequest) — GESTOR accounts come in
-     * through the whitelist, like PROFESSOR.
+     * Layer 1 (role) in the annotation, layer 2 (last ADMIN) in the service.
+     * Creates only ADMIN accounts (see CreateUserRequest); GESTOR and
+     * PROFESSOR come in through the whitelist.
+     * @param p the authenticated ADMIN performing the creation
      * @param r the new ADMIN's data
      * @return the id of the created account
      */
