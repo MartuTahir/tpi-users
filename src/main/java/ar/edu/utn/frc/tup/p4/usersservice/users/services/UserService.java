@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountCreatedByAdminPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -297,32 +299,6 @@ public class UserService {
     }
 
     /**
-     * The audit event of a role change, on the topic this service owns.
-     *
-     * @param userId    the id of the account whose role changed
-     * @param oldRole   the role before the change
-     * @param newRole   the role after the change
-     * @param changedBy the id of the operator who performed it
-     */
-    public record RoleChangedPayload(String userId, String oldRole, String newRole, String changedBy) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param userId    the id of the account whose role changed
-         * @param oldRole   the role before the change
-         * @param newRole   the role after the change
-         * @param changedBy the id of the operator who performed it
-         */
-        // 4 components: one @param per component exceeds PMD's 6-line cap.
-        public RoleChangedPayload {
-            Objects.requireNonNull(userId, "userId is required");
-            Objects.requireNonNull(oldRole, "oldRole is required");
-            Objects.requireNonNull(newRole, "newRole is required");
-            Objects.requireNonNull(changedBy, "changedBy is required");
-        }
-    }
-
-    /**
      * Changes the role of an account, enforcing the GESTOR scope and the
      * last-ADMIN lock.
      *
@@ -395,33 +371,6 @@ public class UserService {
                 ephemeral.deleteSession(targetId);
             }
         });
-    }
-
-    /**
-     * The audit event of a manual admin account creation, on the topic this
-     * service owns.
-     *
-     * @param userId    the id of the created account
-     * @param email     the account email
-     * @param role      the account role
-     * @param createdBy the id of the operator who created it
-     */
-    public record AccountCreatedByAdminPayload(String userId, String email, String role, String createdBy) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param userId    the id of the created account
-         * @param email     the account email
-         * @param role      the account role
-         * @param createdBy the id of the operator who created it
-         */
-        // 4 components: one @param per component exceeds PMD's 6-line cap.
-        public AccountCreatedByAdminPayload {
-            Objects.requireNonNull(userId, "userId is required");
-            Objects.requireNonNull(email, "email is required");
-            Objects.requireNonNull(role, "role is required");
-            Objects.requireNonNull(createdBy, "createdBy is required");
-        }
     }
 
     /**
