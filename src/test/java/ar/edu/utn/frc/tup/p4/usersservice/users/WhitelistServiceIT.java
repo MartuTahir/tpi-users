@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Audit-event coverage of the whitelist admin actions (add/remove/resolve). */
 class WhitelistServiceIT extends AbstractIntegrationTest {
@@ -64,6 +66,18 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("entryId").asText()).isEqualTo(entryId.toString());
         assertThat(payload.get("removedBy").asText()).isEqualTo(actor.toString());
+    }
+
+    @Test
+    void removing_an_already_removed_entry_does_not_republish_the_event() {
+        UUID actor = adminId();
+        UUID entryId = whitelist.add(actor, "double-removed@utn.edu.ar", "PROFESSOR");
+
+        whitelist.remove(actor, entryId);
+        assertThatThrownBy(() -> whitelist.remove(actor, entryId))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(countOutboxEvents(entryId, "WHITELIST-ENTRY-REMOVED")).isEqualTo(1);
     }
 
     @Test

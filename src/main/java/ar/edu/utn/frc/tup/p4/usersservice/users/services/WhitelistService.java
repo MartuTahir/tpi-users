@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -21,15 +24,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
  * Use cases over the authorized-emails list and the professors' requests to
  * join it.
  */
-// One @param per collaborator/component exceeds PMD's 6-line CommentSize cap
-// in a few places below, same as UserService.
+// One @param per collaborator exceeds PMD's 6-line CommentSize cap below.
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class WhitelistService {
@@ -77,80 +78,6 @@ public class WhitelistService {
     }
 
     /**
-     * The audit event of a whitelist entry being added, on the topic this
-     * service owns.
-     *
-     * @param entryId the id of the created whitelist entry
-     * @param email   the whitelisted email
-     * @param role    the role authorized for that email
-     * @param addedBy the id of the operator who added it
-     */
-    public record WhitelistEntryAddedPayload(String entryId, String email, String role, String addedBy) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param entryId the id of the created whitelist entry
-         * @param email   the whitelisted email
-         * @param role    the role authorized for that email
-         * @param addedBy the id of the operator who added it
-         */
-        // 4 components: one @param per component exceeds PMD's 6-line cap.
-        public WhitelistEntryAddedPayload {
-            Objects.requireNonNull(entryId, "entryId is required");
-            Objects.requireNonNull(email, "email is required");
-            Objects.requireNonNull(role, "role is required");
-            Objects.requireNonNull(addedBy, "addedBy is required");
-        }
-    }
-
-    /**
-     * The audit event of a whitelist entry being removed, on the topic this
-     * service owns.
-     *
-     * @param entryId   the id of the removed whitelist entry
-     * @param removedBy the id of the operator who removed it
-     */
-    public record WhitelistEntryRemovedPayload(String entryId, String removedBy) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param entryId   the id of the removed whitelist entry
-         * @param removedBy the id of the operator who removed it
-         */
-        public WhitelistEntryRemovedPayload {
-            Objects.requireNonNull(entryId, "entryId is required");
-            Objects.requireNonNull(removedBy, "removedBy is required");
-        }
-    }
-
-    /**
-     * The audit event of a whitelist request being resolved, on the topic
-     * this service owns.
-     *
-     * @param requestId      the id of the resolved request
-     * @param requestedEmail the email that was requested
-     * @param approved       whether the request was approved
-     * @param resolvedBy     the id of the operator who resolved it
-     */
-    public record WhitelistRequestResolvedPayload(String requestId, String requestedEmail, boolean approved,
-                                                   String resolvedBy) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param requestId      the id of the resolved request
-         * @param requestedEmail the email that was requested
-         * @param approved       whether the request was approved
-         * @param resolvedBy     the id of the operator who resolved it
-         */
-        // 4 components: one @param per component exceeds PMD's 6-line cap.
-        public WhitelistRequestResolvedPayload {
-            Objects.requireNonNull(requestId, "requestId is required");
-            Objects.requireNonNull(requestedEmail, "requestedEmail is required");
-            Objects.requireNonNull(resolvedBy, "resolvedBy is required");
-        }
-    }
-
-    /**
      * Adds an email to the whitelist with the requested role.
      *
      * @param actor the admin performing the change
@@ -192,14 +119,16 @@ public class WhitelistService {
     }
 
     /**
-     * Marks the whitelist entry as deleted.
+     * Marks the whitelist entry as deleted. Not found also covers an entry
+     * that was already removed: {@code deletedAt} is only ever set once, so a
+     * second call must not overwrite it or re-publish the event.
      *
      * @param actor the admin performing the removal
      * @param id    the id of the entry to remove
      */
     @Transactional
     public void remove(UUID actor, UUID id) {
-        EmailWhitelist e = whitelist.findById(id).orElseThrow(ApiException::accessDenied);
+        EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
         e.remove();
         whitelist.save(e);
 
