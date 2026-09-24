@@ -31,6 +31,14 @@ public class RedisTokenStore implements TokenStore {
     /** Redis key prefix for revoked refresh token families. */
     private static final String REVOKED_FAMILY_PREFIX = "refresh:familia-revocada:";
 
+    // Must NOT start with "refresh:": that namespace is read as RefreshData JSON,
+    // so a jti crafted as "rotado:<x>" would land on a marker and answer 500.
+    /** Redis key prefix for the markers left by rotated refresh tokens. */
+    private static final String ROTATED_PREFIX = "rotado:refresh:";
+
+    /** Script reply prefix: the token was consumed by this call. */
+    private static final char ROTATED_REPLY = 'R';
+
     /** Redis key prefix for tracking login failures. */
     private static final String LOGIN_FAILURE_PREFIX = "ratelimit:login:";
 
@@ -50,6 +58,28 @@ public class RedisTokenStore implements TokenStore {
             return n
             """,
             Long.class);
+
+    /**
+     * Consumes a refresh token in one atomic step: read it, delete it and leave
+     * the rotated marker. Replies "R" + json when consumed, "U" + familyId when
+     * the marker already existed, and nil when the token is unknown.
+     */
+    private static final DefaultRedisScript<String> ROTATE_REFRESH = new DefaultRedisScript<>(
+            """
+            local raw = redis.call('GET', KEYS[1])
+            if raw then
+              redis.call('DEL', KEYS[1])
+              local family = cjson.decode(raw)['familyId']
+              redis.call('SET', KEYS[2], family, 'EX', tonumber(ARGV[1]))
+              return 'R' .. raw
+            end
+            local family = redis.call('GET', KEYS[2])
+            if family then
+              return 'U' .. family
+            end
+            return false
+            """,
+            String.class);
 
     /** Redis template for string operations. */
     private final StringRedisTemplate redis;
@@ -154,6 +184,28 @@ public class RedisTokenStore implements TokenStore {
     @Override
     public void revokeRefresh(String jti) {
         redis.delete(REFRESH_PREFIX + jti);
+    }
+
+    /**
+     * Atomically consumes a refresh token so only one caller can rotate it.
+     *
+     * @param jti token identifier
+     * @param markerTtl how long the rotated marker is kept
+     * @return whether the token was rotated, replayed or is unknown
+     */
+    @Override
+    public RotationResult rotateRefresh(String jti, Duration markerTtl) {
+        String reply = redis.execute(
+                ROTATE_REFRESH,
+                List.of(REFRESH_PREFIX + jti, ROTATED_PREFIX + jti),
+                String.valueOf(markerTtl.toSeconds()));
+        if (reply == null || reply.isEmpty()) {
+            return new RotationResult.Unknown();
+        }
+        String payload = reply.substring(1);
+        return reply.charAt(0) == ROTATED_REPLY
+                ? new RotationResult.Rotated(read(payload))
+                : new RotationResult.Reused(payload);
     }
 
     /**
