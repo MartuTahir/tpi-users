@@ -99,6 +99,7 @@ public class WhitelistController {
      * Removes an email authorization without changing existing accounts.
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
+     * @param p  administrator or manager removing the authorization
      * @param id whitelist-entry identifier to remove
      */
     @Operation(summary = "Removes an email from the whitelist (ADMIN/GESTOR)",
@@ -108,8 +109,8 @@ public class WhitelistController {
     @ApiResponse(responseCode = HTTP_OK, description = "Removed.")
     @DeleteMapping("/{id}")
     @PreAuthorize(ADMIN_OR_MANAGER)
-    public void remove(@PathVariable UUID id) {
-        whitelist.remove(id);
+    public void remove(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        whitelist.remove(p.id(), id);
     }
 
     /**
