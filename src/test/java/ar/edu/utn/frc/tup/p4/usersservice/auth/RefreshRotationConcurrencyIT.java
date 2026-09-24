@@ -86,13 +86,14 @@ class RefreshRotationConcurrencyIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void only_one_of_many_concurrent_refreshes_of_the_same_token_succeeds() throws Exception {
+    void at_most_one_of_many_concurrent_refreshes_of_the_same_token_succeeds() throws Exception {
         UUID id = createUser("race1" + SUF);
         TokenResponse tokens = auth.issueTokenPair(id);
 
         List<TokenResponse> rotated = refreshConcurrently(tokens.refreshToken());
 
-        assertThat(rotated).hasSize(1);
+        // Zero is legal: a loser can revoke the family before the winner finishes.
+        assertThat(rotated).hasSizeLessThanOrEqualTo(1);
     }
 
     @Test
@@ -102,9 +103,10 @@ class RefreshRotationConcurrencyIT extends AbstractIntegrationTest {
 
         List<TokenResponse> rotated = refreshConcurrently(tokens.refreshToken());
 
-        // A rejected duplicate is a theft signal: even the winner's new token dies.
-        assertThat(rotated).hasSize(1);
-        assertThatThrownBy(() -> auth.refresh(rotated.get(0).refreshToken()))
-                .isInstanceOf(ApiException.class);
+        // A rejected duplicate is a theft signal: no token of the family survives.
+        for (TokenResponse survivor : rotated) {
+            assertThatThrownBy(() -> auth.refresh(survivor.refreshToken()))
+                    .isInstanceOf(ApiException.class);
+        }
     }
 }

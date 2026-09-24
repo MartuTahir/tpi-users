@@ -89,6 +89,47 @@ public interface TokenStore {
     void revokeRefresh(String jti);
 
     /**
+     * Outcome of {@link #rotateRefresh}: which of the three things that can
+     * happen to a refresh token presented for rotation actually happened.
+     */
+    sealed interface RotationResult {
+
+        /**
+         * This caller consumed the token and is the only one that may issue its successor.
+         *
+         * @param data the session and family data the token referred to
+         */
+        record Rotated(RefreshData data) implements RotationResult {
+        }
+
+        /**
+         * The token had already been rotated: somebody is replaying it.
+         *
+         * @param familyId the family the replayed token belongs to
+         */
+        record Reused(String familyId) implements RotationResult {
+        }
+
+        /** The token does not exist or has expired. */
+        record Unknown() implements RotationResult {
+        }
+    }
+
+    /**
+     * Consumes a refresh token so that only ONE caller can ever rotate it.
+     *
+     * <p>Reading the token, deleting it and leaving the "already rotated" marker
+     * are a single atomic step. Done as separate calls, two concurrent requests
+     * with the same token both pass the checks and both get a new pair, which
+     * defeats reuse detection.
+     *
+     * @param jti       the refresh token id
+     * @param markerTtl how long the "already rotated" marker is kept
+     * @return whether the token was rotated, replayed or is unknown
+     */
+    RotationResult rotateRefresh(String jti, Duration markerTtl);
+
+    /**
      * Revokes the whole token family.
      *
      * @param familyId the id of the token family
