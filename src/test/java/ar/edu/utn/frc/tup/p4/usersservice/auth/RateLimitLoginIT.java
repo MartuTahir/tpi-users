@@ -92,6 +92,39 @@ class RateLimitLoginIT extends AbstractIntegrationTest {
                 .extracting(e -> ((ApiException) e).getStatus().value()).isEqualTo(429);
     }
 
+    @Test
+    void successAfterALockClearsStrikesSoTheNextLockoutStartsAtBaseAgain() throws InterruptedException {
+        // Test profile: lockout base=1s. Exhaust the budget and get locked.
+        createUser("rl6" + SUF);
+        for (int i = 0; i < 6; i++) {
+            try {
+                auth.login("rl6" + SUF, "verywrong1234");
+            } catch (ApiException ignored) {
+                // The 6th call locks; the rest are plain 401s.
+            }
+        }
+        Thread.sleep(1200);   // outlast the 1s base lockout
+
+        auth.login("rl6" + SUF, "validpassword1");   // succeeds: clears failures AND strikes
+
+        // Exhaust the budget again. If strikes had survived, this would lock
+        // at double (2s); cleared, it locks at base (1s) again.
+        for (int i = 0; i < 5; i++) {
+            try {
+                auth.login("rl6" + SUF, "verywrong1234");
+            } catch (ApiException ignored) {
+                // Plain 401s, budget not yet exhausted.
+            }
+        }
+        assertThatThrownBy(() -> auth.login("rl6" + SUF, "verywrong1234"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException apiEx = (ApiException) e;
+                    assertThat(apiEx.getStatus().value()).isEqualTo(429);
+                    assertThat(apiEx.getExtras()).containsEntry("retryAfterSeconds", 1L);
+                });
+    }
+
     private void createUser(String email) {
         User user = User.create("A", "A", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);

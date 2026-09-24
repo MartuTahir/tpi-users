@@ -107,9 +107,10 @@ public class PasswordService {
         // Without this, the public endpoint is unbounded: unlimited email to any
         // address and uncontrolled growth of outbox_events.
         String key = email.toLowerCase(Locale.ROOT);
-        if (store.incrementUsage("reset", key, rate.resetWindow()) > rate.resetMaxRequests()) {
-            throw ApiException.tooManyAttempts(rate.resetWindow());
-        }
+        store.checkRateLimit("reset", key, rate.resetWindow(), rate.resetMaxRequests())
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
 
         var resetData = credentials.findForPasswordReset(email);
         if (resetData != null) {

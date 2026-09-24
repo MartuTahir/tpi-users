@@ -145,29 +145,32 @@ public interface TokenStore {
     boolean isFamilyRevoked(String familyId);
 
     /**
-     * Increments a failure counter within the window.
+     * Checks a progressive-lockout rate limit and, when allowed, counts this
+     * attempt against it. {@code bucket} separates namespaces so unrelated
+     * limits never share a budget or a lock.
      *
-     * @param key    the counter key
-     * @param window the time window
-     * @return the counter value after incrementing
+     * <p>While a previous offense's lock is still active, this does NOT touch
+     * the counter and returns that lock's real remaining time. Otherwise it
+     * increments the counter; exceeding {@code max} within {@code window}
+     * strikes the bucket, sets a new lock whose duration doubles with each
+     * remembered strike (capped), and resets the counter so the full budget
+     * is available again once the lock expires.
+     *
+     * @param bucket the namespace of the limit, e.g. {@code "login"}
+     * @param key    the value being limited, usually an e-mail
+     * @param window the counting window
+     * @param max    attempts allowed within {@code window} before locking
+     * @return empty when the attempt is allowed, or the lock's remaining time
      */
-    int incrementFailures(String key, Duration window);
+    Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max);
 
     /**
-     * Resets a failure counter.
+     * Clears the counter, strikes and lock of a bucket for a key. Used on a
+     * success signal a budget has (e.g. a correct password); budgets with no
+     * such signal let strikes expire via TTL instead.
      *
-     * @param key the counter key
+     * @param bucket the namespace of the limit
+     * @param key    the value being cleared
      */
-    void clearFailures(String key);
-
-    /**
-     * Generic window-based counter. {@code bucket} separates namespaces so two
-     * different limits never share a budget. Returns the value AFTER incrementing.
-     *
-     * @param bucket the namespace of the counter
-     * @param key    the counter key
-     * @param window the time window
-     * @return the counter value after incrementing
-     */
-    int incrementUsage(String bucket, String key, Duration window);
+    void clearRateLimit(String bucket, String key);
 }

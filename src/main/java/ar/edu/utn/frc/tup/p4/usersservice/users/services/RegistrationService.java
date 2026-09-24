@@ -330,10 +330,10 @@ public class RegistrationService {
         // counter lives: rule U4 makes that interface the only crossing from
         // users/ into auth/, and ArchitectureTest fails the build otherwise.
         String key = email.toLowerCase(Locale.ROOT);
-        if (ephemeralTokens.incrementUsage("activation", key, rate.activationWindow())
-                > rate.activationMaxRequests()) {
-            throw ApiException.tooManyAttempts(rate.activationWindow());
-        }
+        ephemeralTokens.checkRateLimit("activation", key, rate.activationWindow(), rate.activationMaxRequests())
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
 
         repo.findByEmailAndDeletedAtIsNull(key)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
