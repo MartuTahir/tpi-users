@@ -3,12 +3,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 import java.util.Objects;
 
 /**
- * Shared payload of the two ways an ADMIN account can come into existence
- * outside the normal RF-ROL-03 flow: the initial bootstrap
- * ({@code ADMIN-BOOTSTRAP-CREATED}) and the break-glass recovery
- * ({@code ADMIN-BREAKGLASS-RECOVERY}). Both only ever needed the same two
- * fields, so one record replaces what used to be two identical ones.
- *
+ * Shared payload of the two ADMIN creations outside RF-ROL-03: bootstrap
+ * ({@code ADMIN-BOOTSTRAP-CREATED}) and break-glass recovery
+ * ({@code ADMIN-BREAKGLASS-RECOVERY}). Both need the same two fields.
  * @param userId the id of the created administrator account
  * @param email  the administrator email
  */

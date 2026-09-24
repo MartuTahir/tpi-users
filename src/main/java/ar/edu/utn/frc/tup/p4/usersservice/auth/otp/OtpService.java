@@ -70,9 +70,8 @@ public class OtpService {
     }
 
     /**
-     * Generates a code without touching the attempt budget: resetting it here
-     * would let an attacker retry the second factor without limit, by simply
-     * requesting a new code after each failed guess.
+     * Generates a code without resetting the attempt budget, or an attacker
+     * could retry forever by requesting a new code after each failed guess.
      * @param key Redis key the code is stored under
      * @param ttl how long the generated code stays valid
      * @return the freshly generated 6-digit code
