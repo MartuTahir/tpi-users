@@ -72,6 +72,8 @@ public final class ErrorTypes {
     public static final URI PROVIDER_NOT_LINKED      = URI.create(BASE + "provider-not-linked");
     /** The provider could not complete the requested operation. */
     public static final URI PROVIDER_UNAVAILABLE     = URI.create(BASE + "provider-unavailable");
+    /** The provider returned an identity with a username outside its own format rules. */
+    public static final URI PROVIDER_INVALID_IDENTITY = URI.create(BASE + "provider-invalid-identity");
 
     private ErrorTypes() { }
 }

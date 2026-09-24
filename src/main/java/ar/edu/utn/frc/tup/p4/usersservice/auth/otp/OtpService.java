@@ -24,7 +24,8 @@ public class OtpService {
 
     /**
      * Atomically compare-and-delete the OTP (and its attempts key) so a single
-     * code cannot be accepted twice under concurrent verification.
+     * code cannot be accepted twice under concurrent verification. Clearing
+     * the budget here is safe: this only runs on a correct code.
      */
     private static final DefaultRedisScript<Long> CONSUME = new DefaultRedisScript<>(
             """
@@ -69,14 +70,20 @@ public class OtpService {
     }
 
     /**
-     * Generates a code without touching the attempt budget: resetting it here
-     * would let an attacker retry the second factor without limit, by simply
-     * requesting a new code after each failed guess.
+     * Generates a code without resetting the attempt budget, or an attacker
+     * could retry forever by requesting a new code after each failed guess.
      * @param key Redis key the code is stored under
      * @param ttl how long the generated code stays valid
      * @return the freshly generated 6-digit code
+     * @throws IllegalArgumentException if the code would outlive its counter
      */
     public String generate(String key, Duration ttl) {
+        // A code that outlives its attempts counter gets a fresh budget when
+        // the counter expires in Redis, while the same code is still valid.
+        if (ttl.toSeconds() > ATTEMPTS_TTL_SECONDS) {
+            throw new IllegalArgumentException(
+                    "OTP TTL must not exceed the attempts counter TTL.");
+        }
         String code = String.format("%06d", RANDOM.nextInt(OTP_MODULUS));
         redis.opsForValue().set(key, code, ttl);
         return code;
@@ -102,6 +109,10 @@ public class OtpService {
                 List.of(attemptsKey(key)),
                 String.valueOf(ATTEMPTS_TTL_SECONDS));
         if (attempts != null && attempts >= properties.maxAttempts()) {
+            // Only the code is deleted. The attempts counter (and its TTL) must
+            // survive: deleting it here let a caller "reset" the exhausted
+            // budget just by requesting a new code, undoing generate()'s own
+            // guarantee that a fresh code never restores the attempt budget.
             redis.delete(key);
         }
         throw ApiException.invalidCode();

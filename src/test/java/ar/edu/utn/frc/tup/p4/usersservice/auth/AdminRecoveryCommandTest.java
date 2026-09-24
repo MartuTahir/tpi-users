@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminRecoveryCommand;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,12 +60,17 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @Disabled("waiting for L3 T6 AccountEventPublisher / T7 NotificationEventPublisher")
     void breakglassLeavesAdminRecoveryInTheOutbox() {
-        // TODO: when L3 provides AccountEventPublisher, verify that
-        // AdminRecoveryCommand writes an OutboxEvent with topic "auditoria"
-        // and a payload containing "RECUPERACION_ADMIN" INSIDE tx.execute.
-        // OutboxRepository belongs to L1 and already exists.
+        String email = "recovery-outbox-" + java.util.UUID.randomUUID() + "@utn.edu.ar";
+        var id = command.recover(TEST_SECRET, "Recovery", "Admin", email, "validpassword1");
+
+        OutboxEvent event = findOutboxEvent(id, "ADMIN-BREAKGLASS-RECOVERY");
+        assertThat(event.getMessageKey()).isEqualTo(id.toString());
+        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+
+        JsonNode payload = outboxPayload(event);
+        assertThat(payload.get("userId").asText()).isEqualTo(id.toString());
+        assertThat(payload.get("email").asText()).isEqualTo(email);
     }
 
     @Test

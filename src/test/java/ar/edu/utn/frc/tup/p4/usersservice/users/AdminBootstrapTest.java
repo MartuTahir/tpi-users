@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminBootstrap;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -23,6 +24,8 @@ class AdminBootstrapTest {
     UserRepository repo = mock(UserRepository.class);
     PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // low cost: it's a test
     TransactionTemplate tx = mock(TransactionTemplate.class);
+    AccountEventPublisher events = mock(AccountEventPublisher.class);
+    KafkaTopicsProperties topics = new KafkaTopicsProperties("user-events", "notification-events", "course-events");
 
     private AdminBootstrap bootstrap(String password) {
         when(tx.execute(any())).thenAnswer(inv -> {
@@ -30,7 +33,7 @@ class AdminBootstrapTest {
             return callback.doInTransaction(null);
         });
         when(repo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        return new AdminBootstrap(repo, encoder, tx,
+        return new AdminBootstrap(repo, encoder, tx, events, topics,
                 "admin@frc.utn.edu.ar", password, "Admin", "Initial", "v1");
     }
 
@@ -72,12 +75,8 @@ class AdminBootstrapTest {
         verify(repo).saveAndFlush(any());
     }
 
-    @Test
-    @Disabled("waiting for L3 T6 AccountEventPublisher / T7 NotificationEventPublisher")
-    void initial_ADMIN_creation_leaves_ADMIN_INICIAL_CREADO_in_the_outbox() {
-        // TODO: when L3 provides AccountEventPublisher, verify that
-        // AdminBootstrap writes an OutboxEvent with topic "auditoria"
-        // and a payload containing "ADMIN_INICIAL_CREADO" INSIDE tx.execute.
-        // OutboxRepository belongs to L1 and already exists.
-    }
+    // The ADMIN-BOOTSTRAP-CREATED event itself is covered by AdminBootstrapIT
+    // against a real transaction and a real outbox row: AccountEventPublisher
+    // requires an active transaction (MANDATORY propagation), which a mock
+    // cannot prove one way or the other.
 }

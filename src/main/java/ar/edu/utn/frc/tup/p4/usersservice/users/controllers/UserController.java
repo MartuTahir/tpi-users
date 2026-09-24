@@ -147,10 +147,10 @@ public class UserController {
     }
 
     /**
-     * Layer 1 in the annotation (does it have the role?). Layer 2 in the service
-     * (does it leave the platform without an ADMIN?). ADMIN-only: it creates
-     * only ADMIN accounts (see CreateUserRequest) — GESTOR accounts come in
-     * through the whitelist, like PROFESSOR.
+     * Layer 1 (role) in the annotation, layer 2 (last ADMIN) in the service.
+     * Creates only ADMIN accounts (see CreateUserRequest); GESTOR and
+     * PROFESSOR come in through the whitelist.
+     * @param p the authenticated ADMIN performing the creation
      * @param r the new ADMIN's data
      * @return the id of the created account
      */
@@ -166,8 +166,9 @@ public class UserController {
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public Map<String, String> create(@Valid @RequestBody CreateUserRequest r) {
-        return Map.of("id", users.create(r.firstNames(), r.lastNames(), r.email(),
+    public Map<String, String> create(@AuthenticationPrincipal GatewayPrincipal p,
+                                      @Valid @RequestBody CreateUserRequest r) {
+        return Map.of("id", users.create(p.id(), r.firstNames(), r.lastNames(), r.email(),
                 r.password()).toString());
     }
 

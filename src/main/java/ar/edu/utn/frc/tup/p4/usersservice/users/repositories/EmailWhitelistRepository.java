@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -33,6 +34,16 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      * @return {@code true} when an active row matches both fields, {@code false} otherwise.
      */
     boolean existsByEmailAndRoleAndDeletedAtIsNull(String email, Role role);
+
+    /**
+     * Finds an active whitelist row by id, excluding already-removed rows so
+     * that removing an already-removed entry is treated as not found instead
+     * of silently reapplying the removal.
+     *
+     * @param id the id of the entry to look up.
+     * @return the active row, or empty if it does not exist or was removed.
+     */
+    Optional<EmailWhitelist> findByIdAndDeletedAtIsNull(UUID id);
 
     /**
      * Lists every active whitelist row.

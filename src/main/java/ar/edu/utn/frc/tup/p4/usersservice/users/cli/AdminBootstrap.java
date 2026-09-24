@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.cli;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -48,6 +51,12 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Template that wraps the creation in a transaction. */
     private final TransactionTemplate tx;
 
+    /** Publisher of the bootstrap audit event. */
+    private final AccountEventPublisher events;
+
+    /** Kafka topic names. */
+    private final KafkaTopicsProperties topics;
+
     /** Configured administrator email. */
     private final String email;
 
@@ -69,6 +78,8 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param userRepository repository used to look for an existing ADMIN
      * @param passwordEncoder encoder applied to the bootstrap password
      * @param transactionTemplate template that wraps the creation in a transaction
+     * @param eventPublisher publisher of the bootstrap audit event
+     * @param topicProperties Kafka topic properties
      * @param bootstrapEmail configured administrator email
      * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
@@ -77,6 +88,8 @@ public class AdminBootstrap implements ApplicationRunner {
      */
     public AdminBootstrap(UserRepository userRepository, PasswordEncoder passwordEncoder,
                           TransactionTemplate transactionTemplate,
+                          AccountEventPublisher eventPublisher,
+                          KafkaTopicsProperties topicProperties,
                           @Value("${users.bootstrap.email:admin@frc.utn.edu.ar}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
@@ -85,6 +98,8 @@ public class AdminBootstrap implements ApplicationRunner {
         this.repo = userRepository;
         this.encoder = passwordEncoder;
         this.tx = transactionTemplate;
+        this.events = eventPublisher;
+        this.topics = topicProperties;
         this.email = bootstrapEmail;
         this.password = bootstrapPassword;
         this.firstNames = adminFirstNames;
@@ -111,10 +126,17 @@ public class AdminBootstrap implements ApplicationRunner {
         String clear = generated ? generate() : password;
         PasswordPolicy.validate(clear);
 
+        String normalizedEmail = email.toLowerCase(Locale.ROOT);
         tx.execute(s -> {
-            User admin = User.createAdmin(firstNames, lastNames, email.toLowerCase(Locale.ROOT),
+            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
                     encoder.encode(clear), currentTermsVersion);
-            return repo.saveAndFlush(admin).getId();
+            repo.saveAndFlush(admin);
+
+            events.publish(topics.userEvents(), admin.getId().toString(), "ADMIN-BOOTSTRAP-CREATED", 1,
+                    "user", admin.getId(),
+                    new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
+
+            return admin.getId();
         });
 
         if (generated) {

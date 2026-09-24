@@ -1,5 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -25,6 +30,8 @@ import java.util.UUID;
  * Use cases over the authorized-emails list and the professors' requests to
  * join it.
  */
+// One @param per collaborator exceeds PMD's 6-line CommentSize cap below.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class WhitelistService {
 
@@ -40,22 +47,34 @@ public class WhitelistService {
     /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
 
+    /** Publisher of whitelist audit events. */
+    private final AccountEventPublisher events;
+
+    /** Kafka topic names. */
+    private final KafkaTopicsProperties topics;
+
     /**
-     * Creates the service with its four collaborators.
+     * Creates the service with its collaborators.
      *
      * @param whitelistRepository repository of authorized emails
      * @param requestRepository repository of whitelist requests
      * @param userRepository repository of platform users
      * @param mailPublisher publisher that queues notification emails
+     * @param eventPublisher publisher of whitelist audit events
+     * @param topicProperties Kafka topic properties
      */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher) {
+                            NotificationEventPublisher mailPublisher,
+                            AccountEventPublisher eventPublisher,
+                            KafkaTopicsProperties topicProperties) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
         this.mails = mailPublisher;
+        this.events = eventPublisher;
+        this.topics = topicProperties;
     }
 
     /**
@@ -89,19 +108,33 @@ public class WhitelistService {
         if (whitelist.existsByEmailAndDeletedAtIsNull(normalized)) {
             throw ApiException.duplicateEmail();
         }
-        return whitelist.saveAndFlush(EmailWhitelist.create(normalized, effectiveRole, actor)).getId();
+        EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.create(normalized, effectiveRole, actor));
+
+        events.publish(topics.userEvents(), created.getId().toString(), "WHITELIST-ENTRY-ADDED", 1,
+                "whitelist", created.getId(),
+                new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
+                        effectiveRole.name(), actor.toString()));
+
+        return created.getId();
     }
 
     /**
-     * Marks the whitelist entry as deleted.
+     * Marks the whitelist entry as deleted. Not found also covers an entry
+     * that was already removed: {@code deletedAt} is only ever set once, so a
+     * second call must not overwrite it or re-publish the event.
      *
-     * @param id the id of the entry to remove
+     * @param actor the admin performing the removal
+     * @param id    the id of the entry to remove
      */
     @Transactional
-    public void remove(UUID id) {
-        EmailWhitelist e = whitelist.findById(id).orElseThrow(ApiException::accessDenied);
+    public void remove(UUID actor, UUID id) {
+        EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
         e.remove();
         whitelist.save(e);
+
+        events.publish(topics.userEvents(), id.toString(), "WHITELIST-ENTRY-REMOVED", 1,
+                "whitelist", id,
+                new WhitelistEntryRemovedPayload(id.toString(), actor.toString()));
     }
 
     /**
@@ -191,6 +224,11 @@ public class WhitelistService {
             r.reject(adminId, rejectionReason);
         }
         requests.save(r);
+
+        events.publish(topics.userEvents(), requestId.toString(), "WHITELIST-REQUEST-RESOLVED", 1,
+                "whitelist-request", requestId,
+                new WhitelistRequestResolvedPayload(requestId.toString(), r.getRequestedEmail(), approve,
+                        adminId.toString()));
 
         users.findByIdAndDeletedAtIsNull(r.getRequestedBy()).ifPresent(professor ->
                 mails.send(EmailType.WHITELIST_DECISION, professor.getId(), professor.getEmail(), Map.of(
