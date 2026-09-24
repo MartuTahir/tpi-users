@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.cli;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -19,7 +20,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Locale;
-import java.util.Objects;
 
 /**
  * RF-USR-01 - the initial ADMIN of a clean installation. Idempotent: only
@@ -108,26 +108,6 @@ public class AdminBootstrap implements ApplicationRunner {
     }
 
     /**
-     * The audit event of the initial ADMIN being created, on the topic this
-     * service owns.
-     *
-     * @param userId the id of the created administrator account
-     * @param email  the administrator email
-     */
-    public record AdminBootstrapCreatedPayload(String userId, String email) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param userId the id of the created administrator account
-         * @param email  the administrator email
-         */
-        public AdminBootstrapCreatedPayload {
-            Objects.requireNonNull(userId, "userId is required");
-            Objects.requireNonNull(email, "email is required");
-        }
-    }
-
-    /**
      * Creates the initial administrator when no active ADMIN exists yet.
      *
      * @param args the application arguments, not used here
@@ -154,7 +134,7 @@ public class AdminBootstrap implements ApplicationRunner {
 
             events.publish(topics.userEvents(), admin.getId().toString(), "ADMIN-BOOTSTRAP-CREATED", 1,
                     "user", admin.getId(),
-                    new AdminBootstrapCreatedPayload(admin.getId().toString(), normalizedEmail));
+                    new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
 
             return admin.getId();
         });

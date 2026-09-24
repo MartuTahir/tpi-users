@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.cli;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -12,7 +13,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -68,25 +68,6 @@ public class AdminRecoveryCommand {
         this.topics = topicProperties;
     }
 
-    /**
-     * The audit event of a break-glass administrator recovery, on the topic
-     * this service owns.
-     *
-     * @param userId the id of the recovered administrator account
-     * @param email  the administrator email
-     */
-    public record AdminRecoveryPayload(String userId, String email) {
-        /**
-         * Validates that no field is null.
-         *
-         * @param userId the id of the recovered administrator account
-         * @param email  the administrator email
-         */
-        public AdminRecoveryPayload {
-            Objects.requireNonNull(userId, "userId is required");
-            Objects.requireNonNull(email, "email is required");
-        }
-    }
 
     // Subclasses overriding this operation must retain secret and password
     // validation, synchronous persistence, and the break-glass audit alert.
@@ -116,7 +97,7 @@ public class AdminRecoveryCommand {
 
             events.publish(topics.userEvents(), admin.getId().toString(), "ADMIN-BREAKGLASS-RECOVERY", 1,
                     "user", admin.getId(),
-                    new AdminRecoveryPayload(admin.getId().toString(), email));
+                    new AdminAccountCreatedPayload(admin.getId().toString(), email));
 
             return admin.getId();
         });
