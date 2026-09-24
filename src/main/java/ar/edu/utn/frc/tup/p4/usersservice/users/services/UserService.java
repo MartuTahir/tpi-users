@@ -398,8 +398,36 @@ public class UserService {
     }
 
     /**
+     * The audit event of a manual admin account creation, on the topic this
+     * service owns.
+     *
+     * @param userId    the id of the created account
+     * @param email     the account email
+     * @param role      the account role
+     * @param createdBy the id of the operator who created it
+     */
+    public record AccountCreatedByAdminPayload(String userId, String email, String role, String createdBy) {
+        /**
+         * Validates that no field is null.
+         *
+         * @param userId    the id of the created account
+         * @param email     the account email
+         * @param role      the account role
+         * @param createdBy the id of the operator who created it
+         */
+        // 4 components: one @param per component exceeds PMD's 6-line cap.
+        public AccountCreatedByAdminPayload {
+            Objects.requireNonNull(userId, "userId is required");
+            Objects.requireNonNull(email, "email is required");
+            Objects.requireNonNull(role, "role is required");
+            Objects.requireNonNull(createdBy, "createdBy is required");
+        }
+    }
+
+    /**
      * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
      *
+     * @param actorId    the id of the operator creating the account
      * @param firstNames the account holder's first names
      * @param lastNames  the account holder's last names
      * @param email      the account email
@@ -407,7 +435,7 @@ public class UserService {
      * @return the id of the created account
      */
     @Transactional
-    public UUID create(String firstNames, String lastNames, String email, String password) {
+    public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
         if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
@@ -416,6 +444,12 @@ public class UserService {
 
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
+
+        events.publish(topics.userEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
+                "user", u.getId(),
+                new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
+                        actorId.toString()));
+
         return u.getId();
     }
 
