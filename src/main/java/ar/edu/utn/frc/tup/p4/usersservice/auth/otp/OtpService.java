@@ -76,8 +76,15 @@ public class OtpService {
      * @param key Redis key the code is stored under
      * @param ttl how long the generated code stays valid
      * @return the freshly generated 6-digit code
+     * @throws IllegalArgumentException if the code would outlive its counter
      */
     public String generate(String key, Duration ttl) {
+        // A code that outlives its attempts counter gets a fresh budget when
+        // the counter expires in Redis, while the same code is still valid.
+        if (ttl.toSeconds() > ATTEMPTS_TTL_SECONDS) {
+            throw new IllegalArgumentException(
+                    "OTP TTL must not exceed the attempts counter TTL.");
+        }
         String code = String.format("%06d", RANDOM.nextInt(OTP_MODULUS));
         redis.opsForValue().set(key, code, ttl);
         return code;

@@ -18,6 +18,15 @@ class OtpServiceIT extends AbstractIntegrationTest {
     @Autowired StringRedisTemplate redis;
 
     @Test
+    void rejects_a_code_that_would_outlive_its_attempt_counter() {
+        // A code living longer than the 1h counter would get a fresh budget
+        // when the counter expires in Redis, while the same code is still valid.
+        assertThatThrownBy(() -> otp.generate("test:7", Duration.ofHours(1).plusSeconds(1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(redis.hasKey("test:7")).isFalse();
+    }
+
+    @Test
     void generatesSixDigits() {
         assertThat(otp.generate("test:1", Duration.ofMinutes(5))).matches("\\d{6}");
     }
