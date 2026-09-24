@@ -427,6 +427,30 @@ class AdminRulesIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_duplicate_email_on_admin_creation_leaves_no_event_in_the_outbox() {
+        User actor = admin("dup-create-actor@utn.edu.ar");
+        users.create(actor.getId(), "First", "Admin", "dup-create-target@utn.edu.ar", "validpassword1");
+
+        long before = totalOutboxEvents();
+        assertThatThrownBy(() -> users.create(actor.getId(), "Second", "Admin",
+                "dup-create-target@utn.edu.ar", "validpassword1"))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+    }
+
+    @Test
+    void the_last_ADMIN_role_change_lock_leaves_no_event_in_the_outbox() {
+        User onlyAdmin = admin("role-lock-event@utn.edu.ar");
+
+        long before = totalOutboxEvents();
+        assertThatThrownBy(() -> users.changeRole(onlyAdmin.getId(), onlyAdmin.getId(), Role.PROFESSOR))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+    }
+
+    @Test
     void a_GESTOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
         User manager = withRole(Role.GESTOR, "manager-list@utn.edu.ar");
         User otherManager = withRole(Role.GESTOR, "target-list-manager@utn.edu.ar");

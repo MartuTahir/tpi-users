@@ -171,6 +171,33 @@ public abstract class AbstractIntegrationTest {
     }
 
     /**
+     * Counts how many outbox rows match an aggregate id and event type, for
+     * tests asserting an operation does NOT publish (e.g. a failed call, or a
+     * second call that must not re-publish).
+     *
+     * @param aggregateId the aggregate id to match
+     * @param eventType   the event type to match
+     * @return the number of matching outbox rows
+     */
+    protected long countOutboxEvents(UUID aggregateId, String eventType) {
+        return outboxRepository.findAll().stream()
+                .filter(e -> aggregateId.equals(e.getAggregateId()))
+                .filter(e -> eventType.equals(e.getEventType()))
+                .count();
+    }
+
+    /**
+     * Total rows currently in the outbox table, for asserting that a failed
+     * operation left no new row behind (there is no aggregate id to filter by
+     * when the operation never got far enough to create one).
+     *
+     * @return the current outbox row count
+     */
+    protected long totalOutboxEvents() {
+        return outboxRepository.count();
+    }
+
+    /**
      * Parses an outbox row's serialized event envelope, for asserting on
      * {@code eventType}/{@code eventVersion} alongside the payload.
      *
