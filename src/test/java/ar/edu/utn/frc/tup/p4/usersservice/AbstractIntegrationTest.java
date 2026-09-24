@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.redis.testcontainers.RedisContainer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -16,6 +21,7 @@ import java.security.KeyPairGenerator;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Base class for every integration test.
@@ -140,5 +146,53 @@ public abstract class AbstractIntegrationTest {
         // Same reasoning as the poller: with no broker there is no container to
         // listen. The listener is tested by calling the method directly.
         r.add("users.kafka.listener-auto-startup", () -> "false");
+    }
+
+    @Autowired private OutboxRepository outboxRepository;
+    @Autowired private ObjectMapper objectMapper;
+
+    /**
+     * Finds the outbox row a test expects an audit event to have left,
+     * failing the test with a readable message if it is missing. Every
+     * outbox-event IT across the suite asserted this by hand before; one
+     * shared lookup keeps that assertion consistent as the suite grows.
+     *
+     * @param aggregateId the aggregate id the event was published against
+     * @param eventType   the event type to look for
+     * @return the matching outbox row
+     */
+    protected OutboxEvent findOutboxEvent(UUID aggregateId, String eventType) {
+        return outboxRepository.findAll().stream()
+                .filter(e -> aggregateId.equals(e.getAggregateId()))
+                .filter(e -> eventType.equals(e.getEventType()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(
+                        "No " + eventType + " event was written to the outbox"));
+    }
+
+    /**
+     * Parses an outbox row's serialized event envelope, for asserting on
+     * {@code eventType}/{@code eventVersion} alongside the payload.
+     *
+     * @param event the outbox row to read
+     * @return the parsed envelope
+     */
+    protected JsonNode outboxEnvelope(OutboxEvent event) {
+        try {
+            return objectMapper.readTree(event.getPayload());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Could not parse outbox envelope", e);
+        }
+    }
+
+    /**
+     * Parses the {@code payload} field out of an outbox row's serialized
+     * envelope, for asserting on individual payload fields.
+     *
+     * @param event the outbox row to read
+     * @return the parsed {@code payload} node
+     */
+    protected JsonNode outboxPayload(OutboxEvent event) {
+        return outboxEnvelope(event).get("payload");
     }
 }

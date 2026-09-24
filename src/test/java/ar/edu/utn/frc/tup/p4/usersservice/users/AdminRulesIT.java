@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.TestOtpSpy;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -15,7 +14,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,8 +49,6 @@ class AdminRulesIT extends AbstractIntegrationTest {
     @Autowired SecondFactorProvider secondFactor;
     @Autowired TestOtpSpy otpSpy;
     @Autowired TokenStore tokens;
-    @Autowired OutboxRepository outbox;
-    @Autowired ObjectMapper json;
 
     @BeforeEach
     void deactivate_existing_admins() {
@@ -221,11 +217,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
         users.deactivate(manager.getId(), target.getId(),
                 reinforced(manager, target.getEmail()));
 
-        OutboxEvent event = outbox.findAll().stream()
-                .filter(e -> target.getId().equals(e.getAggregateId()))
-                .filter(e -> "ACCOUNT-DEACTIVATED".equals(e.getEventType()))
-                .findFirst().orElseThrow(() ->
-                        new AssertionError("No ACCOUNT-DEACTIVATED event was written to the outbox"));
+        OutboxEvent event = findOutboxEvent(target.getId(), "ACCOUNT-DEACTIVATED");
 
         // The message key orders every event of the same user on one partition.
         assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
@@ -233,7 +225,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
         // Parsed, not string-matched: the envelope's serialization is not the
         // contract, its fields are (KAFKA-EVENT-CONTRACTS.md).
-        JsonNode envelope = json.readTree(event.getPayload());
+        JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-DEACTIVATED");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
@@ -395,16 +387,12 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
         users.changeRole(manager.getId(), target.getId(), Role.GESTOR);
 
-        OutboxEvent event = outbox.findAll().stream()
-                .filter(e -> target.getId().equals(e.getAggregateId()))
-                .filter(e -> "ROLE-CHANGED".equals(e.getEventType()))
-                .findFirst().orElseThrow(() ->
-                        new AssertionError("No ROLE-CHANGED event was written to the outbox"));
+        OutboxEvent event = findOutboxEvent(target.getId(), "ROLE-CHANGED");
 
         assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
         assertThat(event.getDestinationTopic()).isEqualTo("user-events");
 
-        JsonNode envelope = json.readTree(event.getPayload());
+        JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE-CHANGED");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
@@ -422,16 +410,12 @@ class AdminRulesIT extends AbstractIntegrationTest {
         var createdId = users.create(actor.getId(), "New", "Admin",
                 "create-target@utn.edu.ar", "validpassword1");
 
-        OutboxEvent event = outbox.findAll().stream()
-                .filter(e -> createdId.equals(e.getAggregateId()))
-                .filter(e -> "ACCOUNT-CREATED-BY-ADMIN".equals(e.getEventType()))
-                .findFirst().orElseThrow(() ->
-                        new AssertionError("No ACCOUNT-CREATED-BY-ADMIN event was written to the outbox"));
+        OutboxEvent event = findOutboxEvent(createdId, "ACCOUNT-CREATED-BY-ADMIN");
 
         assertThat(event.getMessageKey()).isEqualTo(createdId.toString());
         assertThat(event.getDestinationTopic()).isEqualTo("user-events");
 
-        JsonNode envelope = json.readTree(event.getPayload());
+        JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-CREATED-BY-ADMIN");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
