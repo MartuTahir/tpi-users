@@ -11,6 +11,9 @@ This document registers the Kafka contracts owned or consumed by
   relative order, while different users can be distributed across partitions.
 - The Message Key is outside the JSON value.
 - Every event still has its own unique `eventId`.
+- Several payloads below carry a plain email address (PII): consumers must
+  handle it under the same data-protection rules as any other place the
+  platform stores or transmits an email.
 
 ### STUDENT-REGISTERED
 
