@@ -241,6 +241,19 @@ class GitProviderLinkServiceTest {
     }
 
     @Test
+    void link_fails_when_provider_username_is_invalid() {
+        stubActiveUser();
+
+        assertThatThrownBy(() -> service(false).link(
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "-invalid")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+        assertThat(user.getGithubUsername()).isNull();
+    }
+
+    @Test
     void a_lost_race_on_the_user_index_reports_provider_already_linked() {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))

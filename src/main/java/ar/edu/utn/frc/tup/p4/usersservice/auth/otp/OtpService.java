@@ -24,7 +24,8 @@ public class OtpService {
 
     /**
      * Atomically compare-and-delete the OTP (and its attempts key) so a single
-     * code cannot be accepted twice under concurrent verification.
+     * code cannot be accepted twice under concurrent verification. Clearing
+     * the budget here is safe: this only runs on a correct code.
      */
     private static final DefaultRedisScript<Long> CONSUME = new DefaultRedisScript<>(
             """
@@ -102,8 +103,11 @@ public class OtpService {
                 List.of(attemptsKey(key)),
                 String.valueOf(ATTEMPTS_TTL_SECONDS));
         if (attempts != null && attempts >= properties.maxAttempts()) {
+            // Only the code is deleted. The attempts counter (and its TTL) must
+            // survive: deleting it here let a caller "reset" the exhausted
+            // budget just by requesting a new code, undoing generate()'s own
+            // guarantee that a fresh code never restores the attempt budget.
             redis.delete(key);
-            redis.delete(attemptsKey(key));
         }
         throw ApiException.invalidCode();
     }
