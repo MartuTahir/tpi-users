@@ -68,6 +68,12 @@ public class GitProviderLinkService {
     public void link(UUID userId, GitProvider provider, GitProviderIdentity identity) {
         User user = requireActiveUser(userId);
 
+        // Checked before any write: a malformed username from the provider must
+        // not leave a GitProviderLink row behind with nothing on the user side.
+        if (!User.isValidGithubUsername(identity.username())) {
+            throw ApiException.providerInvalidIdentity();
+        }
+
         // DEC-20 rule 5: check-then-act under FOR UPDATE; UNIQUE keys are the second line.
         if (links.findByUserIdAndProviderAndDeletedAtIsNull(userId, provider).isPresent()) {
             throw ApiException.providerAlreadyLinked();

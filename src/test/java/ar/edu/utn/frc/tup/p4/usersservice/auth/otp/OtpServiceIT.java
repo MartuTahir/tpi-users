@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
 
@@ -14,6 +15,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OtpServiceIT extends AbstractIntegrationTest {
 
     @Autowired OtpService otp;
+    @Autowired StringRedisTemplate redis;
+
+    @Test
+    void rejects_a_code_that_would_outlive_its_attempt_counter() {
+        // A code living longer than the 1h counter would get a fresh budget
+        // when the counter expires in Redis, while the same code is still valid.
+        assertThatThrownBy(() -> otp.generate("test:7", Duration.ofHours(1).plusSeconds(1)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(redis.hasKey("test:7")).isFalse();
+    }
 
     @Test
     void generatesSixDigits() {
@@ -66,6 +77,29 @@ class OtpServiceIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> otp.verify("test:5", previousCode))
                 .isInstanceOf(ApiException.class);
         otp.verify("test:5", currentCode);
+    }
+
+    @Test
+    void regenerating_after_exhaustion_does_not_restore_the_attempt_budget() {
+        String code = otp.generate("test:6", Duration.ofMinutes(30));
+        String wrongCode = code.equals("000000") ? "000001" : "000000";
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertThatThrownBy(() -> otp.verify("test:6", wrongCode))
+                    .isInstanceOf(ApiException.class);
+        }
+        // The attempts counter must survive exhaustion: only the code is deleted.
+        assertThat(redis.hasKey("test:6:intentos")).isTrue();
+
+        String newCode = otp.generate("test:6", Duration.ofMinutes(30));
+
+        // The budget was NOT reset: the very next wrong guess exhausts it again
+        // instead of getting a fresh set of attempts.
+        String secondWrongCode = newCode.equals("000000") ? "000001" : "000000";
+        assertThatThrownBy(() -> otp.verify("test:6", secondWrongCode))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> otp.verify("test:6", newCode))
+                .isInstanceOf(ApiException.class);
     }
 
     private String capture(Runnable action) {

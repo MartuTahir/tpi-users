@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidTransitionException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidUserDataException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,9 @@ public class GlobalExceptionHandler {
     /** HTTP 409 Conflict. */
     private static final int HTTP_CONFLICT = 409;
 
+    /** Shared title for every 400 mapped to {@link ErrorTypes#VALIDATION}. */
+    private static final String TITLE_INVALID_REQUEST = "Invalid request";
+
     /**
      * Maps an {@link ApiException} to a problem response, including Retry-After.
      * Subclasses that override must keep extras and Retry-After wiring intact.
@@ -78,6 +82,19 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Maps a domain invariant violated on the entity itself (DEC-21) to 400.
+     * Subclasses that override must keep the validation type and status.
+     *
+     * @param ex the invariant violation
+     * @param req the current HTTP request
+     * @return a problem detail with status 400
+     */
+    @ExceptionHandler(InvalidUserDataException.class)
+    ProblemDetail invalidUserData(InvalidUserDataException ex, HttpServletRequest req) {
+        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, TITLE_INVALID_REQUEST, ex.getMessage(), req);
+    }
+
+    /**
      * Maps Bean Validation failures to HTTP 400.
      * Subclasses that override must keep field errors in the detail string.
      *
@@ -90,7 +107,7 @@ public class GlobalExceptionHandler {
         String detail = ex.getBindingResult().getFieldErrors().stream()
                 .map(f -> f.getField() + ": " + f.getDefaultMessage())
                 .collect(Collectors.joining("; "));
-        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, "Invalid request", detail, req);
+        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, TITLE_INVALID_REQUEST, detail, req);
     }
 
     /**
@@ -128,7 +145,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ProblemDetail typeMismatch(MethodArgumentTypeMismatchException ex, HttpServletRequest req) {
-        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, "Invalid request",
+        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, TITLE_INVALID_REQUEST,
                 "Parameter '" + ex.getName() + "' does not have the expected format.", req);
     }
 
@@ -141,7 +158,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ProblemDetail unreadableBody(HttpMessageNotReadableException ex, HttpServletRequest req) {
-        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, "Invalid request",
+        return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, TITLE_INVALID_REQUEST,
                 "The request body is not valid JSON.", req);
     }
 

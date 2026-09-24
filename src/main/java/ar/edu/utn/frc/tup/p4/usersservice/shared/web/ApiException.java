@@ -239,6 +239,17 @@ public final class ApiException extends RuntimeException {
                 "Provider unavailable", "The git hosting provider did not respond.");
     }
 
+    /**
+     * The provider responded, but with a username outside its own format rules.
+     * A 502, not 400: the caller sent nothing wrong, the provider did.
+     *
+     * @return a 502 for a provider identity with an invalid username
+     */
+    public static ApiException providerInvalidIdentity() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.PROVIDER_INVALID_IDENTITY,
+                "Provider invalid identity", "The git hosting provider returned an invalid username.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;
