@@ -297,6 +297,32 @@ public class UserService {
     }
 
     /**
+     * The audit event of a role change, on the topic this service owns.
+     *
+     * @param userId    the id of the account whose role changed
+     * @param oldRole   the role before the change
+     * @param newRole   the role after the change
+     * @param changedBy the id of the operator who performed it
+     */
+    public record RoleChangedPayload(String userId, String oldRole, String newRole, String changedBy) {
+        /**
+         * Validates that no field is null.
+         *
+         * @param userId    the id of the account whose role changed
+         * @param oldRole   the role before the change
+         * @param newRole   the role after the change
+         * @param changedBy the id of the operator who performed it
+         */
+        // 4 components: one @param per component exceeds PMD's 6-line cap.
+        public RoleChangedPayload {
+            Objects.requireNonNull(userId, "userId is required");
+            Objects.requireNonNull(oldRole, "oldRole is required");
+            Objects.requireNonNull(newRole, "newRole is required");
+            Objects.requireNonNull(changedBy, "changedBy is required");
+        }
+    }
+
+    /**
      * Changes the role of an account, enforcing the GESTOR scope and the
      * last-ADMIN lock.
      *
@@ -325,8 +351,14 @@ public class UserService {
                 && repo.lockActive(Role.ADMIN).size() <= 1) {
             throw ApiException.lastAdmin();
         }
+        Role oldRole = target.getRole();
         target.changeRole(newRole);
         repo.save(target);
+
+        events.publish(topics.userEvents(), targetId.toString(), "ROLE-CHANGED", 1,
+                "user", targetId,
+                new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
+                        actorId.toString()));
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without
