@@ -1,20 +1,23 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminBootstrap;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /** RF-USR-01 - the initial ADMIN of a clean installation. */
@@ -23,6 +26,8 @@ class AdminBootstrapTest {
     UserRepository repo = mock(UserRepository.class);
     PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // low cost: it's a test
     TransactionTemplate tx = mock(TransactionTemplate.class);
+    AccountEventPublisher events = mock(AccountEventPublisher.class);
+    KafkaTopicsProperties topics = new KafkaTopicsProperties("user-events", "notification-events", "course-events");
 
     private AdminBootstrap bootstrap(String password) {
         when(tx.execute(any())).thenAnswer(inv -> {
@@ -30,7 +35,7 @@ class AdminBootstrapTest {
             return callback.doInTransaction(null);
         });
         when(repo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        return new AdminBootstrap(repo, encoder, tx,
+        return new AdminBootstrap(repo, encoder, tx, events, topics,
                 "admin@frc.utn.edu.ar", password, "Admin", "Initial", "v1");
     }
 
@@ -73,11 +78,13 @@ class AdminBootstrapTest {
     }
 
     @Test
-    @Disabled("waiting for L3 T6 AccountEventPublisher / T7 NotificationEventPublisher")
-    void initial_ADMIN_creation_leaves_ADMIN_INICIAL_CREADO_in_the_outbox() {
-        // TODO: when L3 provides AccountEventPublisher, verify that
-        // AdminBootstrap writes an OutboxEvent with topic "auditoria"
-        // and a payload containing "ADMIN_INICIAL_CREADO" INSIDE tx.execute.
-        // OutboxRepository belongs to L1 and already exists.
+    void initial_ADMIN_creation_publishes_an_ADMIN_BOOTSTRAP_CREATED_event() {
+        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+
+        bootstrap("validpassword1").run(null);
+
+        verify(events).publish(eq("user-events"), anyString(), eq("ADMIN-BOOTSTRAP-CREATED"), eq(1),
+                eq("user"), any(UUID.class), any(AdminBootstrap.AdminBootstrapCreatedPayload.class));
     }
 }

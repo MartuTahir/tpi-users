@@ -389,6 +389,60 @@ class AdminRulesIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void role_change_publishes_a_ROLE_CHANGED_event() throws Exception {
+        User manager = withRole(Role.GESTOR, "role-event-manager@utn.edu.ar");
+        User target = withRole(Role.PROFESSOR, "role-event-target@utn.edu.ar");
+
+        users.changeRole(manager.getId(), target.getId(), Role.GESTOR);
+
+        OutboxEvent event = outbox.findAll().stream()
+                .filter(e -> target.getId().equals(e.getAggregateId()))
+                .filter(e -> "ROLE-CHANGED".equals(e.getEventType()))
+                .findFirst().orElseThrow(() ->
+                        new AssertionError("No ROLE-CHANGED event was written to the outbox"));
+
+        assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
+        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+
+        JsonNode envelope = json.readTree(event.getPayload());
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE-CHANGED");
+        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+
+        JsonNode payload = envelope.get("payload");
+        assertThat(payload.get("userId").asText()).isEqualTo(target.getId().toString());
+        assertThat(payload.get("oldRole").asText()).isEqualTo(Role.PROFESSOR.name());
+        assertThat(payload.get("newRole").asText()).isEqualTo(Role.GESTOR.name());
+        assertThat(payload.get("changedBy").asText()).isEqualTo(manager.getId().toString());
+    }
+
+    @Test
+    void admin_creation_publishes_an_ACCOUNT_CREATED_BY_ADMIN_event() throws Exception {
+        User actor = admin("create-actor@utn.edu.ar");
+
+        var createdId = users.create(actor.getId(), "New", "Admin",
+                "create-target@utn.edu.ar", "validpassword1");
+
+        OutboxEvent event = outbox.findAll().stream()
+                .filter(e -> createdId.equals(e.getAggregateId()))
+                .filter(e -> "ACCOUNT-CREATED-BY-ADMIN".equals(e.getEventType()))
+                .findFirst().orElseThrow(() ->
+                        new AssertionError("No ACCOUNT-CREATED-BY-ADMIN event was written to the outbox"));
+
+        assertThat(event.getMessageKey()).isEqualTo(createdId.toString());
+        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+
+        JsonNode envelope = json.readTree(event.getPayload());
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-CREATED-BY-ADMIN");
+        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+
+        JsonNode payload = envelope.get("payload");
+        assertThat(payload.get("userId").asText()).isEqualTo(createdId.toString());
+        assertThat(payload.get("email").asText()).isEqualTo("create-target@utn.edu.ar");
+        assertThat(payload.get("role").asText()).isEqualTo(Role.ADMIN.name());
+        assertThat(payload.get("createdBy").asText()).isEqualTo(actor.getId().toString());
+    }
+
+    @Test
     void a_GESTOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
         User manager = withRole(Role.GESTOR, "manager-list@utn.edu.ar");
         User otherManager = withRole(Role.GESTOR, "target-list-manager@utn.edu.ar");
