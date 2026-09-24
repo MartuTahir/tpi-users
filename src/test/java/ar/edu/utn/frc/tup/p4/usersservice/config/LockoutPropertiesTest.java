@@ -48,4 +48,17 @@ class LockoutPropertiesTest {
                         .rootCause()
                         .hasMessageContaining(field));
     }
+
+    @Test
+    void aBaseLongerThanMaxFailsStartup() {
+        // Otherwise the first lock would be silently capped to `max`.
+        runner.withPropertyValues(
+                        "users.ratelimit.lockout.base=PT1H",
+                        "users.ratelimit.lockout.max=PT30S",
+                        "users.ratelimit.lockout.strike-ttl=PT24H")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .isNotNull()
+                        .rootCause()
+                        .hasMessageContaining("baseWithinMax"));
+    }
 }

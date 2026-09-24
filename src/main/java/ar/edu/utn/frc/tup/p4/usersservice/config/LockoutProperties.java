@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.config;
 
+import jakarta.validation.constraints.AssertTrue;
 import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Name;
@@ -22,4 +23,14 @@ public record LockoutProperties(
         @DurationMin(seconds = 1) Duration base,
         @DurationMin(seconds = 1) Duration max,
         @DurationMin(seconds = 1) @Name("strike-ttl") Duration strikeTtl) {
+
+    /**
+     * A base longer than max would be silently capped on the first lock.
+     *
+     * @return whether base does not exceed max; nulls are left to binding
+     */
+    @AssertTrue(message = "base must not exceed max")
+    public boolean isBaseWithinMax() {
+        return base == null || max == null || base.compareTo(max) <= 0;
+    }
 }
