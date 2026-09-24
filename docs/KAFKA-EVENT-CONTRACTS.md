@@ -80,6 +80,98 @@ Example:
 }
 ```
 
+### ROLE-CHANGED
+
+- Description: published when an ADMIN or a GESTOR changes an account's role
+  (`UserService.changeRole`).
+- Event Type: `ROLE-CHANGED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet. Audit trail of an otherwise silent role change.
+- Payload fields:
+  - `userId`: string UUID, required. The account whose role changed.
+  - `oldRole`: string, required. Role before the change.
+  - `newRole`: string, required. Role after the change.
+  - `changedBy`: string UUID, required. The operator who performed it.
+
+### ACCOUNT-CREATED-BY-ADMIN
+
+- Description: published when an ADMIN manually creates another ADMIN account
+  (`RF-ROL-03`, `UserService.create`).
+- Event Type: `ACCOUNT-CREATED-BY-ADMIN`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The created account.
+  - `email`: string, required. The account email.
+  - `role`: string, required. Always `ADMIN` today.
+  - `createdBy`: string UUID, required. The operator who created it.
+
+### WHITELIST-ENTRY-ADDED
+
+- Description: published when an ADMIN or a GESTOR directly authorizes an
+  email for registration (`WhitelistService.add`).
+- Event Type: `WHITELIST-ENTRY-ADDED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet.
+- Payload fields:
+  - `entryId`: string UUID, required. The created whitelist entry.
+  - `email`: string, required. The whitelisted email.
+  - `role`: string, required. `PROFESSOR` or `GESTOR`.
+  - `addedBy`: string UUID, required. The operator who added it.
+
+### WHITELIST-ENTRY-REMOVED
+
+- Description: published when an ADMIN or a GESTOR removes an email
+  authorization (`WhitelistService.remove`). Does not affect existing accounts.
+- Event Type: `WHITELIST-ENTRY-REMOVED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet.
+- Payload fields:
+  - `entryId`: string UUID, required. The removed whitelist entry.
+  - `removedBy`: string UUID, required. The operator who removed it.
+
+### WHITELIST-REQUEST-RESOLVED
+
+- Description: published when an ADMIN or a GESTOR approves or rejects a
+  professor's whitelist request (`WhitelistService.resolve`).
+- Event Type: `WHITELIST-REQUEST-RESOLVED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet.
+- Payload fields:
+  - `requestId`: string UUID, required. The resolved request.
+  - `requestedEmail`: string, required. The email that was requested.
+  - `approved`: boolean, required. Whether the request was approved.
+  - `resolvedBy`: string UUID, required. The operator who resolved it.
+
+### ADMIN-BOOTSTRAP-CREATED
+
+- Description: published when the initial ADMIN of a clean installation is
+  created (`RF-USR-01`, `AdminBootstrap`).
+- Event Type: `ADMIN-BOOTSTRAP-CREATED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The created administrator account.
+  - `email`: string, required. The administrator email.
+
+### ADMIN-BREAKGLASS-RECOVERY
+
+- Description: published when an administrator account is recovered through
+  the break-glass command (`RF-ROL-04`, `AdminRecoveryCommand`).
+- Event Type: `ADMIN-BREAKGLASS-RECOVERY`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The recovered administrator account.
+  - `email`: string, required. The administrator email.
+
 ## Domain: Notifications
 
 - Topic: `notification-events`
