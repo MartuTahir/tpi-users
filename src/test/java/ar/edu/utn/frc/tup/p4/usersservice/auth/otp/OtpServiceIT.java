@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.time.Duration;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,6 +52,25 @@ class OtpServiceIT extends AbstractIntegrationTest {
         }
 
         assertThatThrownBy(() -> otp.verify("test:4", code))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void regeneratingAfterTheLimitDoesNotResetTheAttemptBudget() {
+        String key = "test:budget:" + UUID.randomUUID();
+        String code = otp.generate(key, Duration.ofMinutes(30));
+        String wrongCode = code.equals("000000") ? "000001" : "000000";
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertThatThrownBy(() -> otp.verify(key, wrongCode))
+                    .isInstanceOf(ApiException.class);
+        }
+
+        String regenerated = otp.generate(key, Duration.ofMinutes(30));
+        String anotherWrongCode = regenerated.equals("999999") ? "999998" : "999999";
+        assertThatThrownBy(() -> otp.verify(key, anotherWrongCode))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> otp.verify(key, regenerated))
                 .isInstanceOf(ApiException.class);
     }
 

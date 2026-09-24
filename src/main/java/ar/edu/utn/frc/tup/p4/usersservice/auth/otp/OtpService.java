@@ -103,7 +103,6 @@ public class OtpService {
                 String.valueOf(ATTEMPTS_TTL_SECONDS));
         if (attempts != null && attempts >= properties.maxAttempts()) {
             redis.delete(key);
-            redis.delete(attemptsKey(key));
         }
         throw ApiException.invalidCode();
     }
