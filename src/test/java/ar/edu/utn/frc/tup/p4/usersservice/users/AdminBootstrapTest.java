@@ -13,11 +13,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /** RF-USR-01 - the initial ADMIN of a clean installation. */
@@ -77,14 +75,8 @@ class AdminBootstrapTest {
         verify(repo).saveAndFlush(any());
     }
 
-    @Test
-    void initial_ADMIN_creation_publishes_an_ADMIN_BOOTSTRAP_CREATED_event() {
-        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
-        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
-
-        bootstrap("validpassword1").run(null);
-
-        verify(events).publish(eq("user-events"), anyString(), eq("ADMIN-BOOTSTRAP-CREATED"), eq(1),
-                eq("user"), any(UUID.class), any(AdminBootstrap.AdminBootstrapCreatedPayload.class));
-    }
+    // The ADMIN-BOOTSTRAP-CREATED event itself is covered by AdminBootstrapIT
+    // against a real transaction and a real outbox row: AccountEventPublisher
+    // requires an active transaction (MANDATORY propagation), which a mock
+    // cannot prove one way or the other.
 }
