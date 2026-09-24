@@ -68,7 +68,8 @@ public interface EphemeralTokenService {
     // `TokenStore`, where the counter actually is: rule U4 makes this the only
     // crossing, and ArchUnit enforces it. Same shape as deleteSession - a
     // capability `users/` needs, exposed here, implemented by delegating
-    // inside `auth/`.
+    // inside `auth/`. It delegates without resetOnLock: no budget here has a
+    // success signal to clear it.
     /**
      * Progressive-lockout rate limit, delegating to TokenStore.
      * @param bucket namespace, so two limits never share a budget

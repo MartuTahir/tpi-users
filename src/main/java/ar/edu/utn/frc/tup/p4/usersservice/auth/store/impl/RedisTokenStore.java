@@ -53,12 +53,11 @@ public class RedisTokenStore implements TokenStore {
     private static final long MILLIS_PER_SECOND = 1000L;
 
     /**
-     * Checks the lock, then atomically counts this attempt against the
-     * window, striking (and re-locking, doubled and capped) on overflow.
-     * KEYS: 1=lock 2=counter 3=strikes.
-     * ARGV: 1=window(s) 2=max 3=base(ms) 4=cap(ms) 5=strike-ttl(s).
-     * Returns 0 when allowed, otherwise the lock's duration in ms — either
-     * the one already running, or the one this call just set.
+     * Checks the lock, then counts this attempt, striking and re-locking
+     * (doubled, capped) on overflow. KEYS: 1=lock 2=counter 3=strikes.
+     * ARGV: 1=window(s) 2=max 3=base(ms) 4=cap(ms) 5=strike-ttl(s)
+     * 6=reset-on-lock ('1' deletes the counter when locking).
+     * Returns 0 when allowed, else the running or newly set lock in ms.
      */
     private static final DefaultRedisScript<Long> CHECK_RATE_LIMIT = new DefaultRedisScript<>(
             """
@@ -91,7 +90,9 @@ public class RedisTokenStore implements TokenStore {
               lockMs = cap
             end
             redis.call('SET', KEYS[1], '1', 'PX', lockMs)
-            redis.call('DEL', KEYS[2])
+            if ARGV[6] == '1' then
+              redis.call('DEL', KEYS[2])
+            end
             return lockMs
             """,
             Long.class);
@@ -277,16 +278,10 @@ public class RedisTokenStore implements TokenStore {
         return Boolean.TRUE.equals(redis.hasKey(REVOKED_FAMILY_PREFIX + familyId));
     }
 
-    /**
-     * Checks and counts an attempt against a progressive-lockout budget.
-     * @param bucket namespace, so two limits never share a budget
-     * @param key the value being limited, usually an e-mail
-     * @param window the counting window
-     * @param max attempts allowed within {@code window} before locking
-     * @return empty when allowed, or the lock's remaining time
-     */
+    /** {@inheritDoc} */
     @Override
-    public Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max) {
+    public Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max,
+                                             boolean resetOnLock) {
         Long lockMs = redis.execute(
                 CHECK_RATE_LIMIT,
                 List.of(lockKey(bucket, key), counterKey(bucket, key), strikesKey(bucket, key)),
@@ -294,7 +289,8 @@ public class RedisTokenStore implements TokenStore {
                 String.valueOf(max),
                 String.valueOf(lockout.base().toMillis()),
                 String.valueOf(lockout.max().toMillis()),
-                String.valueOf(lockout.strikeTtl().toSeconds()));
+                String.valueOf(lockout.strikeTtl().toSeconds()),
+                resetOnLock ? "1" : "0");
         if (lockMs == null || lockMs <= 0) {
             return Optional.empty();
         }

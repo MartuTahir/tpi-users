@@ -153,16 +153,24 @@ public interface TokenStore {
      * the counter and returns that lock's real remaining time. Otherwise it
      * increments the counter; exceeding {@code max} within {@code window}
      * strikes the bucket, sets a new lock whose duration doubles with each
-     * remembered strike (capped), and resets the counter so the full budget
-     * is available again once the lock expires.
+     * remembered strike (capped).
      *
-     * @param bucket the namespace of the limit, e.g. {@code "login"}
-     * @param key    the value being limited, usually an e-mail
-     * @param window the counting window
-     * @param max    attempts allowed within {@code window} before locking
+     * <p>{@code resetOnLock} decides what happens to the budget. With
+     * {@code true} the counter resets on each lock, so the full budget is back
+     * once the lock expires: only for budgets with a success signal that
+     * clears them (login). With {@code false} the budget stays spent until the
+     * window ends, so every attempt after a lock strikes again: budgets that
+     * send an e-mail per attempt keep the old per-window bound.
+     *
+     * @param bucket      the namespace of the limit, e.g. {@code "login"}
+     * @param key         the value being limited, usually an e-mail
+     * @param window      the counting window
+     * @param max         attempts allowed within {@code window} before locking
+     * @param resetOnLock whether a lock hands the full budget back
      * @return empty when the attempt is allowed, or the lock's remaining time
      */
-    Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max);
+    Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max,
+                                      boolean resetOnLock);
 
     /**
      * Clears the counter, strikes and lock of a bucket for a key. Used on a

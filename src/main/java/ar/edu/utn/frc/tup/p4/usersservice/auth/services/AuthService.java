@@ -94,7 +94,9 @@ public class AuthService {
         String key = email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
-        store.checkRateLimit("login", key, rate.loginWindow(), rate.loginMaxFailures())
+        // resetOnLock=true: once a lock expires the owner must be able to try
+        // the right password, and a success clears everything anyway.
+        store.checkRateLimit("login", key, rate.loginWindow(), rate.loginMaxFailures(), true)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
@@ -113,7 +115,7 @@ public class AuthService {
         // inbox, even though that owner is precisely who 2FA must protect.
         // This budget is separate from login failures. If they shared a key, a
         // successful login would clear it and make the limit ineffective.
-        store.checkRateLimit("2fa", key, rate.twoFactorWindow(), rate.twoFactorMaxChallenges())
+        store.checkRateLimit("2fa", key, rate.twoFactorWindow(), rate.twoFactorMaxChallenges(), false)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });

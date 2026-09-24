@@ -14,6 +14,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * TokenStore#checkRateLimit, the mechanism shared by all four rate-limit
  * budgets. The test profile sets lockout base=1s, max=3s, strike-ttl=10s
  * (see application-test.properties) so this can wait out real lockouts.
+ * Most tests use resetOnLock=true (the login mode); the budgets with no
+ * success signal use false, covered by the last test.
  */
 class RateLimitLockoutIT extends AbstractIntegrationTest {
 
@@ -27,9 +29,9 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
     @Test
     void firstOffenseLocksForTheBaseDuration() {
         String key = "k1";
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty();
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
 
-        var lock = store.checkRateLimit(bucket, key, WINDOW, 1);
+        var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
         assertThat(lock).isPresent();
         assertThat(lock.get().toSeconds()).isEqualTo(1L);
     }
@@ -39,8 +41,8 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
         String key = "k2";
         strikeAndWaitOut(key, 1);   // 1st strike locks for base = 1s.
 
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty(); // budget is back
-        var secondLock = store.checkRateLimit(bucket, key, WINDOW, 1);      // 2nd strike
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty(); // budget is back
+        var secondLock = store.checkRateLimit(bucket, key, WINDOW, 1, true);      // 2nd strike
         assertThat(secondLock).isPresent();
         assertThat(secondLock.get().toSeconds()).isEqualTo(2L);
     }
@@ -51,8 +53,8 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
         strikeAndWaitOut(key, 1);   // 1st strike: 1s
         strikeAndWaitOut(key, 2);   // 2nd strike: 2s
 
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty();
-        var thirdLock = store.checkRateLimit(bucket, key, WINDOW, 1);       // 3rd strike would be 4s
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
+        var thirdLock = store.checkRateLimit(bucket, key, WINDOW, 1, true);       // 3rd strike would be 4s
         assertThat(thirdLock).isPresent();
         assertThat(thirdLock.get().toSeconds()).isEqualTo(3L);              // capped at max=3s
     }
@@ -60,9 +62,9 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
     @Test
     void retryAfterReflectsRemainingLockTimeRatherThanTheFullWindow() {
         String key = "k4";
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty();
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
 
-        var lock = store.checkRateLimit(bucket, key, WINDOW, 1);
+        var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
         assertThat(lock).isPresent();
         assertThat(lock.get()).isLessThan(WINDOW);
     }
@@ -70,36 +72,54 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
     @Test
     void counterIsAvailableAgainOnceTheLockExpires() throws InterruptedException {
         String key = "k5";
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2)).isEmpty();
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2)).isEmpty();
-        var lock = store.checkRateLimit(bucket, key, WINDOW, 2); // 3rd attempt exceeds max=2
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2, true)).isEmpty();
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2, true)).isEmpty();
+        var lock = store.checkRateLimit(bucket, key, WINDOW, 2, true); // 3rd attempt exceeds max=2
         assertThat(lock).isPresent();
 
         Thread.sleep(lock.get().toMillis() + 200);
 
         // The full budget (2 attempts) is available again, not just one slot.
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2)).isEmpty();
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2)).isEmpty();
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2, true)).isEmpty();
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 2, true)).isEmpty();
     }
 
     @Test
     void clearRateLimitResetsCounterStrikesAndLock() {
         String key = "k6";
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty();
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isPresent(); // locked, 1 strike
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isPresent(); // locked, 1 strike
 
         store.clearRateLimit(bucket, key);
 
         // No lock left, and strikes forgotten: the next offense starts at base again.
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty();
-        var lock = store.checkRateLimit(bucket, key, WINDOW, 1);
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
+        var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
         assertThat(lock).isPresent();
         assertThat(lock.get().toSeconds()).isEqualTo(1L);
     }
 
+    @Test
+    void withoutResetOnLockTheBudgetStaysSpentUntilTheWindowEnds() throws InterruptedException {
+        // Reset, 2FA and activation send an e-mail per allowed attempt. If a lock
+        // handed the budget back, each lock would allow `max` more e-mails
+        // inside the same window, well above the old fixed bound.
+        String key = "k7";
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, false)).isEmpty();
+        var firstLock = store.checkRateLimit(bucket, key, WINDOW, 1, false);
+        assertThat(firstLock).isPresent();
+        Thread.sleep(firstLock.get().toMillis() + 200);
+
+        // Still inside the window: the next attempt strikes again, doubled,
+        // instead of being allowed.
+        var secondLock = store.checkRateLimit(bucket, key, WINDOW, 1, false);
+        assertThat(secondLock).isPresent();
+        assertThat(secondLock.get().toSeconds()).isEqualTo(2L);
+    }
+
     private void strikeAndWaitOut(String key, long expectedSeconds) throws InterruptedException {
-        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1)).isEmpty();
-        var lock = store.checkRateLimit(bucket, key, WINDOW, 1);
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
+        var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
         assertThat(lock).isPresent();
         assertThat(lock.get().toSeconds()).isEqualTo(expectedSeconds);
         Thread.sleep(expectedSeconds * 1000 + 200);

@@ -107,6 +107,6 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
      */
     @Override
     public Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max) {
-        return tokens.checkRateLimit(bucket, key, window, max);
+        return tokens.checkRateLimit(bucket, key, window, max, false);
     }
 }
