@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
@@ -46,7 +47,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
     void rejection_requires_a_reason_and_does_NOT_modify_the_whitelist() {
         UUID requestId = whitelist.request(professorId(), "new2@utn.edu.ar", "reason");
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, false, null))
-                .isInstanceOf(RuntimeException.class);
+                .isInstanceOf(ApiException.class);
 
         whitelist.resolve(adminId(), requestId, false, "not applicable");
         assertThat(entries.existsByEmailAndDeletedAtIsNull("new2@utn.edu.ar")).isFalse();
@@ -76,6 +77,6 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
         UUID requestId = whitelist.request(professorId(), "once@utn.edu.ar", "reason");
         whitelist.resolve(adminId(), requestId, true, null);
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, true, null))
-                .isInstanceOf(RuntimeException.class);
+                .isInstanceOf(ApiException.class);
     }
 }
