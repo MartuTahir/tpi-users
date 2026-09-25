@@ -98,4 +98,45 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThat(payload.get("approved").asBoolean()).isTrue();
         assertThat(payload.get("resolvedBy").asText()).isEqualTo(admin.toString());
     }
+
+    // ---- Role re-validated INSIDE the service, not only via @PreAuthorize ----
+    // (a GESTOR is allowed everywhere here, same as ADMIN; only PROFESSOR/STUDENT are not).
+
+    @Test
+    void add_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        UUID professor = professorId();
+        assertThatThrownBy(() -> whitelist.add(professor, "blocked@utn.edu.ar", "PROFESSOR"))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void remove_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        UUID admin = adminId();
+        UUID professor = professorId();
+        UUID entryId = whitelist.add(admin, "removable@utn.edu.ar", "PROFESSOR");
+
+        assertThatThrownBy(() -> whitelist.remove(professor, entryId))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void resolve_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        UUID professor = professorId();
+        UUID requestId = whitelist.request(professor, "resolve-blocked@utn.edu.ar", "reason");
+
+        assertThatThrownBy(() -> whitelist.resolve(professor, requestId, true, null))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void list_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        assertThatThrownBy(() -> whitelist.list(professorId()))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void listRequests_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        assertThatThrownBy(() -> whitelist.listRequests(professorId()))
+                .isInstanceOf(ApiException.class);
+    }
 }
