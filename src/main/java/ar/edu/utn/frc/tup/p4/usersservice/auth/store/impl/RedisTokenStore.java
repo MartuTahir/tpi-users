@@ -75,9 +75,9 @@ public class RedisTokenStore implements TokenStore {
             end
 
             local strikes = redis.call('INCR', KEYS[3])
-            if strikes == 1 then
-              redis.call('EXPIRE', KEYS[3], tonumber(ARGV[5]))
-            end
+            -- Sliding: every strike renews the TTL, so strikes are only
+            -- forgotten after strike-ttl with NO further offense.
+            redis.call('EXPIRE', KEYS[3], tonumber(ARGV[5]))
             local base = tonumber(ARGV[3])
             local cap = tonumber(ARGV[4])
             local lockMs = base

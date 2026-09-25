@@ -15,7 +15,7 @@ import java.time.Duration;
  *
  * @param base shortest lockout, doubled on each repeat offense
  * @param max longest lockout, the cap the doubling saturates at
- * @param strikeTtl how long a strike is remembered before it expires
+ * @param strikeTtl how long strikes last after the LAST offense (sliding)
  */
 @Validated
 @ConfigurationProperties(prefix = "users.ratelimit.lockout")

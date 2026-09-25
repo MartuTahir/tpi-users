@@ -117,6 +117,26 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
         assertThat(secondLock.get().toSeconds()).isEqualTo(2L);
     }
 
+    @Test
+    void strikesAreRememberedWhileOffensesKeepComing() throws InterruptedException {
+        // strike-ttl=10s in the test profile. Keep offending past 10s since the
+        // FIRST strike: a sliding TTL keeps the lock at the cap, a fixed one
+        // would forget every strike and drop the lock back to base.
+        String key = "k8";
+        long start = System.nanoTime();
+        while (Duration.ofNanos(System.nanoTime() - start).toMillis() < 11_000) {
+            assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
+            var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
+            assertThat(lock).isPresent();
+            Thread.sleep(lock.get().toMillis() + 200);
+        }
+
+        assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
+        var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
+        assertThat(lock).isPresent();
+        assertThat(lock.get().toSeconds()).isEqualTo(3L);   // still at max=3s, not base
+    }
+
     private void strikeAndWaitOut(String key, long expectedSeconds) throws InterruptedException {
         assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
         var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
