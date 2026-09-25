@@ -44,18 +44,23 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     private UUID target;
     private UUID caller;
 
+    private UUID student;
+
     @BeforeEach
     void seedUsers() {
-        target = persistActive("Ana", "Perez", "anaperez");
+        target = persistActive("Ana", "Perez", "anaperez", Role.STUDENT);
         // A REAL caller: AccountGateInterceptor looks the person up by
         // X-User-Id on every authenticated request, so an invented UUID gets
         // invalid-credentials and the test would measure the gate, not the scope.
-        caller = persistActive("Beto", "Quiroga", "betoq");
+        // PROFESSOR, not STUDENT: CA2 rejects every STUDENT caller outright,
+        // which would make this fixture measure that rule instead of the scope.
+        caller = persistActive("Beto", "Quiroga", "betoq", Role.PROFESSOR);
+        student = persistActive("Cami", "Diaz", "camid", Role.STUDENT);
     }
 
-    private UUID persistActive(String firstNames, String lastNames, String github) {
+    private UUID persistActive(String firstNames, String lastNames, String github, Role role) {
         User u = User.create(firstNames, lastNames, "scope-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", Role.STUDENT, "v1");
+                "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -74,6 +79,13 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, "PROFESSOR"));
+    }
+
+    private HttpResponse<String> asStudent() throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, student.toString())
                 .header(IdentityHeaders.USER_ROLES, "STUDENT"));
     }
 
@@ -116,5 +128,17 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     @Test
     void a_person_still_reads_the_profile_without_any_scope() throws Exception {
         assertThat(asPerson().statusCode()).isEqualTo(200);
+    }
+
+    /**
+     * CA2: a STUDENT is rejected outright, even though people otherwise need
+     * no scope to reach this endpoint (DEC-36) — their own data is `/me`.
+     */
+    @Test
+    void ca2_a_STUDENT_caller_is_denied() throws Exception {
+        HttpResponse<String> response = asStudent();
+
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.body()).contains("access-denied");
     }
 }

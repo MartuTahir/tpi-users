@@ -131,11 +131,21 @@ public class UserService {
     /**
      * Returns the public profile of a user.
      *
-     * @param id the user id
+     * <p>CA2: a STUDENT never reaches this — not even for their own id, which
+     * is what {@link #me} is for — so it is rejected before the target is
+     * even looked up. {@code actorId} is {@code null} for a service caller;
+     * its scope was already checked in the controller, and services have no
+     * row in this table to look a role up on.
+     *
+     * @param actorId the id of the caller, or {@code null} for a service caller
+     * @param id      the target user id
      * @return the public profile data
      */
     @Transactional(readOnly = true)
-    public ProfileResponse profile(UUID id) {
+    public ProfileResponse profile(UUID actorId, UUID id) {
+        if (actorId != null && find(actorId).getRole() == Role.STUDENT) {
+            throw ApiException.accessDenied();
+        }
         User u = find(id);
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef());

@@ -100,6 +100,7 @@ public class UserController {
     /**
      * Another person's public profile: name, GitHub username, and avatar.
      * Does not include email, legajo, or account status.
+     * @param p  the authenticated caller, or a service principal
      * @param id id of the account whose profile is requested
      * @return the public, non-sensitive profile fields
      */
@@ -110,7 +111,9 @@ public class UserController {
                         which returns the current user's OWN account.""")
     @ApiResponse(responseCode = OK, description = "Public profile.")
     @ApiResponse(responseCode = "403", description = """
-            `type`: `access-denied`. A service token without the `users.profile.read` scope.""")
+            `type`: `access-denied`. A service token without the `users.profile.read` scope, or a
+            STUDENT caller (CA2: a STUDENT never reaches this endpoint, not even for their own id —
+            `/me` is what returns their own data).""")
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
     @GetMapping("/profile/{id}")
     // A person: any classmate, which is what this endpoint is for. A SERVICE:
@@ -124,8 +127,8 @@ public class UserController {
     // a second one exists, a token issued for `cursos.*` would walk into this
     // endpoint unless somebody had added this line first.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
-    public ProfileResponse profile(@PathVariable UUID id) {
-        return users.profile(id);
+    public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        return users.profile(p.isPerson() ? p.id() : null, id);
     }
 
     /**
