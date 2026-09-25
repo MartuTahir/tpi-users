@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
@@ -149,12 +150,20 @@ public class PasswordService {
         // AND invalidated the link. A typing mistake forced another email request.
         PasswordPolicy.validate(newPassword);
 
+        // 1. Mutex: atomic consume, exactly as before.
         UUID userId = ephemeralTokens.consume(resetKey(hash(token)))   // Single-use and atomic.
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
 
+        // 2. Compensation (DEC-47): if the transaction rolls back, the reset
+        //    link becomes available again. Same criterion as activate():
+        //    re-save with the full RESET_TTL (15 min).
+        OnRollback.run(() ->
+                ephemeralTokens.save(resetKey(hash(token)), userId.toString(), RESET_TTL));
+
         credentials.updatePassword(userId, newPassword);
-        store.deleteSession(userId);
+        store.deleteSession(userId);   // Stays in-transaction as before: evicting a session
+                                       // when the password did not persist is safe direction.
     }
 
     private String resetKey(String hash) {

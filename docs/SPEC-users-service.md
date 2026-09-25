@@ -1685,6 +1685,7 @@ Los dos flujos (cambio voluntario y recuperación por olvido) **terminan revocan
 | **DEC-44** | Los claims nuevos **se validan siempre, sin flag**; la red de seguridad es un test | 🔴 **emitir `iss`/`est`/`pwd`/`onb` desde el primer commit** + `TokenContractTest` (DoD #31) |
 | **DEC-45** | Cuatro patrones que se suman (**a** builder de claims, **b** outbox, **c** enum de mails, **d** tabla de transiciones) y seis que se descartan con motivo | §5b. **b** agrega tabla + migración `V6` |
 | **DEC-46** | **El contrato HTTP y el código están en inglés; lo que es de otro equipo, no** | §18.1. Rutas, campos JSON, `type` de error, valores de enum, columnas y migraciones en inglés. Quedan en castellano `legajo`, los nombres de tópico y payload de Kafka, y el texto que lee la persona usuaria — que vive en el front, no en la API |
+| **DEC-47** | **Credencial single-use: consumir como mutex, restaurar en rollback** | §18.2. `OnRollback` en `shared/tx`; `activate()` y `confirmReset()` lo usan. Prioridad alta (hallazgo HIGH de la auditoría) |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2048,6 +2049,55 @@ implementación los siguió.
 
 El costo de decidirlo tarde es lineal en la cantidad de consumidores, así que se
 decide una vez, acá, y no se vuelve a discutir por endpoint.
+
+### 18.2 Credenciales single-use · `DEC-47`
+
+**Los dos stores no comparten transacción.** `@Transactional` cubre solo MySQL:
+todo lo que un flujo haga en Redis dentro del método (o de su call-stack) queda
+fuera de la transacción. Si el commit de MySQL falla — conexión caída,
+restricción, un trigger — MySQL hace rollback pero Redis ya quedó modificado.
+Cuando el flujo **CONSUME una credencial single-use de una persona** (token de
+activación, token de reset) antes de commitear, el rollback deja al usuario con
+un link muerto y el estado no aplicado: el error de la auditoría (hallazgo HIGH).
+
+**La regla: todo `consume` de una credencial single-use que ocurra dentro de
+`@Transactional` se registra en `OnRollback.run(...)` para restaurar la key si
+MySQL hace rollback.** El `consume` se mantiene **en el mismo lugar de hoy** —
+es el mutex atómico de Redis (`getAndDelete`) que impide el doble
+procesamiento. Dos requests con el mismo link: solo uno obtiene el token; el
+otro recibe la respuesta anti-enumeración. La restauración re-guarda la key con
+su TTL completo, así el link sobrevive al rollback y el reintento funciona.
+
+**Por qué NO se difiere el consume al `afterCommit`:** diferirlo destruye el
+mutex. Dos requests concurrentes pasan el `find`, y el perdedor muere con
+`OptimisticLockException` (500) en vez del error controlado; además introduce la
+ventana crash-entre-commit-y-consume. La atomicidad del mutex ES `getAndDelete`;
+mover el consume lo rompe.
+
+**Excepciones documentadas** (aplican hoy; ver `chores/FIX-consistencia-mysql-redis.md`):
+
+- **`UserService.deactivate()`**: el 2FA del actor es un *gate* — tiene que
+  poder rechazar la operación antes de que ocurra. Diferirlo al afterCommit lo
+  volvería inútil. Residual aceptado: un commit fallido cuesta un OTP al
+  operador, recuperable con un challenge nuevo. No deja a nadie atascado.
+- **`login()` / `generateChallenge`**: OTP + desafío + contadores se
+  auto-expiran por TTL y el mail viaja por el outbox (misma transacción MySQL,
+  `DEC-45b`): no hay anuncio de algo que no pasó.
+- **`registerStudent` / `registerManager` / `registerProfessor`**: las keys que
+  escriben antes del commit son inertes si la tx falla y expiran por TTL (24 h).
+  No es un estado pegado — el usuario reintenta el registro.
+- **`verifyTwoFactor` / `issueTokenPair` / `refresh`**: no escriben MySQL, no
+  hay transacción que pueda fallar.
+- **`PasswordService.change()`**: borrar la sesión antes del commit es
+  dirección segura.
+
+**Implementación:** `OnRollback` (`shared/tx`) registra un callback atado a la
+transacción actual que corre solo en `afterCompletion` con
+`STATUS_ROLLED_BACK`. Sin transacción activa es un no-op deliberado. Hoy lo
+usan `RegistrationService.activate()` (token + índice de activación;
+`readInvitationCode` ya no consume en-tx, usa `find`) y
+`PasswordService.confirmReset()` (token de reset). Los ITs que fijan el
+comportamiento están en `ActivationLinkIT` y `PasswordResetIT`.
 
 ## 19. Definition of Done
 

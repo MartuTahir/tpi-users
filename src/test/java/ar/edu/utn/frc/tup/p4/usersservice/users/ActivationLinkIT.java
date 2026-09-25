@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -11,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.util.UUID;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -18,13 +21,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * RF-USR-04 - step 2: proving possession of the e-mail is a single-use LINK,
  * single use. This IT covers release criterion #26.
  */
-@Import(TestActivationSpy.Config.class)
+@Import({TestActivationSpy.Config.class, RollbackWrapper.Config.class})
 class ActivationLinkIT extends AbstractIntegrationTest {
 
     @Autowired RegistrationService registration;
     @Autowired UserRepository repo;
     @Autowired TestActivationSpy mailSpy;
     @Autowired StringRedisTemplate redis;
+    @Autowired RollbackWrapper wrapper;
 
     private void registerStudent(String email) {
         registration.registerStudent("Ana", "Perez", "76543", email,
@@ -158,6 +162,38 @@ class ActivationLinkIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .isNotInstanceOf(NullPointerException.class);
         assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
+    }
+
+    @Test
+    void activate_does_not_burn_the_token_when_the_transaction_rolls_back() {
+        String email = "fix1-" + UUID.randomUUID() + "@utn.edu.ar";
+        registerStudent(email);
+        String token = mailSpy.latestActivationToken();
+
+        assertThatThrownBy(() -> wrapper.runAndRollback(() -> registration.activate(token)))
+                .isInstanceOf(RuntimeException.class);
+
+        // The account did not activate AND the link is back in Redis: the SAME
+        // link still works. This is the bug DEC-47 fixes.
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
+        registration.activate(token);
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_COURSE);
+    }
+
+    @Test
+    void activate_restores_the_link_when_the_business_work_fails() {
+        String email = "fix2-" + UUID.randomUUID() + "@utn.edu.ar";
+        registerStudent(email);
+        String token = mailSpy.latestActivationToken();
+        // The REQUEST_PENDING mail inside activate() fails IN the transaction
+        // (@Transactional(MANDATORY) on the spy's send), forcing a real rollback.
+        mailSpy.failNextSendOnce();
+
+        assertThatThrownBy(() -> registration.activate(token)).isInstanceOf(RuntimeException.class);
+
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
+        registration.activate(token);   // Without the switch: the link still serves.
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
     private String capture(Runnable action) {
