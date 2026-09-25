@@ -6,5 +6,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 /**
  * Persistence access for already-processed inbound event ids.
  */
-public interface ProcessedEventRepository extends JpaRepository<ProcessedEvent, String> {
+public interface ProcessedEventRepository
+        extends JpaRepository<ProcessedEvent, String>, ProcessedEventRepositoryCustom {
 }
