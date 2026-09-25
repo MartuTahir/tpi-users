@@ -100,7 +100,7 @@ class RateLimitLoginIT extends AbstractIntegrationTest {
             try {
                 auth.login("rl6" + SUF, "verywrong1234");
             } catch (ApiException ignored) {
-                // The 6th call locks; the rest are plain 401s.
+                // The first five are plain 401s; the 6th is the 429 that locks.
             }
         }
         Thread.sleep(1200);   // outlast the 1s base lockout
