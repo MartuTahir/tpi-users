@@ -1009,7 +1009,9 @@ Sin el paso 2, un refresh token robado serviría hasta expirar.
 | `activacion:{sha256}` | `{userId}` · **DEC-33** — la clave es el hash del token, no el token | **24 h**, un solo uso | `users/` vía `EphemeralTokenService` | ídem |
 | `activacion:email:{emailNormalizado}` | el `{sha256}` vigente · **DEC-33** | **24 h** | `users/` — permite invalidar el enlace anterior al reenviar | ídem |
 | `reset:{token}` | `userId` | **15 min**, un solo uso | `auth/` | `auth/` |
-| `ratelimit:login:{email}` | contador · **DEC-24** | ventana · `TODO-09` | `auth/` | `auth/` |
+| `ratelimit:{bucket}:{email}` | contador de intentos · buckets `login`, `2fa`, `reset`, `activation` · **DEC-24**, **DEC-47** | ventana del bucket (15 min), fija desde el primer intento | `auth/`; `activation`, `users/` vía `EphemeralTokenService` | ídem |
+| `ratelimit:lock:{bucket}:{email}` | marca de bloqueo · **DEC-47** | duración del bloqueo: `base` → ×2 → `max` | ídem | ídem |
+| `ratelimit:strikes:{bucket}:{email}` | cantidad de strikes · **DEC-47** | `strike-ttl` (24 h), **deslizante**: se renueva en cada ofensa | ídem | ídem |
 
 > **La única grieta en "Redis es privado de `auth/`"** es que el Gateway **lee** `session:{userId}`. Es una excepción puntual y acotada, documentada: el Gateway solo lee, nunca escribe.
 
@@ -1018,6 +1020,16 @@ Sin el paso 2, un refresh token robado serviría hasta expirar.
 > **`DEC-42` · Umbral fijado: 5 fallos / 15 min por email.** Cierra `TODO-09`. Cuenta **fallos**, no intentos: quien acierta la contraseña no consume presupuesto, así que un usuario legítimo nunca se topa con el límite. Al agotarse, `429` + `Retry-After` con `type: too-many-attempts` (`DEC-24`).
 >
 > Es un valor **estándar y conservador a propósito**: se afloja mirando métricas, pero un sistema sin límite no tiene de dónde empezar a medir. Revisar tras la primera prueba de carga — si aparecen `429` sobre tráfico legítimo, subir la ventana antes que el conteo.
+>
+> 🔁 **Enmendada por `DEC-47`**: el umbral sigue siendo 5 fallos / 15 min, pero al agotarse ya no se espera la ventana entera: el bloqueo es progresivo.
+
+> **`DEC-47` · Bloqueo progresivo en los cuatro presupuestos.** Enmienda `DEC-42`. Los umbrales por ventana no cambian (login 5 fallos, 2FA 5 desafíos, reset y reenvío de activación 3 pedidos, todos en 15 min); cambia qué pasa al superarlos. El intento `max + 1` bloquea por `base` (30 s), y cada nueva ofensa mientras se recuerdan los strikes duplica el bloqueo, con tope en `max` (15 min, la espera fija anterior). Los strikes se olvidan tras `strike-ttl` (24 h) **sin nuevas ofensas**: el TTL es deslizante, así que un ataque sostenido nunca vuelve a `base`. Todo ocurre en un único script Lua atómico.
+>
+> Durante un bloqueo **el contador no se toca**, así que insistir no suma strikes. El `429` lleva en `Retry-After` el tiempo **restante real** del bloqueo, redondeado hacia arriba, y no la ventana entera. El contrato no cambia: mismo `type` (`DEC-24`).
+>
+> **Solo login devuelve el presupuesto al bloquear** (`resetOnLock`): su dueño tiene que poder probar la contraseña correcta cuando vence el bloqueo, y un login exitoso limpia contador, strikes y bloqueo. 2FA, reset y activación mandan un mail por intento permitido y no tienen señal de éxito que los limpie: su contador queda gastado hasta que termina la ventana, así que **nunca envían más de `max` mails por ventana**.
+>
+> Se configura en `users.ratelimit.lockout.{base,max,strike-ttl}` (`LockoutProperties`). La app no arranca con una duración menor a 1 s ni con `base > max`.
 
 ---
 
@@ -1608,7 +1620,7 @@ Catálogo mínimo:
 | `409` | `last-admin` | `RF-ROL-05`, bloqueo incondicional |
 | `409` | `invalid-transition` | transición de estado no permitida (§9.2) |
 | `409` | `duplicate-email` | alta con un email **activo** ya registrado (`DEC-21`) |
-| `429` | `too-many-attempts` | rate limit de login por email (`DEC-24`). **El mismo `type` que usa el Gateway** para su límite por IP, con `Retry-After`: el frontend tiene una sola rama de manejo y no necesita saber cuál de los dos respondió |
+| `429` | `too-many-attempts` | rate limit por email de login, 2FA, reset y reenvío de activación (`DEC-24`, `DEC-47`); `Retry-After` es el tiempo restante del bloqueo. **El mismo `type` que usa el Gateway** para su límite por IP, con `Retry-After`: el frontend tiene una sola rama de manejo y no necesita saber cuál de los dos respondió |
 
 ### 17.3 Anti-enumeración
 
@@ -1680,11 +1692,12 @@ Los dos flujos (cambio voluntario y recuperación por olvido) **terminan revocan
 | **DEC-39** | **Ante discrepancia, prevalece la spec sobre el anexo.** Sin análisis caso por caso | Cierra INC-13, INC-14, INC-16, INC-25 |
 | **DEC-40** | `Dockerfile` + `docker-compose.yml` definidos | `SPEC-api-gateway.md` §16. Cierra TODO-03 (acá) y TODO-02 (allá) |
 | **DEC-41** | `notifications-service` es **solo consumidor de Kafka**; se elimina el scope `mailing.debug.read` | §10.2, §18/INC-12. Cierra INC-12 |
-| **DEC-42** | Rate limit de login: **5 fallos / 15 min por email**, valor estándar a recalibrar | §11. Cierra TODO-09 |
+| **DEC-42** | Rate limit de login: **5 fallos / 15 min por email**, valor estándar a recalibrar | §11. Cierra TODO-09 · 🔁 enmendada por `DEC-47` |
 | ~~**DEC-43**~~ | ~~Switch de tres estados en el Gateway~~ | 🔴 **RETIRADA por `DEC-44`** — era sobreingeniería |
 | **DEC-44** | Los claims nuevos **se validan siempre, sin flag**; la red de seguridad es un test | 🔴 **emitir `iss`/`est`/`pwd`/`onb` desde el primer commit** + `TokenContractTest` (DoD #31) |
 | **DEC-45** | Cuatro patrones que se suman (**a** builder de claims, **b** outbox, **c** enum de mails, **d** tabla de transiciones) y seis que se descartan con motivo | §5b. **b** agrega tabla + migración `V6` |
 | **DEC-46** | **El contrato HTTP y el código están en inglés; lo que es de otro equipo, no** | §18.1. Rutas, campos JSON, `type` de error, valores de enum, columnas y migraciones en inglés. Quedan en castellano `legajo`, los nombres de tópico y payload de Kafka, y el texto que lee la persona usuaria — que vive en el front, no en la API |
+| **DEC-47** | Rate limit con **bloqueo progresivo** (30 s → ×2 → 15 min, strikes 24 h deslizantes) en login, 2FA, reset y activación; solo login devuelve el presupuesto al bloquear | §11. Enmienda DEC-42 |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -1996,7 +2009,7 @@ Los manifiestos ya lo cerraron: **2FA por email**, detrás de `SecondFactorProvi
 | **TODO-06** | Endpoint de subida/lectura de avatar contra MinIO | ⏭️ **fuera del sprint (`DEC-30`)** — `avatarRef` quedó opcional para no bloquear el gate 3 |
 | ~~**TODO-07**~~ | ~~¿Se puede reusar un email tras la baja lógica?~~ | ✅ **cerrado por `DEC-21`** (§6.1): sí, vía columna generada |
 | ~~**TODO-08**~~ | ~~Cómo declara el cliente el `aud` en `client_credentials`~~ | ✅ **cerrado por `DEC-17`** (§10.2) |
-| ~~**TODO-09**~~ | ~~Umbrales del rate limit de login~~ | ✅ **cerrado por `DEC-42`**: 5 fallos / 15 min por email |
+| ~~**TODO-09**~~ | ~~Umbrales del rate limit de login~~ | ✅ **cerrado por `DEC-42`**: 5 fallos / 15 min por email; bloqueo progresivo desde `DEC-47` |
 | **TODO-10** | **Solo el nombre del tópico** hacia `notifications-service` — el payload ya es nuestro y está fijado (`DEC-34`) | una property |
 | **TODO-11** | **Solo los nombres de los tópicos** con Cursos — el flujo y los payloads están definidos (`DEC-34`, §13.4b) | dos properties |
 | ~~**TODO-12**~~ | ~~Tópico de auditoría~~ | ✅ **cerrado por `DEC-37`**: `tema-01-users.auditoria.v1` |
@@ -2090,6 +2103,7 @@ Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
 | 33 | **(DEC-45b)** Con **Kafka detenido**, un alta de alumno **igual completa** y el evento queda en `outbox_events` con `status = PENDING`; al levantar Kafka, el poller lo publica **sin intervención** | `OutboxIT` con Testcontainers — parar el contenedor de Kafka, hacer el alta, levantarlo, esperar |
 | 34 | **(DEC-45c)** Un test parametrizado recorre **todo** el enum `EmailType` y verifica que cada plantilla existe y renderiza sin variables sin resolver | `EmailTypeTest` — hoy esto no se puede escribir sin listar los seis a mano |
 | 35 | **(DEC-45d)** Toda transición fuera de la tabla de §9.2 lanza `InvalidTransitionException`; en particular **`DEACTIVATED` no transiciona a nada** | `TransitionsTest` parametrizado sobre el producto cartesiano de estados |
+| 36 | **(DEC-47)** Superado un presupuesto, el bloqueo arranca en `base`, se duplica en cada ofensa y satura en `max`; mientras las ofensas siguen **no vuelve a `base`**; en 2FA, reset y activación el intento posterior a un bloqueo dentro de la ventana vuelve a bloquear | `RateLimitLockoutIT` con Testcontainers Redis |
 
 ### Compatibilidad con el Gateway
 
