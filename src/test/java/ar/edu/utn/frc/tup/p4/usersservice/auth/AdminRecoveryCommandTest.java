@@ -3,10 +3,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminRecoveryCommand;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -74,11 +74,25 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @Disabled("waiting for L3 T6 AccountEventPublisher / T7 NotificationEventPublisher")
     void breakglassEmailsEveryActiveAdmin() {
-        // TODO: when L3 provides NotificationEventPublisher, verify that
-        // AdminRecoveryCommand calls mails.send(EmailType.BREAKGLASS_ALERT, ...)
-        // for every active ADMIN other than the newly created one.
-        // EmailType and NotificationEventPublisher belong to L3.
+        String firstEmail = "alert-first-" + java.util.UUID.randomUUID() + "@utn.edu.ar";
+        String secondEmail = "alert-second-" + java.util.UUID.randomUUID() + "@utn.edu.ar";
+        User first = repo.saveAndFlush(User.createAdmin(
+                "First", "Admin", firstEmail, "encoded-password", "v1"));
+        User second = repo.saveAndFlush(User.createAdmin(
+                "Second", "Admin", secondEmail, "encoded-password", "v1"));
+
+        var recoveredId = command.recover(TEST_SECRET, "Recovery", "Admin",
+                "recovery-alert-" + java.util.UUID.randomUUID() + "@utn.edu.ar",
+                "validpassword1");
+
+        JsonNode firstAlert = outboxPayload(findOutboxEvent(
+                first.getId(), "BREAKGLASS-ALERT-EMAIL-PREPARED"));
+        JsonNode secondAlert = outboxPayload(findOutboxEvent(
+                second.getId(), "BREAKGLASS-ALERT-EMAIL-PREPARED"));
+        assertThat(firstAlert.get("to").asText()).isEqualTo(firstEmail);
+        assertThat(secondAlert.get("to").asText()).isEqualTo(secondEmail);
+        assertThat(firstAlert.get("html").asText()).contains(recoveredId.toString());
+        assertThat(secondAlert.get("html").asText()).contains(recoveredId.toString());
     }
 }
