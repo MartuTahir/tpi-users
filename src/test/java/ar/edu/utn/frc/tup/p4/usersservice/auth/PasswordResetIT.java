@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -19,7 +20,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** DEC-16 - two endpoints, not one. The flow manifest section 06 drew them as the same POST. */
-@Import(TestResetSpy.Config.class)   // Step 4's spy, only for this test
+@Import({TestResetSpy.Config.class, RollbackWrapper.Config.class})   // Step 4's spy, only for this test
 class PasswordResetIT extends AbstractIntegrationTest {
 
     /**
@@ -38,6 +39,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
     @Autowired TokenStore store;
     @Autowired TestResetSpy spy;      // captures the token, like TestOtpSpy
                                       // (RESET_PASSWORD only; see Step 4)
+    @Autowired RollbackWrapper wrapper;
 
     private User createUser(String email) {
         User user = User.create("Ana", "P", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
@@ -84,6 +86,23 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.requestReset("res4" + SUF);
         assertThatThrownBy(() -> passwords.confirmReset(spy.lastToken(), "short"))
                 .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void confirmReset_does_not_burn_the_token_when_the_transaction_rolls_back() {
+        createUser("fix2" + SUF);
+        passwords.requestReset("fix2" + SUF);
+        String token = spy.lastToken();
+
+        assertThatThrownBy(() -> wrapper.runAndRollback(
+                () -> passwords.confirmReset(token, "newvalidpassword1")))
+                .isInstanceOf(RuntimeException.class);
+
+        // The password did NOT change AND the same token is still valid. This
+        // is the bug DEC-47 fixes.
+        assertThat(credentials.verifyCredentials("fix2" + SUF, "validpassword1")).isNotNull();
+        passwords.confirmReset(token, "newvalidpassword1");
+        assertThat(credentials.verifyCredentials("fix2" + SUF, "newvalidpassword1")).isNotNull();
     }
 
     @Test
