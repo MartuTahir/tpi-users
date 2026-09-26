@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.LockoutProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -39,23 +40,60 @@ public class RedisTokenStore implements TokenStore {
     /** Script reply prefix: the token was consumed by this call. */
     private static final char ROTATED_REPLY = 'R';
 
-    /** Redis key prefix for tracking login failures. */
-    private static final String LOGIN_FAILURE_PREFIX = "ratelimit:login:";
-
-    /** Redis key prefix for general rate limiting counters. */
+    /** Redis key prefix for rate-limit counters. */
     private static final String RATE_LIMIT_PREFIX = "ratelimit:";
 
+    /** Redis key prefix for progressive-lockout locks. */
+    private static final String LOCK_PREFIX = "ratelimit:lock:";
+
+    /** Redis key prefix for progressive-lockout strike counts. */
+    private static final String STRIKES_PREFIX = "ratelimit:strikes:";
+
+    /** Milliseconds in a second, used to ceil a lock's remaining time. */
+    private static final long MILLIS_PER_SECOND = 1000L;
+
     /**
-     * Atomically INCR and set TTL on the first failure so a crash between the
-     * two commands cannot leave a counter without expiry.
+     * Checks the lock, then counts this attempt, striking and re-locking
+     * (doubled, capped) on overflow. KEYS: 1=lock 2=counter 3=strikes.
+     * ARGV: 1=window(s) 2=max 3=base(ms) 4=cap(ms) 5=strike-ttl(s)
+     * 6=reset-on-lock ('1' deletes the counter when locking).
+     * Returns 0 when allowed, else the running or newly set lock in ms.
      */
-    private static final DefaultRedisScript<Long> INCR_WITH_TTL = new DefaultRedisScript<>(
+    private static final DefaultRedisScript<Long> CHECK_RATE_LIMIT = new DefaultRedisScript<>(
             """
-            local n = redis.call('INCR', KEYS[1])
-            if n == 1 then
-              redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+            local remaining = redis.call('PTTL', KEYS[1])
+            if remaining and remaining > 0 then
+              return remaining
             end
-            return n
+
+            local n = redis.call('INCR', KEYS[2])
+            if n == 1 then
+              redis.call('EXPIRE', KEYS[2], tonumber(ARGV[1]))
+            end
+            if n <= tonumber(ARGV[2]) then
+              return 0
+            end
+
+            local strikes = redis.call('INCR', KEYS[3])
+            -- Sliding: every strike renews the TTL, so strikes are only
+            -- forgotten after strike-ttl with NO further offense.
+            redis.call('EXPIRE', KEYS[3], tonumber(ARGV[5]))
+            local base = tonumber(ARGV[3])
+            local cap = tonumber(ARGV[4])
+            local lockMs = base
+            local i = 2
+            while i <= strikes and lockMs < cap do
+              lockMs = lockMs * 2
+              i = i + 1
+            end
+            if lockMs > cap then
+              lockMs = cap
+            end
+            redis.call('SET', KEYS[1], '1', 'PX', lockMs)
+            if ARGV[6] == '1' then
+              redis.call('DEL', KEYS[2])
+            end
+            return lockMs
             """,
             Long.class);
 
@@ -87,15 +125,21 @@ public class RedisTokenStore implements TokenStore {
     /** JSON object mapper for serializing refresh token metadata. */
     private final ObjectMapper mapper;
 
+    /** Progressive lockout durations shared by every rate-limit budget. */
+    private final LockoutProperties lockout;
+
     /**
      * Constructs a new RedisTokenStore.
      *
      * @param redisTemplate the Redis template for string operations
      * @param objectMapper the Jackson mapper for serializing token payloads
+     * @param lockoutProperties the progressive lockout durations
      */
-    public RedisTokenStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper) {
+    public RedisTokenStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper,
+                           LockoutProperties lockoutProperties) {
         this.redis = redisTemplate;
         this.mapper = objectMapper;
+        this.lockout = lockoutProperties;
     }
 
     /**
@@ -234,48 +278,59 @@ public class RedisTokenStore implements TokenStore {
         return Boolean.TRUE.equals(redis.hasKey(REVOKED_FAMILY_PREFIX + familyId));
     }
 
-    /**
-     * Increments the login failure count for a key within a sliding window.
-     * Subclasses may override this method to customize failure counting.
-     *
-     * @param key tracking identifier, usually an email address
-     * @param window duration window for failure counting
-     * @return number of failures recorded within the window
-     */
+    /** {@inheritDoc} */
     @Override
-    public int incrementFailures(String key, Duration window) {
-        Long failures = redis.execute(
-                INCR_WITH_TTL,
-                List.of(LOGIN_FAILURE_PREFIX + key),
-                String.valueOf(window.toSeconds()));
-        return failures == null ? 0 : failures.intValue();
+    public Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max,
+                                             boolean resetOnLock) {
+        Long lockMs = redis.execute(
+                CHECK_RATE_LIMIT,
+                List.of(lockKey(bucket, key), counterKey(bucket, key), strikesKey(bucket, key)),
+                String.valueOf(window.toSeconds()),
+                String.valueOf(max),
+                String.valueOf(lockout.base().toMillis()),
+                String.valueOf(lockout.max().toMillis()),
+                String.valueOf(lockout.strikeTtl().toSeconds()),
+                resetOnLock ? "1" : "0");
+        if (lockMs == null || lockMs <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(ceilToSeconds(lockMs));
     }
 
     /**
-     * Clears all recorded login failures for the specified key.
-     * Subclasses may override this method to customize failure clearing.
+     * Clears the counter, strikes and lock of a bucket for a key.
+     * Subclasses may override this method to customize rate-limit clearing.
      *
-     * @param key tracking identifier to reset
+     * @param bucket namespace of the limit
+     * @param key the value being cleared
      */
     @Override
-    public void clearFailures(String key) {
-        redis.delete(LOGIN_FAILURE_PREFIX + key);
+    public void clearRateLimit(String bucket, String key) {
+        redis.delete(List.of(lockKey(bucket, key), counterKey(bucket, key), strikesKey(bucket, key)));
+    }
+
+    private String lockKey(String bucket, String key) {
+        return LOCK_PREFIX + bucket + ":" + key;
+    }
+
+    private String counterKey(String bucket, String key) {
+        return RATE_LIMIT_PREFIX + bucket + ":" + key;
+    }
+
+    private String strikesKey(String bucket, String key) {
+        return STRIKES_PREFIX + bucket + ":" + key;
     }
 
     /**
-     * Atomically increments usage counter in bucket within time window.
-     * @param bucket namespace bucket identifier
-     * @param key specific rate limit key
-     * @param window expiration window duration
-     * @return updated counter value
+     * The real remaining lock time, rounded up so a caller never tells a
+     * client to retry a millisecond too early.
+     *
+     * @param millis milliseconds remaining on the lock
+     * @return the same duration, ceiled to whole seconds, at least one
      */
-    @Override
-    public int incrementUsage(String bucket, String key, Duration window) {
-        Long usage = redis.execute(
-                INCR_WITH_TTL,
-                List.of(RATE_LIMIT_PREFIX + bucket + ":" + key),
-                String.valueOf(window.toSeconds()));
-        return usage == null ? 0 : usage.intValue();
+    private static Duration ceilToSeconds(long millis) {
+        long seconds = (millis + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND;
+        return Duration.ofSeconds(Math.max(seconds, 1));
     }
 
     private String write(RefreshData data) {

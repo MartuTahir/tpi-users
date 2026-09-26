@@ -98,15 +98,15 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     }
 
     /**
-     * Counts one usage inside the window, returning the value after it.
-     *
+     * Progressive-lockout rate limit, delegated to TokenStore.
      * @param bucket the counter namespace
-     * @param key the value being counted
-     * @param window the length of the sliding window
-     * @return the usage count within the window, including this one
+     * @param key the value being limited
+     * @param window the counting window
+     * @param max attempts allowed within {@code window} before locking
+     * @return empty when allowed, or the lock's remaining time
      */
     @Override
-    public int incrementUsage(String bucket, String key, Duration window) {
-        return tokens.incrementUsage(bucket, key, window);
+    public Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max) {
+        return tokens.checkRateLimit(bucket, key, window, max, false);
     }
 }

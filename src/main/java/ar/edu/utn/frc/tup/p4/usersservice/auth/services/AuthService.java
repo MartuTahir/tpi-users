@@ -94,25 +94,31 @@ public class AuthService {
         String key = email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
-        if (store.incrementFailures(key, rate.loginWindow()) > rate.loginMaxFailures()) {
-            throw ApiException.tooManyAttempts(rate.loginWindow());
-        }
+        // resetOnLock=true: once a lock expires the owner must be able to try
+        // the right password, and a success clears everything anyway.
+        store.checkRateLimit("login", key, rate.loginWindow(), rate.loginMaxFailures(), true)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
 
         var verifiedCredentials = credentials.verifyCredentials(key, password);
         if (verifiedCredentials == null) {
             throw ApiException.invalidCredentials();
         }
 
-        store.clearFailures(key);   // A successful attempt does not consume the budget.
+        // A successful attempt does not consume the budget, and forgives past
+        // offenses: strikes and any running lock are cleared too.
+        store.clearRateLimit("login", key);
 
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
         // This budget is separate from login failures. If they shared a key, a
         // successful login would clear it and make the limit ineffective.
-        if (store.incrementUsage("2fa", key, rate.twoFactorWindow()) > rate.twoFactorMaxChallenges()) {
-            throw ApiException.tooManyAttempts(rate.twoFactorWindow());
-        }
+        store.checkRateLimit("2fa", key, rate.twoFactorWindow(), rate.twoFactorMaxChallenges(), false)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
 
         String challengeId = UUID.randomUUID().toString();
         // The challenge and code must have the SAME lifetime. With a hardcoded

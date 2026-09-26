@@ -68,14 +68,15 @@ public interface EphemeralTokenService {
     // `TokenStore`, where the counter actually is: rule U4 makes this the only
     // crossing, and ArchUnit enforces it. Same shape as deleteSession - a
     // capability `users/` needs, exposed here, implemented by delegating
-    // inside `auth/`.
+    // inside `auth/`. It delegates without resetOnLock: no budget here has a
+    // success signal to clear it.
     /**
-     * Window-based counter, returning the value AFTER incrementing.
-     *
+     * Progressive-lockout rate limit, delegating to TokenStore.
      * @param bucket namespace, so two limits never share a budget
-     * @param key the value being counted
-     * @param window the length of the sliding window
-     * @return the usage count within the window, including this one
+     * @param key the value being limited
+     * @param window the counting window
+     * @param max attempts allowed within {@code window} before locking
+     * @return empty when allowed, or the lock's remaining time
      */
-    int incrementUsage(String bucket, String key, Duration window);
+    Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max);
 }
