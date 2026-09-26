@@ -64,6 +64,14 @@ class TransitionsTest {
         assertThatThrownBy(u::activateAfterCourseValidation).isInstanceOf(InvalidTransitionException.class);
     }
 
+    @Test
+    void course_validation_rejects_a_student_still_in_PENDING_EMAIL() {
+        // The bug this fix closes: the transitions map alone allowed
+        // PENDING_EMAIL -> ACTIVE, skipping PENDING_COURSE entirely.
+        User u = withStatus(AccountStatus.PENDING_EMAIL, Role.STUDENT);
+        assertThatThrownBy(u::activateAfterCourseValidation).isInstanceOf(InvalidTransitionException.class);
+    }
+
     @ParameterizedTest
     @EnumSource(AccountStatus.class)
     void every_status_can_be_deactivated_except_DEACTIVATED(AccountStatus from) {
