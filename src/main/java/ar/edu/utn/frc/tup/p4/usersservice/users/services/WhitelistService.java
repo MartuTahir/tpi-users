@@ -184,6 +184,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
+        requireProfessor(professorId);
         // The unique key on pending_email makes the second open request fail.
         WhitelistRequest r = requests.saveAndFlush(
                 WhitelistRequest.create(email, professorId, reason));
@@ -294,6 +295,20 @@ public class WhitelistService {
     private void requireAdminOrManager(UUID actorId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
+            throw ApiException.accessDenied();
+        }
+    }
+
+    /**
+     * Same two-layer defense as {@link #requireAdminOrManager}: {@code request()}
+     * was until now only guarded by the controller's {@code @PreAuthorize},
+     * so a future non-HTTP caller inherited no restriction at all.
+     *
+     * @param actorId the id of the caller to check
+     */
+    private void requireProfessor(UUID actorId) {
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        if (actor.getRole() != Role.PROFESSOR) {
             throw ApiException.accessDenied();
         }
     }
