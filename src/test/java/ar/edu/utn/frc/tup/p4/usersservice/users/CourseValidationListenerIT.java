@@ -45,6 +45,15 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_NON_enabling_result_does_NOT_activate_the_account() {
+        User u = pendingCourse("cv8@utn.edu.ar");
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "RECHAZADO"));
+
+        assertThat(repo.findById(u.getId()))
+                .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.PENDING_COURSE);
+    }
+
+    @Test
     void reprocessing_the_SAME_eventId_is_a_verifiable_no_op() {
         // DEC-13, DoD criterion #6.
         User u = pendingCourse("cv2@utn.edu.ar");

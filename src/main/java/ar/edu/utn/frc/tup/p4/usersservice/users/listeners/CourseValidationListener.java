@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Consumes course-validation events and activates STUDENT accounts. */
@@ -25,6 +26,9 @@ public class CourseValidationListener {
 
     /** Logs malformed, duplicate, unrecognized, or unsupported events. */
     private static final Logger LOG = LoggerFactory.getLogger(CourseValidationListener.class);
+
+    /** SPEC §13.4: the only two results Cursos sends that enable the account. */
+    private static final Set<String> ENABLING_RESULTS = Set.of("VALIDADO_PADRON", "VALIDADO_EXCEPCION");
 
     /** Deserializes the raw Kafka message into an {@link EventEnvelope}. */
     private final ObjectMapper mapper;
@@ -136,6 +140,12 @@ public class CourseValidationListener {
         // DEC-09: result and courseId are used and then discarded.
         // Courses owns that data; duplicating it would be a second source of
         // truth for the same fact.
+        String result = payload.path(fields.result()).textValue();
+        if (!ENABLING_RESULTS.contains(result)) {
+            LOG.info("KAFKA_EVENT_RESULT_NOT_ENABLING eventId={} result={}", envelope.eventId(), result);
+            return;
+        }
+
         user.activateAfterCourseValidation();   // No-op if already ACTIVE.
         repo.save(user);
         mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),

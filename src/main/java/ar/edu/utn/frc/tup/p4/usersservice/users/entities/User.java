@@ -182,10 +182,16 @@ public class User extends BaseSoftDeletableEntity {
 
     /**
      * PENDING_COURSE to ACTIVE. No-op if already ACTIVE (DEC-13 idempotency).
+     * Only a verified STUDENT in PENDING_COURSE may pass, regardless of the
+     * caller (Kafka listener, CLI, test, or a future endpoint) - the
+     * transitions map alone would also let PENDING_EMAIL through.
      */
     public void activateAfterCourseValidation() {
         if (this.accountStatus == ACTIVE) {
             return;
+        }
+        if (this.role != Role.STUDENT || this.accountStatus != PENDING_COURSE || !this.emailVerified) {
+            throw new InvalidTransitionException(this.accountStatus, ACTIVE);
         }
         transitionTo(ACTIVE);
     }

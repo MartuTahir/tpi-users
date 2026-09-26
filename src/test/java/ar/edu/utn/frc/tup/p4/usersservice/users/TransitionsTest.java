@@ -41,6 +41,29 @@ class TransitionsTest {
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
     }
 
+    @Test
+    void course_validation_activates_a_verified_student_in_pending_course() {
+        User u = User.create("Ana", "Perez", "ana2@utn.edu.ar", "$2a$12$hash", Role.STUDENT, "v1");
+        u.activate();   // -> PENDING_COURSE, emailVerified = true
+        u.activateAfterCourseValidation();
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void course_validation_rejects_a_NON_student_role_even_in_PENDING_COURSE() {
+        // The invariant lives in the entity, not the caller: forcing a
+        // PROFESSOR into PENDING_COURSE never happens in practice, but the
+        // domain must refuse it regardless of who calls it.
+        User u = withStatus(AccountStatus.PENDING_COURSE, Role.PROFESSOR);
+        assertThatThrownBy(u::activateAfterCourseValidation).isInstanceOf(InvalidTransitionException.class);
+    }
+
+    @Test
+    void course_validation_rejects_an_UNVERIFIED_email_even_in_PENDING_COURSE() {
+        User u = withStatus(AccountStatus.PENDING_COURSE, Role.STUDENT);   // emailVerified defaults to false
+        assertThatThrownBy(u::activateAfterCourseValidation).isInstanceOf(InvalidTransitionException.class);
+    }
+
     @ParameterizedTest
     @EnumSource(AccountStatus.class)
     void every_status_can_be_deactivated_except_DEACTIVATED(AccountStatus from) {
