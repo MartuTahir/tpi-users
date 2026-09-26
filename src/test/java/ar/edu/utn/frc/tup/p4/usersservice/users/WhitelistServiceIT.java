@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -33,6 +34,18 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         User u = User.create("N", "A", "prof-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.PROFESSOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
+    }
+
+    private UUID gestorId() {
+        User u = User.create("N", "A", "gestor-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.GESTOR, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        return repo.saveAndFlush(u).getId();
+    }
+
+    private static void assertAccessDenied(ThrowingCallable call) {
+        assertThatThrownBy(call)
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus().value()).isEqualTo(403);
     }
 
     @Test
@@ -97,5 +110,55 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThat(payload.get("requestedEmail").asText()).isEqualTo("resolved@utn.edu.ar");
         assertThat(payload.get("approved").asBoolean()).isTrue();
         assertThat(payload.get("resolvedBy").asText()).isEqualTo(admin.toString());
+    }
+
+    // ---- Role re-validated INSIDE the service, not only via @PreAuthorize ----
+    // (a GESTOR is allowed everywhere here, same as ADMIN; only PROFESSOR/STUDENT are not).
+
+    @Test
+    void a_GESTOR_is_allowed_where_an_ADMIN_is() {
+        UUID gestor = gestorId();
+        UUID entryId = whitelist.add(gestor, "gestor-allowed@utn.edu.ar", "PROFESSOR");
+
+        assertThat(whitelist.list(gestor)).extracting(e -> e.id())
+                .contains(entryId.toString());
+    }
+
+    @Test
+    void add_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        UUID professor = professorId();
+        assertAccessDenied(() -> whitelist.add(professor, "blocked@utn.edu.ar", "PROFESSOR"));
+    }
+
+    @Test
+    void remove_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        UUID admin = adminId();
+        UUID professor = professorId();
+        UUID entryId = whitelist.add(admin, "removable@utn.edu.ar", "PROFESSOR");
+
+        assertAccessDenied(() -> whitelist.remove(professor, entryId));
+    }
+
+    @Test
+    void resolve_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        UUID professor = professorId();
+        UUID requestId = whitelist.request(professor, "resolve-blocked@utn.edu.ar", "reason");
+
+        assertAccessDenied(() -> whitelist.resolve(professor, requestId, true, null));
+    }
+
+    @Test
+    void list_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        assertAccessDenied(() -> whitelist.list(professorId()));
+    }
+
+    @Test
+    void listRequests_rejects_a_caller_that_is_NOT_admin_or_manager() {
+        assertAccessDenied(() -> whitelist.listRequests(professorId()));
+    }
+
+    @Test
+    void request_rejects_a_caller_that_is_NOT_a_professor() {
+        assertAccessDenied(() -> whitelist.request(adminId(), "not-a-professor@utn.edu.ar", "reason"));
     }
 }

@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -88,6 +89,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
+        requireAdminOrManager(actor);
         // `rawRole` stays a raw string here, not the enum, for the same reason
         // it stays raw in AddEmailRequest: an invalid enum value at the HTTP
         // boundary would fail Jackson deserialization before Bean Validation
@@ -129,6 +131,7 @@ public class WhitelistService {
      */
     @Transactional
     public void remove(UUID actor, UUID id) {
+        requireAdminOrManager(actor);
         EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
         e.remove();
         whitelist.save(e);
@@ -141,10 +144,12 @@ public class WhitelistService {
     /**
      * Lists the authorized emails, newest first.
      *
+     * @param actor the caller requesting the list
      * @return the active whitelist entries, newest first
      */
     @Transactional(readOnly = true)
-    public List<WhitelistEntryResponse> list() {
+    public List<WhitelistEntryResponse> list(UUID actor) {
+        requireAdminOrManager(actor);
         return whitelist.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
                 .map(e -> new WhitelistEntryResponse(e.getId().toString(), e.getEmail(), e.getRole(),
                         e.getCreatedAt()))
@@ -154,10 +159,12 @@ public class WhitelistService {
     /**
      * DEC-29 - the ADMIN's review queue, newest first.
      *
+     * @param actor the caller requesting the queue
      * @return every whitelist request, newest first
      */
     @Transactional(readOnly = true)
-    public List<WhitelistRequestResponse> listRequests() {
+    public List<WhitelistRequestResponse> listRequests(UUID actor) {
+        requireAdminOrManager(actor);
         return requests.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
                 .map(r -> new WhitelistRequestResponse(r.getId().toString(), r.getRequestedEmail(),
                         r.getRequestedBy().toString(), r.getStatus(),
@@ -177,6 +184,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
+        requireProfessor(professorId);
         // The unique key on pending_email makes the second open request fail.
         WhitelistRequest r = requests.saveAndFlush(
                 WhitelistRequest.create(email, professorId, reason));
@@ -203,6 +211,7 @@ public class WhitelistService {
      */
     @Transactional
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
+        requireAdminOrManager(adminId);
         // The row lock serializes admins resolving the same request: the second
         // one waits here, then finds it already resolved and gets a 400.
         WhitelistRequest r = requests.findByIdForUpdate(requestId).orElseThrow(ApiException::accessDenied);
@@ -273,5 +282,34 @@ public class WhitelistService {
     private static ApiException alreadyAuthorizedUnderAnotherRole() {
         return ApiException.validation(
                 "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
+    }
+
+    /**
+     * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
+     * restriction was until now only an {@code @PreAuthorize} on the
+     * controller, so calling this service directly (a future consumer, a
+     * test, another entry point) skipped it entirely.
+     *
+     * @param actorId the id of the caller to check
+     */
+    private void requireAdminOrManager(UUID actorId) {
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
+            throw ApiException.accessDenied();
+        }
+    }
+
+    /**
+     * Same two-layer defense as {@link #requireAdminOrManager}: {@code request()}
+     * was until now only guarded by the controller's {@code @PreAuthorize},
+     * so a future non-HTTP caller inherited no restriction at all.
+     *
+     * @param actorId the id of the caller to check
+     */
+    private void requireProfessor(UUID actorId) {
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        if (actor.getRole() != Role.PROFESSOR) {
+            throw ApiException.accessDenied();
+        }
     }
 }
