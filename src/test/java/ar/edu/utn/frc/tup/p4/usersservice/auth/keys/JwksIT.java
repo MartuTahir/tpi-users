@@ -23,8 +23,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * What that test cannot see is the HTTP boundary: the security chain must let
  * the request through WITHOUT Authorization, the controller must answer 200,
  * and the JSON that Jackson writes is the actual contract the gateway
- * consumes. A provider that published a private JWK would pass every unit
- * test and leak here — this is the test that would catch it.
+ * consumes. The private-parameter assert guards the controller's
+ * serialization: Nimbus strips private members by default, so it fails the day
+ * the response is built without that stripping (toJSONObject(false) or
+ * hand-built JSON) — not when a provider holds a private key.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class JwksIT extends AbstractIntegrationTest {
