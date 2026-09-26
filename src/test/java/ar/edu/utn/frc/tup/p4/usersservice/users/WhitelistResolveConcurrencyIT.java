@@ -91,7 +91,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
     }
 
     private long activeEntriesFor(String email) {
-        return whitelist.list().stream().filter(entry -> entry.email().equals(email)).count();
+        return whitelist.list(adminId()).stream().filter(entry -> entry.email().equals(email)).count();
     }
 
     @Test
