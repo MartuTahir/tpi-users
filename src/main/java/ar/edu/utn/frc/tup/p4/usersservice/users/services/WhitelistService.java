@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -202,24 +203,13 @@ public class WhitelistService {
      */
     @Transactional
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
-        WhitelistRequest r = requests.findById(requestId).orElseThrow(ApiException::accessDenied);
+        // The row lock serializes admins resolving the same request: the second
+        // one waits here, then finds it already resolved and gets a 400.
+        WhitelistRequest r = requests.findByIdForUpdate(requestId).orElseThrow(ApiException::accessDenied);
+        requireResolvable(r, approve, rejectionReason);
 
         if (approve) {
-            // request() is PROFESSOR-only (a colleague referral), so the role is
-            // always PROFESSOR. The active_email unique key means an email can
-            // only be whitelisted for one role at a time: if it is already
-            // active under GESTOR (or another role), approving here would mark
-            // the request APPROVED without ever inserting a usable PROFESSOR row.
-            boolean alreadyProfessor = whitelist.existsByEmailAndRoleAndDeletedAtIsNull(
-                    r.getRequestedEmail(), Role.PROFESSOR);
-            if (!alreadyProfessor && whitelist.existsByEmailAndDeletedAtIsNull(r.getRequestedEmail())) {
-                throw ApiException.validation(
-                        "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
-            }
-            r.approve(adminId);
-            if (!alreadyProfessor) {
-                whitelist.save(EmailWhitelist.create(r.getRequestedEmail(), Role.PROFESSOR, adminId));
-            }
+            approveAndAuthorize(r, adminId);
         } else {
             r.reject(adminId, rejectionReason);
         }
@@ -237,5 +227,51 @@ public class WhitelistService {
                         "resultado", approve ? RequestStatus.APPROVED.name()
                                              : RequestStatus.REJECTED.name(),
                         "reason", rejectionReason == null ? "" : rejectionReason)));
+    }
+
+    private void requireResolvable(WhitelistRequest r, boolean approve, String rejectionReason) {
+        if (r.getStatus() != RequestStatus.PENDING) {
+            throw ApiException.validation("The request has already been resolved.");
+        }
+        if (!approve && (rejectionReason == null || rejectionReason.isBlank())) {
+            throw ApiException.validation("A rejection reason is required.");
+        }
+    }
+
+    private void approveAndAuthorize(WhitelistRequest r, UUID adminId) {
+        // request() is PROFESSOR-only (a colleague referral), so the role is
+        // always PROFESSOR. The active_email unique key means an email can
+        // only be whitelisted for one role at a time: if it is already
+        // active under GESTOR (or another role), approving here would mark
+        // the request APPROVED without ever inserting a usable PROFESSOR row.
+        boolean alreadyProfessor = whitelist.existsByEmailAndRoleAndDeletedAtIsNull(
+                r.getRequestedEmail(), Role.PROFESSOR);
+        if (!alreadyProfessor && whitelist.existsByEmailAndDeletedAtIsNull(r.getRequestedEmail())) {
+            throw alreadyAuthorizedUnderAnotherRole();
+        }
+        r.approve(adminId);
+        if (!alreadyProfessor) {
+            insertProfessorEntry(r.getRequestedEmail(), adminId);
+        }
+    }
+
+    private void insertProfessorEntry(String email, UUID adminId) {
+        try {
+            whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, adminId));
+        } catch (DataIntegrityViolationException raced) {
+            // Another admin whitelisted the same email between the check and the insert.
+            throw authorizedInTheMeantime(raced);
+        }
+    }
+
+    private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
+        ApiException failure = ApiException.validation("The email was authorized in the meantime. Reload and try again.");
+        failure.initCause(cause);
+        return failure;
+    }
+
+    private static ApiException alreadyAuthorizedUnderAnotherRole() {
+        return ApiException.validation(
+                "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
     }
 }

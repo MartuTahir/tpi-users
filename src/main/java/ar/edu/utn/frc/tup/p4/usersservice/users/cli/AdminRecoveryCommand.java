@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.cli;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,7 +16,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -40,6 +45,8 @@ public class AdminRecoveryCommand {
     private final TransactionTemplate tx;
     /** Publisher of the break-glass audit event. */
     private final AccountEventPublisher events;
+    /** Publisher of break-glass e-mail alerts. */
+    private final NotificationEventPublisher mails;
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
 
@@ -52,6 +59,7 @@ public class AdminRecoveryCommand {
      * @param termsVersion currently accepted legal terms version
      * @param transactionTemplate template that wraps the creation in a transaction
      * @param eventPublisher publisher of the break-glass audit event
+     * @param notificationPublisher publisher of break-glass e-mail alerts
      * @param topicProperties Kafka topic properties
      */
     public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
@@ -59,6 +67,7 @@ public class AdminRecoveryCommand {
                                 @Value("${users.legal.terms-version}") String termsVersion,
                                 TransactionTemplate transactionTemplate,
                                 AccountEventPublisher eventPublisher,
+                                NotificationEventPublisher notificationPublisher,
                                 KafkaTopicsProperties topicProperties) {
         this.repo = repoDependency;
         this.encoder = passwordEncoder;
@@ -66,6 +75,7 @@ public class AdminRecoveryCommand {
         this.currentTermsVersion = termsVersion;
         this.tx = transactionTemplate;
         this.events = eventPublisher;
+        this.mails = notificationPublisher;
         this.topics = topicProperties;
     }
 
@@ -108,11 +118,25 @@ public class AdminRecoveryCommand {
     }
 
     /**
-     * DEC-32 - log-only alert. The admin IS created regardless.
+     * DEC-32 - log and e-mail alerts. The admin IS created regardless.
      *
      * @param adminId identifier of the created administrator
      */
     private void alert(UUID adminId) {
         LOG.error("BREAKGLASS_USED adminCreated={}", adminId);
+        try {
+            tx.executeWithoutResult(status ->
+                    repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(Role.ADMIN))
+                            .stream()
+                            .filter(admin -> !admin.getId().equals(adminId))
+                            .forEach(admin -> mails.send(
+                                    EmailType.BREAKGLASS_ALERT,
+                                    admin.getId(),
+                                    admin.getEmail(),
+                                    Map.of("adminId", adminId.toString()))));
+        } catch (Exception exception) {
+            LOG.error("BREAKGLASS_ALERT_FAILED adminCreated={}; the ADMIN was created",
+                    adminId, exception);
+        }
     }
 }

@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CourseValidationListenerIT extends AbstractIntegrationTest {
 
@@ -56,6 +57,19 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         assertThat(processedEvents.count()).isEqualTo(processedBefore);
         assertThat(repo.findById(u.getId()))
                 .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void an_event_for_a_missing_user_is_not_marked_as_processed() {
+        String id = UUID.randomUUID().toString();
+        long processedBefore = processedEvents.count();
+
+        assertThatThrownBy(() -> listener.consume(
+                envelope(id, UUID.randomUUID(), "VALIDADO_PADRON")))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(processedEvents.count()).isEqualTo(processedBefore);
+        assertThat(processedEvents.existsById(id)).isFalse();
     }
 
     @Test

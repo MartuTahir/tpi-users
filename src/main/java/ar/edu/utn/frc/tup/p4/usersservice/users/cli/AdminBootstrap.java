@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,7 +29,7 @@ import java.util.Locale;
  * repository is the same one in every installation.
  */
 @Component
-@ConditionalOnProperty(name = "users.bootstrap.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnExpression("${users.bootstrap.enabled:true} && !${users.breakglass.run:false}")
 // The constructor Javadoc needs one @param per dependency, which Checkstyle
 // requires and PMD then counts as an oversized comment. Suppressed here, not
 // trimmed: dropping the tags would only move the complaint to Checkstyle.

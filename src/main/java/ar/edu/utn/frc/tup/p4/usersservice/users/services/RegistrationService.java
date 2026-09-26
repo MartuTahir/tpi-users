@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
@@ -277,13 +278,39 @@ public class RegistrationService {
      */
     @Transactional
     public void activate(String token) {
+        // 1. Mutex: atomic consume, EXACTLY as before. Two requests with the
+        //    same link: only one obtains the token; the other gets invalidLink.
         UUID userId = ephemeralTokens.consume(activationKey(hash(token))) // Single-use, atomic.
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidLink);
 
         User u = repo.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(ApiException::invalidLink);
-        ephemeralTokens.consume(indexKey(u.getEmail())); // Clear the index.
+
+        // 2. Replay/dead-link guard. Status-based, role-agnostic: every
+        //    activatable role (STUDENT, GESTOR, PROFESSOR) starts PENDING_EMAIL
+        //    and goes through here; an already-activated account does not come
+        //    back. Same response as an invalid link (anti-enumeration).
+        //    DELIBERATE: the throw rolls the transaction back WITHOUT a
+        //    compensation registered (the one in step 3 comes after), so the
+        //    token dies with the link — an account that already cleared the
+        //    gate does not revive its link. Not registering here IS the call.
+        if (u.getAccountStatus() != AccountStatus.PENDING_EMAIL) {
+            throw ApiException.invalidLink();
+        }
+
+        // 3. Compensation (DEC-47): the operation is "official" from here on.
+        //    The callback does NOT run at registration: it is bound to the
+        //    transaction and evaluated only at its end (afterCompletion on
+        //    rollback). Registered BEFORE burning the index below: it is an
+        //    insurance against the future — at rollback time both keys were
+        //    already consumed and both go back to Redis.
+        OnRollback.run(() -> {
+            ephemeralTokens.save(activationKey(hash(token)), u.getId().toString(), ACTIVATION_TTL);
+            ephemeralTokens.save(indexKey(u.getEmail()), hash(token), ACTIVATION_TTL);
+        });
+
+        ephemeralTokens.consume(indexKey(u.getEmail())); // Clean up the index, as before.
         u.activate();
         repo.save(u);
 
@@ -387,8 +414,20 @@ public class RegistrationService {
         ephemeralTokens.save(invitationKey(u.getEmail()), code, ACTIVATION_TTL);
     }
 
+    /**
+     * The value is needed INSIDE the transaction for the event payload, but it
+     * is no longer burned there: {@code find} leaves the key alive. If the
+     * transaction rolls back there is nothing to restore for the invitation
+     * code; if it commits, the leftover key expires by TTL (24 h) and is inert
+     * (only read from {@code activate()}, which the replay guard already
+     * blocks). A missing code returns a controlled error without burning the
+     * token — an improvement over the previous consume.
+     *
+     * @param u the user that is being activated
+     * @return the invitation code, or a controlled error if it is missing
+     */
     private String readInvitationCode(User u) {
-        return ephemeralTokens.consume(invitationKey(u.getEmail()))
+        return ephemeralTokens.find(invitationKey(u.getEmail()))
                 .orElseThrow(ApiException::invalidLink);
     }
 }
