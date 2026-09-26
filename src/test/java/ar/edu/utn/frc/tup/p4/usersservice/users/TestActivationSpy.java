@@ -38,7 +38,7 @@ public class TestActivationSpy extends NotificationEventPublisher {
 
     // The parent constructor is unused: all logic is delegated to the real publisher.
     public TestActivationSpy(NotificationEventPublisher real) {
-        super(null, null, null);
+        super(null, null);
         this.real = real;
     }
 
