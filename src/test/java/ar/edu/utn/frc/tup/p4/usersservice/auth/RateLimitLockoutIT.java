@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RateLimitLockoutIT extends AbstractIntegrationTest {
 
     @Autowired TokenStore store;
+    @Autowired StringRedisTemplate redis;
 
     /** Own bucket per class run: state is shared, never cleaned, across the JVM. */
     private final String bucket = "test-" + UUID.randomUUID();
@@ -77,7 +79,7 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
         var lock = store.checkRateLimit(bucket, key, WINDOW, 2, true); // 3rd attempt exceeds max=2
         assertThat(lock).isPresent();
 
-        Thread.sleep(lock.get().toMillis() + 200);
+        awaitLockExpiry(key);
 
         // The full budget (2 attempts) is available again, not just one slot.
         assertThat(store.checkRateLimit(bucket, key, WINDOW, 2, true)).isEmpty();
@@ -108,7 +110,7 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
         assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, false)).isEmpty();
         var firstLock = store.checkRateLimit(bucket, key, WINDOW, 1, false);
         assertThat(firstLock).isPresent();
-        Thread.sleep(firstLock.get().toMillis() + 200);
+        awaitLockExpiry(key);
 
         // Still inside the window: the next attempt strikes again, doubled,
         // instead of being allowed.
@@ -128,7 +130,7 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
             assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
             var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
             assertThat(lock).isPresent();
-            Thread.sleep(lock.get().toMillis() + 200);
+            awaitLockExpiry(key);
         }
 
         assertThat(store.checkRateLimit(bucket, key, WINDOW, 1, true)).isEmpty();
@@ -142,6 +144,20 @@ class RateLimitLockoutIT extends AbstractIntegrationTest {
         var lock = store.checkRateLimit(bucket, key, WINDOW, 1, true);
         assertThat(lock).isPresent();
         assertThat(lock.get().toSeconds()).isEqualTo(expectedSeconds);
-        Thread.sleep(expectedSeconds * 1000 + 200);
+        awaitLockExpiry(key);
+    }
+
+    /**
+     * Waits until Redis itself drops the lock. Redis expires keys by its own
+     * wall clock, and Docker Desktop's VM clock can jump back over a second
+     * when it resyncs, so a host sleep of lock + margin is not enough.
+     */
+    private void awaitLockExpiry(String key) throws InterruptedException {
+        String lockKey = "ratelimit:lock:" + bucket + ":" + key;
+        long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+        while (Boolean.TRUE.equals(redis.hasKey(lockKey))) {
+            assertThat(System.nanoTime()).as("lock %s never expired", lockKey).isLessThan(deadline);
+            Thread.sleep(50);
+        }
     }
 }
