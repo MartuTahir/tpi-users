@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 import java.util.Map;
@@ -24,11 +26,21 @@ class EventEnvelopeTest {
         assertThat(envelope.payload()).containsEntry("userId", "user-1");
     }
 
-    @Test
-    void rejectsEventTypesThatDoNotFollowThePlatformConvention() {
-        assertThatThrownBy(() -> EventEnvelope.create("STUDENT_REGISTERED", 1, Map.of()))
+    // Both separators are in use by contracts this service does not own:
+    // tpi-notifications consumes EMAIL_* and Courses publishes STUDENT_ENROLLED.
+    @ParameterizedTest
+    @ValueSource(strings = {"EMAIL_ACCOUNT_ACTIVATION", "STUDENT_ENROLLED", "PASSWORD-CHANGED", "A1"})
+    void acceptsUppercaseWordsSeparatedByHyphensOrUnderscores(String eventType) {
+        assertThat(EventEnvelope.create(eventType, 1, Map.of()).eventType()).isEqualTo(eventType);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"student-registered", "STUDENT REGISTERED", "_STUDENT", "STUDENT-",
+            "STUDENT--REGISTERED", "STUDENT_-REGISTERED", ""})
+    void rejectsEventTypesThatDoNotFollowThePlatformConvention(String eventType) {
+        assertThatThrownBy(() -> EventEnvelope.create(eventType, 1, Map.of()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("uppercase words separated by hyphens");
+                .hasMessageContaining("uppercase words separated by hyphens or underscores");
     }
 
     @Test
