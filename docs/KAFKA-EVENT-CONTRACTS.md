@@ -1,24 +1,24 @@
 # Users Service Kafka Event Contracts
 
 This document registers the Kafka contracts owned or consumed by
-`tema-01-users`. It follows `KAFKA_EVENT_STANDARD.md`.
+`tema-01-users-service`. It follows the platform Kafka contract.
 
 ## Domain: Users
 
-- Topic: `user-events`
+- Topic: `users.events`
 - Message Key: `userId`
 - Justification: all events concerning the same user must preserve their
   relative order, while different users can be distributed across partitions.
 - The Message Key is outside the JSON value.
 - Every event still has its own unique `eventId`.
 
-### STUDENT-REGISTERED
+### STUDENT_REGISTERED
 
 - Description: published after a student verifies their email and enters the
   course-validation stage.
-- Event Type: `STUDENT-REGISTERED`
+- Event Type: `STUDENT_REGISTERED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: Courses service
 - Payload fields:
   - `userId`: string UUID, required. Identifies the student.
@@ -31,10 +31,10 @@ Example:
 ```json
 {
   "eventId": "550e8400-e29b-41d4-a716-446655440000",
-  "eventType": "STUDENT-REGISTERED",
+  "eventType": "STUDENT_REGISTERED",
   "eventVersion": 1,
   "timestamp": "2026-09-11T17:30:25.123Z",
-  "producer": "tema-01-users",
+  "producer": "tema-01-users-service",
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "studentNumber": "76543",
@@ -43,14 +43,14 @@ Example:
 }
 ```
 
-### ACCOUNT-DEACTIVATED
+### ACCOUNT_DEACTIVATED
 
 - Description: published when an account is logically deactivated by an ADMIN
   or a GESTOR (`RF-ROL-06`, SPEC §16.3 step 4). The row is never deleted: the
   account moves to `DEACTIVATED` and its session is closed.
-- Event Type: `ACCOUNT-DEACTIVATED`
+- Event Type: `ACCOUNT_DEACTIVATED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet. It is published because nobody else reads the
   `users` table: without it, a subsystem holding its own copy of a person keeps
   treating a deactivated account as valid.
@@ -67,10 +67,10 @@ Example:
 ```json
 {
   "eventId": "2f8a1c3e-77b1-4a4f-9a0b-1d2e3f4a5b6c",
-  "eventType": "ACCOUNT-DEACTIVATED",
+  "eventType": "ACCOUNT_DEACTIVATED",
   "eventVersion": 1,
   "timestamp": "2026-09-18T14:05:02.881Z",
-  "producer": "tema-01-users",
+  "producer": "tema-01-users-service",
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "role": "STUDENT",
@@ -80,15 +80,15 @@ Example:
 }
 ```
 
-### PASSWORD-CHANGED
+### PASSWORD_CHANGED
 
 - Description: published when a password change is committed, either by the
   authenticated user or through a password-reset link. Never published for a
   change that fails or rolls back: it is written in the same transaction as the
   new hash.
-- Event Type: `PASSWORD-CHANGED`
+- Event Type: `PASSWORD_CHANGED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: Notifications service (`tema-11`)
 - Payload fields:
   - `userId`: string UUID, required. The account whose password changed.
@@ -102,10 +102,10 @@ Example:
 ```json
 {
   "eventId": "0b8f5c3e-6a3d-4a4e-9f0e-2d1c7b9a8e11",
-  "eventType": "PASSWORD-CHANGED",
+  "eventType": "PASSWORD_CHANGED",
   "eventVersion": 1,
   "timestamp": "2026-09-27T14:05:10.123Z",
-  "producer": "tema-01-users",
+  "producer": "tema-01-users-service",
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "changedAt": "2026-09-27T14:05:10.101Z",
@@ -114,29 +114,29 @@ Example:
 }
 ```
 
-### TOUR-COMPLETED
+### TOUR_COMPLETED
 
 - Description: published the first time an account records the guided tour as
   completed. Repeated confirmations publish nothing.
-- Event Type: `TOUR-COMPLETED`
+- Event Type: `TOUR_COMPLETED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: Notifications service (`tema-11`)
 - Payload fields:
   - `userId`: string UUID, required. The account that finished the tour.
   - `completedAt`: string ISO-8601 UTC, required. When it was recorded.
 - Published for every role. Consumers interested only in students correlate it
-  with `STUDENT-REGISTERED`.
+  with `STUDENT_REGISTERED`.
 
 Example:
 
 ```json
 {
   "eventId": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
-  "eventType": "TOUR-COMPLETED",
+  "eventType": "TOUR_COMPLETED",
   "eventVersion": 1,
   "timestamp": "2026-09-27T14:10:00.456Z",
-  "producer": "tema-01-users",
+  "producer": "tema-01-users-service",
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "completedAt": "2026-09-27T14:10:00.440Z"
@@ -144,30 +144,30 @@ Example:
 }
 ```
 
-### PROFILE-COMPLETED
+### PROFILE_COMPLETED
 
 - Description: published once per account, when onboarding closes: the guided
   tour is completed and, when the deployment requires it, GitHub is linked.
   With GitHub linking not required, the tour alone closes it. Unlinking GitHub
   does not reopen onboarding, so a later re-link publishes nothing.
-- Event Type: `PROFILE-COMPLETED`
+- Event Type: `PROFILE_COMPLETED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: Notifications service (`tema-11`)
 - Payload fields:
   - `userId`: string UUID, required. The account whose onboarding closed.
   - `completedAt`: string ISO-8601 UTC, required. When it closed.
-- `TOUR-COMPLETED` is always published before it for the same account.
+- `TOUR_COMPLETED` is always published before it for the same account.
 
 Example:
 
 ```json
 {
   "eventId": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
-  "eventType": "PROFILE-COMPLETED",
+  "eventType": "PROFILE_COMPLETED",
   "eventVersion": 1,
   "timestamp": "2026-09-27T14:12:30.789Z",
-  "producer": "tema-01-users",
+  "producer": "tema-01-users-service",
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "completedAt": "2026-09-27T14:12:30.770Z"
@@ -187,13 +187,13 @@ Example:
   handle it under the same data-protection rules as any other place the
   platform stores or transmits an email.
 
-### ROLE-CHANGED
+### ROLE_CHANGED
 
 - Description: published when an ADMIN or a GESTOR changes an account's role
   (`UserService.changeRole`).
-- Event Type: `ROLE-CHANGED`
+- Event Type: `ROLE_CHANGED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `userId`: string UUID, required. The account whose role changed.
@@ -201,13 +201,13 @@ Example:
   - `newRole`: string, required. Role after the change.
   - `changedBy`: string UUID, required. The operator who performed it.
 
-### ACCOUNT-CREATED-BY-ADMIN
+### ACCOUNT_CREATED_BY_ADMIN
 
 - Description: published when an ADMIN manually creates another ADMIN account
   (`RF-ROL-03`, `UserService.create`).
-- Event Type: `ACCOUNT-CREATED-BY-ADMIN`
+- Event Type: `ACCOUNT_CREATED_BY_ADMIN`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `userId`: string UUID, required. The created account.
@@ -215,13 +215,13 @@ Example:
   - `role`: string, required. Always `ADMIN` today.
   - `createdBy`: string UUID, required. The operator who created it.
 
-### WHITELIST-ENTRY-ADDED
+### WHITELIST_ENTRY_ADDED
 
 - Description: published when an ADMIN or a GESTOR directly authorizes an
   email for registration (`WhitelistService.add`).
-- Event Type: `WHITELIST-ENTRY-ADDED`
+- Event Type: `WHITELIST_ENTRY_ADDED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `entryId`: string UUID, required. The created whitelist entry.
@@ -229,25 +229,25 @@ Example:
   - `role`: string, required. `PROFESSOR` or `GESTOR`.
   - `addedBy`: string UUID, required. The operator who added it.
 
-### WHITELIST-ENTRY-REMOVED
+### WHITELIST_ENTRY_REMOVED
 
 - Description: published when an ADMIN or a GESTOR removes an email
   authorization (`WhitelistService.remove`). Does not affect existing accounts.
-- Event Type: `WHITELIST-ENTRY-REMOVED`
+- Event Type: `WHITELIST_ENTRY_REMOVED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `entryId`: string UUID, required. The removed whitelist entry.
   - `removedBy`: string UUID, required. The operator who removed it.
 
-### WHITELIST-REQUEST-RESOLVED
+### WHITELIST_REQUEST_RESOLVED
 
 - Description: published when an ADMIN or a GESTOR approves or rejects a
   professor's whitelist request (`WhitelistService.resolve`).
-- Event Type: `WHITELIST-REQUEST-RESOLVED`
+- Event Type: `WHITELIST_REQUEST_RESOLVED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `requestId`: string UUID, required. The resolved request.
@@ -255,25 +255,25 @@ Example:
   - `approved`: boolean, required. Whether the request was approved.
   - `resolvedBy`: string UUID, required. The operator who resolved it.
 
-### ADMIN-BOOTSTRAP-CREATED
+### ADMIN_BOOTSTRAP_CREATED
 
 - Description: published when the initial ADMIN of a clean installation is
   created (`RF-USR-01`, `AdminBootstrap`).
-- Event Type: `ADMIN-BOOTSTRAP-CREATED`
+- Event Type: `ADMIN_BOOTSTRAP_CREATED`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `userId`: string UUID, required. The created administrator account.
   - `email`: string, required. The administrator email.
 
-### ADMIN-BREAKGLASS-RECOVERY
+### ADMIN_BREAKGLASS_RECOVERY
 
 - Description: published when an administrator account is recovered through
   the break-glass command (`RF-ROL-04`, `AdminRecoveryCommand`).
-- Event Type: `ADMIN-BREAKGLASS-RECOVERY`
+- Event Type: `ADMIN_BREAKGLASS_RECOVERY`
 - Event Version: `1`
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
   - `userId`: string UUID, required. The recovered administrator account.
@@ -281,58 +281,55 @@ Example:
 
 ## Domain: Notifications
 
-- Topic: `notification-events`
+- Topic: `notifications.events`
 - Message Key: `userId`
-- Justification: emails prepared for the same user must preserve their relative
+- Justification: notification requests for the same user must preserve their relative
   order, while notifications for different users can be processed in parallel.
 - The Message Key is outside the JSON value and is not the `eventId`.
-- Producer: `tema-01-users`
+- Producer: `tema-01-users-service`
 - Known consumer: Notifications service
 
 All email events use version `1` and this payload:
 
 - `to`: string, required. Destination email address.
-- `subject`: string, required. Rendered email subject.
-- `html`: string, required. Rendered HTML body.
+- `variables`: object, required. Values used by the Notifications service to
+  render the selected template.
 
 Registered event types:
 
-- `TWO-FACTOR-EMAIL-PREPARED`: a two-factor email was prepared.
-- `ACCOUNT-ACTIVATION-EMAIL-PREPARED`: an account activation email was
-  prepared.
-- `PASSWORD-RESET-EMAIL-PREPARED`: a password reset email was prepared.
-- `REQUEST-PENDING-EMAIL-PREPARED`: a pending-request email was prepared.
-- `ENABLING-RESOLVED-EMAIL-PREPARED`: an account-enabling result email was
-  prepared.
-- `BREAKGLASS-ALERT-EMAIL-PREPARED`: an administrative recovery alert email
-  was prepared.
-- `WHITELIST-SUBMISSION-EMAIL-PREPARED`: a whitelist submission email was
-  prepared.
-- `WHITELIST-DECISION-EMAIL-PREPARED`: a whitelist decision email was
-  prepared.
+- `EMAIL_2FA`: a two-factor authentication code.
+- `EMAIL_ACCOUNT_ACTIVATION`: an account activation request.
+- `EMAIL_RESET_PASSWORD`: a password-reset request.
+- `EMAIL_WHITELIST_REQUEST_PENDING`: a pending-request notification.
+- `EMAIL_WHITELIST_REQUEST_RESOLVED`: an account-enabling result.
+- `EMAIL_BREAKGLASS_ALERT`: an administrative recovery alert.
+- `EMAIL_WHITELIST_SUBMISSION`: a whitelist submission notification.
+- `EMAIL_WHITELIST_DECISION`: a whitelist decision notification.
 
 Example:
 
 ```json
 {
   "eventId": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
-  "eventType": "ACCOUNT-ACTIVATION-EMAIL-PREPARED",
+  "eventType": "EMAIL_ACCOUNT_ACTIVATION",
   "eventVersion": 1,
   "timestamp": "2026-09-11T17:32:10.456Z",
-  "producer": "tema-01-users",
+  "producer": "tema-01-users-service",
   "payload": {
     "to": "student@frc.utn.edu.ar",
-    "subject": "Activate your account",
-    "html": "<!DOCTYPE html>..."
+    "variables": {
+      "firstNames": "Ana",
+      "enlace": "https://app.example/activate?token=..."
+    }
   }
 }
 ```
 
-## Consumed Contract: COURSE-VALIDATION-RESOLVED
+## Consumed Contract: COURSE_VALIDATION_RESOLVED
 
 - Domain: Courses
 - Topic: `courses.events`
-- Event Type: `COURSE-VALIDATION-RESOLVED`
+- Event Type: `COURSE_VALIDATION_RESOLVED`
 - Event Version: `1`
 - Producer: `tema-02-cursos`
 - Message Key: pending definition by the Courses domain owner. This service

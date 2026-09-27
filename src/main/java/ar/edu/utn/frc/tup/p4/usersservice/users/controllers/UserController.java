@@ -205,7 +205,7 @@ public class UserController {
                         deactivate their own account.
 
                         On success the target's session is closed (`session:{userId}` is deleted,
-                        DEC-22) and an `ACCOUNT-DEACTIVATED` event goes out on `user-events`.""")
+                        DEC-22) and an `ACCOUNT_DEACTIVATED` event goes out on `users.events`.""")
     @ApiResponse(responseCode = OK, description = "Account deactivated.")
     @ApiResponse(responseCode = "400", description = """
             `type`: `invalid-code`. The 2FA code is wrong or expired. Ask for a new one; five

@@ -34,7 +34,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
 
     private String envelope(String eventId, UUID userId, String result) {
         return """
-               {"eventId":"%s","eventType":"COURSE-VALIDATION-RESOLVED","eventVersion":1,
+               {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":1,
                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                 "payload":{"userId":"%s","result":"%s","courseId":"c-1"}}
                """.formatted(eventId, userId, result);
@@ -145,7 +145,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // DEC-34: if Courses sends three extra fields, we do not break.
         User u = pendingCourse("cv4@utn.edu.ar");
         String withExtraFields = """
-              {"eventId":"%s","eventType":"COURSE-VALIDATION-RESOLVED","eventVersion":1,
+              {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":1,
                "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                "campoNuevoDeCursos":"loquesea",
                "payload":{"userId":"%s","result":"VALIDADO_PADRON","courseId":"c-1",
@@ -174,7 +174,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv6@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownEvent = """
-                {"eventId":"%s","eventType":"COURSE-ARCHIVED","eventVersion":1,
+                {"eventId":"%s","eventType":"COURSE_ARCHIVED","eventVersion":1,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                  "payload":{"userId":"%s","result":"ARCHIVED","courseId":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());
@@ -191,7 +191,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv7@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownVersion = """
-                {"eventId":"%s","eventType":"COURSE-VALIDATION-RESOLVED","eventVersion":2,
+                {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":2,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                  "payload":{"userId":"%s","result":"VALIDATED","courseId":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());

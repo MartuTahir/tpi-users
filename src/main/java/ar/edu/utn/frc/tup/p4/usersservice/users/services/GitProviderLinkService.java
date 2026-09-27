@@ -189,7 +189,7 @@ public class GitProviderLinkService {
             return;
         }
         user.clearFirstLogin();
-        events.publish(topics.userEvents(), user.getId().toString(), "PROFILE-COMPLETED", 1,
+        events.publish(topics.usersEvents(), user.getId().toString(), "PROFILE_COMPLETED", 1,
                 "user", user.getId(),
                 new ProfileCompletedPayload(user.getId().toString(), Instant.now().toString()));
     }

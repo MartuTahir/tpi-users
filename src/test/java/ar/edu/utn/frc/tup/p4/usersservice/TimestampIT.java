@@ -59,7 +59,7 @@ class TimestampIT extends AbstractIntegrationTest {
     void el_sobre_de_eventos_usa_ISO_8601_UTC() {
         // DEC-12: one single representation of time across the whole system.
         Instant timestamp = ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope
-                .create("TEST-EVENT", 1, "payload").timestamp();
+                .create("TEST_EVENT", 1, "payload").timestamp();
         assertThat(timestamp.toString()).endsWith("Z");
     }
 }

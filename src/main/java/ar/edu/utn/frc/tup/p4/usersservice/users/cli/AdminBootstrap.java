@@ -132,7 +132,7 @@ public class AdminBootstrap implements ApplicationRunner {
                     encoder.encode(clear), currentTermsVersion);
             repo.saveAndFlush(admin);
 
-            events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN-BOOTSTRAP-CREATED", 1,
+            events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,
                     "user", admin.getId(),
                     new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
 

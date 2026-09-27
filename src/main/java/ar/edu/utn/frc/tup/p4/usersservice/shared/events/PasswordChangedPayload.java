@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
 /**
- * Payload of {@code PASSWORD-CHANGED}. Carries no credential material:
+ * Payload of {@code PASSWORD_CHANGED}. Carries no credential material:
  * consumers only learn that, when and how the password changed.
  *
  * @param userId    the account whose password changed

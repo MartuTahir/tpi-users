@@ -126,7 +126,7 @@ public class RegistrationService {
     }
 
     /**
-     * Payload of the STUDENT-REGISTERED event.
+     * Payload of the STUDENT_REGISTERED event.
      *
      * @param userId the new user id
      * @param studentNumber the student number
@@ -318,9 +318,9 @@ public class RegistrationService {
             // DEC-34: publish when moving to PENDING_COURSE, not before. If the
             // email is never verified, Courses never learns of the registration.
             events.publish(
-                    topics.userEvents(),
+                    topics.usersEvents(),
                     u.getId().toString(),
-                    "STUDENT-REGISTERED",
+                    "STUDENT_REGISTERED",
                     1,
                     "user",
                     u.getId(),
@@ -406,7 +406,7 @@ public class RegistrationService {
      */
     private void saveInvitationCode(User u, String code) {
         // The code is NOT our data: if the link lived for 24 hours and the code
-        // for 30 minutes, a late activation would publish STUDENT-REGISTERED
+        // for 30 minutes, a late activation would publish STUDENT_REGISTERED
         // with a null invitationCode and Courses could not route the request.
         // It is stored through EphemeralTokenService (the permitted users/
         // boundary into Redis), not OtpService: that engine is for six-digit

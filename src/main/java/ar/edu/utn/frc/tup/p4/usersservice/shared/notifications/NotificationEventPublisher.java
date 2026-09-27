@@ -65,7 +65,7 @@ public class NotificationEventPublisher {
     @Transactional(propagation = Propagation.MANDATORY)
     public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
         outbox.publish(
-                topics.mailEvents(),
+                topics.notificationsEvents(),
                 userId.toString(),
                 type.eventType(),
                 1,

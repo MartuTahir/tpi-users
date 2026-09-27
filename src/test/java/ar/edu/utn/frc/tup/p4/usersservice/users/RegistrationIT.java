@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * DoD #2: student registration includes the invitation code in the same form;
  * the account moves from PENDING_EMAIL to PENDING_COURSE when the email is
- * activated, and STUDENT-REGISTERED is published only then (DEC-34). DoD #17
+ * activated, and STUDENT_REGISTERED is published only then (DEC-34). DoD #17
  * (registration half): without accepted terms, 400 (DEC-11); the other half
  * (ADMIN deactivation) belongs to AdminRulesIT.
  */
@@ -52,7 +52,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         return outbox.findAll().stream().anyMatch(e -> {
             try {
                 var node = mapper.readTree(e.getPayload());
-                return "STUDENT-REGISTERED".equals(node.path("eventType").asText())
+                return "STUDENT_REGISTERED".equals(node.path("eventType").asText())
                         && userId.equals(node.path("payload").path("userId").asText());
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
@@ -87,7 +87,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
                 .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         assertThat(outboxHasStudentRegistered(userId))
-                .as("STUDENT-REGISTERED must exist after activation with this account userId")
+                .as("STUDENT_REGISTERED must exist after activation with this account userId")
                 .isTrue();
     }
 

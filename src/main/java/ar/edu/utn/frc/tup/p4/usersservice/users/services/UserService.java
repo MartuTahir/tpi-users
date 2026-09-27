@@ -200,10 +200,10 @@ public class UserService {
         // called again and Notifications must not see the tour finish twice.
         boolean alreadyCompleted = u.isGuidedTourCompleted();
         u.completeOnboarding(tourOk);
-        // Before closeOnboardingIfReady: it may publish PROFILE-COMPLETED, and
-        // the contract promises TOUR-COMPLETED reaches the broker first.
+        // Before closeOnboardingIfReady: it may publish PROFILE_COMPLETED, and
+        // the contract promises TOUR_COMPLETED reaches the broker first.
         if (!alreadyCompleted) {
-            events.publish(topics.userEvents(), id.toString(), "TOUR-COMPLETED", 1,
+            events.publish(topics.usersEvents(), id.toString(), "TOUR_COMPLETED", 1,
                     USER_AGGREGATE, id, new TourCompletedPayload(id.toString(), Instant.now().toString()));
         }
         gitLinks.closeOnboardingIfReady(u);
@@ -325,7 +325,7 @@ public class UserService {
         // login after the commit already sees the deactivated row.
         deleteSessionAfterCommit(targetId);
 
-        events.publish(topics.userEvents(), targetId.toString(), "ACCOUNT-DEACTIVATED", 1,
+        events.publish(topics.usersEvents(), targetId.toString(), "ACCOUNT_DEACTIVATED", 1,
                 USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
@@ -364,7 +364,7 @@ public class UserService {
         target.changeRole(newRole);
         repo.save(target);
 
-        events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE-CHANGED", 1,
+        events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE_CHANGED", 1,
                 USER_AGGREGATE, targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
@@ -427,7 +427,7 @@ public class UserService {
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
 
-        events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
+        events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,
                 USER_AGGREGATE, u.getId(),
                 new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
                         actorId.toString()));
