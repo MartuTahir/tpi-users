@@ -1,16 +1,25 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+
 /**
- * Public profile response visible to other students and teachers.
+ * Another account's profile. The base fields are what any PROFESSOR or
+ * GESTOR sees; {@code email}, {@code legajo} and {@code accountStatus} are
+ * populated only for an ADMIN caller and are {@code null} otherwise.
  *
  * @param id unique identifier of the user
  * @param firstNames first name(s) of the user
  * @param lastNames last name(s) of the user
  * @param githubUsername linked GitHub username, if any
  * @param avatarRef reference to the user's avatar image, if any
+ * @param email the account email, ADMIN only
+ * @param legajo the student/staff file number, ADMIN only
+ * @param accountStatus the account's lifecycle status, ADMIN only
  */
-// DEC-36 - what any classmate sees. No e-mail, no legajo, no status: the
-// fields absent here are the decision, not an omission.
+// DEC-36 - what any classmate sees. No e-mail, no legajo, no status by
+// default: the ADMIN-only fields are populated by the service, never by a
+// caller-supplied flag.
 @SuppressWarnings("PMD.CommentSize")
 public record ProfileResponse(String id, String firstNames, String lastNames,
-                             String githubUsername, String avatarRef) { }
+                             String githubUsername, String avatarRef,
+                             String email, String legajo, AccountStatus accountStatus) { }

@@ -134,42 +134,51 @@ public class UserService {
     }
 
     /**
-     * Returns the public profile of a user.
+     * Returns another user's profile. PROFESSOR and GESTOR see the public
+     * fields only; ADMIN also sees {@code email}, {@code legajo} and
+     * {@code accountStatus}, the same fields the ADMIN directory exposes.
      *
      * <p>CA2: a STUDENT never reaches this — not even for their own id, which
      * is what {@link #me} is for — so it is rejected before the target is
      * even looked up. {@code actorId} is {@code null} for a service caller;
      * its scope was already checked in the controller, and services have no
-     * row in this table to look a role up on.
+     * row in this table to look a role up on, so a service caller gets the
+     * public fields only.
      *
      * @param actorId the id of the caller, or {@code null} for a service caller
      * @param id      the target user id
-     * @return the public profile data
+     * @return the profile data, scoped to the caller's role
      */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id) {
-        if (actorId != null && find(actorId).getRole() == Role.STUDENT) {
+        Role actorRole = actorId != null ? find(actorId).getRole() : null;
+        if (actorRole == Role.STUDENT) {
             throw ApiException.accessDenied();
         }
         User u = find(id);
+        boolean isAdmin = actorRole == Role.ADMIN;
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
-                u.getGithubUsername(), u.getAvatarRef());
+                u.getGithubUsername(), u.getAvatarRef(),
+                isAdmin ? u.getEmail() : null, isAdmin ? u.getLegajo() : null,
+                isAdmin ? u.getAccountStatus() : null);
     }
 
     /**
-     * ADMIN directory: every active account, newest first. A GESTOR gets the
-     * same shape but scoped to PROFESSOR/GESTOR accounts — it must never see
-     * ADMIN or STUDENT records here.
+     * Active accounts, newest first. ADMIN sees every account. GESTOR and
+     * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
      *
      * @param actorId the id of the operator requesting the list
      * @return the directory rows, newest first
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
-        boolean isManager = find(actorId).getRole() == Role.GESTOR;
-        List<User> users = isManager
-                ? repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(Role.PROFESSOR, Role.GESTOR))
-                : repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
+        Role actorRole = find(actorId).getRole();
+        List<User> users = switch (actorRole) {
+            case ADMIN -> repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
+            case GESTOR, PROFESSOR -> repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    List.of(Role.PROFESSOR, Role.GESTOR));
+            default -> throw ApiException.accessDenied();
+        };
         return users.stream()
                 .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
                         u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
@@ -191,10 +200,10 @@ public class UserService {
         // called again and Notifications must not see the tour finish twice.
         boolean alreadyCompleted = u.isGuidedTourCompleted();
         u.completeOnboarding(tourOk);
-        // Before closeOnboardingIfReady: it may publish PROFILE-COMPLETED, and
-        // the contract promises TOUR-COMPLETED reaches the broker first.
+        // Before closeOnboardingIfReady: it may publish PROFILE_COMPLETED, and
+        // the contract promises TOUR_COMPLETED reaches the broker first.
         if (!alreadyCompleted) {
-            events.publish(topics.userEvents(), id.toString(), "TOUR-COMPLETED", 1,
+            events.publish(topics.usersEvents(), id.toString(), "TOUR_COMPLETED", 1,
                     USER_AGGREGATE, id, new TourCompletedPayload(id.toString(), Instant.now().toString()));
         }
         gitLinks.closeOnboardingIfReady(u);
@@ -316,7 +325,7 @@ public class UserService {
         // login after the commit already sees the deactivated row.
         deleteSessionAfterCommit(targetId);
 
-        events.publish(topics.userEvents(), targetId.toString(), "ACCOUNT-DEACTIVATED", 1,
+        events.publish(topics.usersEvents(), targetId.toString(), "ACCOUNT_DEACTIVATED", 1,
                 USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
@@ -355,7 +364,7 @@ public class UserService {
         target.changeRole(newRole);
         repo.save(target);
 
-        events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE-CHANGED", 1,
+        events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE_CHANGED", 1,
                 USER_AGGREGATE, targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
@@ -418,7 +427,7 @@ public class UserService {
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
 
-        events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
+        events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,
                 USER_AGGREGATE, u.getId(),
                 new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
                         actorId.toString()));

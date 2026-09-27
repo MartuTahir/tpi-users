@@ -38,7 +38,7 @@ class OutboxIT extends AbstractIntegrationTest {
         publisher.publish(
                 topic,
                 aggregateId.toString(),
-                "TEST-EVENT",
+                "TEST_EVENT",
                 1,
                 "test-aggregate",
                 aggregateId,
@@ -52,9 +52,9 @@ class OutboxIT extends AbstractIntegrationTest {
         assertThat(pendingEvents).hasSize(1);
         assertThat(pendingEvents.getFirst().getDestinationTopic()).isEqualTo(topic);
         assertThat(pendingEvents.getFirst().getMessageKey()).isEqualTo(aggregateId.toString());
-        assertThat(pendingEvents.getFirst().getPayload()).contains("\"eventType\":\"TEST-EVENT\"");
+        assertThat(pendingEvents.getFirst().getPayload()).contains("\"eventType\":\"TEST_EVENT\"");
         assertThat(pendingEvents.getFirst().getPayload()).contains("\"eventVersion\":1");
-        assertThat(pendingEvents.getFirst().getPayload()).contains("\"producer\":\"tema-01-users\"");
+        assertThat(pendingEvents.getFirst().getPayload()).contains("\"producer\":\"tema-01-users-service\"");
     }
 
     @Test
@@ -66,7 +66,7 @@ class OutboxIT extends AbstractIntegrationTest {
             publisher.publish(
                     "test-events",
                     aggregateId.toString(),
-                    "TEST-EVENT",
+                    "TEST_EVENT",
                     1,
                     "test-aggregate",
                     aggregateId,

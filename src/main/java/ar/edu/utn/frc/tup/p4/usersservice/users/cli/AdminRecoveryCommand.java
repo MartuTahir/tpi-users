@@ -106,7 +106,7 @@ public class AdminRecoveryCommand {
                     encoder.encode(password), currentTermsVersion);
             repo.saveAndFlush(admin);
 
-            events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN-BREAKGLASS-RECOVERY", 1,
+            events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BREAKGLASS_RECOVERY", 1,
                     "user", admin.getId(),
                     new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
 

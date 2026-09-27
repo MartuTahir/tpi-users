@@ -98,18 +98,20 @@ public class UserController {
     }
 
     /**
-     * Another person's public profile: name, GitHub username, and avatar.
-     * Does not include email, legajo, or account status.
+     * Another person's profile: name, GitHub username, and avatar for every
+     * caller; email, legajo and account status added on top for an ADMIN.
      * @param p  the authenticated caller, or a service principal
      * @param id id of the account whose profile is requested
-     * @return the public, non-sensitive profile fields
+     * @return the profile fields visible to the caller's role
      */
-    @Operation(summary = "Another person's public profile",
+    @Operation(summary = "Another person's profile, scoped to the caller's role",
                description = """
-                        What any classmate can see: name, GitHub username, and avatar.
-                        **Does NOT include email, legajo, or account status**; use `/me` for that,
-                        which returns the current user's OWN account.""")
-    @ApiResponse(responseCode = OK, description = "Public profile.")
+                        What any classmate can see: name, GitHub username, and avatar. An ADMIN
+                        caller additionally gets `email`, `legajo` and `accountStatus` — the same
+                        fields the ADMIN directory exposes; those three come back `null` for
+                        PROFESSOR, GESTOR, or a service caller. Use `/me` for the caller's OWN
+                        account.""")
+    @ApiResponse(responseCode = OK, description = "Profile, scoped to the caller's role.")
     @ApiResponse(responseCode = "403", description = """
             `type`: `access-denied`. A service token without the `users.profile.read` scope, or a
             STUDENT caller (CA2: a STUDENT never reaches this endpoint, not even for their own id —
@@ -132,19 +134,19 @@ public class UserController {
     }
 
     /**
-     * ADMIN/GESTOR directory. Only active accounts, newest first.
-     * @param p the authenticated caller, used to scope a GESTOR's view
+     * Staff directory. Only active accounts, newest first.
+     * @param p the authenticated caller, used to scope a GESTOR or PROFESSOR view
      * @return the accounts visible to the caller's role
      */
-    @Operation(summary = "User directory (ADMIN/GESTOR)",
+    @Operation(summary = "User directory (ADMIN/GESTOR/PROFESSOR)",
                description = """
                         ACTIVE accounts only, newest first.
 
-                        ADMIN sees the complete directory. GESTOR sees only PROFESSOR/GESTOR
-                        accounts, never ADMIN or STUDENT.""")
+                        ADMIN sees the complete directory. GESTOR and PROFESSOR see only
+                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.""")
     @ApiResponse(responseCode = OK, description = "List of active accounts.")
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
     public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
         return users.list(p.id());
     }
@@ -203,7 +205,7 @@ public class UserController {
                         deactivate their own account.
 
                         On success the target's session is closed (`session:{userId}` is deleted,
-                        DEC-22) and an `ACCOUNT-DEACTIVATED` event goes out on `user-events`.""")
+                        DEC-22) and an `ACCOUNT_DEACTIVATED` event goes out on `users.events`.""")
     @ApiResponse(responseCode = OK, description = "Account deactivated.")
     @ApiResponse(responseCode = "400", description = """
             `type`: `invalid-code`. The 2FA code is wrong or expired. Ask for a new one; five

@@ -15,7 +15,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** TOUR-COMPLETED is published on the guided-tour transition, and only once. */
+/** TOUR_COMPLETED is published on the guided-tour transition, and only once. */
 class TourCompletedEventIT extends AbstractIntegrationTest {
 
     @Autowired UserService users;
@@ -33,7 +33,7 @@ class TourCompletedEventIT extends AbstractIntegrationTest {
         User u = newStudent();
         users.completeOnboarding(u.getId(), true);
 
-        JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "TOUR-COMPLETED"));
+        JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "TOUR_COMPLETED"));
         assertThat(payload.get("userId").asText()).isEqualTo(u.getId().toString());
         assertThat(Instant.parse(payload.get("completedAt").asText())).isNotNull();
     }
@@ -44,6 +44,6 @@ class TourCompletedEventIT extends AbstractIntegrationTest {
         users.completeOnboarding(u.getId(), true);
         users.completeOnboarding(u.getId(), true);
 
-        assertThat(countOutboxEvents(u.getId(), "TOUR-COMPLETED")).isEqualTo(1);
+        assertThat(countOutboxEvents(u.getId(), "TOUR_COMPLETED")).isEqualTo(1);
     }
 }

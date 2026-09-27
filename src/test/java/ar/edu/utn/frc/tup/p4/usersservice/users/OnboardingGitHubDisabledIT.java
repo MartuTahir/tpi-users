@@ -41,10 +41,10 @@ class OnboardingGitHubDisabledIT extends AbstractIntegrationTest {
 
         users.completeOnboarding(u.getId(), true);
 
-        assertThat(countOutboxEvents(u.getId(), "PROFILE-COMPLETED")).isEqualTo(1);
+        assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }
 
-    // The contract promises TOUR-COMPLETED first, and the poller sends rows in
+    // The contract promises TOUR_COMPLETED first, and the poller sends rows in
     // createdAt order. With GitHub off both come out of the same call.
     @Test
     void tour_completed_is_written_before_profile_completed() {
@@ -55,7 +55,7 @@ class OnboardingGitHubDisabledIT extends AbstractIntegrationTest {
 
         users.completeOnboarding(u.getId(), true);
 
-        assertThat(findOutboxEvent(u.getId(), "TOUR-COMPLETED").getCreatedAt())
-                .isBeforeOrEqualTo(findOutboxEvent(u.getId(), "PROFILE-COMPLETED").getCreatedAt());
+        assertThat(findOutboxEvent(u.getId(), "TOUR_COMPLETED").getCreatedAt())
+                .isBeforeOrEqualTo(findOutboxEvent(u.getId(), "PROFILE_COMPLETED").getCreatedAt());
     }
 }

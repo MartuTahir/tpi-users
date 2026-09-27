@@ -113,7 +113,7 @@ public class WhitelistService {
         }
         EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.create(normalized, effectiveRole, actor));
 
-        events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST-ENTRY-ADDED", 1,
+        events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
                 "whitelist", created.getId(),
                 new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
                         effectiveRole.name(), actor.toString()));
@@ -136,7 +136,7 @@ public class WhitelistService {
         e.remove();
         whitelist.save(e);
 
-        events.publish(topics.identityAuditEvents(), id.toString(), "WHITELIST-ENTRY-REMOVED", 1,
+        events.publish(topics.identityAuditEvents(), id.toString(), "WHITELIST_ENTRY_REMOVED", 1,
                 "whitelist", id,
                 new WhitelistEntryRemovedPayload(id.toString(), actor.toString()));
     }
@@ -224,7 +224,7 @@ public class WhitelistService {
         }
         requests.save(r);
 
-        events.publish(topics.identityAuditEvents(), requestId.toString(), "WHITELIST-REQUEST-RESOLVED", 1,
+        events.publish(topics.identityAuditEvents(), requestId.toString(), "WHITELIST_REQUEST_RESOLVED", 1,
                 "whitelist-request", requestId,
                 new WhitelistRequestResolvedPayload(requestId.toString(), r.getRequestedEmail(), approve,
                         adminId.toString()));

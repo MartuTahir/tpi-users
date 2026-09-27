@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -217,16 +218,16 @@ class AdminRulesIT extends AbstractIntegrationTest {
         users.deactivate(manager.getId(), target.getId(),
                 reinforced(manager, target.getEmail()));
 
-        OutboxEvent event = findOutboxEvent(target.getId(), "ACCOUNT-DEACTIVATED");
+        OutboxEvent event = findOutboxEvent(target.getId(), "ACCOUNT_DEACTIVATED");
 
         // The message key orders every event of the same user on one partition.
         assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("users.events");
 
         // Parsed, not string-matched: the envelope's serialization is not the
         // contract, its fields are (KAFKA-EVENT-CONTRACTS.md).
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-DEACTIVATED");
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT_DEACTIVATED");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
@@ -387,13 +388,13 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
         users.changeRole(manager.getId(), target.getId(), Role.GESTOR);
 
-        OutboxEvent event = findOutboxEvent(target.getId(), "ROLE-CHANGED");
+        OutboxEvent event = findOutboxEvent(target.getId(), "ROLE_CHANGED");
 
         assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE-CHANGED");
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE_CHANGED");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
@@ -410,13 +411,13 @@ class AdminRulesIT extends AbstractIntegrationTest {
         var createdId = users.create(actor.getId(), "New", "Admin",
                 "create-target@utn.edu.ar", "validpassword1");
 
-        OutboxEvent event = findOutboxEvent(createdId, "ACCOUNT-CREATED-BY-ADMIN");
+        OutboxEvent event = findOutboxEvent(createdId, "ACCOUNT_CREATED_BY_ADMIN");
 
         assertThat(event.getMessageKey()).isEqualTo(createdId.toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-CREATED-BY-ADMIN");
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT_CREATED_BY_ADMIN");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
@@ -464,5 +465,31 @@ class AdminRulesIT extends AbstractIntegrationTest {
                 .containsOnly(Role.PROFESSOR, Role.GESTOR);
         assertThat(usersList).extracting(UserListItemResponse::id)
                 .contains(otherManager.getId().toString(), professor.getId().toString());
+    }
+
+    @Test
+    void a_PROFESSOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
+        User professor = withRole(Role.PROFESSOR, "professor-list@utn.edu.ar");
+        User otherProfessor = withRole(Role.PROFESSOR, "target-list-prof-caller@utn.edu.ar");
+        User manager = withRole(Role.GESTOR, "target-list-manager-for-prof@utn.edu.ar");
+        admin("target-list-admin-for-prof@utn.edu.ar");
+        withRole(Role.STUDENT, "target-list-student-for-prof@utn.edu.ar");
+
+        List<UserListItemResponse> usersList = users.list(professor.getId());
+
+        assertThat(usersList).extracting(UserListItemResponse::role)
+                .containsOnly(Role.PROFESSOR, Role.GESTOR);
+        assertThat(usersList).extracting(UserListItemResponse::id)
+                .contains(otherProfessor.getId().toString(), manager.getId().toString());
+    }
+
+    @Test
+    void a_STUDENT_list_is_denied() {
+        User student = withRole(Role.STUDENT, "student-list-denied@utn.edu.ar");
+
+        assertThatThrownBy(() -> users.list(student.getId()))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
     }
 }

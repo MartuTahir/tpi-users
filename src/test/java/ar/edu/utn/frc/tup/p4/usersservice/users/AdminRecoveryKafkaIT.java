@@ -66,7 +66,7 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
                 "Existing", "Admin", existingEmail, "encoded-password", "v1"));
 
         try (KafkaConsumer<String, String> consumer = consumer()) {
-            consumer.subscribe(List.of("identity.audit.events", "mail.events"));
+            consumer.subscribe(List.of("identity.audit.events", "notifications.events"));
             waitForAssignment(consumer);
 
             UUID recoveredId = command.recover(
@@ -74,7 +74,7 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
             publishPendingEvents();
 
             List<ConsumerRecord<String, String>> records = pollUntil(consumer, recoveredId, existing.getId());
-            JsonNode recovery = envelope(records, recoveredId, "ADMIN-BREAKGLASS-RECOVERY");
+            JsonNode recovery = envelope(records, recoveredId, "ADMIN_BREAKGLASS_RECOVERY");
             JsonNode alert = envelope(records, existing.getId(), "EMAIL_BREAKGLASS_ALERT");
 
             assertThat(recovery.get("payload").get("email").asText()).isEqualTo(recoveredEmail);
@@ -123,11 +123,11 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
         List<ConsumerRecord<String, String>> records = new ArrayList<>();
         long deadline = System.currentTimeMillis() + Duration.ofSeconds(20).toMillis();
         while (System.currentTimeMillis() < deadline
-                && (find(records, recoveredId, "ADMIN-BREAKGLASS-RECOVERY") == null
+                && (find(records, recoveredId, "ADMIN_BREAKGLASS_RECOVERY") == null
                 || find(records, existingId, "EMAIL_BREAKGLASS_ALERT") == null)) {
             consumer.poll(Duration.ofSeconds(1)).forEach(records::add);
         }
-        assertThat(find(records, recoveredId, "ADMIN-BREAKGLASS-RECOVERY")).isNotNull();
+        assertThat(find(records, recoveredId, "ADMIN_BREAKGLASS_RECOVERY")).isNotNull();
         assertThat(find(records, existingId, "EMAIL_BREAKGLASS_ALERT")).isNotNull();
         return records;
     }
