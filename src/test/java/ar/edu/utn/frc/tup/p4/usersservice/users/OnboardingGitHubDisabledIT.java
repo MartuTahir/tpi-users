@@ -31,4 +31,16 @@ class OnboardingGitHubDisabledIT extends AbstractIntegrationTest {
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
         assertThat(users.me(u.getId()).githubUsername()).isNull();
     }
+
+    @Test
+    void tour_alone_publishes_profile_completed_when_github_disabled() {
+        User u = User.create("Ana", "P", "onb-off-evt-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(u);
+
+        users.completeOnboarding(u.getId(), true);
+
+        assertThat(countOutboxEvents(u.getId(), "PROFILE-COMPLETED")).isEqualTo(1);
+    }
 }

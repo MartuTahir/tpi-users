@@ -144,6 +144,37 @@ Example:
 }
 ```
 
+### PROFILE-COMPLETED
+
+- Description: published once per account, when onboarding closes: the guided
+  tour is completed and, when the deployment requires it, GitHub is linked.
+  With GitHub linking not required, the tour alone closes it. Unlinking GitHub
+  does not reopen onboarding, so a later re-link publishes nothing.
+- Event Type: `PROFILE-COMPLETED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: Notifications service (`tema-11`)
+- Payload fields:
+  - `userId`: string UUID, required. The account whose onboarding closed.
+  - `completedAt`: string ISO-8601 UTC, required. When it closed.
+- `TOUR-COMPLETED` is always published before it for the same account.
+
+Example:
+
+```json
+{
+  "eventId": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+  "eventType": "PROFILE-COMPLETED",
+  "eventVersion": 1,
+  "timestamp": "2026-09-27T14:12:30.789Z",
+  "producer": "tema-01-users",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "completedAt": "2026-09-27T14:12:30.770Z"
+  }
+}
+```
+
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`
