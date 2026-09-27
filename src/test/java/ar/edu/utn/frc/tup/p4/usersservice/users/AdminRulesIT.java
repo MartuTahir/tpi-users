@@ -465,4 +465,20 @@ class AdminRulesIT extends AbstractIntegrationTest {
         assertThat(usersList).extracting(UserListItemResponse::id)
                 .contains(otherManager.getId().toString(), professor.getId().toString());
     }
+
+    @Test
+    void a_PROFESSOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
+        User professor = withRole(Role.PROFESSOR, "professor-list@utn.edu.ar");
+        User otherProfessor = withRole(Role.PROFESSOR, "target-list-prof-caller@utn.edu.ar");
+        User manager = withRole(Role.GESTOR, "target-list-manager-for-prof@utn.edu.ar");
+        admin("target-list-admin-for-prof@utn.edu.ar");
+        withRole(Role.STUDENT, "target-list-student-for-prof@utn.edu.ar");
+
+        List<UserListItemResponse> usersList = users.list(professor.getId());
+
+        assertThat(usersList).extracting(UserListItemResponse::role)
+                .containsOnly(Role.PROFESSOR, Role.GESTOR);
+        assertThat(usersList).extracting(UserListItemResponse::id)
+                .contains(otherProfessor.getId().toString(), manager.getId().toString());
+    }
 }

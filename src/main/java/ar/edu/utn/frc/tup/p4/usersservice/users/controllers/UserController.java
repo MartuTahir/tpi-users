@@ -136,15 +136,15 @@ public class UserController {
      * @param p the authenticated caller, used to scope a GESTOR's view
      * @return the accounts visible to the caller's role
      */
-    @Operation(summary = "User directory (ADMIN/GESTOR)",
+    @Operation(summary = "User directory (ADMIN/GESTOR/PROFESSOR)",
                description = """
                         ACTIVE accounts only, newest first.
 
-                        ADMIN sees the complete directory. GESTOR sees only PROFESSOR/GESTOR
-                        accounts, never ADMIN or STUDENT.""")
+                        ADMIN sees the complete directory. GESTOR and PROFESSOR see only
+                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.""")
     @ApiResponse(responseCode = OK, description = "List of active accounts.")
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
     public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
         return users.list(p.id());
     }

@@ -166,7 +166,8 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
-        boolean isManager = find(actorId).getRole() == Role.GESTOR;
+        Role actorRole = find(actorId).getRole();
+        boolean isManager = actorRole == Role.GESTOR || actorRole == Role.PROFESSOR;
         List<User> users = isManager
                 ? repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(Role.PROFESSOR, Role.GESTOR))
                 : repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
