@@ -11,9 +11,6 @@ This document registers the Kafka contracts owned or consumed by
   relative order, while different users can be distributed across partitions.
 - The Message Key is outside the JSON value.
 - Every event still has its own unique `eventId`.
-- Several payloads below carry a plain email address (PII): consumers must
-  handle it under the same data-protection rules as any other place the
-  platform stores or transmits an email.
 
 ### STUDENT-REGISTERED
 
@@ -83,6 +80,18 @@ Example:
 }
 ```
 
+## Domain: Identity audit
+
+- Topic: `identity.audit.events`
+- Message Key: the id of the affected record (`userId`, `entryId`, or
+  `requestId`, depending on the event). It is outside the JSON value.
+- Justification: records of who did what must stay ordered for the same
+  record, while different records can be distributed across partitions.
+- Every event still has its own unique `eventId`.
+- Several payloads below carry a plain email address (PII): consumers must
+  handle it under the same data-protection rules as any other place the
+  platform stores or transmits an email.
+
 ### ROLE-CHANGED
 
 - Description: published when an ADMIN or a GESTOR changes an account's role
@@ -90,7 +99,7 @@ Example:
 - Event Type: `ROLE-CHANGED`
 - Event Version: `1`
 - Producer: `tema-01-users`
-- Known consumer: none yet. Audit trail of an otherwise silent role change.
+- Known consumer: none yet.
 - Payload fields:
   - `userId`: string UUID, required. The account whose role changed.
   - `oldRole`: string, required. Role before the change.
@@ -227,7 +236,7 @@ Example:
 ## Consumed Contract: COURSE-VALIDATION-RESOLVED
 
 - Domain: Courses
-- Topic: `course-events`
+- Topic: `courses.events`
 - Event Type: `COURSE-VALIDATION-RESOLVED`
 - Event Version: `1`
 - Producer: `tema-02-cursos`

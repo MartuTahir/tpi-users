@@ -55,7 +55,7 @@ class AdminBootstrapIT extends AbstractIntegrationTest {
 
         OutboxEvent event = findOutboxEvent(created.getId(), "ADMIN-BOOTSTRAP-CREATED");
         assertThat(event.getMessageKey()).isEqualTo(created.getId().toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ADMIN-BOOTSTRAP-CREATED");

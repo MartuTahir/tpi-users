@@ -66,7 +66,7 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
 
         OutboxEvent event = findOutboxEvent(id, "ADMIN-BREAKGLASS-RECOVERY");
         assertThat(event.getMessageKey()).isEqualTo(id.toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("userId").asText()).isEqualTo(id.toString());

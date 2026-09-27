@@ -63,7 +63,7 @@ public class CourseValidationListener {
      * duplicate delivery (DEC-13), and activates the account.
      * @param message the raw Kafka record value, a JSON-encoded EventEnvelope
      */
-    @KafkaListener(topics = "${users.kafka.topics.course-events}")
+    @KafkaListener(topics = "${users.kafka.topics.courses-events}")
     @Transactional
     public void consume(String message) {
         EventEnvelope<JsonNode> envelope;
@@ -73,7 +73,7 @@ public class CourseValidationListener {
                     new TypeReference<>() {
                     });
         } catch (Exception exception) {
-            LOG.error("KAFKA_EVENT_INVALID topic=course-events", exception);
+            LOG.error("KAFKA_EVENT_INVALID topic=courses.events", exception);
             return;
         }
 

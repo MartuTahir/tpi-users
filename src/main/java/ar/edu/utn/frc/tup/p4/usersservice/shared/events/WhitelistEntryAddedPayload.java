@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /**
  * The audit event of a whitelist entry being added, on the
- * {@code user-events} topic.
+ * {@code identity.audit.events} topic.
  *
  * @param entryId the id of the created whitelist entry
  * @param email   the whitelisted email

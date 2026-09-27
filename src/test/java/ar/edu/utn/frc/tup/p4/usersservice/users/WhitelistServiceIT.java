@@ -56,7 +56,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         OutboxEvent event = findOutboxEvent(entryId, "WHITELIST-ENTRY-ADDED");
         assertThat(event.getMessageKey()).isEqualTo(entryId.toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("entryId").asText()).isEqualTo(entryId.toString());
@@ -74,7 +74,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         OutboxEvent event = findOutboxEvent(entryId, "WHITELIST-ENTRY-REMOVED");
         assertThat(event.getMessageKey()).isEqualTo(entryId.toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("entryId").asText()).isEqualTo(entryId.toString());
@@ -103,7 +103,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         OutboxEvent event = findOutboxEvent(requestId, "WHITELIST-REQUEST-RESOLVED");
         assertThat(event.getMessageKey()).isEqualTo(requestId.toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("requestId").asText()).isEqualTo(requestId.toString());
