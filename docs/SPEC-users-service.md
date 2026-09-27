@@ -1387,7 +1387,7 @@ public class AuthController { … }
 | `POST /api/users/auth/password/change` | `auth/` | autenticado | exento de PASSWORD |
 | `GET /api/users/me` | `users/` | autenticado | **exento de los 3** |
 | `PATCH /api/users/me/onboarding` | `users/` | autenticado | exento de ONBOARDING |
-| `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR ve **solo PROFESSOR/GESTOR** (capa 2) |
+| `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')` | los 3 · **DEC-49** · GESTOR y PROFESSOR ven **solo PROFESSOR/GESTOR** (capa 2) |
 | `POST /api/users` | `users/` | `hasRole('ADMIN')` | los 3 |
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
@@ -1699,6 +1699,7 @@ Los dos flujos (cambio voluntario y recuperación por olvido) **terminan revocan
 | **DEC-46** | **El contrato HTTP y el código están en inglés; lo que es de otro equipo, no** | §18.1. Rutas, campos JSON, `type` de error, valores de enum, columnas y migraciones en inglés. Quedan en castellano `legajo`, los nombres de tópico y payload de Kafka, y el texto que lee la persona usuaria — que vive en el front, no en la API |
 | **DEC-47** | **Credencial single-use: consumir como mutex, restaurar en rollback** | §18.2. `OnRollback` en `shared/tx`; `activate()` y `confirmReset()` lo usan. Prioridad alta (hallazgo HIGH de la auditoría) |
 | **DEC-48** | Rate limit con **bloqueo progresivo** (30 s → ×2 → 15 min, strikes 24 h deslizantes) en login, 2FA, reset y activación; solo login devuelve el presupuesto al bloquear | §11. Enmienda DEC-42 |
+| **DEC-49** | `GET /api/users` acepta `PROFESSOR` con el mismo recorte que `GESTOR`: solo cuentas activas `PROFESSOR` y `GESTOR`. `ADMIN` sigue viendo el directorio completo. Cualquier otro rol lo niega el servicio | §14.2, §15.2 |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 

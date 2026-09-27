@@ -157,19 +157,21 @@ public class UserService {
     }
 
     /**
-     * ADMIN directory: every active account, newest first. A GESTOR gets the
-     * same shape but scoped to PROFESSOR/GESTOR accounts — it must never see
-     * ADMIN or STUDENT records here.
+     * Active accounts, newest first. ADMIN sees every account. GESTOR and
+     * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
      *
      * @param actorId the id of the operator requesting the list
      * @return the directory rows, newest first
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
-        boolean isManager = find(actorId).getRole() == Role.GESTOR;
-        List<User> users = isManager
-                ? repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(Role.PROFESSOR, Role.GESTOR))
-                : repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
+        Role actorRole = find(actorId).getRole();
+        List<User> users = switch (actorRole) {
+            case ADMIN -> repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
+            case GESTOR, PROFESSOR -> repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    List.of(Role.PROFESSOR, Role.GESTOR));
+            default -> throw ApiException.accessDenied();
+        };
         return users.stream()
                 .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
                         u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
