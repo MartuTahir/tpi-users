@@ -64,7 +64,7 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
         String email = "recovery-outbox-" + java.util.UUID.randomUUID() + "@utn.edu.ar";
         var id = command.recover(TEST_SECRET, "Recovery", "Admin", email, "validpassword1");
 
-        OutboxEvent event = findOutboxEvent(id, "ADMIN-BREAKGLASS-RECOVERY");
+        OutboxEvent event = findOutboxEvent(id, "ADMIN_BREAKGLASS_RECOVERY");
         assertThat(event.getMessageKey()).isEqualTo(id.toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 

@@ -73,10 +73,10 @@ class OnboardingWithGitLinkIT extends AbstractIntegrationTest {
     void closing_onboarding_publishes_profile_completed_once() {
         User u = activeUser();
         users.completeOnboarding(u.getId(), true);
-        assertThat(countOutboxEvents(u.getId(), "PROFILE-COMPLETED")).isZero();   // tour alone is not enough
+        assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isZero();   // tour alone is not enough
 
         gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
-        JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "PROFILE-COMPLETED"));
+        JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "PROFILE_COMPLETED"));
         assertThat(payload.get("userId").asText()).isEqualTo(u.getId().toString());
         assertThat(Instant.parse(payload.get("completedAt").asText())).isNotNull();
 
@@ -84,6 +84,6 @@ class OnboardingWithGitLinkIT extends AbstractIntegrationTest {
         gitLinks.unlink(u.getId(), GitProvider.GITHUB);
         gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
         users.completeOnboarding(u.getId(), true);
-        assertThat(countOutboxEvents(u.getId(), "PROFILE-COMPLETED")).isEqualTo(1);
+        assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }
 }

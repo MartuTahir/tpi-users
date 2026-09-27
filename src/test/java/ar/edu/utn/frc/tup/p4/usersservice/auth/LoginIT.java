@@ -74,7 +74,7 @@ class LoginIT extends AbstractIntegrationTest {
             assertThat(e.getPayload()).contains("f2a" + SUF);
             // The mail goes out as {to, variables}; the notifications service renders it.
             assertThat(e.getPayload()).contains("\"to\"").contains("\"variables\"");
-            assertThat(e.getDestinationTopic()).isEqualTo("mail.events");
+            assertThat(e.getDestinationTopic()).isEqualTo("notifications.events");
         });
     }
 

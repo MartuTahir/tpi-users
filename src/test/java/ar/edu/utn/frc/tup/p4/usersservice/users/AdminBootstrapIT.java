@@ -53,12 +53,12 @@ class AdminBootstrapIT extends AbstractIntegrationTest {
                 .stream().findFirst()
                 .orElseThrow(() -> new AssertionError("Bootstrap did not create an ADMIN"));
 
-        OutboxEvent event = findOutboxEvent(created.getId(), "ADMIN-BOOTSTRAP-CREATED");
+        OutboxEvent event = findOutboxEvent(created.getId(), "ADMIN_BOOTSTRAP_CREATED");
         assertThat(event.getMessageKey()).isEqualTo(created.getId().toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ADMIN-BOOTSTRAP-CREATED");
+        assertThat(envelope.get("eventType").asText()).isEqualTo("ADMIN_BOOTSTRAP_CREATED");
         assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");

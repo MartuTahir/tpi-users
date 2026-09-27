@@ -26,7 +26,7 @@ class AdminBootstrapTest {
     TransactionTemplate tx = mock(TransactionTemplate.class);
     AccountEventPublisher events = mock(AccountEventPublisher.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties(
-            "user-events", "mail.events", "identity.audit.events", "courses.events");
+            "users.events", "notifications.events", "identity.audit.events", "courses.events");
 
     private AdminBootstrap bootstrap(String password) {
         when(tx.execute(any())).thenAnswer(inv -> {
@@ -76,7 +76,7 @@ class AdminBootstrapTest {
         verify(repo).saveAndFlush(any());
     }
 
-    // The ADMIN-BOOTSTRAP-CREATED event itself is covered by AdminBootstrapIT
+    // The ADMIN_BOOTSTRAP_CREATED event itself is covered by AdminBootstrapIT
     // against a real transaction and a real outbox row: AccountEventPublisher
     // requires an active transaction (MANDATORY propagation), which a mock
     // cannot prove one way or the other.

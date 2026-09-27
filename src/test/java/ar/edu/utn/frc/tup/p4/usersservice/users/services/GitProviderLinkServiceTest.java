@@ -59,7 +59,7 @@ class GitProviderLinkServiceTest {
     };
 
     private static final KafkaTopicsProperties TOPICS =
-            new KafkaTopicsProperties("user-events", "mail.events", "identity.audit.events", "courses.events");
+            new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
 
     private GitProviderLinkService service(boolean githubEnabled) {
         return new GitProviderLinkService(links, users,

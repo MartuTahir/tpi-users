@@ -27,12 +27,12 @@ class OutboxPollerTest {
 
         when(repository.takeByStatus(OutboxStatus.PENDING, Limit.of(100)))
                 .thenReturn(List.of(event));
-        when(kafka.send("user-events", userId.toString(), event.getPayload()))
+        when(kafka.send("users.events", userId.toString(), event.getPayload()))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
         new OutboxPoller(repository, kafka).publishPending();
 
-        verify(kafka).send("user-events", userId.toString(), event.getPayload());
+        verify(kafka).send("users.events", userId.toString(), event.getPayload());
         assertThat(event.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(event.getPublishedAt()).isNotNull();
     }
@@ -47,7 +47,7 @@ class OutboxPollerTest {
 
         when(repository.takeByStatus(OutboxStatus.PENDING, Limit.of(100)))
                 .thenReturn(List.of(event));
-        when(kafka.send("user-events", userId.toString(), event.getPayload()))
+        when(kafka.send("users.events", userId.toString(), event.getPayload()))
                 .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker unavailable")));
 
         OutboxPoller poller = new OutboxPoller(repository, kafka);
@@ -63,10 +63,10 @@ class OutboxPollerTest {
     private OutboxEvent pendingEvent(UUID userId) {
         return OutboxEvent.pending(
                 UUID.randomUUID(),
-                "STUDENT-REGISTERED",
+                "STUDENT_REGISTERED",
                 "user",
                 userId,
-                "user-events",
+                "users.events",
                 userId.toString(),
                 "{}");
     }

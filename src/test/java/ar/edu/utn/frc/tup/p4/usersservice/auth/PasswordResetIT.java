@@ -146,7 +146,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         User user = createUser("evt1" + SUF);
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
 
-        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD-CHANGED"));
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED"));
         assertThat(payload.get("userId").asText()).isEqualTo(user.getId().toString());
         assertThat(payload.get("trigger").asText()).isEqualTo("USER_CHANGE");
         assertThat(Instant.parse(payload.get("changedAt").asText())).isNotNull();
@@ -161,7 +161,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.requestReset("evt2" + SUF);
         passwords.confirmReset(spy.lastToken(), "newvalidpassword1");
 
-        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD-CHANGED"));
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED"));
         assertThat(payload.get("trigger").asText()).isEqualTo("PASSWORD_RESET");
     }
 
@@ -174,7 +174,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> passwords.confirmReset(spy.lastToken(), "short"))
                 .isInstanceOf(ApiException.class);
 
-        assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isZero();
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED")).isZero();
     }
 
     // Unlike the failures above, this one throws AFTER the event is written:
@@ -188,9 +188,9 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> wrapper.runAndRollback(
                 () -> passwords.confirmReset(token, "newvalidpassword1")))
                 .isInstanceOf(RuntimeException.class);
-        assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isZero();
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED")).isZero();
 
         passwords.confirmReset(token, "newvalidpassword1");
-        assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isEqualTo(1);
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED")).isEqualTo(1);
     }
 }

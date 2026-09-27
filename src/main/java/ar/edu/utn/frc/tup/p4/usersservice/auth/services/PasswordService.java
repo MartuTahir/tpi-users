@@ -189,7 +189,7 @@ public class PasswordService {
     // back leaves no event, so Notifications never confirms a change that
     // did not happen.
     private void publishPasswordChanged(UUID userId, PasswordChangedPayload.Trigger trigger) {
-        events.publish(topics.userEvents(), userId.toString(), "PASSWORD-CHANGED", 1,
+        events.publish(topics.usersEvents(), userId.toString(), "PASSWORD_CHANGED", 1,
                 "user", userId,
                 new PasswordChangedPayload(userId.toString(), Instant.now().toString(), trigger.name()));
     }

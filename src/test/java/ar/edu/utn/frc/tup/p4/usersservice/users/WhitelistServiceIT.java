@@ -54,7 +54,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         UUID entryId = whitelist.add(actor, "added@utn.edu.ar", "PROFESSOR");
 
-        OutboxEvent event = findOutboxEvent(entryId, "WHITELIST-ENTRY-ADDED");
+        OutboxEvent event = findOutboxEvent(entryId, "WHITELIST_ENTRY_ADDED");
         assertThat(event.getMessageKey()).isEqualTo(entryId.toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
@@ -72,7 +72,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         whitelist.remove(actor, entryId);
 
-        OutboxEvent event = findOutboxEvent(entryId, "WHITELIST-ENTRY-REMOVED");
+        OutboxEvent event = findOutboxEvent(entryId, "WHITELIST_ENTRY_REMOVED");
         assertThat(event.getMessageKey()).isEqualTo(entryId.toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
@@ -90,7 +90,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> whitelist.remove(actor, entryId))
                 .isInstanceOf(ApiException.class);
 
-        assertThat(countOutboxEvents(entryId, "WHITELIST-ENTRY-REMOVED")).isEqualTo(1);
+        assertThat(countOutboxEvents(entryId, "WHITELIST_ENTRY_REMOVED")).isEqualTo(1);
     }
 
     @Test
@@ -101,7 +101,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         whitelist.resolve(admin, requestId, true, null);
 
-        OutboxEvent event = findOutboxEvent(requestId, "WHITELIST-REQUEST-RESOLVED");
+        OutboxEvent event = findOutboxEvent(requestId, "WHITELIST_REQUEST_RESOLVED");
         assertThat(event.getMessageKey()).isEqualTo(requestId.toString());
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
