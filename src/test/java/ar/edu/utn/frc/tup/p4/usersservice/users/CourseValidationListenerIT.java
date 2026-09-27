@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -56,7 +57,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
      */
     private boolean outboxHasEnablingResolvedFor(User u) {
         return outbox.findAll().stream().anyMatch(e -> {
-            if (!"ENABLING-RESOLVED-EMAIL-PREPARED".equals(e.getEventType())
+            if (!EmailType.WHITELISTING_RESOLVED.eventType().equals(e.getEventType())
                     || !u.getId().equals(e.getAggregateId())) {
                 return false;
             }
@@ -77,7 +78,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
 
         assertThat(outboxHasEnablingResolvedFor(u))
-                .as("ENABLING-RESOLVED-EMAIL-PREPARED must exist for this account after activation")
+                .as("the whitelisting-resolved mail request must exist for this account after activation")
                 .isTrue();
     }
 
