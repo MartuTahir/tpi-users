@@ -114,6 +114,36 @@ Example:
 }
 ```
 
+### TOUR-COMPLETED
+
+- Description: published the first time an account records the guided tour as
+  completed. Repeated confirmations publish nothing.
+- Event Type: `TOUR-COMPLETED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: Notifications service (`tema-11`)
+- Payload fields:
+  - `userId`: string UUID, required. The account that finished the tour.
+  - `completedAt`: string ISO-8601 UTC, required. When it was recorded.
+- Published for every role. Consumers interested only in students correlate it
+  with `STUDENT-REGISTERED`.
+
+Example:
+
+```json
+{
+  "eventId": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+  "eventType": "TOUR-COMPLETED",
+  "eventVersion": 1,
+  "timestamp": "2026-09-27T14:10:00.456Z",
+  "producer": "tema-01-users",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "completedAt": "2026-09-27T14:10:00.440Z"
+  }
+}
+```
+
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`
