@@ -31,11 +31,11 @@ import java.util.UUID;
  * the collation.
  *
  * SINGLETON PATTERN, on purpose: the containers start ONCE for the whole JVM
- * and are not stopped at the end of each class. With @Testcontainers +
- * @Container (per-class lifecycle) JUnit stops the container at the end while
- * Spring CACHES the context between classes, so the reused context keeps
- * pointing at a dead port and everything fails with Connection refused — green
- * one at a time, red when run together.
+ * and are not stopped at the end of each class. With @Testcontainers and
+ * {@code @Container} (per-class lifecycle) JUnit stops the container at the
+ * end while Spring CACHES the context between classes, so the reused context
+ * keeps pointing at a dead port and everything fails with Connection refused
+ * — green one at a time, red when run together.
  *
  * MySQL datadir on tmpfs: on slow disks `--initialize` takes 4+ minutes and
  * exceeds the Testcontainers startup window. In RAM it takes ~10s. Same image,
@@ -63,7 +63,7 @@ import java.util.UUID;
  * would turn this class — the base of ALL integration tests — into a file five
  * different people edit. Each test declares its own:
  *
- *     @Import(TestOtpSpy.Config.class)
+ *     &#64;Import(TestOtpSpy.Config.class)
  *     class LoginIT extends AbstractIntegrationTest { ... }
  */
 @SpringBootTest

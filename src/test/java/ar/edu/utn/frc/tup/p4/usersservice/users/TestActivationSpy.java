@@ -30,7 +30,7 @@ public class TestActivationSpy extends NotificationEventPublisher {
      * Makes the NEXT send fail inside the caller's transaction. Used by the
      * rollback ITs to prove that a real failure mid-transaction restores the
      * consumed keys — the throw happens inside {@code activate()}'s
-     * @Transactional because this {@code send} is MANDATORY.
+     * {@code @Transactional} because this {@code send} is MANDATORY.
      */
     public void failNextSendOnce() {
         this.failNext = true;

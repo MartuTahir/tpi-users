@@ -35,7 +35,7 @@ public class LegalController {
      * Returns the current terms, both the version and the Markdown text.
      *
      * @return the terms version and content
-     * @throws Exception when the terms resource cannot be read
+     * @throws IOException when the terms resource cannot be read
      */
     @Operation(summary = "Current terms and conditions",
                description = """
