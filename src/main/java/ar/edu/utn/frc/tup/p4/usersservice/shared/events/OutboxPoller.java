@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher.PublishOutcome;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -39,8 +40,14 @@ public class OutboxPoller {
     @Scheduled(fixedDelayString = "${users.outbox.polling-delay:PT3S}")
     public void publishPending() {
         for (int processed = 0; processed < BATCH_SIZE; processed++) {
-            boolean claimedARow = publisher.publishNext(MAX_ATTEMPTS);
-            if (!claimedARow || Thread.currentThread().isInterrupted()) {
+            PublishOutcome outcome = publisher.publishNext(MAX_ATTEMPTS);
+            // A row that just failed is still the OLDEST pending one, so going
+            // on would re-claim it and burn every remaining attempt inside this
+            // same cycle instead of waiting for the next poll. Stop here: the
+            // next scheduled pass retries it with a fresh attempt.
+            if (outcome == PublishOutcome.NOTHING_PENDING
+                    || outcome == PublishOutcome.RETRY_LATER
+                    || Thread.currentThread().isInterrupted()) {
                 return;
             }
         }

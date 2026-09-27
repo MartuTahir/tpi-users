@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher.PublishOutcome;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,7 +29,8 @@ class OutboxPollerTest {
     void stopsAsSoonAsThePublisherHasNothingLeftToClaim() {
         OutboxEventPublisher publisher = mock(OutboxEventPublisher.class);
         when(publisher.publishNext(OutboxPoller.MAX_ATTEMPTS))
-                .thenReturn(true, true, true, false);
+                .thenReturn(PublishOutcome.PUBLISHED, PublishOutcome.PUBLISHED,
+                        PublishOutcome.PUBLISHED, PublishOutcome.NOTHING_PENDING);
 
         new OutboxPoller(publisher).publishPending();
 
@@ -36,11 +38,38 @@ class OutboxPollerTest {
     }
 
     @Test
+    void stopsTheCycleWhenARowFailsSoItIsNotRetriedInTheSameCall() {
+        // The failed row is still the OLDEST pending one, so continuing would
+        // re-claim it and spend every remaining attempt back to back inside
+        // this same cycle. The attempt budget counts poll cycles, not loop
+        // iterations.
+        OutboxEventPublisher publisher = mock(OutboxEventPublisher.class);
+        when(publisher.publishNext(OutboxPoller.MAX_ATTEMPTS)).thenReturn(PublishOutcome.RETRY_LATER);
+
+        new OutboxPoller(publisher).publishPending();
+
+        verify(publisher, times(1)).publishNext(OutboxPoller.MAX_ATTEMPTS);
+    }
+
+    @Test
+    void keepsDrainingAfterARowIsFinallyAbandoned() {
+        // An ABANDONED row is out of the way for good, so the rows behind it
+        // deserve their turn in this same cycle.
+        OutboxEventPublisher publisher = mock(OutboxEventPublisher.class);
+        when(publisher.publishNext(OutboxPoller.MAX_ATTEMPTS))
+                .thenReturn(PublishOutcome.ABANDONED, PublishOutcome.NOTHING_PENDING);
+
+        new OutboxPoller(publisher).publishPending();
+
+        verify(publisher, times(2)).publishNext(OutboxPoller.MAX_ATTEMPTS);
+    }
+
+    @Test
     void stopsWithoutClaimingMoreRowsOnceTheThreadIsInterrupted() {
         OutboxEventPublisher publisher = mock(OutboxEventPublisher.class);
         when(publisher.publishNext(OutboxPoller.MAX_ATTEMPTS)).thenAnswer(invocation -> {
             Thread.currentThread().interrupt();
-            return true;
+            return PublishOutcome.PUBLISHED;
         });
 
         try {

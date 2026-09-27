@@ -16,6 +16,25 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class OutboxEventPublisher {
 
+    /**
+     * What this call did with the row it may have claimed, so the poller can
+     * decide whether to keep draining the queue in the same cycle.
+     */
+    enum PublishOutcome {
+
+        /** Nothing was pending. */
+        NOTHING_PENDING,
+
+        /** The claimed row was published. */
+        PUBLISHED,
+
+        /** The claimed row failed and stays PENDING for the next poll. */
+        RETRY_LATER,
+
+        /** The claimed row failed its last allowed attempt and is now FAILED. */
+        ABANDONED
+    }
+
     /** Logger for outbox publish outcomes. */
     private static final Logger LOG = LoggerFactory.getLogger(OutboxEventPublisher.class);
 
@@ -38,13 +57,13 @@ public class OutboxEventPublisher {
      * transaction.
      *
      * @param maxAttempts max attempts before the row is left permanently failed
-     * @return true if a row was claimed; false if none was pending
+     * @return what happened to the claimed row
      */
     @Transactional
-    boolean publishNext(int maxAttempts) {
+    PublishOutcome publishNext(int maxAttempts) {
         var claimed = outbox.takeByStatus(OutboxStatus.PENDING, Limit.of(1));
         if (claimed.isEmpty()) {
-            return false;
+            return PublishOutcome.NOTHING_PENDING;
         }
         var event = claimed.get(0);
         try {
@@ -53,12 +72,14 @@ public class OutboxEventPublisher {
                     event.getMessageKey(),
                     event.getPayload()).get();
             event.markPublished();
+            return PublishOutcome.PUBLISHED;
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             LOG.warn(
                     "OUTBOX_PUBLISH_INTERRUPTED eventId={} topic={}",
                     event.getEventId(),
                     event.getDestinationTopic());
+            return PublishOutcome.RETRY_LATER;
         } catch (Exception exception) {
             event.recordFailedAttempt(maxAttempts);
             LOG.warn(
@@ -68,7 +89,9 @@ public class OutboxEventPublisher {
                     event.getAttempts(),
                     event.getStatus(),
                     exception);
+            return event.getStatus() == OutboxStatus.FAILED
+                    ? PublishOutcome.ABANDONED
+                    : PublishOutcome.RETRY_LATER;
         }
-        return true;
     }
 }
