@@ -57,8 +57,6 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
      */
     private boolean outboxHasEnablingResolvedFor(User u) {
         return outbox.findAll().stream().anyMatch(e -> {
-            // Read from EmailType, not spelled out: the literal went stale
-            // when the mail contract moved to tpi-notifications' EMAIL_* names.
             if (!EmailType.WHITELISTING_RESOLVED.eventType().equals(e.getEventType())
                     || !u.getId().equals(e.getAggregateId())) {
                 return false;
