@@ -80,6 +80,40 @@ Example:
 }
 ```
 
+### PASSWORD-CHANGED
+
+- Description: published when a password change is committed, either by the
+  authenticated user or through a password-reset link. Never published for a
+  change that fails or rolls back: it is written in the same transaction as the
+  new hash.
+- Event Type: `PASSWORD-CHANGED`
+- Event Version: `1`
+- Producer: `tema-01-users`
+- Known consumer: Notifications service (`tema-11`)
+- Payload fields:
+  - `userId`: string UUID, required. The account whose password changed.
+  - `changedAt`: string ISO-8601 UTC, required. When the change was committed.
+  - `trigger`: string, required. `USER_CHANGE` (the user proved the current
+    password) or `PASSWORD_RESET` (set through a reset link).
+- The payload never carries the password, its hash, or any link.
+
+Example:
+
+```json
+{
+  "eventId": "0b8f5c3e-6a3d-4a4e-9f0e-2d1c7b9a8e11",
+  "eventType": "PASSWORD-CHANGED",
+  "eventVersion": 1,
+  "timestamp": "2026-09-27T14:05:10.123Z",
+  "producer": "tema-01-users",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "changedAt": "2026-09-27T14:05:10.101Z",
+    "trigger": "USER_CHANGE"
+  }
+}
+```
+
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`

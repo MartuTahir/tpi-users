@@ -2,7 +2,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.PasswordChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -18,6 +21,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.Map;
@@ -27,6 +31,9 @@ import java.util.UUID;
  * Handles password reset and change, including the self-service reset flow.
  */
 @Service
+// The constructor needs one @param per dependency; that exceeds PMD's
+// 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 public class PasswordService {
 
     /** Generic response for {@link #requestReset(String)}, e-mail exists or not. */
@@ -53,6 +60,10 @@ public class PasswordService {
     private final RateLimitProperties rate;
     /** Base URL used to build the reset link sent by e-mail. */
     private final String frontendUrl;
+    /** Writes domain events to the transactional outbox. */
+    private final AccountEventPublisher events;
+    /** Kafka topic names. */
+    private final KafkaTopicsProperties topics;
 
     /**
      * @param credentialService reads and updates stored user credentials
@@ -60,15 +71,20 @@ public class PasswordService {
      * @param tokenStore session storage, used to close sessions after a change
      * @param notificationPublisher publishes password-related e-mails
      * @param rateLimitProperties rate limits for the public reset endpoint
+     * @param accountEventPublisher writes domain events to the outbox
+     * @param kafkaTopicsProperties Kafka topic names
      * @param frontendUrlValue base URL used to build the reset link
      */
     public PasswordService(CredentialService credentialService, EphemeralTokenService ephemeralTokenService,
                            TokenStore tokenStore, NotificationEventPublisher notificationPublisher,
                            RateLimitProperties rateLimitProperties,
+                           AccountEventPublisher accountEventPublisher,
+                           KafkaTopicsProperties kafkaTopicsProperties,
                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrlValue) {
         this.credentials = credentialService; this.ephemeralTokens = ephemeralTokenService;
         this.store = tokenStore; this.mails = notificationPublisher;
         this.rate = rateLimitProperties; this.frontendUrl = frontendUrlValue;
+        this.events = accountEventPublisher; this.topics = kafkaTopicsProperties;
     }
 
     /**
@@ -85,6 +101,7 @@ public class PasswordService {
             throw ApiException.invalidCredentials();
         }
         credentials.updatePassword(userId, newPassword);
+        publishPasswordChanged(userId, PasswordChangedPayload.Trigger.USER_CHANGE);
         store.deleteSession(userId);     // Close old sessions.
     }
 
@@ -163,8 +180,18 @@ public class PasswordService {
                 ephemeralTokens.save(resetKey(hash(token)), userId.toString(), RESET_TTL));
 
         credentials.updatePassword(userId, newPassword);
+        publishPasswordChanged(userId, PasswordChangedPayload.Trigger.PASSWORD_RESET);
         store.deleteSession(userId);   // Stays in-transaction as before: evicting a session
                                        // when the password did not persist is safe direction.
+    }
+
+    // Written in the same transaction as the new hash: a change that rolls
+    // back leaves no event, so Notifications never confirms a change that
+    // did not happen.
+    private void publishPasswordChanged(UUID userId, PasswordChangedPayload.Trigger trigger) {
+        events.publish(topics.userEvents(), userId.toString(), "PASSWORD-CHANGED", 1,
+                "user", userId,
+                new PasswordChangedPayload(userId.toString(), Instant.now().toString(), trigger.name()));
     }
 
     private String resetKey(String hash) {

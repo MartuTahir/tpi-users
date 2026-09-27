@@ -10,12 +10,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import java.time.Instant;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -136,5 +138,41 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> passwords.requestReset(unknownEmail))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getStatus().value()).isEqualTo(429);
+    }
+
+    @Test
+    void voluntaryChangePublishesPasswordChangedWithUserChangeTrigger() {
+        User user = createUser("evt1" + SUF);
+        passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
+
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD-CHANGED"));
+        assertThat(payload.get("userId").asText()).isEqualTo(user.getId().toString());
+        assertThat(payload.get("trigger").asText()).isEqualTo("USER_CHANGE");
+        assertThat(Instant.parse(payload.get("changedAt").asText())).isNotNull();
+        // Exact field set: nothing credential-shaped can ride along.
+        assertThat(payload.fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("userId", "changedAt", "trigger");
+    }
+
+    @Test
+    void confirmedResetPublishesPasswordChangedWithResetTrigger() {
+        User user = createUser("evt2" + SUF);
+        passwords.requestReset("evt2" + SUF);
+        passwords.confirmReset(spy.lastToken(), "newvalidpassword1");
+
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD-CHANGED"));
+        assertThat(payload.get("trigger").asText()).isEqualTo("PASSWORD_RESET");
+    }
+
+    @Test
+    void failedChangesPublishNoPasswordChanged() {
+        User user = createUser("evt3" + SUF);
+        assertThatThrownBy(() -> passwords.change(user.getId(), "wrongpassword12", "newvalidpassword1"))
+                .isInstanceOf(ApiException.class);
+        passwords.requestReset("evt3" + SUF);
+        assertThatThrownBy(() -> passwords.confirmReset(spy.lastToken(), "short"))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isZero();
     }
 }

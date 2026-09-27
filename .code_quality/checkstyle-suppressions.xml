@@ -18,5 +18,6 @@
     <suppress files="[\\/]users[\\/]cli[\\/]AdminBootstrap\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]cli[\\/]AdminRecoveryCommand\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]AuthService\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]auth[\\/]services[\\/]PasswordService\.java$" checks="ParameterNumber" />
 
 </suppressions>
