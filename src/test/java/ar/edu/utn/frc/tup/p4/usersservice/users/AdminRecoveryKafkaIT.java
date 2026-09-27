@@ -90,7 +90,8 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
                         "bootstrap.servers", KAFKA.getBootstrapServers(),
                         "key.serializer", StringSerializer.class,
                         "value.serializer", StringSerializer.class)));
-        OutboxPoller poller = new OutboxPoller(new OutboxEventPublisher(outbox, kafka));
+        OutboxPoller poller = new OutboxPoller(
+                new OutboxEventPublisher(outbox, kafka, Duration.ofSeconds(3)));
         TransactionTemplate transaction = new TransactionTemplate(transactions);
         for (int attempt = 0; attempt < 20; attempt++) {
             transaction.executeWithoutResult(status -> poller.publishPending());

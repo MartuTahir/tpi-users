@@ -4,12 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Set;
-import java.util.UUID;
+import java.time.Duration;
+import java.time.Instant;
 
 /**
  * DEC-45b - claims and publishes one outbox row per transaction, so a slow
@@ -45,28 +46,35 @@ public class OutboxEventPublisher {
     private final OutboxRepository outbox;
     /** Kafka client used to publish each row's payload. */
     private final KafkaTemplate<String, String> kafka;
+    /** How long a failed row waits before another poll may claim it. */
+    private final Duration retryDelay;
 
     /**
      * @param outboxRepository source of pending outbox rows
      * @param kafkaTemplate Kafka client used to publish each row's payload
+     * @param delay how long a failed row waits before the next claim
      */
-    public OutboxEventPublisher(OutboxRepository outboxRepository, KafkaTemplate<String, String> kafkaTemplate) {
+    public OutboxEventPublisher(
+            OutboxRepository outboxRepository,
+            KafkaTemplate<String, String> kafkaTemplate,
+            @Value("${users.outbox.polling-delay:PT3S}") Duration delay) {
+        if (delay == null || delay.isZero() || delay.isNegative()) {
+            throw new IllegalArgumentException("retryDelay must be positive");
+        }
         this.outbox = outboxRepository;
         this.kafka = kafkaTemplate;
+        this.retryDelay = delay;
     }
 
     /**
-     * Claims one pending row not already tried in this poll and publishes it.
+     * Claims the oldest due pending row and publishes it.
      *
      * @param maxAttempts max attempts before the row is left permanently failed
-     * @param excludedIds mutable outbox ids already tried in this poll
      * @return what happened to the claimed row
      */
     @Transactional
-    public PublishOutcome publishNext(int maxAttempts, Set<UUID> excludedIds) {
-        var claimed = excludedIds.isEmpty()
-                ? outbox.takeByStatus(OutboxStatus.PENDING, Limit.of(1))
-                : outbox.takeByStatusExcluding(OutboxStatus.PENDING, excludedIds, Limit.of(1));
+    public PublishOutcome publishNext(int maxAttempts) {
+        var claimed = outbox.takeByStatus(OutboxStatus.PENDING, Instant.now(), Limit.of(1));
         if (claimed.isEmpty()) {
             return PublishOutcome.NOTHING_PENDING;
         }
@@ -87,7 +95,9 @@ public class OutboxEventPublisher {
             return PublishOutcome.RETRY_LATER;
         } catch (Exception exception) {
             event.recordFailedAttempt(maxAttempts);
-            excludedIds.add(event.getOutboxId());
+            if (event.getStatus() == OutboxStatus.PENDING) {
+                event.deferUntil(Instant.now().plus(retryDelay));
+            }
             LOG.warn(
                     "OUTBOX_PUBLISH_FAILED eventId={} topic={} attempts={} status={}",
                     event.getEventId(),

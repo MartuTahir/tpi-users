@@ -5,10 +5,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.util.HashSet;
-import java.util.Set;
-import java.util.UUID;
-
 /**
  * DEC-45b - publishes pending outbox rows and leaves failures pending for retry.
  */
@@ -43,14 +39,8 @@ public class OutboxPoller {
      */
     @Scheduled(fixedDelayString = "${users.outbox.polling-delay:PT3S}")
     public void publishPending() {
-        // Ids tried in this poll. A failed row stays the oldest PENDING one, so
-        // the next claim has to skip it: otherwise this loop would re-claim it
-        // and burn every remaining attempt before the cycle ends. Skipping it
-        // leaves that one attempt for the next scheduled poll and lets the rows
-        // behind it publish now.
-        Set<UUID> excludedIds = new HashSet<>();
         for (int processed = 0; processed < BATCH_SIZE; processed++) {
-            PublishOutcome outcome = publisher.publishNext(MAX_ATTEMPTS, excludedIds);
+            PublishOutcome outcome = publisher.publishNext(MAX_ATTEMPTS);
             if (outcome == PublishOutcome.NOTHING_PENDING
                     || Thread.currentThread().isInterrupted()) {
                 return;

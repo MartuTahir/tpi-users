@@ -9,7 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
 
-import java.util.Collection;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,23 +19,10 @@ import java.util.UUID;
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 
     /**
-     * Claims a DEC-45b batch using SKIP LOCKED so concurrent pollers select
-     * different rows instead of publishing duplicates.
+     * Claims the oldest due rows and skips ones waiting for a later poll.
      *
      * @param status status of the events to claim
-     * @param limit maximum number of events to claim
-     * @return the claimed events ordered from oldest to newest
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query("select e from OutboxEvent e where e.status = :status order by e.createdAt asc")
-    List<OutboxEvent> takeByStatus(OutboxStatus status, Limit limit);
-
-    /**
-     * Claims the next pending rows, skipping ids already tried in this poll.
-     *
-     * @param status status of the events to claim
-     * @param excludedIds outbox ids to skip; must not be empty
+     * @param now instant used to decide which rows are due
      * @param limit maximum number of events to claim
      * @return the claimed events ordered from oldest to newest
      */
@@ -43,8 +30,9 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
     @QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
     @Query("""
             select e from OutboxEvent e
-            where e.status = :status and e.outboxId not in :excludedIds
+            where e.status = :status
+              and (e.nextAttemptAt is null or e.nextAttemptAt <= :now)
             order by e.createdAt asc
             """)
-    List<OutboxEvent> takeByStatusExcluding(OutboxStatus status, Collection<UUID> excludedIds, Limit limit);
+    List<OutboxEvent> takeByStatus(OutboxStatus status, Instant now, Limit limit);
 }
