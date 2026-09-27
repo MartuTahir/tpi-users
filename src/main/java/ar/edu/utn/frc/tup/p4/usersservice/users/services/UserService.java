@@ -191,12 +191,14 @@ public class UserService {
         // called again and Notifications must not see the tour finish twice.
         boolean alreadyCompleted = u.isGuidedTourCompleted();
         u.completeOnboarding(tourOk);
-        gitLinks.closeOnboardingIfReady(u);
-        repo.save(u);
+        // Before closeOnboardingIfReady: it may publish PROFILE-COMPLETED, and
+        // the contract promises TOUR-COMPLETED reaches the broker first.
         if (!alreadyCompleted) {
             events.publish(topics.userEvents(), id.toString(), "TOUR-COMPLETED", 1,
                     USER_AGGREGATE, id, new TourCompletedPayload(id.toString(), Instant.now().toString()));
         }
+        gitLinks.closeOnboardingIfReady(u);
+        repo.save(u);
     }
 
     /**

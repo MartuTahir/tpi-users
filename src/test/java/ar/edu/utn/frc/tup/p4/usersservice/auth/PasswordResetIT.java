@@ -175,4 +175,21 @@ class PasswordResetIT extends AbstractIntegrationTest {
 
         assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isZero();
     }
+
+    // Unlike the failures above, this one throws AFTER the event is written:
+    // only publishing inside the reset's own transaction keeps it out.
+    @Test
+    void rolledBackResetPublishesNoPasswordChanged() {
+        User user = createUser("evt4" + SUF);
+        passwords.requestReset("evt4" + SUF);
+        String token = spy.lastToken();
+
+        assertThatThrownBy(() -> wrapper.runAndRollback(
+                () -> passwords.confirmReset(token, "newvalidpassword1")))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isZero();
+
+        passwords.confirmReset(token, "newvalidpassword1");
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD-CHANGED")).isEqualTo(1);
+    }
 }
