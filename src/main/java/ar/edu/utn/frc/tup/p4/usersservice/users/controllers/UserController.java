@@ -132,8 +132,8 @@ public class UserController {
     }
 
     /**
-     * ADMIN/GESTOR directory. Only active accounts, newest first.
-     * @param p the authenticated caller, used to scope a GESTOR's view
+     * Staff directory. Only active accounts, newest first.
+     * @param p the authenticated caller, used to scope a GESTOR or PROFESSOR view
      * @return the accounts visible to the caller's role
      */
     @Operation(summary = "User directory (ADMIN/GESTOR/PROFESSOR)",

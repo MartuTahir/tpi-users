@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -480,5 +481,15 @@ class AdminRulesIT extends AbstractIntegrationTest {
                 .containsOnly(Role.PROFESSOR, Role.GESTOR);
         assertThat(usersList).extracting(UserListItemResponse::id)
                 .contains(otherProfessor.getId().toString(), manager.getId().toString());
+    }
+
+    @Test
+    void a_STUDENT_list_is_denied() {
+        User student = withRole(Role.STUDENT, "student-list-denied@utn.edu.ar");
+
+        assertThatThrownBy(() -> users.list(student.getId()))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus())
+                .isEqualTo(HttpStatus.FORBIDDEN);
     }
 }
