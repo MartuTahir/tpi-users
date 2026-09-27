@@ -6,7 +6,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Limit;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Modifier;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -19,6 +21,18 @@ import static org.mockito.Mockito.when;
 class OutboxEventPublisherTest {
 
     private static final int MAX_ATTEMPTS = 3;
+
+    @Test
+    void publishNextIsPublicSoTheTransactionProxyApplies() throws NoSuchMethodException {
+        // Spring ignores @Transactional on non-public methods. A package-private
+        // publishNext() claims the row inside the repository's short transaction
+        // and then mutates a detached entity, so markPublished() and
+        // recordFailedAttempt() are never flushed.
+        var method = OutboxEventPublisher.class.getDeclaredMethod("publishNext", int.class);
+
+        assertThat(Modifier.isPublic(method.getModifiers())).isTrue();
+        assertThat(method.isAnnotationPresent(Transactional.class)).isTrue();
+    }
 
     @Test
     void publishesWithTheStoredMessageKeyAndMarksTheEventAsPublished() {

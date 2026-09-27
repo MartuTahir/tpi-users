@@ -60,7 +60,7 @@ public class OutboxEventPublisher {
      * @return what happened to the claimed row
      */
     @Transactional
-    PublishOutcome publishNext(int maxAttempts) {
+    public PublishOutcome publishNext(int maxAttempts) {
         var claimed = outbox.takeByStatus(OutboxStatus.PENDING, Limit.of(1));
         if (claimed.isEmpty()) {
             return PublishOutcome.NOTHING_PENDING;
