@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountCreatedByAdminPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -36,6 +38,9 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class UserService {
+
+    /** Outbox aggregate type of every event this service publishes about an account. */
+    private static final String USER_AGGREGATE = "user";
 
     /** User data repository. */
     private final UserRepository repo;
@@ -182,7 +187,16 @@ public class UserService {
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
         User u = find(id);
+        // Only the false -> true transition is news: the endpoint may be
+        // called again and Notifications must not see the tour finish twice.
+        boolean alreadyCompleted = u.isGuidedTourCompleted();
         u.completeOnboarding(tourOk);
+        // Before closeOnboardingIfReady: it may publish PROFILE-COMPLETED, and
+        // the contract promises TOUR-COMPLETED reaches the broker first.
+        if (!alreadyCompleted) {
+            events.publish(topics.userEvents(), id.toString(), "TOUR-COMPLETED", 1,
+                    USER_AGGREGATE, id, new TourCompletedPayload(id.toString(), Instant.now().toString()));
+        }
         gitLinks.closeOnboardingIfReady(u);
         repo.save(u);
     }
@@ -303,7 +317,7 @@ public class UserService {
         deleteSessionAfterCommit(targetId);
 
         events.publish(topics.userEvents(), targetId.toString(), "ACCOUNT-DEACTIVATED", 1,
-                "user", targetId,
+                USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
     }
@@ -342,7 +356,7 @@ public class UserService {
         repo.save(target);
 
         events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE-CHANGED", 1,
-                "user", targetId,
+                USER_AGGREGATE, targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
 
@@ -405,7 +419,7 @@ public class UserService {
         repo.saveAndFlush(u);
 
         events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
-                "user", u.getId(),
+                USER_AGGREGATE, u.getId(),
                 new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
                         actorId.toString()));
 

@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.GitProviderProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProfileCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitProviderLinkView;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
@@ -16,6 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,6 +27,9 @@ import java.util.UUID;
  * Manages provider-link lifecycle, uniqueness, and onboarding side effects.
  */
 @Service
+// The constructor needs one @param per dependency; that exceeds PMD's
+// 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 public class GitProviderLinkService {
 
     /** The unique index of V42 that guards one provider account per person. */
@@ -34,6 +41,10 @@ public class GitProviderLinkService {
     private final UserRepository users;
     /** Whether onboarding requires an active GitHub link. */
     private final boolean githubLinkRequired;
+    /** Writes domain events to the transactional outbox. */
+    private final AccountEventPublisher events;
+    /** Kafka topic names. */
+    private final KafkaTopicsProperties topics;
 
     /**
      * Creates the service and determines whether GitHub linking can be required.
@@ -41,15 +52,21 @@ public class GitProviderLinkService {
      * @param linkRepository provider-link repository
      * @param userRepository user repository
      * @param registry available provider-client registry
+     * @param accountEventPublisher writes domain events to the outbox
+     * @param kafkaTopicsProperties Kafka topic names
      * @param githubEnabled configured GitHub feature flag
      */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
                                   GitProviderClientRegistry registry,
+                                  AccountEventPublisher accountEventPublisher,
+                                  KafkaTopicsProperties kafkaTopicsProperties,
                                   @Value("#{" + GitProviderProperties.ACTIVE_CONDITION + "}")
                                   boolean githubEnabled) {
         this.links = linkRepository;
         this.users = userRepository;
+        this.events = accountEventPublisher;
+        this.topics = kafkaTopicsProperties;
         // Requiring a link is only safe while an adapter can actually produce
         // one. Reading the flag alone used to lock every user out of the app
         // when it was on without credentials.
@@ -163,13 +180,18 @@ public class GitProviderLinkService {
      * @param user account whose onboarding state may be closed
      */
     void closeOnboardingIfReady(User user) {
-        if (!user.isGuidedTourCompleted()) {
+        // Already closed: unlink never reopens onboarding (DEC-GL-14), so a
+        // re-link or a repeated tour confirmation is not news.
+        if (!user.isFirstLogin() || !user.isGuidedTourCompleted()) {
             return;
         }
         if (githubLinkRequired && !hasActiveGitHubLink(user.getId())) {
             return;
         }
         user.clearFirstLogin();
+        events.publish(topics.userEvents(), user.getId().toString(), "PROFILE-COMPLETED", 1,
+                "user", user.getId(),
+                new ProfileCompletedPayload(user.getId().toString(), Instant.now().toString()));
     }
 
     /**

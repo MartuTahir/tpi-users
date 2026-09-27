@@ -78,7 +78,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
 
         assertThat(outboxHasEnablingResolvedFor(u))
-                .as("the whitelisting-resolved mail request must exist for this account after activation")
+                .as("the whitelisting-resolved mail must exist for this account after activation")
                 .isTrue();
     }
 
