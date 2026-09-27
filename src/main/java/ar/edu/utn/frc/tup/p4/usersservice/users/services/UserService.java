@@ -134,26 +134,33 @@ public class UserService {
     }
 
     /**
-     * Returns the public profile of a user.
+     * Returns another user's profile. PROFESSOR and GESTOR see the public
+     * fields only; ADMIN also sees {@code email}, {@code legajo} and
+     * {@code accountStatus}, the same fields the ADMIN directory exposes.
      *
      * <p>CA2: a STUDENT never reaches this — not even for their own id, which
      * is what {@link #me} is for — so it is rejected before the target is
      * even looked up. {@code actorId} is {@code null} for a service caller;
      * its scope was already checked in the controller, and services have no
-     * row in this table to look a role up on.
+     * row in this table to look a role up on, so a service caller gets the
+     * public fields only.
      *
      * @param actorId the id of the caller, or {@code null} for a service caller
      * @param id      the target user id
-     * @return the public profile data
+     * @return the profile data, scoped to the caller's role
      */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id) {
-        if (actorId != null && find(actorId).getRole() == Role.STUDENT) {
+        Role actorRole = actorId != null ? find(actorId).getRole() : null;
+        if (actorRole == Role.STUDENT) {
             throw ApiException.accessDenied();
         }
         User u = find(id);
+        boolean isAdmin = actorRole == Role.ADMIN;
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
-                u.getGithubUsername(), u.getAvatarRef());
+                u.getGithubUsername(), u.getAvatarRef(),
+                isAdmin ? u.getEmail() : null, isAdmin ? u.getLegajo() : null,
+                isAdmin ? u.getAccountStatus() : null);
     }
 
     /**
