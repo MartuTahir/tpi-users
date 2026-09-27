@@ -341,7 +341,7 @@ public class UserService {
         target.changeRole(newRole);
         repo.save(target);
 
-        events.publish(topics.userEvents(), targetId.toString(), "ROLE-CHANGED", 1,
+        events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE-CHANGED", 1,
                 "user", targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
@@ -404,7 +404,7 @@ public class UserService {
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
 
-        events.publish(topics.userEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
+        events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT-CREATED-BY-ADMIN", 1,
                 "user", u.getId(),
                 new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
                         actorId.toString()));

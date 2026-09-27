@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /**
  * The audit event of a whitelist entry being removed, on the
- * {@code user-events} topic.
+ * {@code identity.audit.events} topic.
  *
  * @param entryId   the id of the removed whitelist entry
  * @param removedBy the id of the operator who removed it

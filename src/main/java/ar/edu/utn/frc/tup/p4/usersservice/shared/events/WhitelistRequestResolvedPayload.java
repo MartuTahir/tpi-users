@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /**
  * The audit event of a whitelist request being resolved, on the
- * {@code user-events} topic.
+ * {@code identity.audit.events} topic.
  *
  * @param requestId      the id of the resolved request
  * @param requestedEmail the email that was requested

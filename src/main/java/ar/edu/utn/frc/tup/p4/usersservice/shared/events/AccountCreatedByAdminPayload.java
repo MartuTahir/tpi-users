@@ -4,7 +4,7 @@ import java.util.Objects;
 
 /**
  * The audit event of a manual admin account creation (RF-ROL-03), on the
- * {@code user-events} topic.
+ * {@code identity.audit.events} topic.
  *
  * @param userId    the id of the created account
  * @param email     the account email

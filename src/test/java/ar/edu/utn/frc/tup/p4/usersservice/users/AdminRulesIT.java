@@ -390,7 +390,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
         OutboxEvent event = findOutboxEvent(target.getId(), "ROLE-CHANGED");
 
         assertThat(event.getMessageKey()).isEqualTo(target.getId().toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE-CHANGED");
@@ -413,7 +413,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
         OutboxEvent event = findOutboxEvent(createdId, "ACCOUNT-CREATED-BY-ADMIN");
 
         assertThat(event.getMessageKey()).isEqualTo(createdId.toString());
-        assertThat(event.getDestinationTopic()).isEqualTo("user-events");
+        assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
         assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT-CREATED-BY-ADMIN");

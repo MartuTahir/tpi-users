@@ -65,7 +65,7 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
                 "Existing", "Admin", existingEmail, "encoded-password", "v1"));
 
         try (KafkaConsumer<String, String> consumer = consumer()) {
-            consumer.subscribe(List.of("user-events", "notification-events"));
+            consumer.subscribe(List.of("identity.audit.events", "notification-events"));
             waitForAssignment(consumer);
 
             UUID recoveredId = command.recover(

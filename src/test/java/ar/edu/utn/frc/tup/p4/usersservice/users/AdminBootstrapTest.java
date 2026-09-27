@@ -25,7 +25,8 @@ class AdminBootstrapTest {
     PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // low cost: it's a test
     TransactionTemplate tx = mock(TransactionTemplate.class);
     AccountEventPublisher events = mock(AccountEventPublisher.class);
-    KafkaTopicsProperties topics = new KafkaTopicsProperties("user-events", "notification-events", "course-events");
+    KafkaTopicsProperties topics = new KafkaTopicsProperties(
+            "user-events", "notification-events", "identity.audit.events", "courses.events");
 
     private AdminBootstrap bootstrap(String password) {
         when(tx.execute(any())).thenAnswer(inv -> {
