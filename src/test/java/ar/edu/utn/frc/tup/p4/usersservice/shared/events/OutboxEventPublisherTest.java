@@ -9,7 +9,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.lang.reflect.Modifier;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -28,7 +30,7 @@ class OutboxEventPublisherTest {
         // publishNext() claims the row inside the repository's short transaction
         // and then mutates a detached entity, so markPublished() and
         // recordFailedAttempt() are never flushed.
-        var method = OutboxEventPublisher.class.getDeclaredMethod("publishNext", int.class);
+        var method = OutboxEventPublisher.class.getDeclaredMethod("publishNext", int.class, Set.class);
 
         assertThat(Modifier.isPublic(method.getModifiers())).isTrue();
         assertThat(method.isAnnotationPresent(Transactional.class)).isTrue();
@@ -47,7 +49,7 @@ class OutboxEventPublisherTest {
         when(kafka.send("user-events", userId.toString(), event.getPayload()))
                 .thenReturn(CompletableFuture.completedFuture(null));
 
-        PublishOutcome outcome = new OutboxEventPublisher(repository, kafka).publishNext(MAX_ATTEMPTS);
+        PublishOutcome outcome = new OutboxEventPublisher(repository, kafka).publishNext(MAX_ATTEMPTS, new HashSet<>());
 
         assertThat(outcome).isEqualTo(PublishOutcome.PUBLISHED);
         verify(kafka).send("user-events", userId.toString(), event.getPayload());
@@ -62,7 +64,7 @@ class OutboxEventPublisherTest {
         KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         when(repository.takeByStatus(OutboxStatus.PENDING, Limit.of(1))).thenReturn(List.of());
 
-        PublishOutcome outcome = new OutboxEventPublisher(repository, kafka).publishNext(MAX_ATTEMPTS);
+        PublishOutcome outcome = new OutboxEventPublisher(repository, kafka).publishNext(MAX_ATTEMPTS, new HashSet<>());
 
         assertThat(outcome).isEqualTo(PublishOutcome.NOTHING_PENDING);
     }
@@ -83,11 +85,10 @@ class OutboxEventPublisherTest {
         OutboxEventPublisher publisher = new OutboxEventPublisher(repository, kafka);
         PublishOutcome last = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            last = publisher.publishNext(MAX_ATTEMPTS);
+            last = publisher.publishNext(MAX_ATTEMPTS, new HashSet<>());
         }
 
-        // The last allowed attempt abandons the row: that is the only outcome
-        // that lets the poller move on to the next row in the same cycle.
+        // The last allowed attempt abandons the row, so later claims no longer see it.
         assertThat(last).isEqualTo(PublishOutcome.ABANDONED);
         assertThat(event.getAttempts()).isEqualTo(MAX_ATTEMPTS);
         assertThat(event.getStatus()).isEqualTo(OutboxStatus.FAILED);
@@ -113,11 +114,10 @@ class OutboxEventPublisherTest {
         OutboxEventPublisher publisher = new OutboxEventPublisher(repository, kafka);
         PublishOutcome outcome = null;
         for (int attempt = 0; attempt < MAX_ATTEMPTS - 1; attempt++) {
-            outcome = publisher.publishNext(MAX_ATTEMPTS);
+            outcome = publisher.publishNext(MAX_ATTEMPTS, new HashSet<>());
         }
 
-        // RETRY_LATER is what stops the poller's cycle, so this row keeps its
-        // remaining attempts for the following polls.
+        // Each call is a new poll, so the row stays PENDING until maxAttempts.
         assertThat(outcome).isEqualTo(PublishOutcome.RETRY_LATER);
         assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
     }
@@ -140,7 +140,7 @@ class OutboxEventPublisherTest {
         Thread.currentThread().interrupt();
         PublishOutcome outcome;
         try {
-            outcome = new OutboxEventPublisher(repository, kafka).publishNext(MAX_ATTEMPTS);
+            outcome = new OutboxEventPublisher(repository, kafka).publishNext(MAX_ATTEMPTS, new HashSet<>());
         } finally {
             assertThat(Thread.interrupted()).isTrue();
         }

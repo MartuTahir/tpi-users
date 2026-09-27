@@ -8,6 +8,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Set;
+import java.util.UUID;
+
 /**
  * DEC-45b - claims and publishes one outbox row per transaction, so a slow
  * or unreachable broker only holds that row's lock and DB connection instead
@@ -53,15 +56,17 @@ public class OutboxEventPublisher {
     }
 
     /**
-     * Claims at most one pending row and publishes it, all within its own
-     * transaction.
+     * Claims one pending row not already tried in this poll and publishes it.
      *
      * @param maxAttempts max attempts before the row is left permanently failed
+     * @param excludedIds mutable outbox ids already tried in this poll
      * @return what happened to the claimed row
      */
     @Transactional
-    public PublishOutcome publishNext(int maxAttempts) {
-        var claimed = outbox.takeByStatus(OutboxStatus.PENDING, Limit.of(1));
+    public PublishOutcome publishNext(int maxAttempts, Set<UUID> excludedIds) {
+        var claimed = excludedIds.isEmpty()
+                ? outbox.takeByStatus(OutboxStatus.PENDING, Limit.of(1))
+                : outbox.takeByStatusExcluding(OutboxStatus.PENDING, excludedIds, Limit.of(1));
         if (claimed.isEmpty()) {
             return PublishOutcome.NOTHING_PENDING;
         }
@@ -82,6 +87,7 @@ public class OutboxEventPublisher {
             return PublishOutcome.RETRY_LATER;
         } catch (Exception exception) {
             event.recordFailedAttempt(maxAttempts);
+            excludedIds.add(event.getOutboxId());
             LOG.warn(
                     "OUTBOX_PUBLISH_FAILED eventId={} topic={} attempts={} status={}",
                     event.getEventId(),
