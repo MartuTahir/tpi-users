@@ -65,7 +65,7 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
                 "Existing", "Admin", existingEmail, "encoded-password", "v1"));
 
         try (KafkaConsumer<String, String> consumer = consumer()) {
-            consumer.subscribe(List.of("identity.audit.events", "notification-events"));
+            consumer.subscribe(List.of("identity.audit.events", "mail.events"));
             waitForAssignment(consumer);
 
             UUID recoveredId = command.recover(
@@ -74,13 +74,12 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
 
             List<ConsumerRecord<String, String>> records = pollUntil(consumer, recoveredId, existing.getId());
             JsonNode recovery = envelope(records, recoveredId, "ADMIN-BREAKGLASS-RECOVERY");
-            JsonNode alert = envelope(records, existing.getId(), "BREAKGLASS-ALERT-EMAIL-PREPARED");
+            JsonNode alert = envelope(records, existing.getId(), "EMAIL_BREAKGLASS_ALERT");
 
             assertThat(recovery.get("payload").get("email").asText()).isEqualTo(recoveredEmail);
             assertThat(alert.get("payload").get("to").asText()).isEqualTo(existingEmail);
-            assertThat(alert.get("payload").get("html").asText()).contains(recoveredId.toString());
-            assertThat(alert.get("payload").get("subject").asText())
-                    .isEqualTo("ALERTA: se usó la recuperación de emergencia de ADMIN");
+            assertThat(alert.get("payload").get("variables").get("adminId").asText())
+                    .isEqualTo(recoveredId.toString());
         }
     }
 
@@ -124,11 +123,11 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
         long deadline = System.currentTimeMillis() + Duration.ofSeconds(20).toMillis();
         while (System.currentTimeMillis() < deadline
                 && (find(records, recoveredId, "ADMIN-BREAKGLASS-RECOVERY") == null
-                || find(records, existingId, "BREAKGLASS-ALERT-EMAIL-PREPARED") == null)) {
+                || find(records, existingId, "EMAIL_BREAKGLASS_ALERT") == null)) {
             consumer.poll(Duration.ofSeconds(1)).forEach(records::add);
         }
         assertThat(find(records, recoveredId, "ADMIN-BREAKGLASS-RECOVERY")).isNotNull();
-        assertThat(find(records, existingId, "BREAKGLASS-ALERT-EMAIL-PREPARED")).isNotNull();
+        assertThat(find(records, existingId, "EMAIL_BREAKGLASS_ALERT")).isNotNull();
         return records;
     }
 

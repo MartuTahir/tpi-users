@@ -87,12 +87,12 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
                 "validpassword1");
 
         JsonNode firstAlert = outboxPayload(findOutboxEvent(
-                first.getId(), "BREAKGLASS-ALERT-EMAIL-PREPARED"));
+                first.getId(), "EMAIL_BREAKGLASS_ALERT"));
         JsonNode secondAlert = outboxPayload(findOutboxEvent(
-                second.getId(), "BREAKGLASS-ALERT-EMAIL-PREPARED"));
+                second.getId(), "EMAIL_BREAKGLASS_ALERT"));
         assertThat(firstAlert.get("to").asText()).isEqualTo(firstEmail);
         assertThat(secondAlert.get("to").asText()).isEqualTo(secondEmail);
-        assertThat(firstAlert.get("html").asText()).contains(recoveredId.toString());
-        assertThat(secondAlert.get("html").asText()).contains(recoveredId.toString());
+        assertThat(firstAlert.get("variables").get("adminId").asText()).isEqualTo(recoveredId.toString());
+        assertThat(secondAlert.get("variables").get("adminId").asText()).isEqualTo(recoveredId.toString());
     }
 }

@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailTemplateService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -27,9 +26,8 @@ public class TestOtpSpy extends NotificationEventPublisher {
 
     private volatile String lastCode;
 
-    public TestOtpSpy(EmailTemplateService templates, AccountEventPublisher outbox,
-                      KafkaTopicsProperties topics) {
-        super(templates, outbox, topics);
+    public TestOtpSpy(AccountEventPublisher outbox, KafkaTopicsProperties topics) {
+        super(outbox, topics);
     }
 
     @Override
@@ -53,9 +51,8 @@ public class TestOtpSpy extends NotificationEventPublisher {
     @TestConfiguration
     public static class Config {
         @Bean @Primary
-        TestOtpSpy spy(EmailTemplateService templates, AccountEventPublisher outbox,
-                       KafkaTopicsProperties topics) {
-            return new TestOtpSpy(templates, outbox, topics);
+        TestOtpSpy spy(AccountEventPublisher outbox, KafkaTopicsProperties topics) {
+            return new TestOtpSpy(outbox, topics);
         }
     }
 }
