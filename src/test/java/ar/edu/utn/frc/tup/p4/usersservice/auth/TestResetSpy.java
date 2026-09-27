@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailTemplateService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -25,9 +24,8 @@ public class TestResetSpy extends NotificationEventPublisher {
 
     private volatile String lastLink;
 
-    public TestResetSpy(EmailTemplateService templates, AccountEventPublisher outbox,
-                        KafkaTopicsProperties topics) {
-        super(templates, outbox, topics);
+    public TestResetSpy(AccountEventPublisher outbox, KafkaTopicsProperties topics) {
+        super(outbox, topics);
     }
 
     @Override
@@ -53,9 +51,8 @@ public class TestResetSpy extends NotificationEventPublisher {
     @TestConfiguration
     public static class Config {
         @Bean @Primary
-        TestResetSpy spy(EmailTemplateService templates, AccountEventPublisher outbox,
-                         KafkaTopicsProperties topics) {
-            return new TestResetSpy(templates, outbox, topics);
+        TestResetSpy spy(AccountEventPublisher outbox, KafkaTopicsProperties topics) {
+            return new TestResetSpy(outbox, topics);
         }
     }
 }
