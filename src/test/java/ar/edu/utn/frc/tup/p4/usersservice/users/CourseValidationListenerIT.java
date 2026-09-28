@@ -141,6 +141,37 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void an_event_for_an_ALREADY_ACTIVE_account_does_NOT_resend_the_enabling_mail() {
+        User u = pendingCourse("cv11@utn.edu.ar");
+        u.activateAfterCourseValidation();
+        repo.saveAndFlush(u);
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+
+        assertThat(outboxHasEnablingResolvedFor(u)).isFalse();
+    }
+
+    @Test
+    void a_republished_event_with_a_NEW_eventId_sends_the_enabling_mail_only_once() {
+        // Courses republishes on redelivery to recover lost events: every copy
+        // carries a fresh eventId, so processed_events cannot dedupe them. The
+        // account state is what keeps the mail from going out twice.
+        User u = pendingCourse("cv12@utn.edu.ar");
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+
+        assertThat(enablingResolvedCountFor(u)).isEqualTo(1);
+    }
+
+    private long enablingResolvedCountFor(User u) {
+        return outbox.findAll().stream()
+                .filter(e -> EmailType.WHITELISTING_RESOLVED.eventType().equals(e.getEventType())
+                        && u.getId().equals(e.getAggregateId()))
+                .count();
+    }
+
+    @Test
     void unknown_payload_fields_do_NOT_break_processing() {
         // DEC-34: if Courses sends three extra fields, we do not break.
         User u = pendingCourse("cv4@utn.edu.ar");

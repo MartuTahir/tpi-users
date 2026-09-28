@@ -146,7 +146,12 @@ public class CourseValidationListener {
             return;
         }
 
-        user.activateAfterCourseValidation();   // No-op if already ACTIVE.
+        // Courses republishes on redelivery with a fresh eventId, so the claim
+        // above does not catch those copies: only the transition decides the mail.
+        if (!user.activateAfterCourseValidation()) {
+            LOG.debug("KAFKA_EVENT_ALREADY_ACTIVE eventId={}", envelope.eventId());
+            return;
+        }
         repo.save(user);
         mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),
                 Map.of("firstNames", user.getFirstNames()));
