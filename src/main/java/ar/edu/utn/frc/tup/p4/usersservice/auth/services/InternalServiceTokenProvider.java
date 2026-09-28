@@ -51,6 +51,10 @@ public class InternalServiceTokenProvider implements ServiceTokenProvider {
         this.serviceId = applicationName;
     }
 
+    /**
+     * {@inheritDoc} Overrides must keep one token per audience: the gateway
+     * rejects a token reused for another audience with a 403.
+     */
     @Override
     public String tokenFor(String audience, Set<String> scopes) {
         String key = audience + ' ' + String.join(" ", new TreeSet<>(scopes));

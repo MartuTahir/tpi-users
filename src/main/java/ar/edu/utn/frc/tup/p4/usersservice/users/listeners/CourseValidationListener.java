@@ -34,7 +34,7 @@ public class CourseValidationListener {
     private final ProcessedEventRepository processedEvents;
     /** Publishes the outgoing notification once the account is activated. */
     private final NotificationEventPublisher mails;
-    /** Expected event type, version, producer, enabling results, and payload field names. */
+    /** Expected type, version, producer, results and payload fields. */
     private final CourseValidationContractProperties contract;
 
     /**

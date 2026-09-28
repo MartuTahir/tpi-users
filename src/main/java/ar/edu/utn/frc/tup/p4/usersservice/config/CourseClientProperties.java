@@ -14,6 +14,8 @@ import java.time.Duration;
  * @param scope the scope the roster lookup needs
  * @param timeout connect and read timeout for one call
  */
+// 5 components need 5 @param tags; the 6-line Javadoc cap cannot fit them.
+@SuppressWarnings("PMD.CommentSize")
 @ConfigurationProperties(prefix = "users.courses")
 public record CourseClientProperties(
         @Name("base-url") String baseUrl,

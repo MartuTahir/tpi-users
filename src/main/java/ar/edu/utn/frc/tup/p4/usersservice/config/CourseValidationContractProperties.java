@@ -14,6 +14,8 @@ import java.util.Set;
  * @param enablingResults the result values that activate the account
  * @param payload the names of the payload fields
  */
+// 5 components need 5 @param tags; the 6-line Javadoc cap cannot fit them.
+@SuppressWarnings("PMD.CommentSize")
 @ConfigurationProperties(prefix = "users.kafka.course-validation")
 public record CourseValidationContractProperties(
         @Name("event-type") String eventType,
