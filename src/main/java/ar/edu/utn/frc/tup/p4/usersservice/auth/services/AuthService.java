@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Reused;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Rotated;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Unknown;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
@@ -91,25 +94,31 @@ public class AuthService {
         String key = email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
-        if (store.incrementFailures(key, rate.loginWindow()) > rate.loginMaxFailures()) {
-            throw ApiException.tooManyAttempts(rate.loginWindow());
-        }
+        // resetOnLock=true: once a lock expires the owner must be able to try
+        // the right password, and a success clears everything anyway.
+        store.checkRateLimit("login", key, rate.loginWindow(), rate.loginMaxFailures(), true)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
 
         var verifiedCredentials = credentials.verifyCredentials(key, password);
         if (verifiedCredentials == null) {
             throw ApiException.invalidCredentials();
         }
 
-        store.clearFailures(key);   // A successful attempt does not consume the budget.
+        // A successful attempt does not consume the budget, and forgives past
+        // offenses: strikes and any running lock are cleared too.
+        store.clearRateLimit("login", key);
 
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
         // This budget is separate from login failures. If they shared a key, a
         // successful login would clear it and make the limit ineffective.
-        if (store.incrementUsage("2fa", key, rate.twoFactorWindow()) > rate.twoFactorMaxChallenges()) {
-            throw ApiException.tooManyAttempts(rate.twoFactorWindow());
-        }
+        store.checkRateLimit("2fa", key, rate.twoFactorWindow(), rate.twoFactorMaxChallenges(), false)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
 
         String challengeId = UUID.randomUUID().toString();
         // The challenge and code must have the SAME lifetime. With a hardcoded
@@ -197,24 +206,21 @@ public class AuthService {
         // a session that no longer exists.
         //
         // Reuse detection: a rotated token coming back is a theft signal. The
-        // whole family dies with it.
+        // whole family dies with it. Consuming the token is ONE atomic store
+        // call, so of any number of concurrent requests only one gets the data.
         //
-        // The prefix must NOT start with "refresh:": that namespace belongs to
-        // RedisTokenStore (REFRESH_PREFIX and REVOKED_FAMILY_PREFIX). With
-        // "refresh:rotado:", sending refreshToken="rotado:<jti>" made
-        // store.refresh() read this same key, whose value is a bare familyId
-        // rather than RefreshData JSON, resulting in 500 instead of 401.
-        var rotated = ephemeralTokens.find(rotatedKey(refreshJti));
-        if (rotated.isPresent()) {
-            store.revokeFamily(rotated.get());
-            throw ApiException.sessionClosed();
-        }
-
         // The exits of this method return a SESSION type, not invalid-credentials:
         // nobody mistyped a password, the session stopped existing. The frontend
         // branches on type, and with invalid-credentials it would show "wrong
         // username or password" in a flow where neither was requested.
-        var data = store.refresh(refreshJti).orElseThrow(ApiException::sessionClosed);
+        var data = switch (store.rotateRefresh(refreshJti, jwt.refreshTtl())) {
+            case Rotated rotated -> rotated.data();
+            case Reused reused -> {
+                store.revokeFamily(reused.familyId());
+                throw ApiException.sessionClosed();
+            }
+            case Unknown unknown -> throw ApiException.sessionClosed();
+        };
 
         // 1-2. Revoked family means a previous theft signal.
         if (store.isFamilyRevoked(data.familyId())) {
@@ -235,15 +241,9 @@ public class AuthService {
         // the sid is not rewritten, so DEC-22 ("login is the only writer") holds.
         store.touchSession(data.userId(), jwt.refreshTtl());
 
-        // 4. Rotate the REFRESH (not the sid). Reuse detection: the old one dies,
-        // and its key marks the family for the rest of the refresh life.
-        store.revokeRefresh(refreshJti);
-        ephemeralTokens.save(rotatedKey(refreshJti), data.familyId(), jwt.refreshTtl());
+        // 4. Rotate the REFRESH (not the sid): the old token was already consumed
+        // above, and the marker it left flags the family for the refresh life.
         return issueWithSessionId(data.userId(), data.sid(), data.familyId());
-    }
-
-    private String rotatedKey(String jti) {
-        return "rotado:refresh:" + jti;
     }
 
     /**

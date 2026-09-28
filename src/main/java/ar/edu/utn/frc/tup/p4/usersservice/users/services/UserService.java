@@ -2,7 +2,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountCreatedByAdminPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -34,6 +38,9 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class UserService {
+
+    /** Outbox aggregate type of every event this service publishes about an account. */
+    private static final String USER_AGGREGATE = "user";
 
     /** User data repository. */
     private final UserRepository repo;
@@ -127,32 +134,51 @@ public class UserService {
     }
 
     /**
-     * Returns the public profile of a user.
+     * Returns another user's profile. PROFESSOR and GESTOR see the public
+     * fields only; ADMIN also sees {@code email}, {@code legajo} and
+     * {@code accountStatus}, the same fields the ADMIN directory exposes.
      *
-     * @param id the user id
-     * @return the public profile data
+     * <p>CA2: a STUDENT never reaches this — not even for their own id, which
+     * is what {@link #me} is for — so it is rejected before the target is
+     * even looked up. {@code actorId} is {@code null} for a service caller;
+     * its scope was already checked in the controller, and services have no
+     * row in this table to look a role up on, so a service caller gets the
+     * public fields only.
+     *
+     * @param actorId the id of the caller, or {@code null} for a service caller
+     * @param id      the target user id
+     * @return the profile data, scoped to the caller's role
      */
     @Transactional(readOnly = true)
-    public ProfileResponse profile(UUID id) {
+    public ProfileResponse profile(UUID actorId, UUID id) {
+        Role actorRole = actorId != null ? find(actorId).getRole() : null;
+        if (actorRole == Role.STUDENT) {
+            throw ApiException.accessDenied();
+        }
         User u = find(id);
+        boolean isAdmin = actorRole == Role.ADMIN;
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
-                u.getGithubUsername(), u.getAvatarRef());
+                u.getGithubUsername(), u.getAvatarRef(),
+                isAdmin ? u.getEmail() : null, isAdmin ? u.getLegajo() : null,
+                isAdmin ? u.getAccountStatus() : null);
     }
 
     /**
-     * ADMIN directory: every active account, newest first. A GESTOR gets the
-     * same shape but scoped to PROFESSOR/GESTOR accounts — it must never see
-     * ADMIN or STUDENT records here.
+     * Active accounts, newest first. ADMIN sees every account. GESTOR and
+     * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
      *
      * @param actorId the id of the operator requesting the list
      * @return the directory rows, newest first
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
-        boolean isManager = find(actorId).getRole() == Role.GESTOR;
-        List<User> users = isManager
-                ? repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(Role.PROFESSOR, Role.GESTOR))
-                : repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
+        Role actorRole = find(actorId).getRole();
+        List<User> users = switch (actorRole) {
+            case ADMIN -> repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
+            case GESTOR, PROFESSOR -> repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    List.of(Role.PROFESSOR, Role.GESTOR));
+            default -> throw ApiException.accessDenied();
+        };
         return users.stream()
                 .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
                         u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
@@ -170,7 +196,16 @@ public class UserService {
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
         User u = find(id);
+        // Only the false -> true transition is news: the endpoint may be
+        // called again and Notifications must not see the tour finish twice.
+        boolean alreadyCompleted = u.isGuidedTourCompleted();
         u.completeOnboarding(tourOk);
+        // Before closeOnboardingIfReady: it may publish PROFILE_COMPLETED, and
+        // the contract promises TOUR_COMPLETED reaches the broker first.
+        if (!alreadyCompleted) {
+            events.publish(topics.usersEvents(), id.toString(), "TOUR_COMPLETED", 1,
+                    USER_AGGREGATE, id, new TourCompletedPayload(id.toString(), Instant.now().toString()));
+        }
         gitLinks.closeOnboardingIfReady(u);
         repo.save(u);
     }
@@ -290,8 +325,8 @@ public class UserService {
         // login after the commit already sees the deactivated row.
         deleteSessionAfterCommit(targetId);
 
-        events.publish(topics.userEvents(), targetId.toString(), "ACCOUNT-DEACTIVATED", 1,
-                "user", targetId,
+        events.publish(topics.usersEvents(), targetId.toString(), "ACCOUNT_DEACTIVATED", 1,
+                USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
     }
@@ -325,8 +360,14 @@ public class UserService {
                 && repo.lockActive(Role.ADMIN).size() <= 1) {
             throw ApiException.lastAdmin();
         }
+        Role oldRole = target.getRole();
         target.changeRole(newRole);
         repo.save(target);
+
+        events.publish(topics.identityAuditEvents(), targetId.toString(), "ROLE_CHANGED", 1,
+                USER_AGGREGATE, targetId,
+                new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
+                        actorId.toString()));
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without
@@ -368,6 +409,7 @@ public class UserService {
     /**
      * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
      *
+     * @param actorId    the id of the operator creating the account
      * @param firstNames the account holder's first names
      * @param lastNames  the account holder's last names
      * @param email      the account email
@@ -375,7 +417,7 @@ public class UserService {
      * @return the id of the created account
      */
     @Transactional
-    public UUID create(String firstNames, String lastNames, String email, String password) {
+    public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
         if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
@@ -384,6 +426,12 @@ public class UserService {
 
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
+
+        events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,
+                USER_AGGREGATE, u.getId(),
+                new AccountCreatedByAdminPayload(u.getId().toString(), normalized, Role.ADMIN.name(),
+                        actorId.toString()));
+
         return u.getId();
     }
 

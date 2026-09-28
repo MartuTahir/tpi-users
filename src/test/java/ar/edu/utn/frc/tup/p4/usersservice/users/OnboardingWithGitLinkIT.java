@@ -9,11 +9,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GitProviderLinkService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,5 +67,23 @@ class OnboardingWithGitLinkIT extends AbstractIntegrationTest {
         var me = users.me(u.getId());
         assertThat(me.githubUsername()).isEqualTo("octocat");
         assertThat(me.firstLogin()).isFalse();
+    }
+
+    @Test
+    void closing_onboarding_publishes_profile_completed_once() {
+        User u = activeUser();
+        users.completeOnboarding(u.getId(), true);
+        assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isZero();   // tour alone is not enough
+
+        gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
+        JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "PROFILE_COMPLETED"));
+        assertThat(payload.get("userId").asText()).isEqualTo(u.getId().toString());
+        assertThat(Instant.parse(payload.get("completedAt").asText())).isNotNull();
+
+        // Neither a re-link nor a repeated tour confirmation reopens onboarding.
+        gitLinks.unlink(u.getId(), GitProvider.GITHUB);
+        gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
+        users.completeOnboarding(u.getId(), true);
+        assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }
 }

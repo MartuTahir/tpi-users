@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.AuditExclude;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.AuditedTable;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseSoftDeletableEntity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidTransitionException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidUserDataException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.Column;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.DEACTIVATED;
@@ -40,6 +42,10 @@ public class User extends BaseSoftDeletableEntity {
             PENDING_COURSE, EnumSet.of(ACTIVE, DEACTIVATED),
             ACTIVE, EnumSet.of(DEACTIVATED),
             DEACTIVATED, EnumSet.noneOf(AccountStatus.class));
+
+    /** GitHub's own username rules: 1-39 chars, alphanumeric or single hyphens, never leading/trailing/doubled. */
+    private static final Pattern GITHUB_USERNAME =
+            Pattern.compile("^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$");
 
     /** Account holder's first names. */
     @Column(name = "first_names")
@@ -176,10 +182,16 @@ public class User extends BaseSoftDeletableEntity {
 
     /**
      * PENDING_COURSE to ACTIVE. No-op if already ACTIVE (DEC-13 idempotency).
+     * Only a verified STUDENT in PENDING_COURSE may pass, regardless of the
+     * caller (Kafka listener, CLI, test, or a future endpoint) - the
+     * transitions map alone would also let PENDING_EMAIL through.
      */
     public void activateAfterCourseValidation() {
         if (this.accountStatus == ACTIVE) {
             return;
+        }
+        if (this.role != Role.STUDENT || this.accountStatus != PENDING_COURSE || !this.emailVerified) {
+            throw new InvalidTransitionException(this.accountStatus, ACTIVE);
         }
         transitionTo(ACTIVE);
     }
@@ -195,11 +207,16 @@ public class User extends BaseSoftDeletableEntity {
 
     /**
      * DEC-GL-11: marks the guided tour only. Does not clear first_login.
+     * Rejects {@code false}: onboarding closes only once the tour is done,
+     * for every caller, not just the HTTP DTO's {@code @AssertTrue}.
      *
      * @param tourOk whether the guided tour was completed
      */
     public void completeOnboarding(boolean tourOk) {
-        this.guidedTourCompleted = tourOk;
+        if (!tourOk) {
+            throw new InvalidUserDataException("Onboarding cannot close before the guided tour is completed.");
+        }
+        this.guidedTourCompleted = true;
         setUpdatedAt(Instant.now());
     }
 
@@ -210,13 +227,29 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * DEC-GL-11: mirror of the verified provider login.
+     * DEC-GL-11: mirror of the verified provider login. Validated here, not just
+     * in a request DTO, because the caller is a provider callback, not a form.
      *
      * @param username the GitHub username to mirror
      */
     public void mirrorGithubUsername(String username) {
+        if (!isValidGithubUsername(username)) {
+            throw new InvalidUserDataException("Invalid GitHub username.");
+        }
         this.githubUsername = username;
         setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Checks a candidate against GitHub's own username rules, without mutating
+     * state. Shared by {@link #mirrorGithubUsername(String)} and callers that
+     * must fail before any write, such as {@code GitProviderLinkService}.
+     *
+     * @param username the candidate to check
+     * @return {@code true} when it matches GitHub's username rules
+     */
+    public static boolean isValidGithubUsername(String username) {
+        return username != null && GITHUB_USERNAME.matcher(username).matches();
     }
 
     /**

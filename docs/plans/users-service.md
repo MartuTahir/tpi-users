@@ -8027,6 +8027,100 @@ usa JwtDecoder (DEC-08) y nadie publica a Kafka fuera del outbox (DEC-45b).
 Si una falla, se arregla el import, no el test."
 ```
 
+### Task 24: Credenciales single-use — consistencia MySQL/Redis · `DEC-47`
+
+> **Origen:** hallazgo HIGH de la auditoría `chores/FIX-consistencia-mysql-redis.md`.
+> Los dos stores no comparten transacción: `@Transactional` cubre solo MySQL;
+> un consumo atómico en Redis (token de activación o de reset) dentro de una
+> transacción que luego hace rollback deja al usuario con un link muerto.
+> La regla (spec §18.2): todo `consume` de credencial single-use en-tx se
+> registra en `OnRollback.run(...)`; el consume sigue siendo el mutex
+> (`getAndDelete`) y la restauración re-guarda la key con su TTL completo.
+
+- [x] **Step 1: `OnRollback` en `shared/tx` + test unitario**
+
+Un callback atado a la transacción actual que corre solo en `afterCompletion`
+con `STATUS_ROLLED_BACK`; sin transacción activa, no-op deliberado.
+
+```java
+// shared/tx/OnRollback.java — registra el callback; corre al hacer rollback.
+```
+
+`OnRollbackTest` maneja el ciclo de sincronización a mano — Spring TX 7 ya no
+trae `ResourcelessTransactionManager` (Boot 4.1.1): `initSynchronization()`,
+`getSynchronizations()` → `afterCompletion(STATUS_ROLLED_BACK)`,
+`clearSynchronization()` en `finally`. Cuatro casos: rollback corre, commit no,
+sin tx no-op, callback que lanza error se traga.
+
+```bash
+mvn test -Dtest=OnRollbackTest
+```
+
+- [x] **Step 2: `RollbackWrapper` de test (patrón del proyecto)**
+
+`@TestConfiguration` con `Config` interno + `@Bean` (un `@TestComponent`
+top-level NO se auto-detecta en Boot 4). `runAndRollback(Runnable)` corre la
+acción en `@Transactional(REQUIRES_NEW)` y fuerza rollback:
+
+```java
+// shared/tx/RollbackWrapper.java — runAndRollback(() -> service.method())
+```
+
+- [x] **Step 3: `activate()` restaura el link · #2131**
+
+`RegistrationService.activate()`: guard `PENDING_EMAIL` (antes de registrar
+compensación), `OnRollback.run` restaurando `activationKey` + `indexKey` con
+`ACTIVATION_TTL` tras el consume, consume del índice al final y
+`readInvitationCode` pasó de `consume` a `find` (no quema el código
+en-tx, §18.2). Docs: `onRollback → restoreKeyWithTtl`.
+
+`TestActivationSpy`: interruptor `failNextSendOnce()` (send ya es
+`@Transactional(MANDATORY)`). `ActivationLinkIT`: dos ITs — wrapper forzando
+rollback y fallo real de notificación; emails únicos con UUID.
+
+Validación rojo→verde: sin el fix, el reintento del mismo link falla con
+`invalid-link`; con el fix, 11/11 verde.
+
+```bash
+mvn test -Dtest=ActivationLinkIT
+```
+
+- [x] **Step 4: `confirmReset()` restaura el token · #2133**
+
+`PasswordService.confirmReset()`: `OnRollback.run` re-guardando `resetKey`
+con `RESET_TTL` tras el consume. `updatePassword`
+y `deleteSession` quedan en-tx como antes (borrar sesión cuando el password no
+persistió es dirección segura).
+
+`PasswordResetIT`: `confirmReset_does_not_burn_the_token_when_the_transaction_rolls_back`
+con `RollbackWrapper` (import de `RollbackWrapper.Config`). Validación
+rojo→verde: sin el fix, retry del mismo token → `invalidCode`; con el fix,
+8/8 verde.
+
+```bash
+mvn test -Dtest=PasswordResetIT
+```
+
+- [x] **Step 5: Suite completo**
+
+Run: `mvn verify` — PASS. Checkstyle y PMD limpios (convención del repo: `LOG`
+mayúscula con Javadoc, `@SuppressWarnings("PMD.CommentSize")` en clases con
+racional largo). Docker arriba.
+
+- [ ] **Step 6: Commits y cierre en Taiga**
+
+Commits en inglés, sin atribución (non-negociable 0):
+
+```bash
+git add src/main/java/ar/edu/utn/frc/tup/p4/usersservice/shared/tx/
+git commit -m "feat: OnRollback restaura credenciales single-use (DEC-47)
+...
+"
+```
+
+Cerrar en Taiga: #2131 (token de activación) y #2133 (token de reset), ambas
+en la story de la auditoría.
+
 ---
 
 ## Notas de ejecución

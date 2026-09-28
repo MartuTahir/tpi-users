@@ -1,24 +1,30 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseValidationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CourseValidationListenerIT extends AbstractIntegrationTest {
 
     @Autowired CourseValidationListener listener;
     @Autowired UserRepository repo;
     @Autowired ProcessedEventRepository processedEvents;
+    @Autowired OutboxRepository outbox;
+    @Autowired ObjectMapper mapper;
 
     private User pendingCourse(String email) {
         User u = User.create("Ana", "P", email, "$2a$12$h", Role.STUDENT, "v1");
@@ -28,7 +34,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
 
     private String envelope(String eventId, UUID userId, String result) {
         return """
-               {"eventId":"%s","eventType":"COURSE-VALIDATION-RESOLVED","eventVersion":1,
+               {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":1,
                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                 "payload":{"userId":"%s","result":"%s","courseId":"c-1"}}
                """.formatted(eventId, userId, result);
@@ -41,6 +47,57 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
 
         assertThat(repo.findById(u.getId()))
                 .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    /**
+     * The eventType/aggregateId are native OutboxEvent columns, not JSON: no
+     * need to parse the payload for those two, only to reach {@code to}
+     * (RegistrationIT's outboxHasStudentRegistered does the same for its own
+     * event; here the recipient is the extra thing worth checking).
+     */
+    private boolean outboxHasEnablingResolvedFor(User u) {
+        return outbox.findAll().stream().anyMatch(e -> {
+            if (!EmailType.WHITELISTING_RESOLVED.eventType().equals(e.getEventType())
+                    || !u.getId().equals(e.getAggregateId())) {
+                return false;
+            }
+            try {
+                return u.getEmail().equals(
+                        mapper.readTree(e.getPayload()).path("payload").path("to").asText());
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+    }
+
+    @Test
+    void an_enabling_result_publishes_the_ENABLING_RESOLVED_notification_to_the_outbox() {
+        // Full path DoD: event in -> account ACTIVE -> outbox publication out.
+        User u = pendingCourse("cv9@utn.edu.ar");
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+
+        assertThat(outboxHasEnablingResolvedFor(u))
+                .as("the whitelisting-resolved mail must exist for this account after activation")
+                .isTrue();
+    }
+
+    @Test
+    void a_NON_enabling_result_does_NOT_publish_to_the_outbox() {
+        User u = pendingCourse("cv10@utn.edu.ar");
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "RECHAZADO"));
+
+        assertThat(outboxHasEnablingResolvedFor(u)).isFalse();
+    }
+
+    @Test
+    void a_NON_enabling_result_does_NOT_activate_the_account() {
+        User u = pendingCourse("cv8@utn.edu.ar");
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "RECHAZADO"));
+
+        assertThat(repo.findById(u.getId()))
+                .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
     @Test
@@ -56,6 +113,19 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         assertThat(processedEvents.count()).isEqualTo(processedBefore);
         assertThat(repo.findById(u.getId()))
                 .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void an_event_for_a_missing_user_is_not_marked_as_processed() {
+        String id = UUID.randomUUID().toString();
+        long processedBefore = processedEvents.count();
+
+        assertThatThrownBy(() -> listener.consume(
+                envelope(id, UUID.randomUUID(), "VALIDADO_PADRON")))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(processedEvents.count()).isEqualTo(processedBefore);
+        assertThat(processedEvents.existsById(id)).isFalse();
     }
 
     @Test
@@ -75,7 +145,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // DEC-34: if Courses sends three extra fields, we do not break.
         User u = pendingCourse("cv4@utn.edu.ar");
         String withExtraFields = """
-              {"eventId":"%s","eventType":"COURSE-VALIDATION-RESOLVED","eventVersion":1,
+              {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":1,
                "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                "campoNuevoDeCursos":"loquesea",
                "payload":{"userId":"%s","result":"VALIDADO_PADRON","courseId":"c-1",
@@ -104,7 +174,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv6@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownEvent = """
-                {"eventId":"%s","eventType":"COURSE-ARCHIVED","eventVersion":1,
+                {"eventId":"%s","eventType":"COURSE_ARCHIVED","eventVersion":1,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                  "payload":{"userId":"%s","result":"ARCHIVED","courseId":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());
@@ -121,7 +191,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv7@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownVersion = """
-                {"eventId":"%s","eventType":"COURSE-VALIDATION-RESOLVED","eventVersion":2,
+                {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":2,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
                  "payload":{"userId":"%s","result":"VALIDATED","courseId":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());

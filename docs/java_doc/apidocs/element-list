@@ -18,6 +18,7 @@ ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities
 ar.edu.utn.frc.tup.p4.usersservice.shared.gates
 ar.edu.utn.frc.tup.p4.usersservice.shared.notifications
 ar.edu.utn.frc.tup.p4.usersservice.shared.security
+ar.edu.utn.frc.tup.p4.usersservice.shared.tx
 ar.edu.utn.frc.tup.p4.usersservice.shared.web
 ar.edu.utn.frc.tup.p4.usersservice.users
 ar.edu.utn.frc.tup.p4.usersservice.users.cli

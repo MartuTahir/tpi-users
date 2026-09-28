@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  *
  * @param <T>          the payload type
  * @param eventId      the unique event identifier
- * @param eventType    the event type, uppercase words separated by hyphens
+ * @param eventType    the event type in SCREAMING_SNAKE_CASE
  * @param eventVersion the schema version of the event
  * @param timestamp    when the event was created
  * @param producer     the service that produced the event
@@ -32,11 +32,14 @@ public record EventEnvelope<T>(
         T payload) {
 
     /** Producer identifier of the users service. */
-    public static final String PRODUCER = "tema-01-users";
+    public static final String PRODUCER = "tema-01-users-service";
 
-    /** Pattern of valid event types: uppercase words separated by hyphens. */
+    /**
+     * Pattern of valid event types in the platform's canonical
+     * SCREAMING_SNAKE_CASE format.
+     */
     private static final Pattern EVENT_TYPE_PATTERN =
-            Pattern.compile("[A-Z0-9]+(?:-[A-Z0-9]+)*");
+            Pattern.compile("[A-Z0-9]+(?:_[A-Z0-9]+)*");
 
     /** The minimum supported event schema version. */
     private static final int MIN_EVENT_VERSION = 1;
@@ -52,7 +55,7 @@ public record EventEnvelope<T>(
         Objects.requireNonNull(payload, "payload is required");
         if (!EVENT_TYPE_PATTERN.matcher(eventType).matches()) {
             throw new IllegalArgumentException(
-                    "eventType must use uppercase words separated by hyphens");
+                    "eventType must use SCREAMING_SNAKE_CASE");
         }
         if (eventVersion < MIN_EVENT_VERSION) {
             throw new IllegalArgumentException("eventVersion must be a positive integer");

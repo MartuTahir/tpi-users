@@ -3,21 +3,21 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseValidationContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.ProcessedEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Consumes course-validation events and activates STUDENT accounts. */
@@ -26,6 +26,9 @@ public class CourseValidationListener {
 
     /** Logs malformed, duplicate, unrecognized, or unsupported events. */
     private static final Logger LOG = LoggerFactory.getLogger(CourseValidationListener.class);
+
+    /** SPEC §13.4: the only two results Cursos sends that enable the account. */
+    private static final Set<String> ENABLING_RESULTS = Set.of("VALIDADO_PADRON", "VALIDADO_EXCEPCION");
 
     /** Deserializes the raw Kafka message into an {@link EventEnvelope}. */
     private final ObjectMapper mapper;
@@ -43,8 +46,7 @@ public class CourseValidationListener {
      * @param userRepository used to activate the account once validated
      * @param processedEventRepository idempotency guard (DEC-13)
      * @param notificationPublisher publishes the outgoing notification
-     * @param contractProperties expected event type, version, producer, and
-     *                            payload field names
+     * @param contractProperties expected event contract
      */
     public CourseValidationListener(ObjectMapper objectMapper, UserRepository userRepository,
                                    ProcessedEventRepository processedEventRepository,
@@ -61,7 +63,7 @@ public class CourseValidationListener {
      * duplicate delivery (DEC-13), and activates the account.
      * @param message the raw Kafka record value, a JSON-encoded EventEnvelope
      */
-    @KafkaListener(topics = "${users.kafka.topics.course-events}")
+    @KafkaListener(topics = "${users.kafka.topics.courses-events}")
     @Transactional
     public void consume(String message) {
         EventEnvelope<JsonNode> envelope;
@@ -71,7 +73,7 @@ public class CourseValidationListener {
                     new TypeReference<>() {
                     });
         } catch (Exception exception) {
-            LOG.error("KAFKA_EVENT_INVALID topic=course-events", exception);
+            LOG.error("KAFKA_EVENT_INVALID topic=courses.events", exception);
             return;
         }
 
@@ -124,13 +126,13 @@ public class CourseValidationListener {
             return;
         }
 
-        // DEC-13 - idempotency: INSERT and catch the duplicate. NOT a prior
-        // SELECT: under REPEATABLE READ (DEC-20 r5), two concurrent consumers
-        // with the same eventId can BOTH see the row missing.
-        try {
-            processedEvents.saveAndFlush(
-                    new ProcessedEvent(envelope.eventId().toString(), envelope.eventType()));
-        } catch (DataIntegrityViolationException alreadyProcessed) {
+        User user = repo.findByIdAndDeletedAtIsNull(userId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Course validation user does not exist: " + userId));
+        // DEC-13: claim returns whether the id was inserted. A duplicate does
+        // not throw, so this transaction is not left rollback-only. The user
+        // is loaded first: a missing account is not marked as processed.
+        if (!processedEvents.claim(envelope.eventId().toString(), envelope.eventType())) {
             LOG.debug("KAFKA_EVENT_DUPLICATE eventId={}", envelope.eventId());
             return;
         }
@@ -138,11 +140,15 @@ public class CourseValidationListener {
         // DEC-09: result and courseId are used and then discarded.
         // Courses owns that data; duplicating it would be a second source of
         // truth for the same fact.
-        repo.findByIdAndDeletedAtIsNull(userId).ifPresent(u -> {
-            u.activateAfterCourseValidation();   // No-op if already ACTIVE.
-            repo.save(u);
-            mails.send(EmailType.WHITELISTING_RESOLVED, u.getId(), u.getEmail(),
-                    Map.of("firstNames", u.getFirstNames()));
-        });
+        String result = payload.path(fields.result()).textValue();
+        if (!ENABLING_RESULTS.contains(result)) {
+            LOG.info("KAFKA_EVENT_RESULT_NOT_ENABLING eventId={} result={}", envelope.eventId(), result);
+            return;
+        }
+
+        user.activateAfterCourseValidation();   // No-op if already ACTIVE.
+        repo.save(user);
+        mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),
+                Map.of("firstNames", user.getFirstNames()));
     }
 }

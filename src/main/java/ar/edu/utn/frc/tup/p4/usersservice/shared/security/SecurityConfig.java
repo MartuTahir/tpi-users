@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.security;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.context.annotation.Configuration;
@@ -42,8 +43,11 @@ public class SecurityConfig {
      * @throws Exception when Spring cannot build the filter chain
      */
     // HttpSecurity.build() declares throws Exception; the signature is not ours.
+    // Recovery mode starts without a web server, where HttpSecurity does not exist.
+    // The password encoder above stays available for that run.
     @SuppressWarnings("PMD.SignatureDeclareThrowsException")
     @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     SecurityFilterChain chain(HttpSecurity http, GatewayIdentityFilter identityFilter,
             @Value("${app.api.public-path}") String publicPath) throws Exception {
         return http

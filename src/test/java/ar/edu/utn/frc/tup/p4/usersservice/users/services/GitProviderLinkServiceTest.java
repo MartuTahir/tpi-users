@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
@@ -37,6 +39,7 @@ class GitProviderLinkServiceTest {
 
     @Mock GitProviderLinkRepository links;
     @Mock UserRepository users;
+    @Mock AccountEventPublisher events;
 
     User user;
 
@@ -55,15 +58,18 @@ class GitProviderLinkServiceTest {
         @Override public GitProviderIdentity exchange(String code) { return new GitProviderIdentity("1", "octocat"); }
     };
 
+    private static final KafkaTopicsProperties TOPICS =
+            new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
+
     private GitProviderLinkService service(boolean githubEnabled) {
         return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), githubEnabled);
+                new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), events, TOPICS, githubEnabled);
     }
 
     /** Enabled but with nothing registered: the requirement cannot be met, so it does not apply. */
     private GitProviderLinkService serviceWithoutAdapter() {
         return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of()), true);
+                new GitProviderClientRegistry(List.of()), events, TOPICS, true);
     }
 
     private void stubActiveUser() {
@@ -238,6 +244,19 @@ class GitProviderLinkServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
+    }
+
+    @Test
+    void link_fails_when_provider_username_is_invalid() {
+        stubActiveUser();
+
+        assertThatThrownBy(() -> service(false).link(
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "-invalid")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+        assertThat(user.getGithubUsername()).isNull();
     }
 
     @Test

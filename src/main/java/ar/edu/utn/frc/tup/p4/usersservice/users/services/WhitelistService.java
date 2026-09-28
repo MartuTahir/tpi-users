@@ -1,17 +1,24 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +32,8 @@ import java.util.UUID;
  * Use cases over the authorized-emails list and the professors' requests to
  * join it.
  */
+// One @param per collaborator exceeds PMD's 6-line CommentSize cap below.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class WhitelistService {
 
@@ -40,22 +49,34 @@ public class WhitelistService {
     /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
 
+    /** Publisher of whitelist audit events. */
+    private final AccountEventPublisher events;
+
+    /** Kafka topic names. */
+    private final KafkaTopicsProperties topics;
+
     /**
-     * Creates the service with its four collaborators.
+     * Creates the service with its collaborators.
      *
      * @param whitelistRepository repository of authorized emails
      * @param requestRepository repository of whitelist requests
      * @param userRepository repository of platform users
      * @param mailPublisher publisher that queues notification emails
+     * @param eventPublisher publisher of whitelist audit events
+     * @param topicProperties Kafka topic properties
      */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher) {
+                            NotificationEventPublisher mailPublisher,
+                            AccountEventPublisher eventPublisher,
+                            KafkaTopicsProperties topicProperties) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
         this.mails = mailPublisher;
+        this.events = eventPublisher;
+        this.topics = topicProperties;
     }
 
     /**
@@ -68,6 +89,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
+        requireAdminOrManager(actor);
         // `rawRole` stays a raw string here, not the enum, for the same reason
         // it stays raw in AddEmailRequest: an invalid enum value at the HTTP
         // boundary would fail Jackson deserialization before Bean Validation
@@ -89,28 +111,45 @@ public class WhitelistService {
         if (whitelist.existsByEmailAndDeletedAtIsNull(normalized)) {
             throw ApiException.duplicateEmail();
         }
-        return whitelist.saveAndFlush(EmailWhitelist.create(normalized, effectiveRole, actor)).getId();
+        EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.create(normalized, effectiveRole, actor));
+
+        events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
+                "whitelist", created.getId(),
+                new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
+                        effectiveRole.name(), actor.toString()));
+
+        return created.getId();
     }
 
     /**
-     * Marks the whitelist entry as deleted.
+     * Marks the whitelist entry as deleted. Not found also covers an entry
+     * that was already removed: {@code deletedAt} is only ever set once, so a
+     * second call must not overwrite it or re-publish the event.
      *
-     * @param id the id of the entry to remove
+     * @param actor the admin performing the removal
+     * @param id    the id of the entry to remove
      */
     @Transactional
-    public void remove(UUID id) {
-        EmailWhitelist e = whitelist.findById(id).orElseThrow(ApiException::accessDenied);
+    public void remove(UUID actor, UUID id) {
+        requireAdminOrManager(actor);
+        EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
         e.remove();
         whitelist.save(e);
+
+        events.publish(topics.identityAuditEvents(), id.toString(), "WHITELIST_ENTRY_REMOVED", 1,
+                "whitelist", id,
+                new WhitelistEntryRemovedPayload(id.toString(), actor.toString()));
     }
 
     /**
      * Lists the authorized emails, newest first.
      *
+     * @param actor the caller requesting the list
      * @return the active whitelist entries, newest first
      */
     @Transactional(readOnly = true)
-    public List<WhitelistEntryResponse> list() {
+    public List<WhitelistEntryResponse> list(UUID actor) {
+        requireAdminOrManager(actor);
         return whitelist.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
                 .map(e -> new WhitelistEntryResponse(e.getId().toString(), e.getEmail(), e.getRole(),
                         e.getCreatedAt()))
@@ -120,10 +159,12 @@ public class WhitelistService {
     /**
      * DEC-29 - the ADMIN's review queue, newest first.
      *
+     * @param actor the caller requesting the queue
      * @return every whitelist request, newest first
      */
     @Transactional(readOnly = true)
-    public List<WhitelistRequestResponse> listRequests() {
+    public List<WhitelistRequestResponse> listRequests(UUID actor) {
+        requireAdminOrManager(actor);
         return requests.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
                 .map(r -> new WhitelistRequestResponse(r.getId().toString(), r.getRequestedEmail(),
                         r.getRequestedBy().toString(), r.getStatus(),
@@ -143,6 +184,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
+        requireProfessor(professorId);
         // The unique key on pending_email makes the second open request fail.
         WhitelistRequest r = requests.saveAndFlush(
                 WhitelistRequest.create(email, professorId, reason));
@@ -169,28 +211,23 @@ public class WhitelistService {
      */
     @Transactional
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
-        WhitelistRequest r = requests.findById(requestId).orElseThrow(ApiException::accessDenied);
+        requireAdminOrManager(adminId);
+        // The row lock serializes admins resolving the same request: the second
+        // one waits here, then finds it already resolved and gets a 400.
+        WhitelistRequest r = requests.findByIdForUpdate(requestId).orElseThrow(ApiException::accessDenied);
+        requireResolvable(r, approve, rejectionReason);
 
         if (approve) {
-            // request() is PROFESSOR-only (a colleague referral), so the role is
-            // always PROFESSOR. The active_email unique key means an email can
-            // only be whitelisted for one role at a time: if it is already
-            // active under GESTOR (or another role), approving here would mark
-            // the request APPROVED without ever inserting a usable PROFESSOR row.
-            boolean alreadyProfessor = whitelist.existsByEmailAndRoleAndDeletedAtIsNull(
-                    r.getRequestedEmail(), Role.PROFESSOR);
-            if (!alreadyProfessor && whitelist.existsByEmailAndDeletedAtIsNull(r.getRequestedEmail())) {
-                throw ApiException.validation(
-                        "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
-            }
-            r.approve(adminId);
-            if (!alreadyProfessor) {
-                whitelist.save(EmailWhitelist.create(r.getRequestedEmail(), Role.PROFESSOR, adminId));
-            }
+            approveAndAuthorize(r, adminId);
         } else {
             r.reject(adminId, rejectionReason);
         }
         requests.save(r);
+
+        events.publish(topics.identityAuditEvents(), requestId.toString(), "WHITELIST_REQUEST_RESOLVED", 1,
+                "whitelist-request", requestId,
+                new WhitelistRequestResolvedPayload(requestId.toString(), r.getRequestedEmail(), approve,
+                        adminId.toString()));
 
         users.findByIdAndDeletedAtIsNull(r.getRequestedBy()).ifPresent(professor ->
                 mails.send(EmailType.WHITELIST_DECISION, professor.getId(), professor.getEmail(), Map.of(
@@ -199,5 +236,80 @@ public class WhitelistService {
                         "resultado", approve ? RequestStatus.APPROVED.name()
                                              : RequestStatus.REJECTED.name(),
                         "reason", rejectionReason == null ? "" : rejectionReason)));
+    }
+
+    private void requireResolvable(WhitelistRequest r, boolean approve, String rejectionReason) {
+        if (r.getStatus() != RequestStatus.PENDING) {
+            throw ApiException.validation("The request has already been resolved.");
+        }
+        if (!approve && (rejectionReason == null || rejectionReason.isBlank())) {
+            throw ApiException.validation("A rejection reason is required.");
+        }
+    }
+
+    private void approveAndAuthorize(WhitelistRequest r, UUID adminId) {
+        // request() is PROFESSOR-only (a colleague referral), so the role is
+        // always PROFESSOR. The active_email unique key means an email can
+        // only be whitelisted for one role at a time: if it is already
+        // active under GESTOR (or another role), approving here would mark
+        // the request APPROVED without ever inserting a usable PROFESSOR row.
+        boolean alreadyProfessor = whitelist.existsByEmailAndRoleAndDeletedAtIsNull(
+                r.getRequestedEmail(), Role.PROFESSOR);
+        if (!alreadyProfessor && whitelist.existsByEmailAndDeletedAtIsNull(r.getRequestedEmail())) {
+            throw alreadyAuthorizedUnderAnotherRole();
+        }
+        r.approve(adminId);
+        if (!alreadyProfessor) {
+            insertProfessorEntry(r.getRequestedEmail(), adminId);
+        }
+    }
+
+    private void insertProfessorEntry(String email, UUID adminId) {
+        try {
+            whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, adminId));
+        } catch (DataIntegrityViolationException raced) {
+            // Another admin whitelisted the same email between the check and the insert.
+            throw authorizedInTheMeantime(raced);
+        }
+    }
+
+    private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
+        ApiException failure = ApiException.validation("The email was authorized in the meantime. Reload and try again.");
+        failure.initCause(cause);
+        return failure;
+    }
+
+    private static ApiException alreadyAuthorizedUnderAnotherRole() {
+        return ApiException.validation(
+                "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
+    }
+
+    /**
+     * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
+     * restriction was until now only an {@code @PreAuthorize} on the
+     * controller, so calling this service directly (a future consumer, a
+     * test, another entry point) skipped it entirely.
+     *
+     * @param actorId the id of the caller to check
+     */
+    private void requireAdminOrManager(UUID actorId) {
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
+            throw ApiException.accessDenied();
+        }
+    }
+
+    /**
+     * Same two-layer defense as {@link #requireAdminOrManager}: {@code request()}
+     * was until now only guarded by the controller's {@code @PreAuthorize},
+     * so a future non-HTTP caller inherited no restriction at all.
+     *
+     * @param actorId the id of the caller to check
+     */
+    private void requireProfessor(UUID actorId) {
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        if (actor.getRole() != Role.PROFESSOR) {
+            throw ApiException.accessDenied();
+        }
     }
 }

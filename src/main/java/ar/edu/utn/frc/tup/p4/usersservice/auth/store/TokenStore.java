@@ -89,6 +89,47 @@ public interface TokenStore {
     void revokeRefresh(String jti);
 
     /**
+     * Outcome of {@link #rotateRefresh}: which of the three things that can
+     * happen to a refresh token presented for rotation actually happened.
+     */
+    sealed interface RotationResult {
+
+        /**
+         * This caller consumed the token and is the only one that may issue its successor.
+         *
+         * @param data the session and family data the token referred to
+         */
+        record Rotated(RefreshData data) implements RotationResult {
+        }
+
+        /**
+         * The token had already been rotated: somebody is replaying it.
+         *
+         * @param familyId the family the replayed token belongs to
+         */
+        record Reused(String familyId) implements RotationResult {
+        }
+
+        /** The token does not exist or has expired. */
+        record Unknown() implements RotationResult {
+        }
+    }
+
+    /**
+     * Consumes a refresh token so that only ONE caller can ever rotate it.
+     *
+     * <p>Reading the token, deleting it and leaving the "already rotated" marker
+     * are a single atomic step. Done as separate calls, two concurrent requests
+     * with the same token both pass the checks and both get a new pair, which
+     * defeats reuse detection.
+     *
+     * @param jti       the refresh token id
+     * @param markerTtl how long the "already rotated" marker is kept
+     * @return whether the token was rotated, replayed or is unknown
+     */
+    RotationResult rotateRefresh(String jti, Duration markerTtl);
+
+    /**
      * Revokes the whole token family.
      *
      * @param familyId the id of the token family
@@ -104,29 +145,40 @@ public interface TokenStore {
     boolean isFamilyRevoked(String familyId);
 
     /**
-     * Increments a failure counter within the window.
+     * Checks a progressive-lockout rate limit and, when allowed, counts this
+     * attempt against it. {@code bucket} separates namespaces so unrelated
+     * limits never share a budget or a lock.
      *
-     * @param key    the counter key
-     * @param window the time window
-     * @return the counter value after incrementing
+     * <p>While a previous offense's lock is still active, this does NOT touch
+     * the counter and returns that lock's real remaining time. Otherwise it
+     * increments the counter; exceeding {@code max} within {@code window}
+     * strikes the bucket, sets a new lock whose duration doubles with each
+     * remembered strike (capped).
+     *
+     * <p>{@code resetOnLock} decides what happens to the budget. With
+     * {@code true} the counter resets on each lock, so the full budget is back
+     * once the lock expires: only for budgets with a success signal that
+     * clears them (login). With {@code false} the budget stays spent until the
+     * window ends, so every attempt after a lock strikes again: budgets that
+     * send an e-mail per attempt keep the old per-window bound.
+     *
+     * @param bucket      the namespace of the limit, e.g. {@code "login"}
+     * @param key         the value being limited, usually an e-mail
+     * @param window      the counting window
+     * @param max         attempts allowed within {@code window} before locking
+     * @param resetOnLock whether a lock hands the full budget back
+     * @return empty when the attempt is allowed, or the lock's remaining time
      */
-    int incrementFailures(String key, Duration window);
+    Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max,
+                                      boolean resetOnLock);
 
     /**
-     * Resets a failure counter.
+     * Clears the counter, strikes and lock of a bucket for a key. Used on a
+     * success signal a budget has (e.g. a correct password); budgets with no
+     * such signal let strikes expire via TTL instead.
      *
-     * @param key the counter key
+     * @param bucket the namespace of the limit
+     * @param key    the value being cleared
      */
-    void clearFailures(String key);
-
-    /**
-     * Generic window-based counter. {@code bucket} separates namespaces so two
-     * different limits never share a budget. Returns the value AFTER incrementing.
-     *
-     * @param bucket the namespace of the counter
-     * @param key    the counter key
-     * @param window the time window
-     * @return the counter value after incrementing
-     */
-    int incrementUsage(String bucket, String key, Duration window);
+    void clearRateLimit(String bucket, String key);
 }

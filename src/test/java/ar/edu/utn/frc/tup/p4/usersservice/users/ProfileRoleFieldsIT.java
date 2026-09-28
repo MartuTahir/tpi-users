@@ -1,0 +1,102 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * GET /profile/{id} returns the same public fields to every caller, but
+ * {@code email}, {@code legajo} and {@code accountStatus} are populated only
+ * for an ADMIN caller. This is the "which fields per role" decision task
+ * #3485 left pending: PROFESSOR and GESTOR get the public profile, ADMIN
+ * additionally gets what the user directory already exposes.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ProfileRoleFieldsIT extends AbstractIntegrationTest {
+
+    @LocalServerPort int port;
+    @Autowired UserRepository repo;
+    @Autowired ObjectMapper objectMapper;
+
+    private UUID target;
+    private UUID admin;
+    private UUID professor;
+
+    @BeforeEach
+    void seedUsers() {
+        target = persistActive("Ana", "Perez", Role.STUDENT);
+        admin = persistActive("Beto", "Quiroga", Role.ADMIN);
+        professor = persistActive("Cami", "Diaz", Role.PROFESSOR);
+    }
+
+    private UUID persistActive(String firstNames, String lastNames, Role role) {
+        User u = User.create(firstNames, lastNames, "role-fields-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", role, "v1");
+        u.setLegajo("12345");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        u.completeOnboarding(true);
+        u.clearFirstLogin();
+        return repo.saveAndFlush(u).getId();
+    }
+
+    private JsonNode profileAs(UUID callerId, String role) throws IOException, InterruptedException {
+        HttpResponse<String> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder()
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                        .header(IdentityHeaders.USER_ID, callerId.toString())
+                        .header(IdentityHeaders.USER_ROLES, role)
+                        .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        return objectMapper.readTree(response.body());
+    }
+
+    @Test
+    void an_ADMIN_caller_sees_email_legajo_and_account_status() throws Exception {
+        JsonNode body = profileAs(admin, "ADMIN");
+
+        assertThat(body.get("email").asText()).isNotBlank();
+        assertThat(body.get("legajo").asText()).isEqualTo("12345");
+        assertThat(body.get("accountStatus").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void a_PROFESSOR_caller_does_not_see_email_legajo_or_account_status() throws Exception {
+        JsonNode body = profileAs(professor, "PROFESSOR");
+
+        assertThat(body.get("email").isNull()).isTrue();
+        assertThat(body.get("legajo").isNull()).isTrue();
+        assertThat(body.get("accountStatus").isNull()).isTrue();
+    }
+
+    @Test
+    void both_roles_still_see_the_same_public_fields() throws Exception {
+        JsonNode asAdmin = profileAs(admin, "ADMIN");
+        JsonNode asProfessor = profileAs(professor, "PROFESSOR");
+
+        assertThat(asAdmin.get("firstNames").asText()).isEqualTo(asProfessor.get("firstNames").asText());
+        assertThat(asAdmin.get("lastNames").asText()).isEqualTo(asProfessor.get("lastNames").asText());
+        assertThat(asAdmin.get("id").asText()).isEqualTo(asProfessor.get("id").asText());
+    }
+}

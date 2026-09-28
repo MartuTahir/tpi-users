@@ -5,7 +5,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AddEmailRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateWhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ResolveWhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -63,7 +64,7 @@ public class WhitelistController {
      *
      * @param p administrator or manager authorizing the email
      * @param r email and optional role to authorize
-     * @return map containing the created whitelist-entry identifier
+     * @return the created whitelist-entry identifier
      */
     @Operation(summary = "Authorizes an email (ADMIN/GESTOR)",
                description = """
@@ -76,29 +77,31 @@ public class WhitelistController {
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`. Already authorized.")
     @PostMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
-    public Map<String, String> add(@AuthenticationPrincipal GatewayPrincipal p,
-                                   @Valid @RequestBody AddEmailRequest r) {
-        return Map.of("id", whitelist.add(p.id(), r.email(), r.role()).toString());
+    public WhitelistEntryCreatedResponse add(@AuthenticationPrincipal GatewayPrincipal p,
+                                             @Valid @RequestBody AddEmailRequest r) {
+        return new WhitelistEntryCreatedResponse(whitelist.add(p.id(), r.email(), r.role()).toString());
     }
 
     /**
      * Lists all currently authorized email addresses.
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
+     * @param p administrator or manager requesting the list
      * @return authorized whitelist entries
      */
     @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)")
     @ApiResponse(responseCode = HTTP_OK, description = "Each row contains `id`, `email`, `role`, and `createdAt`.")
     @GetMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
-    public List<WhitelistEntryResponse> list() {
-        return whitelist.list();
+    public List<WhitelistEntryResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
+        return whitelist.list(p.id());
     }
 
     /**
      * Removes an email authorization without changing existing accounts.
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
+     * @param p  administrator or manager removing the authorization
      * @param id whitelist-entry identifier to remove
      */
     @Operation(summary = "Removes an email from the whitelist (ADMIN/GESTOR)",
@@ -108,8 +111,8 @@ public class WhitelistController {
     @ApiResponse(responseCode = HTTP_OK, description = "Removed.")
     @DeleteMapping("/{id}")
     @PreAuthorize(ADMIN_OR_MANAGER)
-    public void remove(@PathVariable UUID id) {
-        whitelist.remove(id);
+    public void remove(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        whitelist.remove(p.id(), id);
     }
 
     /**
@@ -118,7 +121,7 @@ public class WhitelistController {
      *
      * @param p professor requesting authorization
      * @param r requested email and justification
-     * @return map containing the created request identifier
+     * @return the created request identifier
      */
     @Operation(summary = "Requests email authorization (PROFESSOR)",
                description = """
@@ -131,14 +134,15 @@ public class WhitelistController {
             `type`: `duplicate-email`. A pending request already exists for that email.""")
     @PostMapping("/requests")
     @PreAuthorize("hasRole('PROFESSOR')")
-    public Map<String, String> request(@AuthenticationPrincipal GatewayPrincipal p,
-                                       @Valid @RequestBody CreateWhitelistRequest r) {
-        return Map.of("id", whitelist.request(p.id(), r.email(), r.reason()).toString());
+    public WhitelistRequestCreatedResponse request(@AuthenticationPrincipal GatewayPrincipal p,
+                                                   @Valid @RequestBody CreateWhitelistRequest r) {
+        return new WhitelistRequestCreatedResponse(whitelist.request(p.id(), r.email(), r.reason()).toString());
     }
 
     /**
      * Returns the ADMIN/GESTOR review queue, including resolved requests.
      *
+     * @param p administrator or manager requesting the queue
      * @return pending and resolved requests ordered from newest to oldest
      */
     @Operation(summary = "Request review queue (ADMIN/GESTOR)",
@@ -150,8 +154,8 @@ public class WhitelistController {
             and `createdAt`.""")
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
-    public List<WhitelistRequestResponse> listRequests() {
-        return whitelist.listRequests();
+    public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
+        return whitelist.listRequests(p.id());
     }
 
     /**

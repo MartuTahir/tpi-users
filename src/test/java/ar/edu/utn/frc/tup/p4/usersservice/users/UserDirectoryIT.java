@@ -1,0 +1,99 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * HTTP boundary of {@code GET /api/users}. The service slice lives in
+ * {@link AdminRulesIT}; this class pins the role the controller actually accepts.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class UserDirectoryIT extends AbstractIntegrationTest {
+
+    @LocalServerPort int port;
+    @Autowired UserRepository repo;
+
+    private final ObjectMapper json = new ObjectMapper();
+
+    private UUID professor;
+    private UUID gestor;
+    private UUID student;
+    private UUID admin;
+
+    @BeforeEach
+    void seedUsers() {
+        professor = persistActive(Role.PROFESSOR);
+        gestor = persistActive(Role.GESTOR);
+        student = persistActive(Role.STUDENT);
+        admin = persistActive(Role.ADMIN);
+    }
+
+    private UUID persistActive(Role role) {
+        User u = User.create("First", "Last", "dir-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", role, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        u.completeOnboarding(true);
+        u.clearFirstLogin();
+        return repo.saveAndFlush(u).getId();
+    }
+
+    private HttpResponse<String> as(UUID userId, String role) throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + port + "/api/users"))
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                        .header(IdentityHeaders.USER_ID, userId.toString())
+                        .header(IdentityHeaders.USER_ROLES, role)
+                        .GET()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void a_STUDENT_is_denied() throws Exception {
+        HttpResponse<String> response = as(student, "STUDENT");
+
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.body()).contains("access-denied");
+    }
+
+    @Test
+    void a_PROFESSOR_sees_only_staff_accounts() throws Exception {
+        HttpResponse<String> response = as(professor, "PROFESSOR");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = json.readTree(response.body());
+        List<String> ids = new ArrayList<>();
+        List<String> roles = new ArrayList<>();
+        body.forEach(row -> {
+            ids.add(row.get("id").asText());
+            roles.add(row.get("role").asText());
+        });
+
+        assertThat(roles).containsOnly("PROFESSOR", "GESTOR");
+        assertThat(ids).contains(professor.toString(), gestor.toString());
+        assertThat(ids).doesNotContain(student.toString(), admin.toString());
+    }
+}

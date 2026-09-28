@@ -24,16 +24,31 @@ public class TestActivationSpy extends NotificationEventPublisher {
 
     private final NotificationEventPublisher real;
     private volatile String latestActivationToken;
+    private volatile boolean failNext;
+
+    /**
+     * Makes the NEXT send fail inside the caller's transaction. Used by the
+     * rollback ITs to prove that a real failure mid-transaction restores the
+     * consumed keys — the throw happens inside {@code activate()}'s
+     * {@code @Transactional} because this {@code send} is MANDATORY.
+     */
+    public void failNextSendOnce() {
+        this.failNext = true;
+    }
 
     // The parent constructor is unused: all logic is delegated to the real publisher.
     public TestActivationSpy(NotificationEventPublisher real) {
-        super(null, null, null);
+        super(null, null);
         this.real = real;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void send(EmailType type, UUID userId, String to, Map<String, Object> vars) {
+        if (failNext) {
+            failNext = false;
+            throw new RuntimeException("forced notification failure");
+        }
         real.send(type, userId, to, vars);
         if (type == EmailType.ACCOUNT_ACTIVATION) {
             this.latestActivationToken = tokenFrom(vars);
