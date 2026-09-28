@@ -14,8 +14,11 @@ This document registers the Kafka contracts owned or consumed by
 
 ### STUDENT_REGISTERED
 
-- Description: published after a student verifies their email and enters the
-  course-validation stage.
+- Description: published after a student verifies their email. At that point
+  this service asks Courses over HTTP (`GET roster-membership`) whether the
+  email is on the roster: a student on it is already `ACTIVE`, anyone else is
+  `PENDING_COURSE`. The event is published in both cases, because it is what
+  makes Courses create the enrollment.
 - Event Type: `STUDENT_REGISTERED`
 - Event Version: `1`
 - Producer: `tema-01-users-service`

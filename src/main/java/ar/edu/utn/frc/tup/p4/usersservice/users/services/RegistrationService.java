@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -86,6 +88,9 @@ public class RegistrationService {
     /** Public URL of the frontend, used in the activation links. */
     private final String frontUrl;
 
+    /** Asks Courses whether a verified student is on the roster. */
+    private final CourseRosterClient roster;
+
     /**
      * Creates the service with its collaborators and configuration.
      *
@@ -100,6 +105,7 @@ public class RegistrationService {
      * @param emailPolicy policy for institutional email domains
      * @param termsVersion terms version currently in force
      * @param frontendUrl public URL of the frontend
+     * @param rosterClient asks Courses whether a student is on the roster
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -111,7 +117,8 @@ public class RegistrationService {
                             RateLimitProperties rateLimitProperties,
                             InstitutionalEmailPolicy emailPolicy,
                             @Value("${users.legal.terms-version}") String termsVersion,
-                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
+                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
+                            CourseRosterClient rosterClient) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -123,6 +130,7 @@ public class RegistrationService {
         this.institutionalEmail = emailPolicy;
         this.currentTermsVersion = termsVersion;
         this.frontUrl = frontendUrl;
+        this.roster = rosterClient;
     }
 
     /**
@@ -312,11 +320,20 @@ public class RegistrationService {
 
         ephemeralTokens.consume(indexKey(u.getEmail())); // Clean up the index, as before.
         u.activate();
-        repo.save(u);
 
         if (u.getRole() == Role.STUDENT) {
-            // DEC-34: publish when moving to PENDING_COURSE, not before. If the
-            // email is never verified, Courses never learns of the registration.
+            String invitationCode = readInvitationCode(u);
+            // Asked here, once the email is proven, so the student learns right
+            // away. Only MEMBER skips PENDING_COURSE: NOT_MEMBER waits for a
+            // professor's exception, and UNAVAILABLE waits for STUDENT_ENROLLED,
+            // which Courses sends once it processes STUDENT_REGISTERED.
+            boolean onRoster = roster.check(invitationCode, u.getEmail()) == RosterMembership.MEMBER;
+            if (onRoster) {
+                u.activateAfterCourseValidation();
+            }
+            repo.save(u);
+            // DEC-34: publish only once the email is verified. It goes out even
+            // for a MEMBER: this event is what makes Courses create the enrollment.
             events.publish(
                     topics.usersEvents(),
                     u.getId().toString(),
@@ -324,12 +341,18 @@ public class RegistrationService {
                     1,
                     "user",
                     u.getId(),
-                    new StudentRegisteredPayload(u.getId().toString(), u.getLegajo(),
-                            readInvitationCode(u)));
-            mails.send(EmailType.REQUEST_PENDING, u.getId(), u.getEmail(),
-                    Map.of("firstNames", u.getFirstNames(),
-                           "accountStatus", AccountStatus.PENDING_COURSE.name()));
+                    new StudentRegisteredPayload(u.getId().toString(), u.getLegajo(), invitationCode));
+            if (onRoster) {
+                mails.send(EmailType.WHITELISTING_RESOLVED, u.getId(), u.getEmail(),
+                        Map.of("firstNames", u.getFirstNames()));
+            } else {
+                mails.send(EmailType.REQUEST_PENDING, u.getId(), u.getEmail(),
+                        Map.of("firstNames", u.getFirstNames(),
+                               "accountStatus", AccountStatus.PENDING_COURSE.name()));
+            }
+            return;
         }
+        repo.save(u);
     }
 
     /**
