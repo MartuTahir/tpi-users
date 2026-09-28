@@ -3,12 +3,15 @@ package ar.edu.utn.frc.tup.p4.usersservice.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Name;
 
+import java.util.Set;
+
 /**
- * Configurable draft contract for course-validation events consumed from Courses.
+ * Configurable contract for course-validation events consumed from Courses.
  *
  * @param eventType the expected event type
  * @param eventVersion the expected event version
  * @param producer the expected producer name
+ * @param enablingResults the result values that activate the account
  * @param payload the names of the payload fields
  */
 @ConfigurationProperties(prefix = "users.kafka.course-validation")
@@ -16,6 +19,7 @@ public record CourseValidationContractProperties(
         @Name("event-type") String eventType,
         @Name("event-version") int eventVersion,
         String producer,
+        @Name("enabling-results") Set<String> enablingResults,
         PayloadFields payload) {
 
     /**

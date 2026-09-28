@@ -26,6 +26,9 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
 
+    /** A cohort id as Courses sends it: a UUID string. */
+    private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
+
     private User pendingCourse(String email) {
         User u = User.create("Ana", "P", email, "$2a$12$h", Role.STUDENT, "v1");
         u.activate();                     // -> PENDING_COURSE
@@ -34,16 +37,17 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
 
     private String envelope(String eventId, UUID userId, String result) {
         return """
-               {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":1,
-                "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
-                "payload":{"userId":"%s","result":"%s","courseId":"c-1"}}
-               """.formatted(eventId, userId, result);
+               {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+                "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
+                "payload":{"enrollmentId":"%s","courseCohortId":"%s","studentId":"%s",
+                           "validationType":"%s","enrolledAt":"2026-09-07T11:59:00Z"}}
+               """.formatted(eventId, UUID.randomUUID(), COHORT_ID, userId, result);
     }
 
     @Test
     void the_event_moves_the_account_to_ACTIVE() {
         User u = pendingCourse("cv1@utn.edu.ar");
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
 
         assertThat(repo.findById(u.getId()))
                 .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
@@ -75,7 +79,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // Full path DoD: event in -> account ACTIVE -> outbox publication out.
         User u = pendingCourse("cv9@utn.edu.ar");
 
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
 
         assertThat(outboxHasEnablingResolvedFor(u))
                 .as("the whitelisting-resolved mail must exist for this account after activation")
@@ -86,7 +90,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     void a_NON_enabling_result_does_NOT_publish_to_the_outbox() {
         User u = pendingCourse("cv10@utn.edu.ar");
 
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "RECHAZADO"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "UNRECOGNISED_TYPE"));
 
         assertThat(outboxHasEnablingResolvedFor(u)).isFalse();
     }
@@ -94,7 +98,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     @Test
     void a_NON_enabling_result_does_NOT_activate_the_account() {
         User u = pendingCourse("cv8@utn.edu.ar");
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "RECHAZADO"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "UNRECOGNISED_TYPE"));
 
         assertThat(repo.findById(u.getId()))
                 .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.PENDING_COURSE);
@@ -106,9 +110,9 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User u = pendingCourse("cv2@utn.edu.ar");
         String id = UUID.randomUUID().toString();
 
-        listener.consume(envelope(id, u.getId(), "VALIDADO_PADRON"));
+        listener.consume(envelope(id, u.getId(), "ROSTER_MATCH"));
         long processedBefore = processedEvents.count();
-        listener.consume(envelope(id, u.getId(), "VALIDADO_PADRON"));   // again
+        listener.consume(envelope(id, u.getId(), "ROSTER_MATCH"));   // again
 
         assertThat(processedEvents.count()).isEqualTo(processedBefore);
         assertThat(repo.findById(u.getId()))
@@ -121,7 +125,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         long processedBefore = processedEvents.count();
 
         assertThatThrownBy(() -> listener.consume(
-                envelope(id, UUID.randomUUID(), "VALIDADO_PADRON")))
+                envelope(id, UUID.randomUUID(), "ROSTER_MATCH")))
                 .isInstanceOf(IllegalStateException.class);
 
         assertThat(processedEvents.count()).isEqualTo(processedBefore);
@@ -134,7 +138,37 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         u.activateAfterCourseValidation();
         repo.saveAndFlush(u);
 
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_EXCEPCION"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "INVITATION_CODE"));
+
+        assertThat(repo.findById(u.getId()))
+                .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void a_MANUAL_TEACHER_enrollment_also_activates_the_account() {
+        // Courses publishes STUDENT_ENROLLED only for a VALIDATED enrollment,
+        // whatever the path that validated it.
+        User u = pendingCourse("cv13@utn.edu.ar");
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "MANUAL_TEACHER"));
+
+        assertThat(repo.findById(u.getId()))
+                .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void an_epoch_numeric_timestamp_from_Courses_is_accepted() {
+        // Courses serializes with spring-kafka's JsonSerializer, whose mapper
+        // may write an Instant as epoch seconds instead of ISO-8601.
+        User u = pendingCourse("cv14@utn.edu.ar");
+        String numericTimestamp = """
+              {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+               "timestamp":1790000000.123456789,"producer":"tema-02-cursos-matricula",
+               "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"%s",
+                          "enrolledAt":1790000000.0}}
+              """.formatted(UUID.randomUUID(), u.getId(), COHORT_ID);
+
+        listener.consume(numericTimestamp);
 
         assertThat(repo.findById(u.getId()))
                 .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
@@ -146,7 +180,7 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         u.activateAfterCourseValidation();
         repo.saveAndFlush(u);
 
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
 
         assertThat(outboxHasEnablingResolvedFor(u)).isFalse();
     }
@@ -158,8 +192,8 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // account state is what keeps the mail from going out twice.
         User u = pendingCourse("cv12@utn.edu.ar");
 
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_PADRON"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
 
         assertThat(enablingResolvedCountFor(u)).isEqualTo(1);
     }
@@ -176,10 +210,10 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // DEC-34: if Courses sends three extra fields, we do not break.
         User u = pendingCourse("cv4@utn.edu.ar");
         String withExtraFields = """
-              {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":1,
-               "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
+              {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+               "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
                "campoNuevoDeCursos":"loquesea",
-               "payload":{"userId":"%s","result":"VALIDADO_PADRON","courseId":"c-1",
+               "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"c-1",
                           "otroCampoNuevo":42}}
               """.formatted(UUID.randomUUID(), u.getId());
 
@@ -194,10 +228,10 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // DEC-09: Courses owns that data. Duplicating it here would be a second
         // source of truth, which is exactly what the v5 revision fixed.
         User u = pendingCourse("cv5@utn.edu.ar");
-        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "VALIDADO_EXCEPCION"));
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "INVITATION_CODE"));
 
         assertThat(repo.findById(u.getId()).orElseThrow().toString())
-                .doesNotContain("VALIDADO_EXCEPCION").doesNotContain("c-1");
+                .doesNotContain("INVITATION_CODE").doesNotContain(COHORT_ID);
     }
 
     @Test
@@ -206,8 +240,8 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         long processedBefore = processedEvents.count();
         String unknownEvent = """
                 {"eventId":"%s","eventType":"COURSE_ARCHIVED","eventVersion":1,
-                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
-                 "payload":{"userId":"%s","result":"ARCHIVED","courseId":"c-1"}}
+                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
+                 "payload":{"studentId":"%s","validationType":"ARCHIVED","courseCohortId":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());
 
         listener.consume(unknownEvent);
@@ -222,9 +256,9 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv7@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownVersion = """
-                {"eventId":"%s","eventType":"COURSE_VALIDATION_RESOLVED","eventVersion":2,
-                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos",
-                 "payload":{"userId":"%s","result":"VALIDATED","courseId":"c-1"}}
+                {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":2,
+                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
+                 "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());
 
         listener.consume(unknownVersion);

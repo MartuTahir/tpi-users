@@ -325,22 +325,31 @@ Example:
 }
 ```
 
-## Consumed Contract: COURSE_VALIDATION_RESOLVED
+## Consumed Contract: STUDENT_ENROLLED
 
 - Domain: Courses
 - Topic: `courses.events`
-- Event Type: `COURSE_VALIDATION_RESOLVED`
+- Event Type: `STUDENT_ENROLLED`
 - Event Version: `1`
-- Producer: `tema-02-cursos`
-- Message Key: pending definition by the Courses domain owner. This service
-  does not infer or redefine it.
-- Payload fields:
-  - `userId`: string UUID, required. Identifies the student being validated.
-  - `result`: string, required. Validation result owned by Courses.
-  - `courseId`: string, required. Course identifier owned by Courses.
+- Producer: `tema-02-cursos-matricula`
+- Message Key: `enrollmentId`, defined by Courses. This service does not infer
+  or redefine it.
+- Payload fields read by this service:
+  - `studentId`: string UUID, required. The account to activate.
+  - `validationType`: string, required. `ROSTER_MATCH`, `INVITATION_CODE` or
+    `MANUAL_TEACHER`. Courses publishes the event only for a VALIDATED
+    enrollment, so all three enable the account.
+  - `courseCohortId`: string UUID, required. Owned by Courses; read to
+    validate the payload and then discarded (DEC-09).
+- Other payload fields (`enrollmentId`, `enrolledAt`) are ignored.
 
 Unknown event types and unknown versions are ignored safely. Invalid envelopes
 or invalid payloads are rejected before any business state is changed.
+
+Courses republishes this event on redelivery to recover lost messages, and
+every copy carries a new `eventId`. `processed_events` dedupes only a repeated
+`eventId`; what keeps a copy from resending the enabling mail is the account
+state: the mail goes out only when the account actually moves to `ACTIVE`.
 
 ## Transactional Outbox
 
