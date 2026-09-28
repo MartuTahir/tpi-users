@@ -139,8 +139,10 @@ public class RegistrationService {
      * @param userId the new user id
      * @param studentNumber the student number
      * @param invitationCode the invitation code to route in Courses
+     * @param institutionalEmail the verified email, Courses' roster key
      */
-    public record StudentRegisteredPayload(String userId, String studentNumber, String invitationCode) {
+    public record StudentRegisteredPayload(String userId, String studentNumber, String invitationCode,
+                                           String institutionalEmail) {
 
         /**
          * Validates that every component is present.
@@ -148,11 +150,13 @@ public class RegistrationService {
          * @param userId the new user id
          * @param studentNumber the student number
          * @param invitationCode the invitation code to route in Courses
+         * @param institutionalEmail the verified email, Courses' roster key
          */
         public StudentRegisteredPayload {
             Objects.requireNonNull(userId, "userId is required");
             Objects.requireNonNull(studentNumber, "studentNumber is required");
             Objects.requireNonNull(invitationCode, "invitationCode is required");
+            Objects.requireNonNull(institutionalEmail, "institutionalEmail is required");
         }
     }
 
@@ -341,7 +345,8 @@ public class RegistrationService {
                     1,
                     "user",
                     u.getId(),
-                    new StudentRegisteredPayload(u.getId().toString(), u.getLegajo(), invitationCode));
+                    new StudentRegisteredPayload(u.getId().toString(), u.getLegajo(), invitationCode,
+                            u.getEmail()));
             if (onRoster) {
                 mails.send(EmailType.WHITELISTING_RESOLVED, u.getId(), u.getEmail(),
                         Map.of("firstNames", u.getFirstNames()));

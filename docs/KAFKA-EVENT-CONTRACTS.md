@@ -28,6 +28,9 @@ This document registers the Kafka contracts owned or consumed by
   - `studentNumber`: string, required. Institutional student number.
   - `invitationCode`: string, required. Course invitation code supplied during
     registration.
+  - `institutionalEmail`: string, required. The verified institutional email
+    (PII). Courses' roster key: `roster-membership` matches on it, so the
+    enrollment consumer can match on the same value.
 
 Example:
 
@@ -41,7 +44,8 @@ Example:
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "studentNumber": "76543",
-    "invitationCode": "PROG4-2026-A1"
+    "invitationCode": "PROG4-2026-A1",
+    "institutionalEmail": "ana.perez@frc.utn.edu.ar"
   }
 }
 ```

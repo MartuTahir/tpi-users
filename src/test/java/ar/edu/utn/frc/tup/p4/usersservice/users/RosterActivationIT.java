@@ -89,6 +89,31 @@ class RosterActivationIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void STUDENT_REGISTERED_carries_the_institutional_email() {
+        // Courses matches the roster by email in roster-membership; the
+        // enrollment consumer needs the same key or the two can disagree.
+        User u = registerAndVerify(RosterMembership.NOT_MEMBER);
+
+        assertThat(studentRegisteredPayload(u).path("institutionalEmail").asText())
+                .isEqualTo(u.getEmail());
+    }
+
+    private com.fasterxml.jackson.databind.JsonNode studentRegisteredPayload(User u) {
+        return outbox.findAll().stream()
+                .filter(e -> "STUDENT_REGISTERED".equals(e.getEventType())
+                        && u.getId().equals(e.getAggregateId()))
+                .map(e -> {
+                    try {
+                        return mapper.readTree(e.getPayload()).path("payload");
+                    } catch (Exception ex) {
+                        throw new IllegalStateException(ex);
+                    }
+                })
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
     void a_student_NOT_on_the_roster_waits_in_PENDING_COURSE() {
         User u = registerAndVerify(RosterMembership.NOT_MEMBER);
 
