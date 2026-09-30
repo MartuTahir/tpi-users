@@ -63,7 +63,8 @@ public class UserProfileDetailsController {
      */
     @Operation(summary = "Updates the caller's extended profile",
             description = "Partial update: a field left out (or `null`) keeps its current value. "
-                    + "Creates the row on first use.")
+                    + "Creates the row on first use. `description` is a free-text short bio, "
+                    + "up to 250 characters.")
     @ApiResponse(responseCode = "200", description = "The extended profile after the update.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation` - invalid country or time zone.")
     @PatchMapping

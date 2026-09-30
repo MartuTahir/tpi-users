@@ -29,6 +29,9 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
     /** Max length of the city column. */
     private static final int CITY_COLUMN_LENGTH = 100;
 
+    /** Max length of the description column. */
+    private static final int DESCRIPTION_COLUMN_LENGTH = 250;
+
     /** Valid ISO-3166-1 alpha-2 country codes, uppercased. */
     private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
 
@@ -47,6 +50,10 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
     /** Free-text city, or {@code null} until set. */
     @Column(length = CITY_COLUMN_LENGTH)
     private String city;
+
+    /** Free-text short bio, or {@code null} until set. */
+    @Column(length = DESCRIPTION_COLUMN_LENGTH)
+    private String description;
 
     /** IANA time zone id, or {@code null} until set. */
     @Column(name = "time_zone")
@@ -116,10 +123,11 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
      * @param newCountry ISO-3166-1 alpha-2 code, or {@code null}
      * @param newCity free-text city, or {@code null}
      * @param newTimeZone IANA id, or {@code null}
+     * @param newDescription free-text short bio, or {@code null}
      * @param newEmailVisibleToCourse new visibility preference, or {@code null}
      */
     public void updateDetails(String newCountry, String newCity, String newTimeZone,
-                              Boolean newEmailVisibleToCourse) {
+                              String newDescription, Boolean newEmailVisibleToCourse) {
         if (newCountry != null) {
             this.country = newCountry.toUpperCase(Locale.ROOT);
         }
@@ -128,6 +136,9 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
         }
         if (newTimeZone != null) {
             this.timeZone = newTimeZone;
+        }
+        if (newDescription != null) {
+            this.description = newDescription;
         }
         if (newEmailVisibleToCourse != null) {
             this.emailVisibleToCourse = newEmailVisibleToCourse;
@@ -173,6 +184,15 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
      */
     public String getCity() {
         return city;
+    }
+
+    /**
+     * Returns the short bio, if set.
+     *
+     * @return the description, or {@code null}
+     */
+    public String getDescription() {
+        return description;
     }
 
     /**

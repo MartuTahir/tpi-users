@@ -24,7 +24,7 @@ public class UserProfileDetailsService {
 
     /** Default response for a user who never touched their extended profile. */
     private static final UserProfileDetailsResponse EMPTY =
-            new UserProfileDetailsResponse(null, null, null, false, null, null);
+            new UserProfileDetailsResponse(null, null, null, null, false, null, null);
 
     /** Stores the extended profile rows. */
     private final UserProfileDetailsRepository details;
@@ -73,7 +73,7 @@ public class UserProfileDetailsService {
         UserProfileDetails row = details.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseGet(() -> UserProfileDetails.create(userId));
         row.updateDetails(request.country(), request.city(), request.timeZone(),
-                request.emailVisibleToCourse());
+                request.description(), request.emailVisibleToCourse());
         details.save(row);
         return toResponse(row);
     }
@@ -112,6 +112,6 @@ public class UserProfileDetailsService {
 
     private static UserProfileDetailsResponse toResponse(UserProfileDetails row) {
         return new UserProfileDetailsResponse(row.getCountry(), row.getCity(), row.getTimeZone(),
-                row.isEmailVisibleToCourse(), row.getFirstAccessAt(), row.getLastAccessAt());
+                row.getDescription(), row.isEmailVisibleToCourse(), row.getFirstAccessAt(), row.getLastAccessAt());
     }
 }

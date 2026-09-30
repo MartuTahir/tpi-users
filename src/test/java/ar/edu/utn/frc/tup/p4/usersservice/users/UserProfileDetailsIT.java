@@ -61,12 +61,14 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("update" + SUF);
 
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest("AR", "Córdoba", "America/Argentina/Cordoba", true));
+                new UpdateUserProfileDetailsRequest("AR", "Córdoba", "America/Argentina/Cordoba",
+                        "Backend student, UTN FRC.", true));
         var response = profileDetails.get(user.getId());
 
         assertThat(response.country()).isEqualTo("AR");
         assertThat(response.city()).isEqualTo("Córdoba");
         assertThat(response.timeZone()).isEqualTo("America/Argentina/Cordoba");
+        assertThat(response.description()).isEqualTo("Backend student, UTN FRC.");
         assertThat(response.emailVisibleToCourse()).isTrue();
     }
 
@@ -75,7 +77,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("badcountry" + SUF);
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest("ZZ", null, null, null)))
+                new UpdateUserProfileDetailsRequest("ZZ", null, null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).country()).isNull();
@@ -86,7 +88,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("badtz" + SUF);
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null)))
+                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).timeZone()).isNull();

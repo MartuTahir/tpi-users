@@ -56,11 +56,13 @@ class UserProfileDetailsServiceTest {
         when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
 
         var response = service.update(userId,
-                new UpdateUserProfileDetailsRequest("ar", "Córdoba", "America/Argentina/Cordoba", true));
+                new UpdateUserProfileDetailsRequest("ar", "Córdoba", "America/Argentina/Cordoba",
+                        "Backend student, UTN FRC.", true));
 
         assertThat(response.country()).isEqualTo("AR");
         assertThat(response.city()).isEqualTo("Córdoba");
         assertThat(response.timeZone()).isEqualTo("America/Argentina/Cordoba");
+        assertThat(response.description()).isEqualTo("Backend student, UTN FRC.");
         assertThat(response.emailVisibleToCourse()).isTrue();
         verify(details).save(any(UserProfileDetails.class));
     }
@@ -70,15 +72,16 @@ class UserProfileDetailsServiceTest {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
         UserProfileDetails existing = UserProfileDetails.create(userId);
-        existing.updateDetails("AR", "Córdoba", null, null);
+        existing.updateDetails("AR", "Córdoba", null, "Bio original.", null);
         when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(existing));
 
         var response = service.update(userId,
-                new UpdateUserProfileDetailsRequest(null, null, "America/Argentina/Cordoba", null));
+                new UpdateUserProfileDetailsRequest(null, null, "America/Argentina/Cordoba", null, null));
 
         assertThat(response.country()).isEqualTo("AR");
         assertThat(response.city()).isEqualTo("Córdoba");
         assertThat(response.timeZone()).isEqualTo("America/Argentina/Cordoba");
+        assertThat(response.description()).isEqualTo("Bio original.");
     }
 
     @Test
@@ -87,7 +90,7 @@ class UserProfileDetailsServiceTest {
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
 
         assertThatThrownBy(() -> service.update(userId,
-                new UpdateUserProfileDetailsRequest("ZZ", null, null, null)))
+                new UpdateUserProfileDetailsRequest("ZZ", null, null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         verify(details, org.mockito.Mockito.never()).save(any());
@@ -99,7 +102,7 @@ class UserProfileDetailsServiceTest {
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
 
         assertThatThrownBy(() -> service.update(userId,
-                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null)))
+                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null, null)))
                 .isInstanceOf(ApiException.class);
 
         verify(details, org.mockito.Mockito.never()).save(any());
