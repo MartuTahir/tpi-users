@@ -27,7 +27,8 @@ class CredentialServiceTest {
     PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // low cost: this is a test
     UserRepository repo = mock(UserRepository.class);
     UniformCostPasswordVerifier passwords = new UniformCostPasswordVerifier(encoder);
-    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords);
+    UserProfileDetailsService profileDetails = mock(UserProfileDetailsService.class);
+    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords, profileDetails);
 
     private User active(String password) {
         User u = User.create("Ana", "Perez", "ana@utn.edu.ar", encoder.encode(password), Role.STUDENT, "v1");

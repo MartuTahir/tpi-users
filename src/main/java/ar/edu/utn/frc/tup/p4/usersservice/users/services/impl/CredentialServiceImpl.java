@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,17 +25,22 @@ public class CredentialServiceImpl implements CredentialService {
     private final PasswordEncoder encoder;
     /** Verifies passwords in constant time, account-exists or not. */
     private final UniformCostPasswordVerifier passwords;
+    /** Records the first/last successful login (HU #4075). */
+    private final UserProfileDetailsService profileDetails;
 
     /**
      * @param userRepository used to look up and persist accounts
      * @param passwordEncoder encodes and matches password hashes
      * @param passwordVerifier verifies passwords in constant time
+     * @param userProfileDetailsService records the first/last successful login
      */
     public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                                 UniformCostPasswordVerifier passwordVerifier) {
+                                 UniformCostPasswordVerifier passwordVerifier,
+                                 UserProfileDetailsService userProfileDetailsService) {
         this.repo = userRepository;
         this.encoder = passwordEncoder;
         this.passwords = passwordVerifier;
+        this.profileDetails = userProfileDetailsService;
     }
 
     /**
@@ -92,5 +98,12 @@ public class CredentialServiceImpl implements CredentialService {
         return repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT))
                 .map(u -> new ResetData(u.getId(), u.getEmail(), u.getFirstNames()))
                 .orElse(null);
+    }
+
+    /** Delegates to the extended-profile module (HU #4075). */
+    @Override
+    @Transactional
+    public void recordLogin(UUID userId) {
+        profileDetails.recordAccess(userId);
     }
 }
