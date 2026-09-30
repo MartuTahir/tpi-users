@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,9 +55,10 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
     List<EmailWhitelist> findAllByDeletedAtIsNull();
 
     /**
-     * Lists every active whitelist row, newest first.
+     * Retrieves one database page of active whitelist rows.
      *
-     * @return all rows with {@code deletedAt IS NULL}, ordered by {@code createdAt} descending.
+     * @param pageable page bounds and deterministic ordering
+     * @return the page and totals, excluding soft-deleted rows
      */
-    List<EmailWhitelist> findAllByDeletedAtIsNullOrderByCreatedAtDesc();
+    Page<EmailWhitelist> findAllByDeletedAtIsNull(Pageable pageable);
 }
