@@ -107,6 +107,7 @@ class SchemaIT extends AbstractIntegrationTest {
                 "payload",
                 "status",
                 "attempts",
+                "next_attempt_at",
                 "created_at",
                 "published_at");
     }

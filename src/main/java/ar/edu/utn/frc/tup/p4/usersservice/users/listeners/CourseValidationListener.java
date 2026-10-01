@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /** Consumes course-validation events and activates STUDENT accounts. */
@@ -27,9 +26,6 @@ public class CourseValidationListener {
     /** Logs malformed, duplicate, unrecognized, or unsupported events. */
     private static final Logger LOG = LoggerFactory.getLogger(CourseValidationListener.class);
 
-    /** SPEC §13.4: the only two results Cursos sends that enable the account. */
-    private static final Set<String> ENABLING_RESULTS = Set.of("VALIDADO_PADRON", "VALIDADO_EXCEPCION");
-
     /** Deserializes the raw Kafka message into an {@link EventEnvelope}. */
     private final ObjectMapper mapper;
     /** Repository used to activate the account once validated. */
@@ -38,7 +34,7 @@ public class CourseValidationListener {
     private final ProcessedEventRepository processedEvents;
     /** Publishes the outgoing notification once the account is activated. */
     private final NotificationEventPublisher mails;
-    /** Expected event type, version, producer, and payload field names. */
+    /** Expected type, version, producer, results and payload fields. */
     private final CourseValidationContractProperties contract;
 
     /**
@@ -141,12 +137,17 @@ public class CourseValidationListener {
         // Courses owns that data; duplicating it would be a second source of
         // truth for the same fact.
         String result = payload.path(fields.result()).textValue();
-        if (!ENABLING_RESULTS.contains(result)) {
+        if (!contract.enablingResults().contains(result)) {
             LOG.info("KAFKA_EVENT_RESULT_NOT_ENABLING eventId={} result={}", envelope.eventId(), result);
             return;
         }
 
-        user.activateAfterCourseValidation();   // No-op if already ACTIVE.
+        // Courses republishes on redelivery with a fresh eventId, so the claim
+        // above does not catch those copies: only the transition decides the mail.
+        if (!user.activateAfterCourseValidation()) {
+            LOG.debug("KAFKA_EVENT_ALREADY_ACTIVE eventId={}", envelope.eventId());
+            return;
+        }
         repo.save(user);
         mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),
                 Map.of("firstNames", user.getFirstNames()));
