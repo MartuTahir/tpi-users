@@ -7,6 +7,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +21,9 @@ import java.util.UUID;
 /** {@link CredentialService} implementation: password storage and checks. */
 @Service
 public class CredentialServiceImpl implements CredentialService {
+
+    /** Logs a failed access record, which never aborts the login. */
+    private static final Logger LOG = LoggerFactory.getLogger(CredentialServiceImpl.class);
 
     /** Repository used to look up and persist accounts. */
     private final UserRepository repo;
@@ -100,10 +106,28 @@ public class CredentialServiceImpl implements CredentialService {
                 .orElse(null);
     }
 
-    /** Delegates to the extended-profile module (HU #4075). */
+    /**
+     * Delegates to the extended-profile module (HU #4075). Never throws: the
+     * access timestamps are secondary to the login itself, and by now the 2FA
+     * challenge is already consumed. A duplicate-key race between two first
+     * logins is retried once, where the row now exists and it becomes an update.
+     */
     @Override
-    @Transactional
     public void recordLogin(UUID userId) {
-        profileDetails.recordAccess(userId);
+        try {
+            profileDetails.recordAccess(userId);
+        } catch (DataIntegrityViolationException race) {
+            retryRecordLogin(userId);
+        } catch (RuntimeException failure) {
+            LOG.warn("PROFILE_ACCESS_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private void retryRecordLogin(UUID userId) {
+        try {
+            profileDetails.recordAccess(userId);
+        } catch (RuntimeException failure) {
+            LOG.warn("PROFILE_ACCESS_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
     }
 }

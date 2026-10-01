@@ -7,14 +7,20 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialServiceImpl;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -76,5 +82,37 @@ class CredentialServiceTest {
                 .thenReturn(Optional.of(active("validpassword1")));
         var r = service.verifyCredentials("ana@utn.edu.ar", "validpassword1");
         assertThat(r.toString()).doesNotContain("$2a$");
+    }
+
+    @Test
+    void a_duplicate_key_race_recording_a_login_is_retried_once() {
+        UUID userId = UUID.randomUUID();
+        doThrow(new DataIntegrityViolationException("uq_user_profile_details_user"))
+                .doNothing().when(profileDetails).recordAccess(userId);
+
+        service.recordLogin(userId);
+
+        verify(profileDetails, times(2)).recordAccess(userId);
+    }
+
+    @Test
+    void a_failure_recording_a_login_never_aborts_it() {
+        UUID userId = UUID.randomUUID();
+        doThrow(new IllegalStateException("db down")).when(profileDetails).recordAccess(userId);
+
+        assertThatCode(() -> service.recordLogin(userId)).doesNotThrowAnyException();
+
+        verify(profileDetails, times(1)).recordAccess(userId);
+    }
+
+    @Test
+    void a_second_duplicate_key_failure_is_swallowed_too() {
+        UUID userId = UUID.randomUUID();
+        doThrow(new DataIntegrityViolationException("uq_user_profile_details_user"))
+                .when(profileDetails).recordAccess(userId);
+
+        assertThatCode(() -> service.recordLogin(userId)).doesNotThrowAnyException();
+
+        verify(profileDetails, times(2)).recordAccess(userId);
     }
 }

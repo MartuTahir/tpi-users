@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
@@ -81,11 +82,12 @@ public class UserProfileDetailsService {
     /**
      * Records a successful login (DEC per HU #4075: decoupled from #4068).
      * Creates the row on the user's first login, sets {@code firstAccessAt}
-     * only then, and always moves {@code lastAccessAt} forward.
+     * only then, and always moves {@code lastAccessAt} forward. Own transaction:
+     * a racing first-login insert must not mark the caller's one rollback-only.
      *
      * @param userId the user who just completed a login
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordAccess(UUID userId) {
         UserProfileDetails row = details.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseGet(() -> UserProfileDetails.create(userId));
