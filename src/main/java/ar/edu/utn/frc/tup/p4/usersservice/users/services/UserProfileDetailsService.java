@@ -28,8 +28,8 @@ public class UserProfileDetailsService {
     private static final UserProfileDetailsResponse EMPTY =
             new UserProfileDetailsResponse(null, null, null, null, false, null, null);
 
-    /** Opening or closing HTML tag or comment; a bare "&lt;3" does not match. */
-    private static final Pattern HTML_TAG = Pattern.compile("</?[A-Za-z!][^>]*>");
+    /** A "&lt;" that opens a tag or comment; "&lt;3" and "1 &lt; 2" do not match. */
+    private static final Pattern HTML_TAG = Pattern.compile("<(?:/?[A-Za-z]|[!?])");
 
     /** Stores the extended profile rows. */
     private final UserProfileDetailsRepository details;
@@ -74,8 +74,9 @@ public class UserProfileDetailsService {
     public UserProfileDetailsResponse update(UUID userId, UpdateUserProfileDetailsRequest request) {
         requireActiveUser(userId);
         validate(request);
-        String city = normalizeText(request.city(), "city");
-        String description = normalizeText(request.description(), "description");
+        String city = normalizeText(request.city(), "city", UserProfileDetails.CITY_MAX_LENGTH);
+        String description = normalizeText(request.description(), "description",
+                UserProfileDetails.DESCRIPTION_MAX_LENGTH);
 
         UserProfileDetails row = details.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseGet(() -> UserProfileDetails.create(userId));
@@ -111,18 +112,21 @@ public class UserProfileDetailsService {
     }
 
     /**
-     * Plain-text normalization: trims, collapses inner whitespace, rejects
-     * HTML tags. A blank result stays "" (the entity reads it as "clear").
+     * Trims, collapses whitespace, then checks length and HTML. Blank stays "".
      *
-     * @param text the raw value, or {@code null} when the field was not sent
+     * @param text the raw value, or {@code null} when not sent
      * @param field the field name, used in the error message
-     * @return the normalized value, or {@code null} when the field was not sent
+     * @param maxLength the longest normalized value that fits the column
+     * @return the normalized value, or {@code null} when not sent
      */
-    private static String normalizeText(String text, String field) {
+    private static String normalizeText(String text, String field, int maxLength) {
         if (text == null) {
             return null;
         }
         String normalized = text.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > maxLength) {
+            throw ApiException.validation("The " + field + " cannot exceed " + maxLength + " characters.");
+        }
         if (HTML_TAG.matcher(normalized).find()) {
             throw ApiException.validation("The " + field + " cannot contain HTML.");
         }

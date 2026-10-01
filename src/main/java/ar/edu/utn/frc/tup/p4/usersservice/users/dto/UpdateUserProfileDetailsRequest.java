@@ -16,13 +16,14 @@ import jakarta.validation.constraints.Size;
 // One @param per record component, unavoidably over PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record UpdateUserProfileDetailsRequest(String country, @Size(max = CITY_MAX_LENGTH) String city,
-                                             String timeZone, @Size(max = DESCRIPTION_MAX_LENGTH) String description,
+public record UpdateUserProfileDetailsRequest(String country, @Size(max = RAW_TEXT_MAX_LENGTH) String city,
+                                             String timeZone,
+                                             @Size(max = RAW_TEXT_MAX_LENGTH) String description,
                                              Boolean emailVisibleToCourse) {
 
-    /** Max length of {@code city}, matching the {@code user_profile_details.city} column. */
-    static final int CITY_MAX_LENGTH = 100;
-
-    /** Max length of {@code description}, matching the {@code user_profile_details.description} column. */
-    static final int DESCRIPTION_MAX_LENGTH = 250;
+    /**
+     * Payload guard on the raw text only. The real limits (100 / 250) are checked
+     * by the service on the whitespace-normalized value, which is what gets stored.
+     */
+    static final int RAW_TEXT_MAX_LENGTH = 2000;
 }

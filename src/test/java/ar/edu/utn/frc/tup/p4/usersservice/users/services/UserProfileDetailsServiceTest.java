@@ -155,6 +155,46 @@ class UserProfileDetailsServiceTest {
     }
 
     @Test
+    void update_rejects_an_unterminated_tag() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+
+        assertThatThrownBy(() -> service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, null, null,
+                        "<img src=x onerror=alert(1)", null)))
+                .isInstanceOf(ApiException.class);
+
+        verify(details, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void update_measures_the_length_after_collapsing_whitespace() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+        String fits = "a".repeat(100) + " ".repeat(30) + "b".repeat(100) + " ".repeat(30) + "c".repeat(45);
+
+        var response = service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, null, null, fits, null));
+
+        assertThat(fits.length()).isGreaterThan(UserProfileDetails.DESCRIPTION_MAX_LENGTH);
+        assertThat(response.description()).hasSize(247);
+    }
+
+    @Test
+    void update_rejects_a_description_that_is_too_long_even_after_normalizing() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+
+        assertThatThrownBy(() -> service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, null, null,
+                        "a".repeat(UserProfileDetails.DESCRIPTION_MAX_LENGTH + 1), null)))
+                .isInstanceOf(ApiException.class);
+
+        verify(details, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
     void update_accepts_angle_brackets_that_are_not_a_tag() {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));

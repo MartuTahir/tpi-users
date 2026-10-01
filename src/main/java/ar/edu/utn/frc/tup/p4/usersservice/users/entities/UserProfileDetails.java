@@ -27,10 +27,10 @@ import java.util.UUID;
 public class UserProfileDetails extends BaseSoftDeletableEntity {
 
     /** Max length of the city column. */
-    private static final int CITY_COLUMN_LENGTH = 100;
+    public static final int CITY_MAX_LENGTH = 100;
 
     /** Max length of the description column. */
-    private static final int DESCRIPTION_COLUMN_LENGTH = 250;
+    public static final int DESCRIPTION_MAX_LENGTH = 250;
 
     /** Valid ISO-3166-1 alpha-2 country codes, uppercased. */
     private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
@@ -48,11 +48,11 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
     private String country;
 
     /** Free-text city, or {@code null} until set. */
-    @Column(length = CITY_COLUMN_LENGTH)
+    @Column(length = CITY_MAX_LENGTH)
     private String city;
 
     /** Free-text short bio, or {@code null} until set. */
-    @Column(length = DESCRIPTION_COLUMN_LENGTH)
+    @Column(length = DESCRIPTION_MAX_LENGTH)
     private String description;
 
     /** IANA time zone id, or {@code null} until set. */
