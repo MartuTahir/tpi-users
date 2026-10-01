@@ -109,6 +109,64 @@ class UserProfileDetailsServiceTest {
     }
 
     @Test
+    void update_trims_and_collapses_whitespace_in_city_and_description() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+
+        var response = service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, "  San   Francisco ", null,
+                        "  Backend \n  student.  ", null));
+
+        assertThat(response.city()).isEqualTo("San Francisco");
+        assertThat(response.description()).isEqualTo("Backend student.");
+    }
+
+    @Test
+    void update_clears_the_description_when_it_is_sent_blank() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        UserProfileDetails existing = UserProfileDetails.create(userId);
+        existing.updateDetails(null, "Córdoba", null, "Bio original.", null);
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(existing));
+
+        var response = service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, null, null, "   ", null));
+
+        assertThat(response.description()).isNull();
+        assertThat(response.city()).isEqualTo("Córdoba");
+    }
+
+    @Test
+    void update_rejects_html_in_the_description_and_keeps_the_previous_value() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        UserProfileDetails existing = UserProfileDetails.create(userId);
+        existing.updateDetails(null, null, null, "Bio original.", null);
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, null, null,
+                        "Hi <script>alert(1)</script>", null)))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(existing.getDescription()).isEqualTo("Bio original.");
+        verify(details, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void update_accepts_angle_brackets_that_are_not_a_tag() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+
+        var response = service.update(userId,
+                new UpdateUserProfileDetailsRequest(null, null, null, "I <3 Java, 1 < 2 > 0", null));
+
+        assertThat(response.description()).isEqualTo("I <3 Java, 1 < 2 > 0");
+    }
+
+    @Test
     void record_access_sets_first_access_only_once_and_always_moves_last_access() {
         UUID userId = UUID.randomUUID();
         UserProfileDetails existing = UserProfileDetails.create(userId);

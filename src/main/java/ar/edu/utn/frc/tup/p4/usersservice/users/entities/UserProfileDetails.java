@@ -132,18 +132,28 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
             this.country = newCountry.toUpperCase(Locale.ROOT);
         }
         if (newCity != null) {
-            this.city = newCity;
+            this.city = blankToNull(newCity);
         }
         if (newTimeZone != null) {
             this.timeZone = newTimeZone;
         }
         if (newDescription != null) {
-            this.description = newDescription;
+            this.description = blankToNull(newDescription);
         }
         if (newEmailVisibleToCourse != null) {
             this.emailVisibleToCourse = newEmailVisibleToCourse;
         }
         setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * A blank free-text value means "clear the field", so it is stored as absent.
+     *
+     * @param text the free-text value, already non-null
+     * @return the value, or {@code null} when it is blank
+     */
+    private static String blankToNull(String text) {
+        return text.isBlank() ? null : text;
     }
 
     /**
