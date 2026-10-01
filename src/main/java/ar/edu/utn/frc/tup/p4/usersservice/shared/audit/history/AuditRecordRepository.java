@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.repository.NoRepositoryBean;
 import org.springframework.data.repository.Repository;
 
@@ -19,7 +19,7 @@ import java.util.UUID;
  */
 @NoRepositoryBean
 public interface AuditRecordRepository<T extends AuditRecord>
-        extends Repository<T, Long>, JpaSpecificationExecutor<T> {
+        extends Repository<T, Long> {
 
     /**
      * Finds one snapshot by its history version.
@@ -51,4 +51,22 @@ public interface AuditRecordRepository<T extends AuditRecord>
      * @return the number of snapshots
      */
     long count();
+
+    /**
+     * Lists a page of the snapshots that match a filter. Declared here instead
+     * of extending {@code JpaSpecificationExecutor}, which also offers delete.
+     *
+     * @param spec the filter
+     * @param pageable the page request
+     * @return the requested page
+     */
+    Page<T> findAll(Specification<T> spec, Pageable pageable);
+
+    /**
+     * Counts the snapshots that match a filter.
+     *
+     * @param spec the filter
+     * @return the number of matching snapshots
+     */
+    long count(Specification<T> spec);
 }

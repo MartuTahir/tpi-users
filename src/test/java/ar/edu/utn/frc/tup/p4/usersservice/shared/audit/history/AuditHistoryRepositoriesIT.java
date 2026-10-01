@@ -90,6 +90,8 @@ class AuditHistoryRepositoriesIT extends AbstractIntegrationTest {
     void every_audit_table_is_mapped_and_queryable() {
         assertThat(serviceClientHistory.count()).isNotNegative();
         assertThat(gitLinkHistory.count()).isNotNegative();
+        assertThat(serviceClientHistory.count((root, query, builder) -> builder.conjunction()))
+                .isEqualTo(serviceClientHistory.count());
     }
 
     @Test
