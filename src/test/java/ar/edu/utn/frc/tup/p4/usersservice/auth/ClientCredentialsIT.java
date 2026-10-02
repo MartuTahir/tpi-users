@@ -52,14 +52,14 @@ class ClientCredentialsIT extends AbstractIntegrationTest {
     }
 
     /**
-     * The `expiresIn` the endpoint advertises has to come from the same config
+     * The `expires_in` the endpoint advertises has to come from the same config
      * as the `exp` it signs. With the value hardcoded they agreed only by
      * coincidence, and the first change to users.jwt.service-ttl would make the
      * response lie — the client caches on the word of this field and starts
      * sending a token that is already expired.
      */
     @Test
-    void the_advertised_expiresIn_matches_the_signed_exp() throws Exception {
+    void the_advertised_expires_in_matches_the_signed_exp() throws Exception {
         String jwt = service.issueServiceToken(
                 CLIENT_ID, CLIENT_SECRET, "users.profile.read", "users-service");
         var claims = SignedJWT.parse(jwt).getJWTClaimsSet();
@@ -70,8 +70,18 @@ class ClientCredentialsIT extends AbstractIntegrationTest {
         assertThat(signedLifetime).isEqualTo(jwtProperties.serviceTtl().toSeconds());
         assertThat((long) controller.token(new ClientCredentialsRequest(
                         CLIENT_ID, CLIENT_SECRET, "client_credentials",
-                        "users.profile.read", "users-service")).get("expiresIn"))
+                        "users.profile.read", "users-service")).get("expires_in"))
                 .isEqualTo(signedLifetime);
+    }
+
+    @Test
+    void the_token_response_uses_exactly_the_snake_case_keys() {
+        var response = controller.token(new ClientCredentialsRequest(
+                CLIENT_ID, CLIENT_SECRET, "client_credentials",
+                "users.profile.read", "users-service"));
+
+        assertThat(response.keySet())
+                .containsExactlyInAnyOrder("access_token", "token_type", "expires_in");
     }
 
     /**
