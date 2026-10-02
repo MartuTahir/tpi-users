@@ -81,7 +81,10 @@ public abstract class AbstractIntegrationTest {
                 .withCommand(
                         "--character-set-server=utf8mb4",
                         "--collation-server=utf8mb4_0900_ai_ci",
-                        "--default-time-zone=+00:00");
+                        "--default-time-zone=+00:00",
+                        // Spring caches one context per distinct test setup and each keeps
+                        // its own Hikari pool: the default 151 runs out past ~14 contexts.
+                        "--max-connections=500");
 
         REDIS = new RedisContainer(DockerImageName.parse("redis:7-alpine"));
 
