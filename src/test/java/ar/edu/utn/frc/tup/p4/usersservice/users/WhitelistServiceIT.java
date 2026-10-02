@@ -120,7 +120,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         UUID gestor = gestorId();
         UUID entryId = whitelist.add(gestor, "gestor-allowed@utn.edu.ar", "PROFESSOR");
 
-        assertThat(whitelist.list(gestor)).extracting(e -> e.id())
+        assertThat(whitelist.list(gestor, 0, 10).content()).extracting(e -> e.id())
                 .contains(entryId.toString());
     }
 
@@ -149,7 +149,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
     @Test
     void list_rejects_a_caller_that_is_NOT_admin_or_manager() {
-        assertAccessDenied(() -> whitelist.list(professorId()));
+        assertAccessDenied(() -> whitelist.list(professorId(), 0, 10));
     }
 
     @Test
