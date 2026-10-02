@@ -547,7 +547,7 @@ Cada uno **valida la transición** y lanza `InvalidTransitionException` si no co
 >
 > `avatar_ref` no es un campo suelto: el **gate de onboarding** (§8) exige GitHub + avatar + tour para soltar a la persona a la plataforma. Sin endpoint de subida, nadie puede completar el onboarding y **todo usuario nuevo queda encerrado en `403` indefinidamente**. No es un campo que se pueda "dejar para después" sin más.
 >
-> **Resolución:** `avatarRef` es **opcional** en `PATCH /api/users/me/onboarding`. El gate 3 se cierra con `githubUsername` + `tourOk`; si viene `avatarRef`, se guarda; si no, queda `null`. El campo, la columna y el contrato quedan tal cual — lo único que falta es el endpoint de subida.
+> **Resolución:** `avatar_ref` es **opcional** en `PATCH /api/users/me/onboarding`. El gate 3 se cierra con `github_username` + `tour_ok`; si viene `avatar_ref`, se guarda; si no, queda `null`. El campo, la columna y el contrato quedan tal cual — lo único que falta es el endpoint de subida.
 >
 > **Cuando MinIO entre** (`TODO-06`, sprint siguiente): se agrega el endpoint de subida y **se decide entonces** si el avatar pasa a ser obligatorio. Volver a hacerlo obligatorio es un cambio de una línea en la validación; migrar usuarios encerrados en un `403` no lo es. El orden importa.
 
@@ -729,11 +729,11 @@ Son **tres gates independientes**, se evalúan en orden y cada uno tiene su prop
 
 | Orden | Gate | Condición de bloqueo | Respuesta | Rutas exentas |
 |---|---|---|---|---|
-| 1 | **Estado** | `estado_cuenta != ACTIVE` | `403` · `type: pending-account`, con `accountStatus` en el cuerpo | `GET /api/users/me` |
+| 1 | **Estado** | `estado_cuenta != ACTIVE` | `403` · `type: pending-account`, con `account_status` en el cuerpo | `GET /api/users/me` |
 | 2 | **Password** | `debe_cambiar_password == true` | `403` · `type: password-change-required` | `POST /api/users/auth/password/change`, `GET /api/users/me` |
 | 3 | **Onboarding** | `primer_login == true` | `403` · `type: onboarding-pending` | `PATCH /api/users/me/onboarding`, `GET /api/users/me` |
 
-**`GET /api/users/me` es la única ruta que atraviesa los tres.** Es el mecanismo por el cual el frontend averigua qué le falta a la persona: devuelve `accountStatus`, `mustChangePassword`, `firstLogin` y `guidedTourCompleted` para que decida a qué pantalla mandarla.
+**`GET /api/users/me` es la única ruta que atraviesa los tres.** Es el mecanismo por el cual el frontend averigua qué le falta a la persona: devuelve `account_status`, `must_change_password`, `first_login` y `guided_tour_completed` para que decida a qué pantalla mandarla.
 
 **Exención por anotación:**
 
@@ -878,9 +878,9 @@ Es una lectura, no una brecha — pero es una tensión real con la letra del PRD
 
   ```jsonc
   {
-    "clientId":     "cursos-service",
-    "clientSecret": "…",                  // variable de entorno, NUNCA del repo
-    "grantType":    "client_credentials",
+    "client_id":     "cursos-service",
+    "client_secret": "…",                  // variable de entorno, NUNCA del repo
+    "grant_type":    "client_credentials",
     "scope":        "users.profile.read",
     "audience":     "users-service"       // DEC-17 — campo nuevo, obligatorio
   }
@@ -1133,7 +1133,8 @@ Implementación única: `EmailOtpProvider` — genera el código, lo guarda en R
 2. `iniciarSesion(userId)` → `sid` nuevo, sobrescribe `session:{userId}`.
 3. Firmar `access` (con ese `sid`) + `refresh` (RS256).
 4. Guardar el `jti` del refresh (TTL 7 d).
-5. `200 { accessToken, refreshToken }`.
+5. `Set-Cookie: fu_at` (access) + `fu_rt` (refresh), ambas **HttpOnly**; `200 { expires_in }`.
+   **Los tokens no viajan en el body**: `expires_in` es la vida del access, lo único que el frontend necesita para su timer de refresh proactivo.
 
 **Recién acá la persona está autenticada.** Además, si es su primer login completo, es el momento en que `primer_login` sigue en `true` y dispara el gate de onboarding (§8).
 
@@ -1293,9 +1294,9 @@ El flujo acordado con el equipo, de punta a punta:
 1. El alumno valida su email → `PENDING_COURSE`. Publicamos `ALUMNO_REGISTRADO`.
 2. **Cursos** busca el legajo en el padrón. Si está → resuelve solo. Si no está → **notifica al PROFESSOR** con los datos de la solicitud, y el profesor acepta o rechaza.
 3. Cursos publica `VALIDACION_CURSO_RESUELTA`. Nosotros consumimos y pasamos a `ACTIVE` (§13.4).
-4. El alumno, mientras tanto, está en una pantalla de "tu solicitud fue enviada" y **consulta `GET /api/users/me`** — por polling suave o con un botón de "actualizar estado". Cuando `accountStatus` pasa a `ACTIVE`, el frontend lo suelta.
+4. El alumno, mientras tanto, está en una pantalla de "tu solicitud fue enviada" y **consulta `GET /api/users/me`** — por polling suave o con un botón de "actualizar estado". Cuando `account_status` pasa a `ACTIVE`, el frontend lo suelta.
 
-**No hace falta ningún endpoint nuevo:** `GET /api/users/me` ya devuelve `accountStatus` y ya está exenta de los tres gates (§8) justamente para esto. Era el caso de uso que esa exención existía para cubrir.
+**No hace falta ningún endpoint nuevo:** `GET /api/users/me` ya devuelve `account_status` y ya está exenta de los tres gates (§8) justamente para esto. Era el caso de uso que esa exención existía para cubrir.
 
 **Tampoco hacen falta websockets.** El estado cambia como mucho una vez en la vida de la cuenta y el usuario está mirando la pantalla: un polling de 10–15 s durante esa pantalla, y nada el resto del tiempo, es más barato que sostener una conexión.
 
@@ -1578,7 +1579,7 @@ La aceptación de Términos y Condiciones es **obligatoria en el alta** y es **c
 > - El alta **rechaza con `400`** si `tycAceptado` no viene, o si la versión aceptada no es la vigente.
 >
 > **Reemplazar el texto es cambiar un archivo y bumpear la property.** Como la versión aceptada queda guardada por usuario, el día que haya texto real se sabe exactamente quién aceptó qué — que es el punto de `RF-NFR-09` y del criterio de release #14. Un mock versionado cumple el requisito; un `TODO` no.
-- El DTO de alta (alumno y profesor) exige `termsVersion` + `tycAceptado = true`; sin eso, `400`.
+- El DTO de alta (alumno y profesor) exige `terms_version` + `tycAceptado = true`; sin eso, `400`.
 - Se guarda **la versión**, no un booleano suelto: si el texto cambia, hay que saber qué aceptó cada persona.
 
 El **texto** de los T&C (que debe cubrir los cuatro puntos de `RF-NFR-09`) es contenido, no código — **`TODO-14`**: quién lo redacta y dónde se sirve no está definido en ningún documento.
@@ -1602,8 +1603,8 @@ Interfaces (contratos) separadas de `impl/`. No mezclar contrato e implementaci�
   "status":   403,
   "detail":   "La cuenta no está activa.",
   "instance": "/api/users/me",
-  "accountStatus": "PENDING_COURSE",
-  "requestId": "…",
+  "account_status": "PENDING_COURSE",
+  "request_id": "…",
   "traceId":   "…"
 }
 ```
@@ -1637,6 +1638,16 @@ Mensajes estructurados, consistentes, siempre con el `traceId` visible. El patte
 ### 17.5 Seguridad al cambiar la password
 
 Los dos flujos (cambio voluntario y recuperación por olvido) **terminan revocando todos los refresh tokens del usuario**. Una contraseña cambiada debe cerrar las sesiones viejas. El token de reset es de **un solo uso** y vida corta (15 min).
+
+### 17.6 Convención de nombres en el cable
+
+Los bodies HTTP —requests y responses, incluido `problem+json`— viajan en **snake_case** (`first_names`, `access_token`, `client_id`, `retry_after_seconds`). Del lado del código se sigue trabajando en **camelCase**: la conversión se declara campo por campo con `@JsonProperty("snake_case")` en cada record HTTP.
+
+Los extras de `problem+json` son exactamente `account_status`, `retry_after_seconds` y `request_id`; `Retry-After` sigue siendo un header, alimentado por `retry_after_seconds`.
+
+**Fuera de la convención, sin cambios:** los payloads de eventos Kafka y notificaciones, el estado en Redis (`RefreshData`), los claims del JWT/JWKS, los valores de enum, los headers y los path/query params.
+
+**Prohibida** la naming strategy global de Jackson (`spring.jackson.property-naming-strategy`) y `@JsonNaming`: renombrarían en silencio los payloads de Kafka y el estado en Redis, que tienen contrato propio y no viajan como body HTTP.
 
 ---
 
@@ -1754,7 +1765,7 @@ El caso "a" del Gateway §02 (reenviar el JWT de persona) es válido en general,
 
 **Por qué es la decisión correcta y no una concesión al anexo:**
 
-- **Es un perfil, no un dato sensible.** Devuelve `firstNames`, `lastNames`, `avatarRef`, `githubUsername` — lo que cualquier compañero de curso ve en una pantalla. No devuelve `email`, ni `legajo`, ni `accountStatus`, ni nada de `auth/`. Si devolviera eso, la respuesta sería no.
+- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. No devuelve `email`, ni `legajo`, ni `account_status`, ni nada de `auth/`. Si devolviera eso, la respuesta sería no.
 - **Obligar a token de servicio empeora la trazabilidad.** El flujo del anexo (Cursos reenvía el token del profesor) deja registrado **qué persona** miró ese perfil. Forzando token de servicio, el log dice "cursos-service" y se pierde quién fue — que es justo lo que `on_behalf_of` intentaba recuperar, y que con `DEC-10` ya solo vive en los logs del Gateway.
 - **Menos secretos en circulación.** Si cada lectura de perfil necesitara token de servicio, cada micro que muestre un nombre necesita `clientId`+`clientSecret`. Reenviar el token de la persona que ya está en la request no agrega ninguna credencial nueva.
 
@@ -1923,7 +1934,7 @@ No es implementable como está: son dos operaciones con cuerpos y efectos distin
 Pero el request de `client_credentials` documentado (`manifiesto-api-gateway` §05.3 y `jwt-jwks-redis` §7.3c) **no tiene ningún campo para declarar el destino**:
 
 ```jsonc
-{ "clientId": "cursos-service", "clientSecret": "…", "grantType": "client_credentials", "scope": "users.profile.read" }
+{ "client_id": "cursos-service", "client_secret": "…", "grant_type": "client_credentials", "scope": "users.profile.read" }
 ```
 
 **`DEC-17` · Resuelto:** el request suma un campo **`audience` obligatorio**, y el servidor lo valida contra el prefijo del `scope`. Contrato completo y reglas de rechazo en §10.2.
@@ -2035,7 +2046,7 @@ implementación los siguió.
 | Superficie | Ejemplo |
 |---|---|
 | Rutas | `/api/users/public/registration/student`, `PATCH /api/users/{id}/role` |
-| Campos JSON | `firstNames`, `accountStatus`, `mustChangePassword`, `challengeId` |
+| Campos JSON | `first_names`, `account_status`, `must_change_password`, `challenge_id` |
 | `type` de error | `invalid-credentials`, `pending-account`, `route-not-found` |
 | Valores de enum | `STUDENT`, `PROFESSOR`, `ACTIVE`, `PENDING_COURSE`, `APPROVED` |
 | Columnas y migraciones | `first_names`, `account_status`, `terms_accepted_at` |
@@ -2135,7 +2146,7 @@ Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
 | 14 | **(DEC-04 + DEC-17)** Todo token de servicio lleva `aud` y `scope`; un request **sin `audience`**, con **scopes de dos prefijos distintos**, o con un `audience` que **no deriva del scope**, devuelve `400` **sin emitir token** | `TokenServiceTest` — un caso por cada una de las tres reglas de §10.2 |
 | 15 | **(DEC-05)** El filtro parsea `X-Service-Scopes: MS,users.profile.read` y `hasRole('MS')` + `hasAuthority('users.profile.read')` matchean | `GatewayIdentityFilterTest` |
 | 16 | **(DEC-08)** Un request sin headers de identidad a una ruta privada da `401`; uno a `/public/**` pasa. **No hay `JwtDecoder` en el contexto** | `SecurityConfigIT` |
-| 17 | **(DEC-11)** El alta sin `tycAceptado` da `400`; la baja de ADMIN sin `usernameConfirmation` correcto da `400` | `RegistrationIT`, `AdminRulesIT` |
+| 17 | **(DEC-11)** El alta sin `tycAceptado` da `400`; la baja de ADMIN sin `username_confirmation` correcto da `400` | `RegistrationIT`, `AdminRulesIT` |
 | 18 | **(DEC-16)** `…/reset` responde idéntico exista o no el email; `…/reset/confirm` consume el token de 1 uso, revoca los refresh, y un segundo intento con el mismo token da `400` | `PasswordResetIT` |
 | 19 | **(DEC-18)** Con `JWT_PRIVATE_KEY_PATH` inexistente o ilegible la aplicación **no arranca**; el JWKS publica **todas** las públicas de `JWT_PUBLIC_KEYS_DIR`, y el `kid` del token emitido es `JWT_ACTIVE_KID` | `SigningKeyProviderTest` + `JwksIT` — assert de que **no existe** ningún camino que genere claves en memoria |
 | 20 | **(DEC-20)** Con **dos bajas de ADMIN concurrentes** sobre una plataforma con exactamente dos ADMIN, una falla y queda uno — nunca cero | `AdminRulesIT` — dos hilos, misma transacción de baja, assert de `count(ADMIN activos) >= 1` |
@@ -2145,7 +2156,7 @@ Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
 | 24 | **(DEC-23)** `deactivate()` borra `session:{userId}`; el access token de esa persona, todavía sin expirar, deja de servir en el request siguiente | `DeactivationEndsSessionIT` |
 | 25 | **(DEC-23)** El access de una cuenta en `PENDING_COURSE` lleva `est: "PENDING_COURSE"`; tras `activateAfterCourseValidation()`, un `/auth/refresh` devuelve un access con `est: "ACTIVE"` **sin re-login** | `AccountStatusInTokenIT` |
 | 26 | **(DEC-33)** Un enlace de activación vencido, uno inválido y uno ya usado devuelven **la misma respuesta**; reenviar **invalida el enlace anterior**, así que nunca hay dos válidos a la vez | `ActivationLinkIT` |
-| 27 | **(DEC-30)** `PATCH /api/users/me/onboarding` **sin `avatarRef`** cierra el gate 3 y la persona accede a la plataforma | `OnboardingWithoutAvatarIT` — es el test que evita encerrar a todo usuario nuevo |
+| 27 | **(DEC-30)** `PATCH /api/users/me/onboarding` **sin `avatar_ref`** cierra el gate 3 y la persona accede a la plataforma | `OnboardingWithoutAvatarIT` — es el test que evita encerrar a todo usuario nuevo |
 | 28 | **(DEC-29)** Aprobar una solicitud marca `APPROVED` **e** inserta en `email_whitelist` en la misma transacción; si falla el insert, la solicitud sigue `PENDING` | `WhitelistRequestIT` |
 | 29 | **(DEC-32)** El comando de break-glass crea el ADMIN **aunque Kafka y el mail fallen**, y deja el log `ERROR` igual | `AdminRecoveryCommandTest` con los publishers rotos a propósito |
 | 30 | **(DEC-42)** Al 6º **fallo** de login sobre el mismo email dentro de la ventana, la respuesta es `429` con `Retry-After`; un login **exitoso** no consume presupuesto | `RateLimitLoginIT` con Testcontainers Redis |

@@ -123,9 +123,12 @@ only lets `/api/*/public/**` through without a JWT. Move those paths anywhere
 else and the page stops being reachable — the symptom is a 401, or the front's
 `index.html`, never "you moved the path". `OpenApiIT` pins it.
 
-To try a private endpoint from the page, hit **Authorize** and paste the access
-token from `/auth/2fa/verify`. The gateway is what validates it; this service
-only ever sees the `X-*` headers.
+To try a private endpoint from the page, hit **Authorize** and paste a service
+token from `/auth/token` (`client_credentials`). A person session no longer
+travels as a bearer token: `/auth/2fa/verify` returns only `expires_in` in the
+body and sets the `fu_at`/`fu_rt` cookies, and the gateway rejects a person
+token sent by header. The gateway is what validates it; this service only ever
+sees the `X-*` headers.
 
 | Document | Contents |
 |---|---|
