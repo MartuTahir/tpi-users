@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -104,6 +105,20 @@ public class AuthService {
         var verifiedCredentials = credentials.verifyCredentials(key, password);
         if (verifiedCredentials == null) {
             throw ApiException.invalidCredentials();
+        }
+
+        // A PENDING_EMAIL account has a findable row and a working password, so the
+        // check above let it through: without this guard it completed the 2FA
+        // challenge and left holding a token whose `est` claim reads PENDING_EMAIL.
+        //
+        // Placed AFTER the null check on purpose. Before it, a wrong password against
+        // a PENDING_EMAIL address would answer 403 while an unregistered address
+        // answers 401, which is an oracle for who is registered.
+        // DEACTIVATED needs no guard here: deactivate() sets deleted_at, so the row
+        // is unfindable and the check above already refused it. PENDING_COURSE must
+        // keep completing the login, so this cannot become an "anything but ACTIVE".
+        if (verifiedCredentials.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(verifiedCredentials.accountStatus());
         }
 
         // A successful attempt does not consume the budget, and forgives past
