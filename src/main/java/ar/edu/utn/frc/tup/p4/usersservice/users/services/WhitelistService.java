@@ -42,8 +42,8 @@ import java.util.UUID;
 @Service
 public class WhitelistService {
 
-    /** Fixed whitelist page size shared by every caller. */
-    private static final int PAGE_SIZE = 10;
+    /** Maximum whitelist page size accepted from any caller. */
+    private static final int MAX_PAGE_SIZE = 100;
 
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
@@ -154,7 +154,7 @@ public class WhitelistService {
      *
      * @param actor the caller requesting the list
      * @param page zero-based page index
-     * @param size fixed page size, which must be 10
+     * @param size page size between 1 and 100
      * @return the active entries and pagination metadata
      */
     @Transactional(readOnly = true)
@@ -163,8 +163,8 @@ public class WhitelistService {
         if (page < 0) {
             throw ApiException.validation("Page must be zero or greater.");
         }
-        if (size != PAGE_SIZE) {
-            throw ApiException.validation("Page size must be 10.");
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw ApiException.validation("Page size must be between 1 and 100.");
         }
         // JPA offsets are integers; reject oversized offsets with the normal validation contract.
         if ((long) page * size > Integer.MAX_VALUE) {

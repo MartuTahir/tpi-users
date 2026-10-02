@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -101,19 +102,23 @@ class WhitelistPaginationTest {
         assertThat(bounds.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
     }
 
-    @Test
-    void explicit_parameters_are_forwarded_to_the_database_query() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {1, 9, 10, 11, 25, 50, 100})
+    void explicit_parameters_are_forwarded_to_the_database_query(int size) throws Exception {
         when(entries.findAllByDeletedAtIsNull(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(EmailWhitelist.create("remaining@example.com", Role.PROFESSOR, actor.getId())),
-                        PageRequest.of(1, 10), 11));
-        mvc.perform(get("/api/users/whitelist?page=1&size=10"))
+                        PageRequest.of(1, size), size + 1));
+        mvc.perform(get("/api/users/whitelist").param("page", "1").param("size", Integer.toString(size)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(1))
-                .andExpect(jsonPath("$.content.length()").value(1));
-        verify(entries).findAllByDeletedAtIsNull(PageRequest.of(1, 10, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.size").value(size))
+                .andExpect(jsonPath("$.totalElements").value(size + 1))
+                .andExpect(jsonPath("$.totalPages").value(2));
+        verify(entries).findAllByDeletedAtIsNull(PageRequest.of(1, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
     }
 
     @ParameterizedTest
-    @CsvSource({"-1,10", "0,0", "0,-1", "0,9", "0,11", "0,100000", "invalid,10", "0,invalid", "2147483647,10"})
+    @CsvSource({"-1,10", "0,0", "0,-1", "0,101", "0,100000", "invalid,10", "0,invalid", "2147483647,10"})
     void invalid_parameters_return_validation_problem_details(String page, String size) throws Exception {
         mvc.perform(get("/api/users/whitelist").param("page", page).param("size", size))
                 .andExpect(status().isBadRequest())
@@ -124,11 +129,11 @@ class WhitelistPaginationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"0", "-1", "9", "11", "100000"})
-    void a_nonstandard_size_has_a_clear_fixed_size_validation_message(int size) throws Exception {
+    @CsvSource({"0", "-1", "101", "100000"})
+    void an_out_of_range_size_has_a_clear_validation_message(int size) throws Exception {
         mvc.perform(get("/api/users/whitelist").param("size", Integer.toString(size)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Page size must be 10."));
+                .andExpect(jsonPath("$.detail").value("Page size must be between 1 and 100."));
         verifyNoInteractions(entries);
     }
 

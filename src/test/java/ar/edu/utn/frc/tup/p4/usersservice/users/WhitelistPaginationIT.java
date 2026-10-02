@@ -117,6 +117,43 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
                         failure -> assertThat(failure.getMessage()).isEqualTo("Requested page is out of range."));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 9, 10, 11, 25, 50, 100})
+    void valid_http_sizes_return_database_pages_with_correct_metadata(int size) throws Exception {
+        List<String> expected = new ArrayList<>();
+        for (int index = 0; index < 12; index++) {
+            expected.add(entryAt(Instant.parse("2026-09-01T12:00:00Z").plusSeconds(index)));
+        }
+        expected = expected.reversed();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        var response = mvc.perform(get("/api/users/whitelist").param("page", "0").param("size", Integer.toString(size))
+                        .header("X-Principal-Type", "user").header("X-User-Id", actor.toString())
+                        .header("X-User-Roles", "GESTOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(size))
+                .andExpect(jsonPath("$.content.length()").value(Math.min(size, 12)))
+                .andExpect(jsonPath("$.totalElements").value(12))
+                .andExpect(jsonPath("$.totalPages").value((12 + size - 1) / size));
+        for (int index = 0; index < Math.min(size, 12); index++) {
+            response.andExpect(jsonPath("$.content[" + index + "].id").value(expected.get(index)));
+        }
+    }
+
+    @Test
+    void omitted_http_parameters_default_to_page_zero_and_size_ten() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/api/users/whitelist")
+                        .header("X-Principal-Type", "user").header("X-User-Id", actor.toString())
+                        .header("X-User-Roles", "GESTOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0));
+    }
+
     @Test
     void http_security_preserves_manager_and_admin_access_and_denies_other_roles() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
@@ -141,7 +178,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"size=0", "size=-1", "size=9", "size=11", "size=100000", "size=invalid",
+    @ValueSource(strings = {"size=0", "size=-1", "size=101", "size=100000", "size=invalid",
             "page=-1", "page=invalid", "page=2147483647", "page=1"})
     void invalid_http_queries_use_validation_problem_details(String query) throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
