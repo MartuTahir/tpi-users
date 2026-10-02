@@ -1,0 +1,150 @@
+package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * GET /api/users/admin/audit: only an ADMIN reads the log, and the filters
+ * narrow it. RANDOM_PORT and a real socket because {@code @PreAuthorize} needs
+ * the whole filter chain.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AuditControllerIT extends AbstractIntegrationTest {
+
+    private static final String AUDIT_PATH = "/api/users/admin/audit";
+
+    @LocalServerPort int port;
+    @Autowired UserRepository users;
+    @Autowired TransactionTemplate transactions;
+    @Autowired ObjectMapper json;
+
+    private UUID admin;
+    private UUID professor;
+    private UUID target;
+
+    @BeforeEach
+    void seed() {
+        admin = persistActive(Role.ADMIN);
+        professor = persistActive(Role.PROFESSOR);
+        target = persistActive(Role.STUDENT);
+        // Two updates of the same user leave two snapshots in users_audit.
+        changeRole(target, Role.PROFESSOR);
+        changeRole(target, Role.STUDENT);
+    }
+
+    @Test
+    void an_admin_lists_the_history_of_a_user() throws Exception {
+        HttpResponse<String> response = get("?entityId=" + target, admin, "ADMIN");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = json.readTree(response.body());
+        assertThat(body.get("total").asLong()).isEqualTo(2);
+        assertThat(body.get("items")).hasSize(2);
+        JsonNode newest = body.get("items").get(0);
+        JsonNode oldest = body.get("items").get(1);
+        assertThat(newest.get("entityType").asText()).isEqualTo("USER");
+        assertThat(newest.get("entityId").asText()).isEqualTo(target.toString());
+        // The snapshot is the state BEFORE each update: STUDENT before the first
+        // change, PROFESSOR before the second. The newest entry is the latter.
+        assertThat(newest.get("snapshot").get("role").asText()).isEqualTo("PROFESSOR");
+        assertThat(oldest.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        assertThat(Instant.parse(newest.get("changedAt").asText()))
+                .isAfterOrEqualTo(Instant.parse(oldest.get("changedAt").asText()));
+    }
+
+    @Test
+    void a_non_admin_gets_403() throws Exception {
+        HttpResponse<String> response = get("", professor, "PROFESSOR");
+
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(response.body()).contains("access-denied");
+    }
+
+    @Test
+    void the_entity_filter_excludes_other_kinds_of_entity() throws Exception {
+        JsonNode body = json.readTree(
+                get("?entityId=" + target + "&entity=SERVICE_CLIENT", admin, "ADMIN").body());
+
+        assertThat(body.get("total").asLong()).isZero();
+        assertThat(body.get("items")).isEmpty();
+    }
+
+    @Test
+    void the_date_range_filter_applies() throws Exception {
+        Instant future = Instant.now().plusSeconds(3600);
+
+        JsonNode body = json.readTree(
+                get("?entityId=" + target + "&from=" + future, admin, "ADMIN").body());
+
+        assertThat(body.get("total").asLong()).isZero();
+    }
+
+    @Test
+    void paging_cuts_the_page_out_of_the_merged_log() throws Exception {
+        JsonNode body = json.readTree(
+                get("?entityId=" + target + "&size=1&page=1", admin, "ADMIN").body());
+
+        assertThat(body.get("total").asLong()).isEqualTo(2);
+        assertThat(body.get("items")).hasSize(1);
+        assertThat(body.get("items").get(0).get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+    }
+
+    @Test
+    void a_bad_page_size_is_a_validation_error() throws Exception {
+        HttpResponse<String> response = get("?size=0", admin, "ADMIN");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("validation");
+    }
+
+    private void changeRole(UUID id, Role role) {
+        transactions.executeWithoutResult(status -> {
+            User managed = users.findById(id).orElseThrow();
+            managed.changeRole(role);
+            users.saveAndFlush(managed);
+        });
+    }
+
+    private UUID persistActive(Role role) {
+        User u = User.create("Audit", "Reader", "audit-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", role, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        u.completeOnboarding(true);
+        u.clearFirstLogin();
+        return users.saveAndFlush(u).getId();
+    }
+
+    private HttpResponse<String> get(String query, UUID caller, String roles)
+            throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder()
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                        .header(IdentityHeaders.USER_ID, caller.toString())
+                        .header(IdentityHeaders.USER_ROLES, roles)
+                        .uri(URI.create("http://localhost:" + port + AUDIT_PATH + query))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+}

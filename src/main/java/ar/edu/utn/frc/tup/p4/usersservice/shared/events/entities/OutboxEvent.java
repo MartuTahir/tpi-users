@@ -69,6 +69,10 @@ public class OutboxEvent {
     @Column(nullable = false)
     private int attempts;
 
+    /** Earliest instant a later poll may claim this still-pending row. */
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
     /** Timestamp when the outbox record was created. */
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -150,6 +154,15 @@ public class OutboxEvent {
         if (attempts >= maxAttempts) {
             this.status = OutboxStatus.FAILED;
         }
+    }
+
+    /**
+     * Leaves the row pending until the given instant.
+     *
+     * @param earliest earliest instant another poll may claim this row
+     */
+    public void deferUntil(Instant earliest) {
+        this.nextAttemptAt = Objects.requireNonNull(earliest, "nextAttemptAt is required");
     }
 
     private static void requireNonBlank(String value, String field) {
@@ -264,5 +277,14 @@ public class OutboxEvent {
      */
     public int getAttempts() {
         return attempts;
+    }
+
+    /**
+     * Returns the earliest instant another poll may claim this row.
+     *
+     * @return the next attempt instant, or null when the row is due now
+     */
+    public Instant getNextAttemptAt() {
+        return nextAttemptAt;
     }
 }

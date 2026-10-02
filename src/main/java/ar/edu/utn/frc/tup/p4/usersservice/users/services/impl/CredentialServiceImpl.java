@@ -6,6 +6,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,23 +22,31 @@ import java.util.UUID;
 @Service
 public class CredentialServiceImpl implements CredentialService {
 
+    /** Logs a failed access record, which never aborts the login. */
+    private static final Logger LOG = LoggerFactory.getLogger(CredentialServiceImpl.class);
+
     /** Repository used to look up and persist accounts. */
     private final UserRepository repo;
     /** Encodes and matches password hashes. */
     private final PasswordEncoder encoder;
     /** Verifies passwords in constant time, account-exists or not. */
     private final UniformCostPasswordVerifier passwords;
+    /** Records the first/last successful login (HU #4075). */
+    private final UserProfileDetailsService profileDetails;
 
     /**
      * @param userRepository used to look up and persist accounts
      * @param passwordEncoder encodes and matches password hashes
      * @param passwordVerifier verifies passwords in constant time
+     * @param userProfileDetailsService records the first/last successful login
      */
     public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                                 UniformCostPasswordVerifier passwordVerifier) {
+                                 UniformCostPasswordVerifier passwordVerifier,
+                                 UserProfileDetailsService userProfileDetailsService) {
         this.repo = userRepository;
         this.encoder = passwordEncoder;
         this.passwords = passwordVerifier;
+        this.profileDetails = userProfileDetailsService;
     }
 
     /**
@@ -92,5 +104,30 @@ public class CredentialServiceImpl implements CredentialService {
         return repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT))
                 .map(u -> new ResetData(u.getId(), u.getEmail(), u.getFirstNames()))
                 .orElse(null);
+    }
+
+    /**
+     * Delegates to the extended-profile module (HU #4075). Never throws: the
+     * access timestamps are secondary to the login itself, and by now the 2FA
+     * challenge is already consumed. A duplicate-key race between two first
+     * logins is retried once, where the row now exists and it becomes an update.
+     */
+    @Override
+    public void recordLogin(UUID userId) {
+        try {
+            profileDetails.recordAccess(userId);
+        } catch (DataIntegrityViolationException race) {
+            retryRecordLogin(userId);
+        } catch (RuntimeException failure) {
+            LOG.warn("PROFILE_ACCESS_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private void retryRecordLogin(UUID userId) {
+        try {
+            profileDetails.recordAccess(userId);
+        } catch (RuntimeException failure) {
+            LOG.warn("PROFILE_ACCESS_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
     }
 }

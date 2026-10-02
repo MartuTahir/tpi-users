@@ -1,0 +1,110 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.ServiceTokenProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.util.UriComponentsBuilder;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Asks Courses whether an email is on the roster behind an invitation code,
+ * through the gateway and with this service's own token. Never throws: any
+ * answer other than 200 or 404 is {@link RosterMembership#UNAVAILABLE}, and the
+ * caller falls back to the asynchronous STUDENT_REGISTERED path.
+ */
+@Component
+public class CourseRosterClient {
+
+    /** Logs failed lookups, never the email or the token. */
+    private static final Logger LOG = LoggerFactory.getLogger(CourseRosterClient.class);
+
+    /** Courses found the email on the roster. */
+    private static final int HTTP_OK = 200;
+
+    /** Courses did not find the code, or the email on its roster. */
+    private static final int HTTP_NOT_FOUND = 404;
+
+    /** MDC key RequestLogFilter stores the incoming request id under. */
+    private static final String MDC_REQUEST_ID = "requestId";
+
+    /** Supplies the service token for Courses. */
+    private final ServiceTokenProvider serviceTokens;
+
+    /** Gateway URL, path, audience, scope and timeout. */
+    private final CourseClientProperties props;
+
+    /** HTTP client bound to the configured timeout. */
+    private final RestClient rest;
+
+    /**
+     * Creates the client.
+     *
+     * @param serviceTokenProvider supplies the service token for Courses
+     * @param properties gateway URL, path, audience, scope and timeout
+     */
+    public CourseRosterClient(ServiceTokenProvider serviceTokenProvider, CourseClientProperties properties) {
+        this.serviceTokens = serviceTokenProvider;
+        this.props = properties;
+        // Both timeouts: this runs on the Tomcat worker serving /activate, so a
+        // gateway that accepts the connection and goes quiet must not pin it.
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(properties.timeout()).build());
+        factory.setReadTimeout(properties.timeout());
+        this.rest = RestClient.builder().requestFactory(factory).build();
+    }
+
+    /**
+     * Looks the email up on the roster behind the invitation code.
+     *
+     * @param invitationCode the code the student registered with
+     * @param email the student's institutional email
+     * @return whether the email is on the roster, or that Courses did not answer
+     */
+    public RosterMembership check(String invitationCode, String email) {
+        URI uri = UriComponentsBuilder.fromUriString(props.baseUrl() + props.rosterMembershipPath())
+                // Template variables, not literal values: only expanded
+                // variables are strictly encoded, and a literal '+' left in the
+                // query is read back by Courses as a space.
+                .queryParam("invitationCode", "{invitationCode}")
+                .queryParam("email", "{email}")
+                .encode()
+                .buildAndExpand(invitationCode, email)
+                .toUri();
+        try {
+            Integer status = rest.get()
+                    .uri(uri)
+                    .header(HttpHeaders.AUTHORIZATION,
+                            "Bearer " + serviceTokens.tokenFor(props.audience(), Set.of(props.scope())))
+                    .header(IdentityHeaders.REQUEST_ID, requestId())
+                    .exchange((request, response) -> response.getStatusCode().value());
+            if (status == HTTP_OK) {
+                return RosterMembership.MEMBER;
+            }
+            if (status == HTTP_NOT_FOUND) {
+                return RosterMembership.NOT_MEMBER;
+            }
+            LOG.warn("COURSE_ROSTER_LOOKUP_FAILED status={}", status);
+            return RosterMembership.UNAVAILABLE;
+        } catch (RestClientException | IllegalArgumentException exception) {
+            LOG.warn("COURSE_ROSTER_LOOKUP_FAILED cause={}", exception.getClass().getSimpleName());
+            return RosterMembership.UNAVAILABLE;
+        }
+    }
+
+    private static String requestId() {
+        String incoming = MDC.get(MDC_REQUEST_ID);
+        return incoming != null ? incoming : UUID.randomUUID().toString();
+    }
+}

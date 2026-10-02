@@ -37,7 +37,7 @@ class TransitionsTest {
     void course_validation_on_an_already_active_account_is_a_no_op() {
         // Consumer idempotency requirement (DEC-13): reprocessing is not an error.
         User u = withStatus(AccountStatus.ACTIVE, Role.STUDENT);
-        u.activateAfterCourseValidation();
+        assertThat(u.activateAfterCourseValidation()).isFalse();
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
     }
 
@@ -45,7 +45,7 @@ class TransitionsTest {
     void course_validation_activates_a_verified_student_in_pending_course() {
         User u = User.create("Ana", "Perez", "ana2@utn.edu.ar", "$2a$12$hash", Role.STUDENT, "v1");
         u.activate();   // -> PENDING_COURSE, emailVerified = true
-        u.activateAfterCourseValidation();
+        assertThat(u.activateAfterCourseValidation()).isTrue();
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
     }
 

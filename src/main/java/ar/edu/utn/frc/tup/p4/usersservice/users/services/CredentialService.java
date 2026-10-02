@@ -92,4 +92,13 @@ public interface CredentialService {
      * @return {@code true} if the password matches
      */
     boolean verifyPasswordOf(UUID userId, String plainPassword);
+
+    /**
+     * HU #4075 - records a successful login: sets the first-access instant
+     * once and always moves the last-access instant forward. Called right
+     * after the second factor is verified, before tokens are issued.
+     *
+     * @param userId the user who just completed a login
+     */
+    void recordLogin(UUID userId);
 }
