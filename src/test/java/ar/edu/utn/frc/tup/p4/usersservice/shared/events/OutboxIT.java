@@ -2,11 +2,15 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Limit;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,6 +79,62 @@ class OutboxIT extends AbstractIntegrationTest {
         })).isInstanceOf(IllegalStateException.class);
 
         assertThat(outbox.count()).isEqualTo(before);
+    }
+
+    @Test
+    void a_deferred_row_holds_back_newer_rows_of_its_own_key_only() {
+        UUID keyA = UUID.randomUUID();
+        UUID keyB = UUID.randomUUID();
+        OutboxEvent deferred = pending(keyA);
+        deferred.deferUntil(Instant.now().plusSeconds(3600));
+        OutboxEvent behindIt = pending(keyA);
+        OutboxEvent otherKey = pending(keyB);
+        tx.executeWithoutResult(status -> outbox.saveAll(List.of(deferred, behindIt, otherKey)));
+
+        try {
+            assertThat(claimable()).contains(otherKey.getEventId())
+                    .doesNotContain(deferred.getEventId(), behindIt.getEventId());
+        } finally {
+            tx.executeWithoutResult(status -> outbox.deleteAll(List.of(deferred, behindIt, otherKey)));
+        }
+    }
+
+    @Test
+    void the_next_row_of_a_key_is_claimable_once_the_older_one_is_published() {
+        UUID key = UUID.randomUUID();
+        OutboxEvent older = pending(key);
+        OutboxEvent newer = pending(key);
+        tx.executeWithoutResult(status -> outbox.saveAll(List.of(older, newer)));
+
+        try {
+            List<UUID> first = claimable();
+            assertThat(first).contains(older.getEventId()).doesNotContain(newer.getEventId());
+
+            tx.executeWithoutResult(status -> {
+                OutboxEvent managed = outbox.findById(older.getOutboxId()).orElseThrow();
+                managed.markPublished();
+            });
+
+            assertThat(claimable()).contains(newer.getEventId());
+        } finally {
+            tx.executeWithoutResult(status -> outbox.deleteAll(List.of(older, newer)));
+        }
+    }
+
+    private List<UUID> claimable() {
+        return tx.execute(status -> outbox
+                .takeByStatus(OutboxStatus.PENDING, Instant.now(), Limit.of(1000)).stream()
+                .map(OutboxEvent::getEventId).toList());
+    }
+
+    private static OutboxEvent pending(UUID userId) {
+        try {
+            Thread.sleep(5);   // distinct created_at inside one key
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        return OutboxEvent.pending(UUID.randomUUID(), "TEST_EVENT", "user", userId,
+                "test-events", userId.toString(), "{}");
     }
 
     record Payload(String value) {

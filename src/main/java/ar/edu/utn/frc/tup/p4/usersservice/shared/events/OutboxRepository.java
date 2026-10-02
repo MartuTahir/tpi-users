@@ -19,7 +19,7 @@ import java.util.UUID;
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 
     /**
-     * Claims the oldest due rows and skips ones waiting for a later poll.
+     * Claims the oldest due row of each key, skipping rows waiting for a retry.
      *
      * @param status status of the events to claim
      * @param now instant used to decide which rows are due
@@ -32,6 +32,11 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
             select e from OutboxEvent e
             where e.status = :status
               and (e.nextAttemptAt is null or e.nextAttemptAt <= :now)
+              and not exists (
+                select 1 from OutboxEvent older
+                where older.messageKey = e.messageKey
+                  and older.status = :status
+                  and older.createdAt < e.createdAt)
             order by e.createdAt asc
             """)
     List<OutboxEvent> takeByStatus(OutboxStatus status, Instant now, Limit limit);
