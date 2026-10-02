@@ -199,6 +199,23 @@ public class AuthService {
     TokenResponse issueWithSessionId(UUID userId, String sid, String familyId) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
 
+        // The chokepoint. Every token this service signs is built here, whoever
+        // asked for it: phase two of the login, a direct issueTokenPair call, or a
+        // refresh. The guard in login() covers only the password step, which left
+        // the other two open. A refresh token lives 7 DAYS, so one minted while
+        // the account could still get one went on producing `est=PENDING_EMAIL`
+        // access tokens for that whole window, and every refresh slid the window
+        // forward again.
+        //
+        // DEACTIVATED needs no check here: tokenData() reads through
+        // findByIdAndDeletedAtIsNull and deactivate() sets deleted_at, so a
+        // deleted account already failed the line above. PENDING_COURSE must keep
+        // receiving tokens, hence the exact-state test and never "anything that
+        // is not ACTIVE".
+        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(tokenData.accountStatus());
+        }
+
         TokenClaims claims = TokenClaims.forPerson(userId, tokenData.roles(), sid,
                 tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin()).build();
 

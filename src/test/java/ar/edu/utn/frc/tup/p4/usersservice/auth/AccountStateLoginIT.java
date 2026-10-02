@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -50,9 +51,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *       not repeated here.</li>
  * </ul>
  *
- * <p>No {@code @Import(TestOtpSpy.Config.class)}: a refused login must never
- * reach the point of sending a code, so there is no code to read.
+ * <p>{@code TestOtpSpy} is imported for the second-factor case, where a code IS
+ * legitimately rendered before the account turns out to be refused. The refused
+ * logins assert on the absence of a session and of an EMAIL_2FA outbox event
+ * instead of on a captured code, so the spy costs them nothing.
  */
+@Import(TestOtpSpy.Config.class)
 class AccountStateLoginIT extends AbstractIntegrationTest {
 
     /** Matches a real password so no failure can be blamed on the credential. */
@@ -72,6 +76,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
     @Autowired PasswordEncoder encoder;
     @Autowired TokenStore store;
     @Autowired OutboxRepository outbox;
+    @Autowired TestOtpSpy otpSpy;
 
     /**
      * Builds the account through the real transitions instead of
@@ -161,6 +166,58 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         assertThat(onPendingAccount.getStatus()).isEqualTo(onUnknownEmail.getStatus());
         assertThat(onPendingAccount.getType()).isEqualTo(onUnknownEmail.getType());
         assertThat(onPendingAccount.getMessage()).isEqualTo(onUnknownEmail.getMessage());
+    }
+
+    @Test
+    void aRefreshCannotKeepMintingTokensForAnAccountLeftPendingEmail() {
+        // The window this closes. PENDING_EMAIL is only ever the state a fresh
+        // registration starts in -- VALID_TRANSITIONS has no edge back into it --
+        // so the only way to hold a refresh token while sitting in it is to have
+        // logged in before the issuer was guarded. Before the fix that token kept
+        // working for its full seven days, and every refresh pushed the deadline
+        // out again. The fixture reproduces exactly that ordering: tokens minted
+        // while the account was reachable, the account PENDING_EMAIL afterwards.
+        User user = userIn(AccountStatus.PENDING_COURSE, "refresh" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+
+        user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
+        repo.saveAndFlush(user);
+
+        assertThatThrownBy(() -> auth.refresh(tokens.refreshToken()))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException error = (ApiException) e;
+                    // 403, same type the login answers: this account still exists
+                    // and still has valid credentials, it is simply not enabled.
+                    // A 401 would send the frontend back to a login that fails the
+                    // same way, and the session error types mean "somebody else
+                    // logged in", which nobody did.
+                    assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(error.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                });
+    }
+
+    @Test
+    void aSecondFactorVerifyCannotMintTokensForAnAccountLeftPendingEmail() {
+        // The same window, five minutes wide instead of seven days: the challenge
+        // TTL. What it pins is WHERE the check sits. Move it out of the issuer and
+        // back down into refresh() alone and this test goes red, which is the only
+        // thing that stops that refactor from looking harmless.
+        User user = userIn(AccountStatus.PENDING_COURSE, "twofa" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
+        repo.saveAndFlush(user);
+
+        assertThatThrownBy(() -> auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode()))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException error = (ApiException) e;
+                    assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(error.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                });
     }
 
     /**
