@@ -20,7 +20,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -91,6 +93,9 @@ public class RegistrationService {
     /** Asks Courses whether a verified student is on the roster. */
     private final CourseRosterClient roster;
 
+    /** Runs the activation transaction once the roster lookup is done. */
+    private final TransactionTemplate tx;
+
     /**
      * Creates the service with its collaborators and configuration.
      *
@@ -106,6 +111,7 @@ public class RegistrationService {
      * @param termsVersion terms version currently in force
      * @param frontendUrl public URL of the frontend
      * @param rosterClient asks Courses whether a student is on the roster
+     * @param transactionManager opens the activation transaction after the roster lookup
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -118,7 +124,8 @@ public class RegistrationService {
                             InstitutionalEmailPolicy emailPolicy,
                             @Value("${users.legal.terms-version}") String termsVersion,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
-                            CourseRosterClient rosterClient) {
+                            CourseRosterClient rosterClient,
+                            PlatformTransactionManager transactionManager) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -131,6 +138,7 @@ public class RegistrationService {
         this.currentTermsVersion = termsVersion;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
+        this.tx = new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -288,8 +296,32 @@ public class RegistrationService {
      *
      * @param token the activation token sent by email
      */
-    @Transactional
     public void activate(String token) {
+        // The roster lookup is an HTTP call to Courses. It runs before the
+        // transaction opens, so a slow gateway holds neither a DB connection nor
+        // the user row. It only reads: the token is still unspent if it fails.
+        RosterMembership membership = lookUpRoster(token);
+        tx.executeWithoutResult(status -> activateInTransaction(token, membership));
+    }
+
+    /**
+     * Asks Courses about the student behind an activation token without
+     * consuming it. Anything that is not a pending student with an invitation
+     * code skips the call: the transactional part rejects an invalid link.
+     *
+     * @param token the activation token sent by email
+     * @return the roster answer, or UNAVAILABLE when there is nothing to ask
+     */
+    private RosterMembership lookUpRoster(String token) {
+        return ephemeralTokens.find(activationKey(hash(token)))
+                .flatMap(id -> repo.findByIdAndDeletedAtIsNull(UUID.fromString(id)))
+                .filter(u -> u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
+                .flatMap(u -> ephemeralTokens.find(invitationKey(u.getEmail()))
+                        .map(code -> roster.check(code, u.getEmail())))
+                .orElse(RosterMembership.UNAVAILABLE);
+    }
+
+    private void activateInTransaction(String token, RosterMembership membership) {
         // 1. Mutex: atomic consume, EXACTLY as before. Two requests with the
         //    same link: only one obtains the token; the other gets invalidLink.
         UUID userId = ephemeralTokens.consume(activationKey(hash(token))) // Single-use, atomic.
@@ -327,11 +359,11 @@ public class RegistrationService {
 
         if (u.getRole() == Role.STUDENT) {
             String invitationCode = readInvitationCode(u);
-            // Asked here, once the email is proven, so the student learns right
+            // Asked in lookUpRoster, once the email is proven, so the student learns right
             // away. Only MEMBER skips PENDING_COURSE: NOT_MEMBER waits for a
             // professor's exception, and UNAVAILABLE waits for STUDENT_ENROLLED,
             // which Courses sends once it processes STUDENT_REGISTERED.
-            boolean onRoster = roster.check(invitationCode, u.getEmail()) == RosterMembership.MEMBER;
+            boolean onRoster = membership == RosterMembership.MEMBER;
             if (onRoster) {
                 u.activateAfterCourseValidation();
             }

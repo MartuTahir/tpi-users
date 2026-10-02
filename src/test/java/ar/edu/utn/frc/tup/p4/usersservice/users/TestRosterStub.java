@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Stands in for Courses: answers the roster lookup with whatever the test sets,
@@ -18,6 +19,7 @@ public class TestRosterStub extends CourseRosterClient {
     private volatile RosterMembership answer = RosterMembership.UNAVAILABLE;
     private volatile String lastInvitationCode;
     private volatile String lastEmail;
+    private volatile boolean askedInsideTransaction;
 
     public TestRosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props) {
         super(serviceTokens, props);
@@ -29,10 +31,13 @@ public class TestRosterStub extends CourseRosterClient {
 
     public String lastEmail() { return lastEmail; }
 
+    public boolean askedInsideTransaction() { return askedInsideTransaction; }
+
     @Override
     public RosterMembership check(String invitationCode, String email) {
         this.lastInvitationCode = invitationCode;
         this.lastEmail = email;
+        this.askedInsideTransaction = TransactionSynchronizationManager.isActualTransactionActive();
         return answer;
     }
 

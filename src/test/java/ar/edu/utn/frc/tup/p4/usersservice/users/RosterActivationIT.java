@@ -131,6 +131,13 @@ class RosterActivationIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_roster_is_asked_before_the_activation_transaction_opens() {
+        registerAndVerify(RosterMembership.MEMBER);
+
+        assertThat(roster.askedInsideTransaction()).isFalse();
+    }
+
+    @Test
     void the_roster_is_asked_with_the_registered_code_and_email() {
         User u = registerAndVerify(RosterMembership.MEMBER);
 
