@@ -118,7 +118,9 @@ public class AvatarService {
         HeadObjectResponse head = head(key);
         String ext = key.substring(key.lastIndexOf('.') + 1);
         long length = head.contentLength() == null ? -1 : head.contentLength();
-        if (length < 1 || length > MAX_BYTES || !ext.equals(EXT_BY_TYPE.get(head.contentType()))) {
+        // Map.of rejects a null lookup: an object stored without a type gets "" instead.
+        String type = head.contentType() == null ? "" : head.contentType();
+        if (length < 1 || length > MAX_BYTES || !ext.equals(EXT_BY_TYPE.get(type))) {
             // Uploaded straight to the storage, so only this check can stop it.
             deleteQuietly(key);
             throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");

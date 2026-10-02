@@ -263,6 +263,15 @@ class AvatarServiceTest {
     }
 
     @Test
+    void confirm_deletes_an_object_without_a_content_type() {
+        headReturns(null, 10L);
+
+        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+        verify(s3).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
     void confirm_rejects_a_disallowed_type_and_a_missing_length() {
         headReturns("text/html", 10L);
         assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
