@@ -339,7 +339,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
         }
         assertThat(consumer.assignment()).isNotEmpty();
         consumer.seekToEnd(consumer.assignment());
-        consumer.poll(Duration.ofMillis(200));
+        // seekToEnd is lazy: position() resolves it now, so a dead letter written
+        // right after the next publish cannot land before the consumer's position.
+        consumer.assignment().forEach(consumer::position);
     }
 
     private List<ConsumerRecord<String, String>> pollAny(
