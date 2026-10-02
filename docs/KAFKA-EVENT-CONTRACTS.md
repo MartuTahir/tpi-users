@@ -384,5 +384,7 @@ after the 20th failed attempt.
 
 Order is kept per `message_key`: only the oldest `PENDING` row of each key can be
 claimed, so a row waiting for a retry holds back the newer rows of its own key.
+"Oldest" means the lowest `(created_at, outbox_id)` pair: rows sharing a `created_at`
+are ordered by `outbox_id`, so a tie is always broken the same way.
 Rows of other keys are not held back. A row that becomes `FAILED` stops holding
 its key back.

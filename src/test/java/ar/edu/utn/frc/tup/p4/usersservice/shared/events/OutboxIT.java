@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -118,6 +119,30 @@ class OutboxIT extends AbstractIntegrationTest {
             assertThat(claimable()).contains(newer.getEventId());
         } finally {
             tx.executeWithoutResult(status -> outbox.deleteAll(List.of(older, newer)));
+        }
+    }
+
+    @Test
+    void rows_of_a_key_with_the_same_created_at_are_claimed_one_at_a_time_in_outbox_id_order() {
+        UUID key = UUID.randomUUID();
+        OutboxEvent first = pending(key);
+        OutboxEvent second = pending(key);
+        ReflectionTestUtils.setField(second, "createdAt", first.getCreatedAt());
+        OutboxEvent lower = first.getOutboxId().compareTo(second.getOutboxId()) < 0 ? first : second;
+        OutboxEvent higher = lower == first ? second : first;
+        tx.executeWithoutResult(status -> outbox.saveAll(List.of(first, second)));
+
+        try {
+            assertThat(claimable()).contains(lower.getEventId()).doesNotContain(higher.getEventId());
+
+            tx.executeWithoutResult(status ->
+                    outbox.findById(lower.getOutboxId()).orElseThrow().deferUntil(Instant.now().plusSeconds(3600)));
+            assertThat(claimable()).doesNotContain(lower.getEventId(), higher.getEventId());
+
+            tx.executeWithoutResult(status -> outbox.findById(lower.getOutboxId()).orElseThrow().markPublished());
+            assertThat(claimable()).contains(higher.getEventId());
+        } finally {
+            tx.executeWithoutResult(status -> outbox.deleteAll(List.of(first, second)));
         }
     }
 
