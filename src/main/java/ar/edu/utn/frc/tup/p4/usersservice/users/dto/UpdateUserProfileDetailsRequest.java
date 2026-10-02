@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -17,8 +18,9 @@ import jakarta.validation.constraints.Size;
 @SuppressWarnings("PMD.CommentSize")
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record UpdateUserProfileDetailsRequest(String country, @Size(max = CITY_MAX_LENGTH) String city,
-                                             String timeZone, @Size(max = DESCRIPTION_MAX_LENGTH) String description,
-                                             Boolean emailVisibleToCourse) {
+                                             @JsonProperty("time_zone") String timeZone,
+                                             @Size(max = DESCRIPTION_MAX_LENGTH) String description,
+                                             @JsonProperty("email_visible_to_course") Boolean emailVisibleToCourse) {
 
     /** Max length of {@code city}, matching the {@code user_profile_details.city} column. */
     static final int CITY_MAX_LENGTH = 100;

@@ -2,12 +2,21 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
 
-public record UserMeResponse(String id, String firstNames, String lastNames, String legajo,
-                             String email, Role role, AccountStatus accountStatus,
-                             boolean mustChangePassword, boolean firstLogin,
-                             boolean guidedTourCompleted, String githubUsername,
-                             String avatarRef, boolean emailVerified, Instant createdAt,
-                             Instant termsAcceptedAt, String termsVersion) { }
+public record UserMeResponse(String id,
+                             @JsonProperty("first_names") String firstNames,
+                             @JsonProperty("last_names") String lastNames,
+                             String legajo, String email, Role role,
+                             @JsonProperty("account_status") AccountStatus accountStatus,
+                             @JsonProperty("must_change_password") boolean mustChangePassword,
+                             @JsonProperty("first_login") boolean firstLogin,
+                             @JsonProperty("guided_tour_completed") boolean guidedTourCompleted,
+                             @JsonProperty("github_username") String githubUsername,
+                             @JsonProperty("avatar_ref") String avatarRef,
+                             @JsonProperty("email_verified") boolean emailVerified,
+                             @JsonProperty("created_at") Instant createdAt,
+                             @JsonProperty("terms_accepted_at") Instant termsAcceptedAt,
+                             @JsonProperty("terms_version") String termsVersion) { }

@@ -59,6 +59,20 @@ class SnakeCaseContractTest {
         assertThat(violations).isEmpty();
     }
 
+    @Test
+    void records_serialize_and_deserialize_with_snake_case_names() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
+        String json = mapper.writeValueAsString(
+                new ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse("c-1", "sent"));
+        assertThat(json).contains("\"challenge_id\":\"c-1\"").doesNotContain("challengeId");
+
+        var request = mapper.readValue(
+                "{\"challenge_id\":\"c-1\",\"code\":\"123456\"}",
+                ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest.class);
+        assertThat(request.challengeId()).isEqualTo("c-1");
+    }
+
     private static String toSnakeCase(String camel) {
         return camel.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }

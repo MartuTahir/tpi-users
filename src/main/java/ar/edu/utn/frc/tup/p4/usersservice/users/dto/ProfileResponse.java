@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Another account's profile. The base fields are what any PROFESSOR or
@@ -20,6 +21,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 // default: the ADMIN-only fields are populated by the service, never by a
 // caller-supplied flag.
 @SuppressWarnings("PMD.CommentSize")
-public record ProfileResponse(String id, String firstNames, String lastNames,
-                             String githubUsername, String avatarRef,
-                             String email, String legajo, AccountStatus accountStatus) { }
+public record ProfileResponse(String id,
+                             @JsonProperty("first_names") String firstNames,
+                             @JsonProperty("last_names") String lastNames,
+                             @JsonProperty("github_username") String githubUsername,
+                             @JsonProperty("avatar_ref") String avatarRef,
+                             String email, String legajo,
+                             @JsonProperty("account_status") AccountStatus accountStatus) { }
