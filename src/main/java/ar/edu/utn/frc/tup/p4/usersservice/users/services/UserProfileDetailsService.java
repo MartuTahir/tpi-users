@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * HU #4075 - the caller's own extended profile: country, city, time zone,
@@ -26,6 +27,9 @@ public class UserProfileDetailsService {
     /** Default response for a user who never touched their extended profile. */
     private static final UserProfileDetailsResponse EMPTY =
             new UserProfileDetailsResponse(null, null, null, null, false, null, null);
+
+    /** A "&lt;" that opens a tag or comment; "&lt;3" and "1 &lt; 2" do not match. */
+    private static final Pattern HTML_TAG = Pattern.compile("<(?:/?[A-Za-z]|[!?])");
 
     /** Stores the extended profile rows. */
     private final UserProfileDetailsRepository details;
@@ -70,11 +74,14 @@ public class UserProfileDetailsService {
     public UserProfileDetailsResponse update(UUID userId, UpdateUserProfileDetailsRequest request) {
         requireActiveUser(userId);
         validate(request);
+        String city = normalizeText(request.city(), "city", UserProfileDetails.CITY_MAX_LENGTH);
+        String description = normalizeText(request.description(), "description",
+                UserProfileDetails.DESCRIPTION_MAX_LENGTH);
 
         UserProfileDetails row = details.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseGet(() -> UserProfileDetails.create(userId));
-        row.updateDetails(request.country(), request.city(), request.timeZone(),
-                request.description(), request.emailVisibleToCourse());
+        row.updateDetails(request.country(), city, request.timeZone(),
+                description, request.emailVisibleToCourse());
         details.save(row);
         return toResponse(row);
     }
@@ -102,6 +109,28 @@ public class UserProfileDetailsService {
         if (request.timeZone() != null && !UserProfileDetails.isValidTimeZone(request.timeZone())) {
             throw ApiException.validation("Invalid IANA time zone id.");
         }
+    }
+
+    /**
+     * Trims, collapses whitespace, then checks length and HTML. Blank stays "".
+     *
+     * @param text the raw value, or {@code null} when not sent
+     * @param field the field name, used in the error message
+     * @param maxLength the longest normalized value that fits the column
+     * @return the normalized value, or {@code null} when not sent
+     */
+    private static String normalizeText(String text, String field, int maxLength) {
+        if (text == null) {
+            return null;
+        }
+        String normalized = text.trim().replaceAll("\\s+", " ");
+        if (normalized.length() > maxLength) {
+            throw ApiException.validation("The " + field + " cannot exceed " + maxLength + " characters.");
+        }
+        if (HTML_TAG.matcher(normalized).find()) {
+            throw ApiException.validation("The " + field + " cannot contain HTML.");
+        }
+        return normalized;
     }
 
     private void requireActiveUser(UUID userId) {

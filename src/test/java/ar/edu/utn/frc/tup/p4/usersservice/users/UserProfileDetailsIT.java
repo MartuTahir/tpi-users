@@ -95,6 +95,34 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_blank_description_clears_it_and_the_rest_of_the_profile_is_kept() {
+        User user = createActiveUser("clear" + SUF);
+        profileDetails.update(user.getId(),
+                new UpdateUserProfileDetailsRequest("AR", "Córdoba", null, "Bio original.", null));
+
+        profileDetails.update(user.getId(),
+                new UpdateUserProfileDetailsRequest(null, null, null, "   ", null));
+        var response = profileDetails.get(user.getId());
+
+        assertThat(response.description()).isNull();
+        assertThat(response.country()).isEqualTo("AR");
+        assertThat(response.city()).isEqualTo("Córdoba");
+    }
+
+    @Test
+    void html_in_the_description_is_rejected_and_the_previous_one_survives() {
+        User user = createActiveUser("html" + SUF);
+        profileDetails.update(user.getId(),
+                new UpdateUserProfileDetailsRequest(null, null, null, "Bio original.", null));
+
+        assertThatThrownBy(() -> profileDetails.update(user.getId(),
+                new UpdateUserProfileDetailsRequest(null, null, null, "<b>hola</b>", null)))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(profileDetails.get(user.getId()).description()).isEqualTo("Bio original.");
+    }
+
+    @Test
     void a_real_login_records_first_and_last_access() throws Exception {
         User user = createActiveUser("login1" + SUF);
 
