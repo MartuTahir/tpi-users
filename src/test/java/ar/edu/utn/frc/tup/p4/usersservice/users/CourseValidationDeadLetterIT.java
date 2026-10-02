@@ -155,6 +155,31 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aStudentStillPendingEmailIsRetriedThreeTimesThenDeadLetteredOnce() throws Exception {
+        // Pins today's behavior: STUDENT_ENROLLED for an account that has not
+        // verified its email is an invalid transition, not a discard.
+        User user = User.create("Ana", "P", "dlq-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        user = users.saveAndFlush(user);
+        assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
+        String key = user.getId().toString();
+        String message = envelope(UUID.randomUUID(), user.getId(), "MANUAL_TEACHER", PRODUCER, 1);
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(COURSES_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = publish(key, message);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, RETRY_BUDGET);
+            assertThat(records).hasSize(1);
+            assertDeadLetter(records.getFirst(), key, partition, message, InvalidTransitionException.class);
+            verify(listener, times(4)).consume(message);
+            assertThat(users.findById(user.getId()).orElseThrow().getAccountStatus())
+                    .isEqualTo(AccountStatus.PENDING_EMAIL);
+            assertThat(enablingMails(user)).isZero();
+        }
+    }
+
+    @Test
     void anInvalidPayloadIsDeadLetteredWithoutRetries() throws Exception {
         assertPoisonOnce(invalidPayload(UUID.randomUUID()));
     }

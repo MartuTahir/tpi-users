@@ -73,6 +73,7 @@ class AdminRecoveryStartupIT extends AbstractIntegrationTest {
         properties.put("ADMIN_BREAKGLASS_EMAIL", email);
         properties.put("ADMIN_BREAKGLASS_PASSWORD", "validpassword1");
         properties.put("users.outbox.poller-enabled", "false");
+        properties.put("users.courses.reconcile-enabled", "false");
         properties.put("users.kafka.listener-auto-startup", "false");
         properties.put("eureka.client.enabled", "false");
         properties.put("server.port", "0");
