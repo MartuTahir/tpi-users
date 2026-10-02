@@ -32,6 +32,13 @@ This document registers the Kafka contracts owned or consumed by
     (PII). Courses' roster key: `roster-membership` matches on it, so the
     enrollment consumer can match on the same value.
 
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `userId` | string UUID | yes | Identifies the student; also the Message Key. |
+| `studentNumber` | string | yes | Institutional student number. |
+| `invitationCode` | string | yes | Course invitation code supplied at registration. |
+| `institutionalEmail` | string | yes | Verified institutional email (PII). Courses' roster key. |
+
 Example:
 
 ```json
@@ -357,6 +364,56 @@ Courses republishes this event on redelivery to recover lost messages, and
 every copy carries a new `eventId`. `processed_events` dedupes only a repeated
 `eventId`; what keeps a copy from resending the enabling mail is the account
 state: the mail goes out only when the account actually moves to `ACTIVE`.
+
+### Retry and dead-letter policy (`courses.events`)
+
+The consumer's error handler (`KafkaConfig.kafkaErrorHandler`) applies:
+
+- A record that fails is retried **3 times** with a fixed **2 s** wait (4
+  attempts in total), then published to the dead-letter topic and the offset
+  advances.
+- The dead-letter topic is derived as `<topic>.DLT`, so `courses.events.DLT`,
+  on the same partition number as the source record. Standard
+  `kafka_dlt-*` headers carry the original topic, partition, consumer group
+  and the exception.
+- **Poison records are not retried**: invalid JSON, a producer that does not
+  match the contract, an invalid payload or a `studentId` that is not a UUID
+  throw `CourseEventPoisonException` and go straight to the DLT.
+- Transient or state failures (unknown user, database error, an invalid account
+  transition such as `STUDENT_ENROLLED` for a user still in `PENDING_EMAIL`)
+  are retried, then dead-lettered.
+- **Discarded, not dead-lettered**: unknown event types, unsupported versions,
+  envelopes that cannot be built, duplicate `eventId`s, results that do not
+  enable the account, and events for an account that is already `ACTIVE`.
+
+### Behavior while a student is `PENDING_COURSE`
+
+After the email is verified, a student stays in `PENDING_COURSE` when the
+roster check answers `NOT_MEMBER` (Courses answered 404) or `UNAVAILABLE`
+(timeout, 5xx, 401/403). The visible response and the mail are the same in both
+cases (anti-enumeration); the cause is only logged. `STUDENT_REGISTERED` is
+published in every case.
+
+What releases the student (`PENDING_COURSE` to `ACTIVE`, one
+`WHITELISTING_RESOLVED` mail):
+
+1. `STUDENT_ENROLLED` from Courses (any of `ROSTER_MATCH`, `INVITATION_CODE`,
+   `MANUAL_TEACHER`), for example after a professor approves a pending
+   enrollment.
+2. The periodic reconciler (`PendingCourseReconciler`): it re-calls
+   `roster-membership` for `STUDENT` accounts in `PENDING_COURSE` and activates
+   them on `MEMBER`. It needs the invitation code kept in Redis, so students
+   without one are skipped. Cadence, maximum attempts per student and batch size
+   are configurable (`users.courses.reconcile-delay`, default 5 min;
+   `users.courses.reconcile-max-attempts`, default 12;
+   `users.courses.reconcile-batch-size`, default 50; `users.courses.reconcile-enabled`).
+   When the attempts run out the student keeps waiting for `STUDENT_ENROLLED`.
+3. The invitation code lives in Redis for a configurable TTL
+   (`users.registration.invitation-ttl`, default 7 days, `P7D`), renewed when
+   the activation link is resent.
+
+Whichever path arrives second is a no-op: the transition decides, so no second
+mail is sent.
 
 ## Transactional Outbox
 
