@@ -266,6 +266,24 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Points the profile photo at a new storage object.
+     *
+     * @param key the object key of the uploaded avatar
+     */
+    public void changeAvatar(String key) {
+        this.avatarRef = key;
+        setUpdatedAt(Instant.now());
+    }
+
+    /** Removes the profile photo reference. */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void clearAvatar() {
+        // PMD NullAssignment: intentional - no photo means no reference.
+        this.avatarRef = null;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
      * Replaces the password hash and clears the must-change flag.
      * Subclasses that override must clear {@code mustChangePassword}.
      *

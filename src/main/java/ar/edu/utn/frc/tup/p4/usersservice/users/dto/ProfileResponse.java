@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
  * @param lastNames last name(s) of the user
  * @param githubUsername linked GitHub username, if any
  * @param avatarRef reference to the user's avatar image, if any
+ * @param avatarUrl presigned URL to read the avatar (valid for one hour), if any
  * @param email the account email, ADMIN only
  * @param legajo the student/staff file number, ADMIN only
  * @param accountStatus the account's lifecycle status, ADMIN only
@@ -22,4 +23,5 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 @SuppressWarnings("PMD.CommentSize")
 public record ProfileResponse(String id, String firstNames, String lastNames,
                              String githubUsername, String avatarRef,
+                             String avatarUrl,
                              String email, String legajo, AccountStatus accountStatus) { }
