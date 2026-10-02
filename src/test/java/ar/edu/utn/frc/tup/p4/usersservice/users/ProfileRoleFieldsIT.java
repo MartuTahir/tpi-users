@@ -78,7 +78,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
         assertThat(body.get("email").asText()).isNotBlank();
         assertThat(body.get("legajo").asText()).isEqualTo("12345");
-        assertThat(body.get("accountStatus").asText()).isEqualTo("ACTIVE");
+        assertThat(body.get("account_status").asText()).isEqualTo("ACTIVE");
     }
 
     @Test
@@ -87,7 +87,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("legajo").isNull()).isTrue();
-        assertThat(body.get("accountStatus").isNull()).isTrue();
+        assertThat(body.get("account_status").isNull()).isTrue();
     }
 
     @Test
@@ -95,8 +95,8 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
         JsonNode asAdmin = profileAs(admin, "ADMIN");
         JsonNode asProfessor = profileAs(professor, "PROFESSOR");
 
-        assertThat(asAdmin.get("firstNames").asText()).isEqualTo(asProfessor.get("firstNames").asText());
-        assertThat(asAdmin.get("lastNames").asText()).isEqualTo(asProfessor.get("lastNames").asText());
+        assertThat(asAdmin.get("first_names").asText()).isEqualTo(asProfessor.get("first_names").asText());
+        assertThat(asAdmin.get("last_names").asText()).isEqualTo(asProfessor.get("last_names").asText());
         assertThat(asAdmin.get("id").asText()).isEqualTo(asProfessor.get("id").asText());
     }
 }

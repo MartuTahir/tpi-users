@@ -137,7 +137,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     private String startState(UUID userId) throws Exception {
         var res = post("/api/users/me/git-links/GITHUB/start", userId, null);
         assertThat(res.statusCode()).isEqualTo(200);
-        return stateFrom(JSON.readTree(res.body()).get("authorizationUrl").asText());
+        return stateFrom(JSON.readTree(res.body()).get("authorization_url").asText());
     }
 
     private HttpResponse<String> callback(UUID userId, String code, String state) throws Exception {
@@ -152,7 +152,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         var res = post("/api/users/me/git-links/GITHUB/start", u.getId(), null);
 
         assertThat(res.statusCode()).isEqualTo(200);
-        String url = JSON.readTree(res.body()).get("authorizationUrl").asText();
+        String url = JSON.readTree(res.body()).get("authorization_url").asText();
         assertThat(url).startsWith("https://github.test/");
         String state = stateFrom(url);
         assertThat(ephemeral.find("gitlink:" + state))
@@ -304,7 +304,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         assertThat(listed.size()).isOne();
         assertThat(listed.get(0).get("provider").asText()).isEqualTo("GITHUB");
         assertThat(listed.get(0).get("username").asText()).isEqualTo("octocat");
-        assertThat(listed.get(0).get("linkedAt").asText()).isNotBlank();
+        assertThat(listed.get(0).get("linked_at").asText()).isNotBlank();
 
         assertThat(delete("/api/users/me/git-links/GITHUB", u.getId()).statusCode()).isEqualTo(204);
         assertThat(JSON.readTree(get("/api/users/me/git-links", u.getId()).body()).size()).isZero();
