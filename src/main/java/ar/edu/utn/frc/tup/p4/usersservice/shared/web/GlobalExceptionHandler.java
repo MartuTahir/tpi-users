@@ -60,7 +60,7 @@ public class GlobalExceptionHandler {
         ex.getExtras().forEach(pd::setProperty);
 
         HttpHeaders headers = new HttpHeaders();
-        Object retry = ex.getExtras().get("retryAfterSeconds");
+        Object retry = ex.getExtras().get("retry_after_seconds");
         if (retry != null) {
             headers.add(HttpHeaders.RETRY_AFTER, String.valueOf(retry));
         }
@@ -186,7 +186,7 @@ public class GlobalExceptionHandler {
         pd.setInstance(URI.create(req.getRequestURI()));
         String requestId = req.getHeader("X-Request-Id");
         if (requestId != null) {
-            pd.setProperty("requestId", requestId);
+            pd.setProperty("request_id", requestId);
         }
         return pd;
     }

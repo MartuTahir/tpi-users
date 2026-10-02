@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 
 import java.time.Duration;
 
@@ -28,7 +29,7 @@ class GlobalExceptionHandlerTest {
     void pending_account_carries_the_status_in_the_body() {
         // The frontend needs it to decide which screen to show.
         assertThat(ApiException.pendingAccount(AccountStatus.PENDING_COURSE).getExtras())
-                .containsEntry("accountStatus", "PENDING_COURSE");
+                .containsEntry("account_status", "PENDING_COURSE");
     }
 
     @Test
@@ -37,6 +38,14 @@ class GlobalExceptionHandlerTest {
         ApiException ex = ApiException.tooManyAttempts(Duration.ofMinutes(15));
         assertThat(ex.getType().toString()).endsWith("/too-many-attempts");
         assertThat(ex.getStatus().value()).isEqualTo(429);
-        assertThat(ex.getExtras()).containsEntry("retryAfterSeconds", 900L);
+        assertThat(ex.getExtras()).containsEntry("retry_after_seconds", 900L);
+    }
+
+    @Test
+    void a_rate_limit_error_still_sets_the_Retry_After_header() {
+        var ex = ApiException.tooManyAttempts(Duration.ofSeconds(900));
+        var response = new GlobalExceptionHandler().api(ex, new MockHttpServletRequest());
+
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("900");
     }
 }
