@@ -119,6 +119,23 @@ class AuditControllerIT extends AbstractIntegrationTest {
         assertThat(response.body()).contains("validation");
     }
 
+    @Test
+    void a_page_beyond_the_read_window_is_a_validation_error() throws Exception {
+        for (String query : new String[] {"?page=2147483647&size=100", "?page=100&size=100"}) {
+            HttpResponse<String> response = get(query, admin, "ADMIN");
+
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+            assertThat(response.body()).contains("validation");
+        }
+    }
+
+    @Test
+    void the_last_page_inside_the_read_window_is_served() throws Exception {
+        HttpResponse<String> response = get("?page=99&size=100", admin, "ADMIN");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+    }
+
     private void changeRole(UUID id, Role role) {
         transactions.executeWithoutResult(status -> {
             User managed = users.findById(id).orElseThrow();
