@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxPoller;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminRecoveryCommand;
@@ -89,7 +90,8 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
                         "bootstrap.servers", KAFKA.getBootstrapServers(),
                         "key.serializer", StringSerializer.class,
                         "value.serializer", StringSerializer.class)));
-        OutboxPoller poller = new OutboxPoller(outbox, kafka);
+        OutboxPoller poller = new OutboxPoller(
+                new OutboxEventPublisher(outbox, kafka, Duration.ofSeconds(3)));
         TransactionTemplate transaction = new TransactionTemplate(transactions);
         for (int attempt = 0; attempt < 20; attempt++) {
             transaction.executeWithoutResult(status -> poller.publishPending());

@@ -148,6 +148,10 @@ public class AuthService {
 
         secondFactor.verify(userId, code);
         ephemeralTokens.consume("desafio:" + challengeId);
+        // HU #4075 - this IS the login: `login()` above only checked the
+        // password, before the second factor. Never throws: a failure to record
+        // the timestamps must not fail a login whose challenge is already consumed.
+        credentials.recordLogin(userId);
 
         return issueTokenPair(userId);
     }

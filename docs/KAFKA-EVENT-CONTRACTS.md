@@ -14,8 +14,11 @@ This document registers the Kafka contracts owned or consumed by
 
 ### STUDENT_REGISTERED
 
-- Description: published after a student verifies their email and enters the
-  course-validation stage.
+- Description: published after a student verifies their email. At that point
+  this service asks Courses over HTTP (`GET roster-membership`) whether the
+  email is on the roster: a student on it is already `ACTIVE`, anyone else is
+  `PENDING_COURSE`. The event is published in both cases, because it is what
+  makes Courses create the enrollment.
 - Event Type: `STUDENT_REGISTERED`
 - Event Version: `1`
 - Producer: `tema-01-users-service`
@@ -25,6 +28,9 @@ This document registers the Kafka contracts owned or consumed by
   - `studentNumber`: string, required. Institutional student number.
   - `invitationCode`: string, required. Course invitation code supplied during
     registration.
+  - `institutionalEmail`: string, required. The verified institutional email
+    (PII). Courses' roster key: `roster-membership` matches on it, so the
+    enrollment consumer can match on the same value.
 
 Example:
 
@@ -38,7 +44,8 @@ Example:
   "payload": {
     "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "studentNumber": "76543",
-    "invitationCode": "PROG4-2026-A1"
+    "invitationCode": "PROG4-2026-A1",
+    "institutionalEmail": "ana.perez@frc.utn.edu.ar"
   }
 }
 ```
@@ -325,22 +332,31 @@ Example:
 }
 ```
 
-## Consumed Contract: COURSE_VALIDATION_RESOLVED
+## Consumed Contract: STUDENT_ENROLLED
 
 - Domain: Courses
 - Topic: `courses.events`
-- Event Type: `COURSE_VALIDATION_RESOLVED`
+- Event Type: `STUDENT_ENROLLED`
 - Event Version: `1`
-- Producer: `tema-02-cursos`
-- Message Key: pending definition by the Courses domain owner. This service
-  does not infer or redefine it.
-- Payload fields:
-  - `userId`: string UUID, required. Identifies the student being validated.
-  - `result`: string, required. Validation result owned by Courses.
-  - `courseId`: string, required. Course identifier owned by Courses.
+- Producer: `tema-02-cursos-matricula`
+- Message Key: `enrollmentId`, defined by Courses. This service does not infer
+  or redefine it.
+- Payload fields read by this service:
+  - `studentId`: string UUID, required. The account to activate.
+  - `validationType`: string, required. `ROSTER_MATCH`, `INVITATION_CODE` or
+    `MANUAL_TEACHER`. Courses publishes the event only for a VALIDATED
+    enrollment, so all three enable the account.
+  - `courseCohortId`: string UUID, required. Owned by Courses; read to
+    validate the payload and then discarded (DEC-09).
+- Other payload fields (`enrollmentId`, `enrolledAt`) are ignored.
 
 Unknown event types and unknown versions are ignored safely. Invalid envelopes
 or invalid payloads are rejected before any business state is changed.
+
+Courses republishes this event on redelivery to recover lost messages, and
+every copy carries a new `eventId`. `processed_events` dedupes only a repeated
+`eventId`; what keeps a copy from resending the enabling mail is the account
+state: the mail goes out only when the account actually moves to `ACTIVE`.
 
 ## Transactional Outbox
 
