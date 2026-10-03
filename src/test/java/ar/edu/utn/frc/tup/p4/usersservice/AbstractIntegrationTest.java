@@ -146,6 +146,7 @@ public abstract class AbstractIntegrationTest {
         // (FOR UPDATE SKIP LOCKED) and timing out the test's own inserts. The
         // real publish is verified in its own IT.
         r.add("users.outbox.poller-enabled", () -> "false");
+        r.add("users.courses.reconcile-enabled", () -> "false");
         // Same reasoning as the poller: with no broker there is no container to
         // listen. The listener is tested by calling the method directly.
         r.add("users.kafka.listener-auto-startup", () -> "false");

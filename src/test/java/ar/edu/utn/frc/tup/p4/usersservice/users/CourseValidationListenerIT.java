@@ -157,6 +157,27 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_MANUAL_TEACHER_approval_activates_once_and_a_redelivery_with_a_NEW_eventId_changes_nothing() {
+        // Full async path: the student waited in PENDING_COURSE, the professor
+        // approved, Courses published STUDENT_ENROLLED(MANUAL_TEACHER) and later
+        // republished it with a fresh eventId.
+        User u = pendingCourse("cv15@utn.edu.ar");
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "MANUAL_TEACHER"));
+        User activated = repo.findById(u.getId()).orElseThrow();
+        assertThat(activated.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(enablingResolvedCountFor(u)).isEqualTo(1);
+        long outboxAfterFirst = outbox.count();
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "MANUAL_TEACHER"));
+
+        assertThat(repo.findById(u.getId()).orElseThrow().getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(enablingResolvedCountFor(u)).isEqualTo(1);
+        assertThat(outbox.count()).isEqualTo(outboxAfterFirst);
+    }
+
+    @Test
     void an_epoch_numeric_timestamp_from_Courses_is_accepted() {
         // Courses serializes with spring-kafka's JsonSerializer, whose mapper
         // may write an Instant as epoch seconds instead of ISO-8601.
