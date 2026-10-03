@@ -63,8 +63,8 @@ public class AuditController {
                         audited row: for `USER` entries it is the affected user. `actor` is the user
                         who produced the entry's state. `from` is inclusive and `to` is exclusive.""")
     @ApiResponse(responseCode = "200", description = """
-            Page with `items`, `page`, `size` and `total`. Each item contains `entityType`,
-            `entityId`, `version`, `changedAt`, `actorUser`, `actorService`, `traceId` and
+            Page with `items`, `page`, `size` and `total`. Each item contains `entity_type`,
+            `entity_id`, `version`, `changed_at`, `actor_user`, `actor_service`, `trace_id` and
             `snapshot`.""")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Bad paging or date range.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")

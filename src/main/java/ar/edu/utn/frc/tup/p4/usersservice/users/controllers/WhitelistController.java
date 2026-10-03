@@ -96,7 +96,7 @@ public class WhitelistController {
             The page index is zero-based and defaults to 0. Size defaults to 10, with a minimum of 1
             and a maximum of 100. Invalid parameters and out-of-range pages intentionally return
             HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, totalElements, and totalPages.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
