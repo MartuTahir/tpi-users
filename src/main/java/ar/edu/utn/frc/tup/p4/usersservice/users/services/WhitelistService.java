@@ -14,11 +14,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -45,6 +47,9 @@ public class WhitelistService {
     /** Maximum whitelist page size accepted from any caller. */
     private static final int MAX_PAGE_SIZE = 100;
 
+    /** Aggregate type used by invitation mail requests before a user exists. */
+    private static final String WHITELIST_AGGREGATE = "whitelist";
+
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
 
@@ -65,6 +70,10 @@ public class WhitelistService {
 
     /** Shared deadline policy and expiration transitions. */
     private final WhitelistRequestExpirationService expiration;
+
+    /** Public frontend URL used by registration invitation links. */
+    @Value("${users.front-url:https://app.tpi.utn.frc}")
+    private String frontUrl;
 
     /**
      * Creates the service with its collaborators.
@@ -131,6 +140,8 @@ public class WhitelistService {
                 "whitelist", created.getId(),
                 new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
                         effectiveRole.name(), actor.toString()));
+
+        queueRegistrationInvitation(created);
 
         return created.getId();
     }
@@ -318,11 +329,26 @@ public class WhitelistService {
 
     private void insertProfessorEntry(String email, UUID adminId) {
         try {
-            whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, adminId));
+            EmailWhitelist created = whitelist.saveAndFlush(
+                    EmailWhitelist.create(email, Role.PROFESSOR, adminId));
+            queueRegistrationInvitation(created);
         } catch (DataIntegrityViolationException raced) {
             // Another admin whitelisted the same email between the check and the insert.
             throw authorizedInTheMeantime(raced);
         }
+    }
+
+    private void queueRegistrationInvitation(EmailWhitelist entry) {
+        boolean activeAccountExists = users.findByEmailAndDeletedAtIsNull(entry.getEmail())
+                .map(User::getAccountStatus)
+                .filter(AccountStatus.ACTIVE::equals)
+                .isPresent();
+        if (activeAccountExists) {
+            return;
+        }
+        mails.send(EmailType.WHITELIST_REGISTRATION_INVITATION,
+                WHITELIST_AGGREGATE, entry.getId(), entry.getEmail(),
+                Map.of("role", entry.getRole().name(), "enlace", frontUrl + "/register"));
     }
 
     private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
