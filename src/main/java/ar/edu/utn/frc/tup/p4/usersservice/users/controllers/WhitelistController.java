@@ -160,7 +160,7 @@ public class WhitelistController {
                         remain visible: without them there is no way to see what was rejected or why.""")
     @ApiResponse(responseCode = HTTP_OK, description = """
             Each row contains `id`, `email`, `requestedBy`, `status`, `reason`, `rejectionReason`,
-            and `createdAt`.""")
+            `createdAt`, and `expiresAt`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
@@ -181,8 +181,10 @@ public class WhitelistController {
                         when `approve` is `false`: a rejection without a reason is not useful.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Request resolved.")
     @ApiResponse(responseCode = "400", description = """
-            `type`: `validation`. Missing `rejectionReason` for a rejection, an already resolved
-            request, or an email already authorized in the whitelist under another role.""")
+             `type`: `validation`. Missing `rejectionReason` for a rejection, an already resolved
+             request, or an email already authorized in the whitelist under another role.
+             `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
+             even if the expiration job has not run yet.""")
     @PatchMapping("/requests/{id}")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,

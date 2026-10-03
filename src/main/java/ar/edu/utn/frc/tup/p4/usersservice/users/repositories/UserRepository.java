@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -60,4 +62,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u.id from User u where u.role = :role and u.deletedAt is null")
     List<UUID> lockActive(@Param("role") Role role);
+
+    /**
+     * One page of active accounts with the role and status, oldest first. Used
+     * by the PENDING_COURSE reconciler.
+     * @param role the role to include
+     * @param status the account status to include
+     * @param page the page to load
+     * @return the matching accounts, oldest first
+     */
+    List<User> findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
+            Role role, AccountStatus status, Pageable page);
 }

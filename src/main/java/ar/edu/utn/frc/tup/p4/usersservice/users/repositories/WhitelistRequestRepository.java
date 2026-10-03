@@ -3,11 +3,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,4 +46,43 @@ public interface WhitelistRequestRepository extends JpaRepository<WhitelistReque
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from WhitelistRequest r where r.id = :id")
     Optional<WhitelistRequest> findByIdForUpdate(@Param("id") UUID id);
+
+    /**
+     * Finds the pending row through its unique generated-column index, without
+     * gap-locking an absent email. The caller then locks the primary-key row.
+     * @param email normalized requested email
+     * @return the pending request identifier, if present
+     */
+    @Query(value = "select id from whitelist_requests where pending_email = :email", nativeQuery = true)
+    Optional<String> findPendingIdByEmail(@Param("email") String email);
+
+    /**
+     * Lists a bounded set of due identifiers after a fairness cursor.
+     * @param now expiration cutoff
+     * @param afterId last attempted identifier, or null to start
+     * @param limit maximum number of candidates
+     * @return due candidate identifiers; eligibility is rechecked under lock
+     */
+    @Query("""
+            select r.id from WhitelistRequest r
+            where r.status = ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus.PENDING
+              and r.expiresAt <= :now and (:afterId is null or r.id > :afterId)
+            order by r.id
+            """)
+    List<UUID> findDueIds(Instant now, UUID afterId, Limit limit);
+
+    /**
+     * Claims one still-due pending row, skipping a competing transaction's lock.
+     * @param id candidate identifier
+     * @param now expiration cutoff
+     * @return the claimed managed entity, or empty if locked or no longer due
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@jakarta.persistence.QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
+    @Query("""
+            select r from WhitelistRequest r where r.id = :id
+              and r.status = ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus.PENDING
+              and r.expiresAt <= :now
+            """)
+    Optional<WhitelistRequest> findDueByIdForUpdate(UUID id, Instant now);
 }
