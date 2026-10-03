@@ -1403,7 +1403,7 @@ public class AuthController { … }
 **`GET /api/users/whitelist` — pagination contract:**
 
 - **Authorization:** ADMIN / GESTOR; all three account gates still apply.
-- **Response:** a paginated object, not an array, containing `content` (active whitelist entries), `page`, `size`, `totalElements`, and `totalPages`.
+- **Response:** a paginated object, not an array, containing `content` (active whitelist entries), `page`, `size`, `total_elements`, and `total_pages`.
 - **Query parameter `page`:** zero-based index, default `0`.
 - **Query parameter `size`:** default `10`, minimum `1`, maximum `100`.
 - **Stable ordering:** `createdAt DESC, id DESC`; pagination is performed in the database.
