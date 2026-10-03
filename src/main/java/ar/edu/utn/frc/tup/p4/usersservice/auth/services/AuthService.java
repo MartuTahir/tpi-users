@@ -171,19 +171,44 @@ public class AuthService {
         return issueTokenPair(userId);
     }
 
-    /**
+/**
      * DEC-22 - the post-2FA login is the ONLY operation that writes
      * session:{userId}. Refresh does not modify it.
+     *
+     * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
+     * {@link IssueWithSessionId} is the chokepoint that every path (phase two
+     * of the login, a direct {@code issueTokenPair} call, a refresh) crosses
+     * before signing a token, but the guard there throws AFTER the state has
+     * already been read, which is fine for tokens signed in memory and not
+     * fine for {@code saveSession}, which is a Redis write that
+     * {@code @Transactional} does not roll back. A guard that throws after
+     * the write leaves the account with a session pointing at a sid that
+     * never received a token: the wire says 403 and Redis says "this user
+     * has a session". A subsequent refresh then sees a different current
+     * sid and answers sessionSuperseded, which is a working oracle for
+     * "something changed under me" and a denial of service for the user.
+     *
+     * <p>The second {@code tokenData()} call inside {@code issueWithSessionId}
+     * is free: it joins this same persistence context, so JPA first-level
+     * cache returns the same record without a second query, and the
+     * chokepoint is kept as defense in depth.
      *
      * @param userId the user who completed the login
      * @return the new access and refresh tokens
      */
     @Transactional
     public TokenResponse issueTokenPair(UUID userId) {
+        // Order matters: this read has to happen BEFORE saveSession.
+        var tokenData = credentials.tokenData(userId);
+        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(tokenData.accountStatus());
+        }
         String sid = UUID.randomUUID().toString();
         // Bounded by the refresh lifetime: nothing outlives a refresh token,
         // so a session nobody refreshed in that long is unreachable anyway.
-        // Without a TTL the key was immortal, one per person who ever logged in.
+        // Without a TTL the key was immortal, one per person who ever logged in
+        // and never logged out, for as long as the instance lives, and the AOF
+        // makes them survive restarts too.
         store.saveSession(userId, sid, jwt.refreshTtl());
         return issueWithSessionId(userId, sid, UUID.randomUUID().toString());
     }
@@ -235,6 +260,32 @@ public class AuthService {
      */
     @Transactional
     public TokenResponse refresh(String refreshJti) {
+        // The PENDING_EMAIL check has to fire BEFORE rotateRefresh. rotateRefresh
+        // reads the presented token, deletes it and leaves the "already rotated"
+        // marker in ONE Lua call (RedisTokenStore), so by the time the chokepoint
+        // guard in issueWithSessionId throws, the token is already gone from
+        // Redis and the family has been left with a marker. The honest client
+        // retries the refresh; the retry sees the marker; the store takes that
+        // as a theft signal and revokes the whole family. A 403 becomes a
+        // self-DoS of a legitimate session, in a flow where nobody mistyped a
+        // password and nobody is replaying a stolen token.
+        //
+        // store.refresh() is a GET, not a consume: it is safe to call before
+        // rotateRefresh and it lets us look up the user without touching Redis
+        // state. The check is conditional on the token being present, because a
+        // missing token may be either unknown OR already rotated (deleted, only
+        // the marker remains), and falling into the switch below is the only
+        // place that distinguishes the two and owns reuse detection. Short-
+        // circuiting here would break the theft signal: any caller that did not
+        // see a token would get sessionClosed without the family being revoked.
+        var known = store.refresh(refreshJti);
+        if (known.isPresent()) {
+            var tokenData = credentials.tokenData(known.get().userId());
+            if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+                throw ApiException.pendingAccount(tokenData.accountStatus());
+            }
+        }
+
         // Step 3 is the one this spec adds over the flow manifest section 10
         // ("checking here or letting it fail at the gateway are equivalent").
         // They are NOT: the refresh lives 7 DAYS. Without the check, a
