@@ -10,10 +10,11 @@ import java.io.File;
 import java.io.IOException;
 
 /**
- * Picks the {@link GeoLocator}: the real one when a database file is
- * configured and readable, otherwise one that resolves nothing. A missing or
- * broken file must never stop the service or a login, so it only costs the
- * location in the access history.
+ * Builds the {@link GeoLocator} the service uses. It starts with the database
+ * file if there is a readable one, and otherwise with a locator that resolves
+ * nothing: a missing or broken file must never stop the service or a login, it
+ * only costs the location in the access history. {@link GeoDatabaseUpdater}
+ * downloads the file and switches over to it when it appears.
  */
 @Configuration
 public class GeoConfig {
@@ -23,17 +24,21 @@ public class GeoConfig {
 
     /**
      * @param databasePath path to the {@code .mmdb} file; blank means "not configured"
-     * @return the locator to use
+     * @return the locator to use, which can be switched to a new database later
      */
     @Bean
-    public GeoLocator geoLocator(@Value("${app.geo.database-path:}") String databasePath) {
+    public SwitchableGeoLocator geoLocator(@Value("${app.geo.database-path:}") String databasePath) {
+        return new SwitchableGeoLocator(initial(databasePath));
+    }
+
+    private static GeoLocator initial(String databasePath) {
         if (databasePath == null || databasePath.isBlank()) {
             LOG.info("GEO_DISABLED app.geo.database-path is not set: location stays empty");
             return ip -> GeoLocation.UNKNOWN;
         }
         File database = new File(databasePath);
         if (!database.isFile()) {
-            LOG.warn("GEO_DISABLED database file not found: location stays empty");
+            LOG.info("GEO_WAITING no database file yet: location stays empty until one is downloaded");
             return ip -> GeoLocation.UNKNOWN;
         }
         try {

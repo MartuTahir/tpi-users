@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Downloads the DB-IP "IP to City Lite" database (HU #4068) to ./geo-data.
 #
-# You only need this to get a country and city in the access history. Without
+# The service downloads and renews this database by itself (see the README), so
+# you normally do NOT need this script. It is for a machine that runs with
+# APP_GEO_AUTO_DOWNLOAD=false. Without
 # the file the service starts and works as always, with the location left empty.
 # The test suite does NOT need it either.
 #
