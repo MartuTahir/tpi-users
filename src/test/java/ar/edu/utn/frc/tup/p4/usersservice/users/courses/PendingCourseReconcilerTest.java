@@ -85,11 +85,11 @@ class PendingCourseReconcilerTest {
     }
 
     @Test
-    void countsAnAttemptWhenNotMemberOrUnavailable() {
+    void countsAnAttemptWhenNotMember() {
         User u = pendingStudent("a@utn.edu.ar");
         redis.put("invitacion:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER, RosterMembership.UNAVAILABLE);
+        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
 
         reconciler.reconcile();
         reconciler.reconcile();
@@ -97,6 +97,22 @@ class PendingCourseReconcilerTest {
         assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(2);
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         verify(mails, never()).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void unavailableNeverSpendsAttempts() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        pending(u);
+        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.UNAVAILABLE);
+
+        for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
+            reconciler.reconcile();
+        }
+
+        assertThat(codes.attempts("a@utn.edu.ar")).isZero();
+        verify(roster, times(MAX_ATTEMPTS + 4)).check("CODE", "a@utn.edu.ar");
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.config;
 
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.DefaultErrorHandler;
@@ -23,5 +24,15 @@ class KafkaConfigTest {
                         false);
 
         assertThat(listenerFactory.getConsumerFactory()).isSameAs(consumerFactory);
+    }
+
+    @Test
+    void deadLettersGoToTheDltTopicWithoutFixingAPartition() {
+        var record = new ConsumerRecord<>("courses.events", 5, 42L, "key", "value");
+
+        var destination = KafkaConfig.deadLetterDestination(record, new IllegalStateException("boom"));
+
+        assertThat(destination.topic()).isEqualTo("courses.events.DLT");
+        assertThat(destination.partition()).isNegative();
     }
 }

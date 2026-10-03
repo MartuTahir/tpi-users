@@ -9,5 +9,5 @@ public record UserMeResponse(String id, String firstNames, String lastNames, Str
                              String email, Role role, AccountStatus accountStatus,
                              boolean mustChangePassword, boolean firstLogin,
                              boolean guidedTourCompleted, String githubUsername,
-                             String avatarRef, boolean emailVerified, Instant createdAt,
+                             String avatarRef, String avatarUrl, boolean emailVerified, Instant createdAt,
                              Instant termsAcceptedAt, String termsVersion) { }

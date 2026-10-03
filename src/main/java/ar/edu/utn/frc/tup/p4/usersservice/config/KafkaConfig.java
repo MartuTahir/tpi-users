@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
@@ -46,12 +47,24 @@ public class KafkaConfig {
         // This client defaults to "-dlt". The platform topic is "{source}.DLT".
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 kafka,
-                (record, exception) -> new TopicPartition(record.topic() + ".DLT", record.partition()));
+                KafkaConfig::deadLetterDestination);
         DefaultErrorHandler handler = new DefaultErrorHandler(
                 recoverer,
                 new FixedBackOff(DEAD_LETTER_RETRY_INTERVAL_MS, DEAD_LETTER_MAX_RETRIES));
         handler.addNotRetryableExceptions(CourseEventPoisonException.class);
         return handler;
+    }
+
+    /**
+     * Names the dead-letter topic and leaves the partition to the producer.
+     * Reusing the source partition would fail on a DLT with fewer partitions
+     * and the record would be redelivered forever.
+     * @param record the failed record
+     * @param exception why it failed
+     * @return the {@code {topic}.DLT} destination with no fixed partition
+     */
+    static TopicPartition deadLetterDestination(ConsumerRecord<?, ?> record, Exception exception) {
+        return new TopicPartition(record.topic() + ".DLT", -1);
     }
 
     /**

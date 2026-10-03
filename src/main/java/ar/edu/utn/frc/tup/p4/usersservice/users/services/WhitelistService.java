@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -19,6 +20,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,9 +36,14 @@ import java.util.UUID;
  * join it.
  */
 // One @param per collaborator exceeds PMD's 6-line CommentSize cap below.
-@SuppressWarnings("PMD.CommentSize")
+// Pagination pushes the existing whitelist/request orchestration over PMD's class-complexity threshold.
+// Splitting those established workflows into new layers is outside this pagination change.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
+
+    /** Maximum whitelist page size accepted from any caller. */
+    private static final int MAX_PAGE_SIZE = 100;
 
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
@@ -142,18 +150,37 @@ public class WhitelistService {
     }
 
     /**
-     * Lists the authorized emails, newest first.
+     * Lists a database page of authorized emails with stable newest-first ordering.
      *
      * @param actor the caller requesting the list
-     * @return the active whitelist entries, newest first
+     * @param page zero-based page index
+     * @param size page size between 1 and 100
+     * @return the active entries and pagination metadata
      */
     @Transactional(readOnly = true)
-    public List<WhitelistEntryResponse> list(UUID actor) {
+    public WhitelistPageResponse list(UUID actor, int page, int size) {
         requireAdminOrManager(actor);
-        return whitelist.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
+        if (page < 0) {
+            throw ApiException.validation("Page must be zero or greater.");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw ApiException.validation("Page size must be between 1 and 100.");
+        }
+        // JPA offsets are integers; reject oversized offsets with the normal validation contract.
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw ApiException.validation("Requested page is out of range.");
+        }
+        Page<EmailWhitelist> result = whitelist.findAllByDeletedAtIsNull(
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        if (page > 0 && page >= result.getTotalPages()) {
+            throw ApiException.validation("Requested page is out of range.");
+        }
+        List<WhitelistEntryResponse> content = result.getContent().stream()
                 .map(e -> new WhitelistEntryResponse(e.getId().toString(), e.getEmail(), e.getRole(),
                         e.getCreatedAt()))
                 .toList();
+        return new WhitelistPageResponse(content, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
     }
 
     /**

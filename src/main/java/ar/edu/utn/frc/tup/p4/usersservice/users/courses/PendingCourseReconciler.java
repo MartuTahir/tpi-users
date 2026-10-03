@@ -142,7 +142,10 @@ public class PendingCourseReconciler {
             }
             if (membership == RosterMembership.MEMBER) {
                 activate(user);
-            } else {
+            } else if (membership == RosterMembership.NOT_MEMBER) {
+                // Only a definite "not on the roster" spends an attempt. UNAVAILABLE
+                // means Courses did not answer: counting it would exhaust the budget
+                // during an outage, the very case this job exists to cover.
                 codes.recordAttempt(email);
             }
             return true;

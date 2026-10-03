@@ -430,9 +430,18 @@ Business changes and their events are persisted in the same SQL transaction in
 - `payload`: complete serialized envelope.
 - `status`: `PENDING`, `PUBLISHED`, or `FAILED`.
 - `attempts`: failed publication attempts.
+- `next_attempt_at`: earliest time a failed row may be claimed again; `NULL` means due now.
 - `created_at`: event creation time.
 - `published_at`: broker-confirmed publication time, when available.
 
 The poller publishes only `PENDING` rows. It marks a row `PUBLISHED` after the
-broker acknowledges it. A failed publication remains pending until the fifth
-failed attempt, when it becomes `FAILED` for manual review.
+broker acknowledges it. A failed publication stays `PENDING`, is deferred by one
+polling delay through `next_attempt_at`, and becomes `FAILED` for manual review
+after the 20th failed attempt.
+
+Order is kept per `message_key`: only the oldest `PENDING` row of each key can be
+claimed, so a row waiting for a retry holds back the newer rows of its own key.
+"Oldest" means the lowest `(created_at, outbox_id)` pair: rows sharing a `created_at`
+are ordered by `outbox_id`, so a tie is always broken the same way.
+Rows of other keys are not held back. A row that becomes `FAILED` stops holding
+its key back.

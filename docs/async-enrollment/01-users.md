@@ -61,7 +61,8 @@ Decisions (confirmed with Ramiro):
   configurable window (default 7 days) so the reconciler can still read it. The activation token keeps its own TTL.
 - **Cadence and attempts are properties** under `users.courses.*` (defaults: every 5 min, max 12 attempts), same style
   as `users.outbox.polling-delay`. The attempt counter is kept in Redis next to the code; when it runs out the job stops
-  and the user keeps waiting for `STUDENT_ENROLLED`.
+  and the user keeps waiting for `STUDENT_ENROLLED`. Only `NOT_MEMBER` spends an attempt; `UNAVAILABLE` (Courses
+  down or timing out) does not, so an outage cannot exhaust the budget of every pending student.
 - Users without a code in Redis (expired or never saved) are skipped, not failed.
 - It re-checks every `PENDING_COURSE` student, not only the `UNAVAILABLE` ones: this also covers a professor uploading
   the roster later. Never throw out of the job; one failing user must not stop the others.
