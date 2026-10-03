@@ -1,0 +1,101 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryExecutorConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
+import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+
+/**
+ * HU #4068 - the access history of a user: every successful login, written
+ * off the login thread. IP and location are sensitive, so nothing here logs
+ * them.
+ */
+// recordAsync() explains the after-commit hand-off; that exceeds PMD's CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
+@Service
+public class LoginHistoryService {
+
+    /** Logger; never receives an IP or user agent. */
+    private static final Logger LOG = LoggerFactory.getLogger(LoginHistoryService.class);
+
+    /** Stores the history rows. */
+    private final LoginHistoryRepository history;
+
+    /** Derives an approximate place from the IP. */
+    private final GeoLocator geo;
+
+    /** Runs the writes away from the login thread. */
+    private final Executor executor;
+
+    /**
+     * @param historyRepository login history repository
+     * @param geoLocator IP-to-place lookup
+     * @param historyExecutor pool the history writes run on
+     */
+    public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
+                               @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor) {
+        this.history = historyRepository;
+        this.geo = geoLocator;
+        this.executor = historyExecutor;
+    }
+
+    /**
+     * Records a successful login without making the caller wait: the write is
+     * queued, and only starts once the surrounding transaction (if any)
+     * commits, so a login that rolls back leaves no trace. Never throws.
+     * A login with no known IP is skipped: a row without an address is noise.
+     *
+     * @param userId the user who logged in
+     * @param client where the request came from
+     */
+    public void recordAsync(UUID userId, ClientContext client) {
+        if (client == null || client.ipAddress() == null) {
+            return;
+        }
+        Instant at = Instant.now();
+        Runnable write = () -> write(userId, at, client);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    submit(userId, write);
+                }
+            });
+        } else {
+            submit(userId, write);
+        }
+    }
+
+    private void submit(UUID userId, Runnable write) {
+        try {
+            executor.execute(write);
+        } catch (RejectedExecutionException saturated) {
+            // The queue is full: dropping a history row is better than slowing a login.
+            LOG.warn("LOGIN_HISTORY_DROPPED userId={} cause=queue-full", userId);
+        }
+    }
+
+    private void write(UUID userId, Instant at, ClientContext client) {
+        try {
+            GeoLocation place = geo.locate(client.ipAddress());
+            history.save(LoginHistory.create(userId, at, client.ipAddress(), client.userAgent(),
+                    place.country(), place.city()));
+        } catch (RuntimeException failure) {
+            // The IP is sensitive: only the exception type is logged.
+            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+}

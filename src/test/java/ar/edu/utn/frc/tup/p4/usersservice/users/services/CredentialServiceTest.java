@@ -34,7 +34,8 @@ class CredentialServiceTest {
     UserRepository repo = mock(UserRepository.class);
     UniformCostPasswordVerifier passwords = new UniformCostPasswordVerifier(encoder);
     UserProfileDetailsService profileDetails = mock(UserProfileDetailsService.class);
-    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords, profileDetails);
+    LoginHistoryService loginHistory = mock(LoginHistoryService.class);
+    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords, profileDetails, loginHistory);
 
     private User active(String password) {
         User u = User.create("Ana", "Perez", "ana@utn.edu.ar", encoder.encode(password), Role.STUDENT, "v1");

@@ -1,0 +1,19 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
+
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Persistence for {@link LoginHistory}. */
+public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID> {
+
+    /**
+     * A user's active logins.
+     *
+     * @param userId the user whose history is read
+     * @return their active rows, in no particular order
+     */
+    List<LoginHistory> findByUserIdAndDeletedAtIsNull(UUID userId);
+}
