@@ -61,6 +61,12 @@ public final class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.VALIDATION, "Invalid request", detail);
     }
 
+    /** @return a controlled 400 for an expired whitelist request */
+    public static ApiException whitelistRequestExpired() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.WHITELIST_REQUEST_EXPIRED,
+                "Whitelist request expired", "The request has expired and cannot be approved or rejected.");
+    }
+
     /**
      * Anti-enumeration: the detail NEVER tells "does not exist" from "wrong password".
      *

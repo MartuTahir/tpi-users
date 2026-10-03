@@ -41,6 +41,10 @@ public class WhitelistRequest extends BaseAuditableEntity {
     @Column(name = "status")
     private RequestStatus status;
 
+    /** Authoritative deadline, fixed when the request is created. */
+    @Column(name = "expires_at", nullable = false, updatable = false)
+    private Instant expiresAt;
+
     /** Identifier of the administrator who resolved the request. */
     @Column(name = "resolved_by", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -62,23 +66,27 @@ public class WhitelistRequest extends BaseAuditableEntity {
     }
 
     /**
-     * Factory method to create a new pending whitelist request.
-     *
      * @param email requested email address
      * @param requestedBy user id requesting the whitelist entry
      * @param reason justification for the request
+     * @param createdAt creation instant supplied by the application clock
+     * @param expirationAt calculated expiration deadline
      * @return newly initialized whitelist request
      */
-    public static WhitelistRequest create(String email, UUID requestedBy, String reason) {
+    public static WhitelistRequest create(String email, UUID requestedBy, String reason,
+                                         Instant createdAt, Instant expirationAt) {
+        if (createdAt == null || expirationAt == null || !expirationAt.isAfter(createdAt)) {
+            throw new IllegalArgumentException("The expiration deadline must follow creation.");
+        }
         WhitelistRequest r = new WhitelistRequest();
         r.setId(UUID.randomUUID());
         r.requestedEmail = email.toLowerCase(Locale.ROOT);
         r.requestedBy = requestedBy;
         r.reason = reason;
         r.status = RequestStatus.PENDING;
-        Instant now = Instant.now();
-        r.setCreatedAt(now);
-        r.setUpdatedAt(now);
+        r.expiresAt = expirationAt;
+        r.setCreatedAt(createdAt);
+        r.setUpdatedAt(createdAt);
         return r;
     }
 
@@ -117,6 +125,32 @@ public class WhitelistRequest extends BaseAuditableEntity {
         if (this.status != RequestStatus.PENDING) {
             throw new IllegalStateException("The request has already been resolved: " + this.status);
         }
+    }
+
+    /**
+     * Reports whether the authoritative deadline has elapsed.
+     * @param now instant supplied by the application clock
+     * @return true at or after the deadline
+     */
+    public boolean isDue(Instant now) {
+        return !expiresAt.isAfter(now);
+    }
+
+    /**
+     * Expires only a pending request whose deadline has elapsed.
+     * @param now instant supplied by the application clock
+     */
+    public void expire(Instant now) {
+        requirePending();
+        if (!isDue(now)) {
+            throw new IllegalStateException("The request has not reached its expiration deadline.");
+        }
+        this.status = RequestStatus.EXPIRED;
+    }
+
+    /** @return the immutable expiration deadline */
+    public Instant getExpiresAt() {
+        return expiresAt;
     }
 
     /**
