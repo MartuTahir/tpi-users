@@ -15,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -62,7 +63,8 @@ class AuditHistoryRepositoriesIT extends AbstractIntegrationTest {
         EmailWhitelist entry = whitelist.saveAndFlush(
                 EmailWhitelist.create(uniqueEmail("whitelist"), Role.PROFESSOR, actor));
         WhitelistRequest request = whitelistRequests.saveAndFlush(
-                WhitelistRequest.create(uniqueEmail("request"), actor, "Course access"));
+                WhitelistRequest.create(uniqueEmail("request"), actor, "Course access",
+                        Instant.parse("2030-01-01T00:00:00Z"), Instant.parse("2030-01-08T00:00:00Z")));
 
         transactions.executeWithoutResult(status -> {
             EmailWhitelist managedEntry = whitelist.findById(entry.getId()).orElseThrow();

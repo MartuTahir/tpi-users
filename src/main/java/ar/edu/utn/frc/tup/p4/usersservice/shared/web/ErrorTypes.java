@@ -9,6 +9,8 @@ public final class ErrorTypes {
 
     /** Request validation failed. */
     public static final URI VALIDATION               = URI.create(BASE + "validation");
+    /** A whitelist request has passed its authoritative deadline. */
+    public static final URI WHITELIST_REQUEST_EXPIRED = URI.create(BASE + "whitelist-request-expired");
     /**
      * The SAME type the gateway uses for a request with no valid identity.
      * Here it applies when a request arrives WITHOUT the X-* headers: it should

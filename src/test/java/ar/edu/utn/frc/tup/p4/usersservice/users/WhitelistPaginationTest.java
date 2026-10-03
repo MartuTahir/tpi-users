@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistRequestExpirationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,8 @@ class WhitelistPaginationTest {
     private final UserRepository users = mock(UserRepository.class);
     private final User actor = User.create("Test", "Manager", "manager@example.com", "$2a$12$h", Role.GESTOR, "v1");
     private final WhitelistService service = new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
-            mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class));
+            mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
+            mock(WhitelistRequestExpirationService.class));
     private MockMvc mvc;
 
     @BeforeEach
