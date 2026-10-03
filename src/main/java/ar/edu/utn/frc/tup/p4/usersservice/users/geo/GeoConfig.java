@@ -1,17 +1,48 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.geo;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Wires the default {@link GeoLocator}, which any real implementation replaces. */
+import java.io.File;
+import java.io.IOException;
+
+/**
+ * Picks the {@link GeoLocator}: the real one when a database file is
+ * configured and readable, otherwise one that resolves nothing. A missing or
+ * broken file must never stop the service or a login, so it only costs the
+ * location in the access history.
+ */
 @Configuration
 public class GeoConfig {
 
-    /** @return a locator that resolves nothing until a real one is wired in */
+    /** Logger; never receives an IP. */
+    private static final Logger LOG = LoggerFactory.getLogger(GeoConfig.class);
+
+    /**
+     * @param databasePath path to the {@code .mmdb} file; blank means "not configured"
+     * @return the locator to use
+     */
     @Bean
-    @ConditionalOnMissingBean(GeoLocator.class)
-    public GeoLocator unknownGeoLocator() {
-        return ip -> GeoLocation.UNKNOWN;
+    public GeoLocator geoLocator(@Value("${app.geo.database-path:}") String databasePath) {
+        if (databasePath == null || databasePath.isBlank()) {
+            LOG.info("GEO_DISABLED app.geo.database-path is not set: location stays empty");
+            return ip -> GeoLocation.UNKNOWN;
+        }
+        File database = new File(databasePath);
+        if (!database.isFile()) {
+            LOG.warn("GEO_DISABLED database file not found: location stays empty");
+            return ip -> GeoLocation.UNKNOWN;
+        }
+        try {
+            MmdbGeoLocator locator = new MmdbGeoLocator(database);
+            LOG.info("GEO_ENABLED database loaded");
+            return locator;
+        } catch (IOException | RuntimeException unreadable) {
+            LOG.warn("GEO_DISABLED database could not be read cause={}", unreadable.getClass().getSimpleName());
+            return ip -> GeoLocation.UNKNOWN;
+        }
     }
 }
