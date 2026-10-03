@@ -26,6 +26,9 @@
         <!-- springdoc 2.x does NOT work: it is built against Boot 3. 3.x is the first
              line on Boot 4. Going below 3.x breaks at startup, not at compile time. -->
         <springdoc.version>3.1.1</springdoc.version>
+        <!-- Avatar storage (S3-compatible: Garage). Pinned; the BOM keeps every
+             awssdk artifact on the same version. -->
+        <awssdk.version>2.55.10</awssdk.version>
     </properties>
 
     <dependencyManagement>
@@ -37,10 +40,37 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${awssdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
     <dependencies>
+        <!-- S3 client for profile avatars. The JDK-friendly url-connection client
+             replaces the default Apache and Netty ones, which stay out of the jar. -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>apache-client</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>netty-nio-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>url-connection-client</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
