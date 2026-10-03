@@ -10,7 +10,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
@@ -97,7 +96,7 @@ public class CourseRosterClient {
             }
             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED status={}", status);
             return RosterMembership.UNAVAILABLE;
-        } catch (RestClientException | IllegalArgumentException exception) {
+        } catch (RuntimeException exception) {
             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED cause={}", exception.getClass().getSimpleName());
             return RosterMembership.UNAVAILABLE;
         }

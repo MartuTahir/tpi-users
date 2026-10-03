@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -26,6 +27,9 @@ public class AuditQueryService {
 
     /** Largest page the log can return. */
     public static final int MAX_PAGE_SIZE = 100;
+
+    /** Most entries per table one request may read, i.e. {@code (page + 1) * size}. */
+    public static final int MAX_WINDOW = 10_000;
 
     /** Snapshot key of the logical-deletion instant. */
     private static final String DELETED_AT = "deletedAt";
@@ -88,7 +92,7 @@ public class AuditQueryService {
      */
     public AuditPageResponse search(AuditFilter filter, int page, int size) {
         validate(filter, page, size);
-        PageRequest window = PageRequest.of(0, (page + 1) * size,
+        PageRequest window = PageRequest.of(0, (int) ((page + 1L) * size),
                 Sort.by(Sort.Direction.DESC, "updatedAt").and(Sort.by(Sort.Direction.DESC, "version")));
 
         List<AuditEntryResponse> merged = new ArrayList<>();
@@ -119,11 +123,12 @@ public class AuditQueryService {
             return 0;
         }
         Specification<T> spec = matching(filter);
-        repository.findAll(spec, window).forEach(record -> into.add(new AuditEntryResponse(
+        Page<T> found = repository.findAll(spec, window);
+        found.forEach(record -> into.add(new AuditEntryResponse(
                 type, record.getEntityId(), record.getVersion(), record.getUpdatedAt(),
                 record.getLastUpdatedUser(), record.getLastUpdatedService(),
                 record.getLastUpdatedTraceId(), snapshot.apply(record))));
-        return repository.count(spec);
+        return found.getTotalElements();
     }
 
     private <T extends AuditRecord> Specification<T> matching(AuditFilter filter) {
@@ -151,6 +156,9 @@ public class AuditQueryService {
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw ApiException.validation("size must be between 1 and " + MAX_PAGE_SIZE);
+        }
+        if ((page + 1L) * size > MAX_WINDOW) {
+            throw ApiException.validation("(page + 1) * size must not exceed " + MAX_WINDOW);
         }
         if (filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to())) {
             throw ApiException.validation("from must be before to");

@@ -113,6 +113,18 @@ class CourseRosterClientTest {
     }
 
     @Test
+    void a_failure_signing_the_service_token_means_unavailable() {
+        CourseClientProperties props = new CourseClientProperties(
+                "http://localhost:" + server.getAddress().getPort(), PATH, "course-service",
+                "course.enrollment.read", Duration.ofMillis(500));
+        CourseRosterClient failing = new CourseRosterClient((audience, scopes) -> {
+            throw new IllegalStateException("signing key unavailable");
+        }, props);
+
+        assertThat(failing.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
+    }
+
+    @Test
     void the_call_carries_the_service_token_for_Courses() {
         client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar");
 
