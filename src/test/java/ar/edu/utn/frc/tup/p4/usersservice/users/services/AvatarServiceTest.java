@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
@@ -92,7 +93,7 @@ class AvatarServiceTest {
         assertThat(r.expiresAt()).isEqualTo(expiry);
         ArgumentCaptor<PutObjectPresignRequest> captor = ArgumentCaptor.forClass(PutObjectPresignRequest.class);
         verify(presigner).presignPutObject(captor.capture());
-        assertThat(captor.getValue().signatureDuration()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(captor.getValue().signatureDuration()).isEqualTo(Duration.ofMinutes(1));
         PutObjectRequest put = captor.getValue().putObjectRequest();
         assertThat(put.bucket()).isEqualTo("users-avatars");
         assertThat(put.key()).isEqualTo(r.key());
@@ -207,6 +208,22 @@ class AvatarServiceTest {
         service.confirm(userId, key);
 
         assertThat(user.getAvatarRef()).isEqualTo(key);
+    }
+
+    @Test
+    void confirm_that_loses_a_concurrent_update_deletes_its_object_and_answers_409() {
+        String previous = keyFor(userId, "jpg");
+        user.changeAvatar(previous);
+        String key = keyFor(userId, "png");
+        userExists();
+        headReturns("image/png", 10L);
+        when(users.save(user)).thenThrow(new ObjectOptimisticLockingFailureException(User.class, userId));
+
+        assertThatThrownBy(() -> service.confirm(userId, key))
+                .satisfies(t -> assertApi(t, 409, ErrorTypes.AVATAR_CONFLICT));
+        ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3).deleteObject(del.capture());
+        assertThat(del.getValue().key()).isEqualTo(key);
     }
 
     @Test

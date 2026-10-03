@@ -58,7 +58,7 @@ public class AvatarController {
      * @return the URL to PUT to, the object key and its expiry
      */
     @Operation(summary = "Presigned URL to upload an avatar",
-            description = "PUT the raw bytes to `url` within 5 minutes, with the same "
+            description = "PUT the raw bytes to `url` within 1 minute, with the same "
                     + "`Content-Type` that was requested (it is part of the signature). "
                     + "Then call `PUT /me/avatar` with the `key`. Allowed: image/jpeg, "
                     + "image/png, image/webp, up to 5 MB.")

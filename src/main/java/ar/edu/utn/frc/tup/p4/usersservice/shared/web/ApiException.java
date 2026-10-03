@@ -265,6 +265,12 @@ public final class ApiException extends RuntimeException {
                 "Avatar not uploaded", "No uploaded avatar was found for that key.");
     }
 
+    /** @return a 409 for an avatar change that lost to a concurrent one */
+    public static ApiException avatarConflict() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.AVATAR_CONFLICT,
+                "Avatar conflict", "Another avatar change was saved first. Reload and try again.");
+    }
+
     /** @return a 503 for an object storage that is not configured or did not respond */
     public static ApiException storageUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,

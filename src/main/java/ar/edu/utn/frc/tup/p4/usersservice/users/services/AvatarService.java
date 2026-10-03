@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -38,8 +39,8 @@ public class AvatarService {
 
     /** Largest avatar accepted, in bytes. */
     static final long MAX_BYTES = 5L * 1024 * 1024;
-    /** How long an upload URL stays valid. */
-    static final Duration UPLOAD_TTL = Duration.ofMinutes(5);
+    /** Upload URL lifetime; it can still overwrite after confirm. */
+    static final Duration UPLOAD_TTL = Duration.ofMinutes(1);
     /** How long a read URL stays valid. */
     static final Duration READ_TTL = Duration.ofHours(1);
     /** Allowed content types and the extension each one is stored under. */
@@ -110,6 +111,8 @@ public class AvatarService {
      * @param userId the caller
      * @param key the key returned by {@link #requestUpload}
      */
+    // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     public void confirm(UUID userId, String key) {
         requireConfigured();
         if (key == null || !Pattern.matches("avatars/" + userId + "/[0-9a-f-]{36}\\.(jpg|png|webp)", key)) {
@@ -128,7 +131,13 @@ public class AvatarService {
         User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
-        users.save(user);
+        try {
+            users.save(user);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // A concurrent confirm won (@Version); ours would be orphaned.
+            deleteQuietly(key);
+            throw ApiException.avatarConflict();
+        }
         if (previous != null && !previous.equals(key)) {
             deleteQuietly(previous);
         }
