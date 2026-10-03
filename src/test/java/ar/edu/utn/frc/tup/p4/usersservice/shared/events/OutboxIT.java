@@ -12,7 +12,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -128,7 +134,8 @@ class OutboxIT extends AbstractIntegrationTest {
         OutboxEvent first = pending(key);
         OutboxEvent second = pending(key);
         ReflectionTestUtils.setField(second, "createdAt", first.getCreatedAt());
-        OutboxEvent lower = first.getOutboxId().compareTo(second.getOutboxId()) < 0 ? first : second;
+        // MySQL orders the CHAR(36) id as text, unlike UUID.compareTo.
+        OutboxEvent lower = first.getOutboxId().toString().compareTo(second.getOutboxId().toString()) < 0 ? first : second;
         OutboxEvent higher = lower == first ? second : first;
         tx.executeWithoutResult(status -> outbox.saveAll(List.of(first, second)));
 
@@ -143,6 +150,56 @@ class OutboxIT extends AbstractIntegrationTest {
             assertThat(claimable()).contains(higher.getEventId());
         } finally {
             tx.executeWithoutResult(status -> outbox.deleteAll(List.of(first, second)));
+        }
+    }
+
+    @Test
+    void a_second_poller_cannot_claim_the_newer_row_of_a_key_while_the_first_holds_the_older_one()
+            throws Exception {
+        UUID key = UUID.randomUUID();
+        OutboxEvent first = pending(key);
+        OutboxEvent second = pending(key);
+        ReflectionTestUtils.setField(second, "createdAt", first.getCreatedAt());
+        // MySQL orders the CHAR(36) id as text, unlike UUID.compareTo.
+        OutboxEvent lower = first.getOutboxId().toString().compareTo(second.getOutboxId().toString()) < 0 ? first : second;
+        OutboxEvent higher = lower == first ? second : first;
+        tx.executeWithoutResult(status -> outbox.saveAll(List.of(first, second)));
+        Set<UUID> mine = Set.of(first.getEventId(), second.getEventId());
+
+        CountDownLatch pollerAHolds = new CountDownLatch(1);
+        CountDownLatch pollerBDone = new CountDownLatch(1);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<List<UUID>> pollerA = pool.submit(() -> tx.execute(status -> {
+                List<UUID> claimed = claimedIn(mine);
+                pollerAHolds.countDown();
+                await(pollerBDone);
+                return claimed;
+            }));
+            assertThat(pollerAHolds.await(30, TimeUnit.SECONDS)).isTrue();
+
+            List<UUID> claimedByB = tx.execute(status -> claimedIn(mine));
+            pollerBDone.countDown();
+
+            assertThat(pollerA.get(30, TimeUnit.SECONDS)).containsExactly(lower.getEventId());
+            assertThat(claimedByB).doesNotContain(higher.getEventId());
+        } finally {
+            pollerBDone.countDown();
+            pool.shutdownNow();
+            tx.executeWithoutResult(status -> outbox.deleteAll(List.of(first, second)));
+        }
+    }
+
+    private List<UUID> claimedIn(Set<UUID> ids) {
+        return outbox.takeByStatus(OutboxStatus.PENDING, Instant.now(), Limit.of(1000)).stream()
+                .map(OutboxEvent::getEventId).filter(ids::contains).toList();
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
