@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRep
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,6 +39,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
     @Autowired WhitelistService whitelist;
     @Autowired WhitelistRequestRepository requests;
     @Autowired UserRepository repo;
+    @Autowired JdbcTemplate jdbc;
 
     private UUID createActive(Role role, String email) {
         User user = User.create("N", "A", email, "$2a$12$h", role, "v1");
@@ -91,7 +93,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
     }
 
     private long activeEntriesFor(String email) {
-        return whitelist.list(adminId()).stream().filter(entry -> entry.email().equals(email)).count();
+        return jdbc.queryForObject("SELECT COUNT(*) FROM email_whitelist WHERE email = ? AND deleted_at IS NULL", Long.class, email);
     }
 
     @Test

@@ -26,6 +26,12 @@ public class CourseValidationListener {
     /** Logs malformed, duplicate, unrecognized, or unsupported events. */
     private static final Logger LOG = LoggerFactory.getLogger(CourseValidationListener.class);
 
+    /** Envelope field that identifies the event. */
+    private static final String EVENT_ID = "eventId";
+
+    /** Envelope field that names the event type. */
+    private static final String EVENT_TYPE = "eventType";
+
     /** Deserializes the raw Kafka message into an {@link EventEnvelope}. */
     private final ObjectMapper mapper;
     /** Repository used to activate the account once validated. */
@@ -62,53 +68,45 @@ public class CourseValidationListener {
     @KafkaListener(topics = "${users.kafka.topics.courses-events}")
     @Transactional
     public void consume(String message) {
-        EventEnvelope<JsonNode> envelope;
-        try {
-            envelope = mapper.readValue(
-                    message,
-                    new TypeReference<>() {
-                    });
-        } catch (Exception exception) {
-            LOG.error("KAFKA_EVENT_INVALID topic=courses.events", exception);
-            return;
-        }
-
-        if (!contract.eventType().equals(envelope.eventType())) {
+        JsonNode root = readRoot(message);
+        if (!contract.eventType().equals(text(root.get(EVENT_TYPE)))) {
             LOG.info(
                     "KAFKA_EVENT_UNKNOWN eventId={} eventType={}",
-                    envelope.eventId(),
-                    envelope.eventType());
+                    text(root.get(EVENT_ID)),
+                    text(root.get(EVENT_TYPE)));
             return;
         }
-        if (envelope.eventVersion() != contract.eventVersion()) {
+        if (!isConfiguredVersion(root)) {
             LOG.warn(
                     "KAFKA_EVENT_VERSION_UNSUPPORTED eventId={} eventType={} eventVersion={}",
-                    envelope.eventId(),
-                    envelope.eventType(),
-                    envelope.eventVersion());
+                    text(root.get(EVENT_ID)),
+                    text(root.get(EVENT_TYPE)),
+                    root.path("eventVersion").asText(null));
             return;
         }
-        if (!contract.producer().equals(envelope.producer())) {
+        if (!contract.producer().equals(text(root.get("producer")))) {
             LOG.error(
                     "KAFKA_EVENT_PRODUCER_INVALID eventId={} eventType={} producer={}",
-                    envelope.eventId(),
-                    envelope.eventType(),
-                    envelope.producer());
-            return;
+                    text(root.get(EVENT_ID)),
+                    text(root.get(EVENT_TYPE)),
+                    text(root.get("producer")));
+            throw new CourseEventPoisonException(
+                    "Course validation producer does not match the contract");
         }
 
         var fields = contract.payload();
-        JsonNode payload = envelope.payload();
-        if (!payload.isObject()
+        JsonNode payload = root.get("payload");
+        if (payload == null
+                || !payload.isObject()
                 || !payload.path(fields.userId()).isTextual()
                 || !payload.path(fields.result()).isTextual()
                 || !payload.path(fields.courseId()).isTextual()) {
             LOG.error(
                     "KAFKA_EVENT_PAYLOAD_INVALID eventId={} eventType={} eventVersion={}",
-                    envelope.eventId(),
-                    envelope.eventType(),
-                    envelope.eventVersion());
-            return;
+                    text(root.get(EVENT_ID)),
+                    text(root.get(EVENT_TYPE)),
+                    root.path("eventVersion").asText(null));
+            throw new CourseEventPoisonException("Course validation payload is invalid");
         }
 
         UUID userId;
@@ -117,8 +115,14 @@ public class CourseValidationListener {
         } catch (IllegalArgumentException exception) {
             LOG.error(
                     "KAFKA_EVENT_PAYLOAD_INVALID eventId={} field={}",
-                    envelope.eventId(),
+                    text(root.get(EVENT_ID)),
                     fields.userId());
+            throw new CourseEventPoisonException(
+                    "Course validation userId is not a UUID", exception);
+        }
+
+        EventEnvelope<JsonNode> envelope = readEnvelope(root);
+        if (envelope == null) {
             return;
         }
 
@@ -151,5 +155,57 @@ public class CourseValidationListener {
         repo.save(user);
         mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),
                 Map.of("firstNames", user.getFirstNames()));
+    }
+
+    /**
+     * Parses the record. Invalid JSON is poison and is not retried.
+     * @param message raw Kafka value
+     * @return the parsed JSON
+     */
+    private JsonNode readRoot(String message) {
+        try {
+            return mapper.readTree(message);
+        } catch (Exception exception) {
+            LOG.error("KAFKA_EVENT_INVALID topic=courses.events", exception);
+            throw new CourseEventPoisonException(
+                    "Course validation event is not valid JSON", exception);
+        }
+    }
+
+    /**
+     * @param root parsed event
+     * @return whether {@code eventVersion} is the configured one
+     */
+    private boolean isConfiguredVersion(JsonNode root) {
+        JsonNode version = root.get("eventVersion");
+        return version != null
+                && version.isIntegralNumber()
+                && version.intValue() == contract.eventVersion();
+    }
+
+    /**
+     * Builds the envelope after the poison checks. Any other envelope problem
+     * is discarded, matching the platform contract.
+     * @param root parsed event whose type and version already matched
+     * @return the envelope, or null when it must be discarded
+     */
+    private EventEnvelope<JsonNode> readEnvelope(JsonNode root) {
+        try {
+            return mapper.convertValue(root, new TypeReference<>() { });
+        } catch (Exception exception) {
+            LOG.error("KAFKA_EVENT_INVALID topic=courses.events", exception);
+            return null;
+        }
+    }
+
+    /**
+     * @param node a JSON field
+     * @return its text, or null when the field is missing or not text
+     */
+    private static String text(JsonNode node) {
+        if (node == null || !node.isTextual()) {
+            return null;
+        }
+        return node.textValue();
     }
 }

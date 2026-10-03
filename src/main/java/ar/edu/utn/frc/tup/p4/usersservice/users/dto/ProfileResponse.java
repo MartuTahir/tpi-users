@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param lastNames last name(s) of the user
  * @param githubUsername linked GitHub username, if any
  * @param avatarRef reference to the user's avatar image, if any
+ * @param avatarUrl presigned URL to read the avatar (valid for one hour), if any
  * @param email the account email, ADMIN only
  * @param legajo the student/staff file number, ADMIN only
  * @param accountStatus the account's lifecycle status, ADMIN only
@@ -26,5 +27,6 @@ public record ProfileResponse(String id,
                              @JsonProperty("last_names") String lastNames,
                              @JsonProperty("github_username") String githubUsername,
                              @JsonProperty("avatar_ref") String avatarRef,
+                             @JsonProperty("avatar_url") String avatarUrl,
                              String email, String legajo,
                              @JsonProperty("account_status") AccountStatus accountStatus) { }

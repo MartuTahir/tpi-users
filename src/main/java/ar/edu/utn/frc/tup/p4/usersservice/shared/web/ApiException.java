@@ -250,6 +250,33 @@ public final class ApiException extends RuntimeException {
                 "Provider invalid identity", "The git hosting provider returned an invalid username.");
     }
 
+    /**
+     * @param detail why the avatar is rejected
+     * @return a 400 for an avatar with a disallowed content type or size
+     */
+    public static ApiException invalidAvatar(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_AVATAR,
+                "Invalid avatar", detail);
+    }
+
+    /** @return a 400 for an avatar object that is not in the storage */
+    public static ApiException avatarNotUploaded() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.AVATAR_NOT_UPLOADED,
+                "Avatar not uploaded", "No uploaded avatar was found for that key.");
+    }
+
+    /** @return a 409 for an avatar change that lost to a concurrent one */
+    public static ApiException avatarConflict() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.AVATAR_CONFLICT,
+                "Avatar conflict", "Another avatar change was saved first. Reload and try again.");
+    }
+
+    /** @return a 503 for an object storage that is not configured or did not respond */
+    public static ApiException storageUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,
+                "Storage unavailable", "The avatar storage is not available. Try again later.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;

@@ -12,7 +12,8 @@ mvn test                           # unit tests
 mvn verify                         # + the *IT suites (Testcontainers spins up MySQL, Redis, Kafka)
 ```
 
-Builds with **Java 21**. There is no `mvnw`. Without the RS256 keys the
+Builds with **Java 21**. The Maven wrapper is included (`./mvnw`, or `mvnw.cmd` on
+Windows); a local `mvn` works too. Without the RS256 keys the
 application **refuses to start**, deliberately: an identity service must not come
 up with improvised keys.
 

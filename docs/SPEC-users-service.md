@@ -1394,11 +1394,21 @@ public class AuthController { … }
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
-| `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
+| `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
 | `POST /api/users/whitelist/requests` | `users/` | `hasRole('PROFESSOR')` | los 3 · **DEC-29** · crea la solicitud |
 | `GET /api/users/whitelist/requests` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · cola completa, pendientes y resueltas |
 | `PATCH /api/users/whitelist/requests/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · aprobar / rechazar |
+
+**`GET /api/users/whitelist` — pagination contract:**
+
+- **Authorization:** ADMIN / GESTOR; all three account gates still apply.
+- **Response:** a paginated object, not an array, containing `content` (active whitelist entries), `page`, `size`, `totalElements`, and `totalPages`.
+- **Query parameter `page`:** zero-based index, default `0`.
+- **Query parameter `size`:** default `10`, minimum `1`, maximum `100`.
+- **Stable ordering:** `createdAt DESC, id DESC`; pagination is performed in the database.
+- **Invalid parameters:** HTTP `400`, Problem Details type `validation` (including negative pages, sizes outside `1..100`, and non-numeric values).
+- **Out-of-range pages:** requesting a page outside the available range intentionally returns HTTP `400` with Problem Details type `validation`; it does not silently return an empty page. Only page `0` is valid for an empty whitelist.
 
 ### 14.3 Lo que desapareció
 

@@ -27,10 +27,10 @@ import java.util.UUID;
 public class UserProfileDetails extends BaseSoftDeletableEntity {
 
     /** Max length of the city column. */
-    private static final int CITY_COLUMN_LENGTH = 100;
+    public static final int CITY_MAX_LENGTH = 100;
 
     /** Max length of the description column. */
-    private static final int DESCRIPTION_COLUMN_LENGTH = 250;
+    public static final int DESCRIPTION_MAX_LENGTH = 250;
 
     /** Valid ISO-3166-1 alpha-2 country codes, uppercased. */
     private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
@@ -48,11 +48,11 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
     private String country;
 
     /** Free-text city, or {@code null} until set. */
-    @Column(length = CITY_COLUMN_LENGTH)
+    @Column(length = CITY_MAX_LENGTH)
     private String city;
 
     /** Free-text short bio, or {@code null} until set. */
-    @Column(length = DESCRIPTION_COLUMN_LENGTH)
+    @Column(length = DESCRIPTION_MAX_LENGTH)
     private String description;
 
     /** IANA time zone id, or {@code null} until set. */
@@ -132,18 +132,28 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
             this.country = newCountry.toUpperCase(Locale.ROOT);
         }
         if (newCity != null) {
-            this.city = newCity;
+            this.city = blankToNull(newCity);
         }
         if (newTimeZone != null) {
             this.timeZone = newTimeZone;
         }
         if (newDescription != null) {
-            this.description = newDescription;
+            this.description = blankToNull(newDescription);
         }
         if (newEmailVisibleToCourse != null) {
             this.emailVisibleToCourse = newEmailVisibleToCourse;
         }
         setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * A blank free-text value means "clear the field", so it is stored as absent.
+     *
+     * @param text the free-text value, already non-null
+     * @return the value, or {@code null} when it is blank
+     */
+    private static String blankToNull(String text) {
+        return text.isBlank() ? null : text;
     }
 
     /**
