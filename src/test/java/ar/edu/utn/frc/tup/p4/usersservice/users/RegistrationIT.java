@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
@@ -14,9 +15,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -180,6 +190,62 @@ class RegistrationIT extends AbstractIntegrationTest {
                 "validpassword1", "PROG4-2026-A1", "v1"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    /**
+     * HU #888: two sign-ups racing for an e-mail that a deactivated account
+     * used to hold. Both can pass the findByEmail check in the service before
+     * either commits, so only uq_users_active_email can stop the second one:
+     * this is the test that proves the DATABASE is the real guard (DEC-21).
+     */
+    @Test
+    void two_CONCURRENT_registrations_with_the_same_email_leave_one_active_account() throws Exception {
+        String email = uniqueEmail("concurrent");
+        User old = repo.saveAndFlush(
+                User.create("Old", "Account", email, "$2a$12$h", Role.STUDENT, "v1"));
+        old.deactivate();
+        repo.saveAndFlush(old);
+
+        var pool = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        AtomicInteger successes = new AtomicInteger();
+        var losers = new ConcurrentLinkedQueue<RuntimeException>();
+        List<Future<?>> attempts = new ArrayList<>();
+
+        for (String legajo : List.of("11111", "22222")) {
+            attempts.add(pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    registration.registerStudent("Ana", "Perez", legajo, email,
+                            "validpassword1", "PROG4-2026-A1", "v1");
+                    successes.incrementAndGet();
+                } catch (RuntimeException e) {
+                    losers.add(e);
+                }
+                return null;
+            }));
+        }
+        ready.await();
+        start.countDown();
+        for (Future<?> attempt : attempts) {
+            attempt.get(30, TimeUnit.SECONDS);
+        }
+        pool.shutdown();
+
+        assertThat(successes.get()).isEqualTo(1);
+        // The loser either saw the winner's row (409 from the service) or
+        // slipped past that check and hit the unique key. Anything else is a
+        // real failure, not a lost race.
+        assertThat(losers).singleElement().satisfiesAnyOf(
+                e -> assertThat(e).isInstanceOf(DataIntegrityViolationException.class),
+                e -> assertThat(e).isInstanceOfSatisfying(ApiException.class,
+                        api -> assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT)));
+        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
+                .extracting(User::getId).isNotEqualTo(old.getId());
+        assertThat(repo.findById(old.getId())).get()
+                .extracting(User::getDeletedAt).isNotNull();
     }
 
     @Test
