@@ -163,12 +163,13 @@ class OutboxIT extends AbstractIntegrationTest {
         // MySQL orders the CHAR(36) id as text, unlike UUID.compareTo.
         OutboxEvent lower = first.getOutboxId().toString().compareTo(second.getOutboxId().toString()) < 0 ? first : second;
         OutboxEvent higher = lower == first ? second : first;
-        tx.executeWithoutResult(status -> outbox.saveAll(List.of(first, second)));
-        Set<UUID> mine = Set.of(first.getEventId(), second.getEventId());
+        OutboxEvent otherKey = pending(UUID.randomUUID());
+        tx.executeWithoutResult(status -> outbox.saveAll(List.of(first, second, otherKey)));
+        Set<UUID> mine = Set.of(first.getEventId(), second.getEventId(), otherKey.getEventId());
 
         CountDownLatch pollerAHolds = new CountDownLatch(1);
         CountDownLatch pollerBDone = new CountDownLatch(1);
-        ExecutorService pool = Executors.newSingleThreadExecutor();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             Future<List<UUID>> pollerA = pool.submit(() -> tx.execute(status -> {
                 List<UUID> claimed = claimedIn(mine);
@@ -178,15 +179,18 @@ class OutboxIT extends AbstractIntegrationTest {
             }));
             assertThat(pollerAHolds.await(30, TimeUnit.SECONDS)).isTrue();
 
-            List<UUID> claimedByB = tx.execute(status -> claimedIn(mine));
+            // B runs while A still owns the locks: with SKIP LOCKED it returns at once, without it it blocks.
+            Future<List<UUID>> pollerB = pool.submit(() -> tx.execute(status -> claimedIn(mine)));
+            List<UUID> claimedByB = pollerB.get(10, TimeUnit.SECONDS);
             pollerBDone.countDown();
 
-            assertThat(pollerA.get(30, TimeUnit.SECONDS)).containsExactly(lower.getEventId());
-            assertThat(claimedByB).doesNotContain(higher.getEventId());
+            assertThat(pollerA.get(30, TimeUnit.SECONDS))
+                    .containsExactlyInAnyOrder(lower.getEventId(), otherKey.getEventId());
+            assertThat(claimedByB).isEmpty();
         } finally {
             pollerBDone.countDown();
             pool.shutdownNow();
-            tx.executeWithoutResult(status -> outbox.deleteAll(List.of(first, second)));
+            tx.executeWithoutResult(status -> outbox.deleteAll(List.of(first, second, otherKey)));
         }
     }
 
@@ -197,7 +201,9 @@ class OutboxIT extends AbstractIntegrationTest {
 
     private static void await(CountDownLatch latch) {
         try {
-            latch.await(30, TimeUnit.SECONDS);
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("latch not released in time");
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
