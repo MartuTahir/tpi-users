@@ -9,6 +9,8 @@ public final class ErrorTypes {
 
     /** Request validation failed. */
     public static final URI VALIDATION               = URI.create(BASE + "validation");
+    /** A whitelist request has passed its authoritative deadline. */
+    public static final URI WHITELIST_REQUEST_EXPIRED = URI.create(BASE + "whitelist-request-expired");
     /**
      * The SAME type the gateway uses for a request with no valid identity.
      * Here it applies when a request arrives WITHOUT the X-* headers: it should
@@ -74,6 +76,15 @@ public final class ErrorTypes {
     public static final URI PROVIDER_UNAVAILABLE     = URI.create(BASE + "provider-unavailable");
     /** The provider returned an identity with a username outside its own format rules. */
     public static final URI PROVIDER_INVALID_IDENTITY = URI.create(BASE + "provider-invalid-identity");
+
+    /** The avatar content type or size is not allowed. */
+    public static final URI INVALID_AVATAR           = URI.create(BASE + "invalid-avatar");
+    /** The avatar object was never uploaded (or the upload URL expired). */
+    public static final URI AVATAR_NOT_UPLOADED      = URI.create(BASE + "avatar-not-uploaded");
+    /** Another avatar change for the same user was saved first. */
+    public static final URI AVATAR_CONFLICT          = URI.create(BASE + "avatar-conflict");
+    /** The object storage is not configured or did not respond. */
+    public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
 
     private ErrorTypes() { }
 }

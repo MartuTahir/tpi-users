@@ -810,7 +810,7 @@ El interceptor lee la anotación del `HandlerMethod`. Sin anotación, aplican lo
 ### 9.3 Lo que NO existe — decisión explícita
 
 - ❌ **No hay estado de rechazo.** Si el legajo nunca valida y el profesor nunca otorga la excepción, la cuenta queda en `PENDING_COURSE` **indefinidamente**. Es el comportamiento esperado por `RF-USR-05e` (*"sin registro en el padrón no hay participación posible"*), **no un caso de error**.
-- ❌ **No hay expiración.** No hay job de limpieza, no hay timeout, no hay `PENDING_COURSE → DEACTIVATED` automático.
+- ❌ **No hay expiración.** El reconciler re-chequea el padrón periódicamente, pero no hay job de limpieza, no hay timeout, y no hay `PENDING_COURSE → DEACTIVATED` automático.
 - ❌ **No hay estado "pendiente de 2FA".** Si la persona nunca ingresa el código, no se persiste ningún cambio: el intento de login simplemente no llegó a emitir tokens.
 - ❌ **No hay `VALIDADO_PADRON`/`VALIDADO_EXCEPCION`** (**DEC-09**).
 
@@ -1393,11 +1393,21 @@ public class AuthController { … }
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
-| `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
+| `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
 | `POST /api/users/whitelist/requests` | `users/` | `hasRole('PROFESSOR')` | los 3 · **DEC-29** · crea la solicitud |
 | `GET /api/users/whitelist/requests` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · cola completa, pendientes y resueltas |
 | `PATCH /api/users/whitelist/requests/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · aprobar / rechazar |
+
+**`GET /api/users/whitelist` — pagination contract:**
+
+- **Authorization:** ADMIN / GESTOR; all three account gates still apply.
+- **Response:** a paginated object, not an array, containing `content` (active whitelist entries), `page`, `size`, `totalElements`, and `totalPages`.
+- **Query parameter `page`:** zero-based index, default `0`.
+- **Query parameter `size`:** default `10`, minimum `1`, maximum `100`.
+- **Stable ordering:** `createdAt DESC, id DESC`; pagination is performed in the database.
+- **Invalid parameters:** HTTP `400`, Problem Details type `validation` (including negative pages, sizes outside `1..100`, and non-numeric values).
+- **Out-of-range pages:** requesting a page outside the available range intentionally returns HTTP `400` with Problem Details type `validation`; it does not silently return an empty page. Only page `0` is valid for an empty whitelist.
 
 ### 14.3 Lo que desapareció
 
@@ -2098,8 +2108,10 @@ mover el consume lo rompe.
   auto-expiran por TTL y el mail viaja por el outbox (misma transacción MySQL,
   `DEC-45b`): no hay anuncio de algo que no pasó.
 - **`registerStudent` / `registerManager` / `registerProfessor`**: las keys que
-  escriben antes del commit son inertes si la tx falla y expiran por TTL (24 h).
-  No es un estado pegado — el usuario reintenta el registro.
+  escriben antes del commit son inertes si la tx falla y expiran por TTL — el
+  token de activación a las 24 h, y el código de invitación con
+  `users.registration.invitation-ttl` (7 días por defecto). No es un estado
+  pegado — el usuario reintenta el registro.
 - **`verifyTwoFactor` / `issueTokenPair` / `refresh`**: no escriben MySQL, no
   hay transacción que pueda fallar.
 - **`PasswordService.change()`**: borrar la sesión antes del commit es

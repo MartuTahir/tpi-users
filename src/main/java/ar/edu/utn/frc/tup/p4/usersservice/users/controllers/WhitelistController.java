@@ -6,7 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AddEmailRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateWhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ResolveWhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryCreatedResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -83,18 +84,26 @@ public class WhitelistController {
     }
 
     /**
-     * Lists all currently authorized email addresses.
+     * Lists one page of currently authorized email addresses.
      * Subclasses overriding this endpoint must preserve its role authorization.
-     *
      * @param p administrator or manager requesting the list
-     * @return authorized whitelist entries
+     * @param page zero-based page index, defaulting to 0
+     * @param size page size between 1 and 100, defaulting to 10
+     * @return authorized whitelist entries and pagination metadata
      */
-    @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)")
-    @ApiResponse(responseCode = HTTP_OK, description = "Each row contains `id`, `email`, `role`, and `createdAt`.")
+    @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)", description = """
+            Returns a page ordered by createdAt DESC, id DESC.
+            The page index is zero-based and defaults to 0. Size defaults to 10, with a minimum of 1
+            and a maximum of 100. Invalid parameters and out-of-range pages intentionally return
+            HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, totalElements, and totalPages.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
-    public List<WhitelistEntryResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
-        return whitelist.list(p.id());
+    public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
+                                      @RequestParam(defaultValue = "0") int page,
+                                      @RequestParam(defaultValue = "10") int size) {
+        return whitelist.list(p.id(), page, size);
     }
 
     /**
@@ -151,7 +160,7 @@ public class WhitelistController {
                         remain visible: without them there is no way to see what was rejected or why.""")
     @ApiResponse(responseCode = HTTP_OK, description = """
             Each row contains `id`, `email`, `requestedBy`, `status`, `reason`, `rejectionReason`,
-            and `createdAt`.""")
+            `createdAt`, and `expiresAt`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
@@ -172,8 +181,10 @@ public class WhitelistController {
                         when `approve` is `false`: a rejection without a reason is not useful.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Request resolved.")
     @ApiResponse(responseCode = "400", description = """
-            `type`: `validation`. Missing `rejectionReason` for a rejection, an already resolved
-            request, or an email already authorized in the whitelist under another role.""")
+             `type`: `validation`. Missing `rejectionReason` for a rejection, an already resolved
+             request, or an email already authorized in the whitelist under another role.
+             `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
+             even if the expiration job has not run yet.""")
     @PatchMapping("/requests/{id}")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,

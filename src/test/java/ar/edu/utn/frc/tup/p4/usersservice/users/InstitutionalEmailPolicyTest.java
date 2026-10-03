@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InstitutionalEmailPolicyTest {
 
     private static InstitutionalEmailPolicy policy(String... domains) {
-        return new InstitutionalEmailPolicy(new RegistrationProperties(List.of(domains)));
+        return new InstitutionalEmailPolicy(new RegistrationProperties(List.of(domains), java.time.Duration.ofDays(7)));
     }
 
     @Test

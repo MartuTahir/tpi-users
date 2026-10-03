@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
@@ -17,10 +18,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -42,6 +47,9 @@ import java.util.UUID;
 // one @param line per parameter; the 6-line Javadoc cap cannot fit them.
 @SuppressWarnings("PMD.CommentSize")
 public class RegistrationService {
+
+    /** Logger; never receives tokens, invitation codes or bodies (AGENTS.md rule 7). */
+    private static final Logger LOG = LoggerFactory.getLogger(RegistrationService.class);
 
     /** Anti-enumeration response: identical whether or not the email exists. */
     private static final String CONSTANT_RESPONSE = "Si el email existe, te enviamos un enlace.";
@@ -91,6 +99,12 @@ public class RegistrationService {
     /** Asks Courses whether a verified student is on the roster. */
     private final CourseRosterClient roster;
 
+    /** How long the invitation code lives in Redis. */
+    private final Duration invitationTtl;
+
+    /** Runs the activation transaction once the roster lookup is done. */
+    private final TransactionTemplate tx;
+
     /**
      * Creates the service with its collaborators and configuration.
      *
@@ -106,6 +120,8 @@ public class RegistrationService {
      * @param termsVersion terms version currently in force
      * @param frontendUrl public URL of the frontend
      * @param rosterClient asks Courses whether a student is on the roster
+     * @param registrationProperties registration settings (invitation code TTL)
+     * @param transactionManager opens the activation transaction after the roster lookup
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -118,7 +134,9 @@ public class RegistrationService {
                             InstitutionalEmailPolicy emailPolicy,
                             @Value("${users.legal.terms-version}") String termsVersion,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
-                            CourseRosterClient rosterClient) {
+                            CourseRosterClient rosterClient,
+                            RegistrationProperties registrationProperties,
+                            PlatformTransactionManager transactionManager) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -131,6 +149,8 @@ public class RegistrationService {
         this.currentTermsVersion = termsVersion;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
+        this.invitationTtl = registrationProperties.invitationTtl();
+        this.tx = new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -273,6 +293,14 @@ public class RegistrationService {
         ephemeralTokens.save(activationKey(hash), u.getId().toString(), ACTIVATION_TTL);
         ephemeralTokens.save(indexKey(u.getEmail()), hash, ACTIVATION_TTL);
 
+        // Renew the invitation code together with the new token, so it cannot
+        // expire before the link is used. Absent code (never saved or already
+        // expired): nothing to renew, activation will answer invalidLink.
+        if (u.getRole() == Role.STUDENT) {
+            ephemeralTokens.find(invitationKey(u.getEmail()))
+                    .ifPresent(code -> ephemeralTokens.save(invitationKey(u.getEmail()), code, invitationTtl));
+        }
+
         // The link points to the FRONTEND, not the API. Institutional email
         // scanners (Safe Links, Proofpoint) visit links before the person does:
         // activation through GET would consume the token for the entire cohort.
@@ -288,8 +316,32 @@ public class RegistrationService {
      *
      * @param token the activation token sent by email
      */
-    @Transactional
     public void activate(String token) {
+        // The roster lookup is an HTTP call to Courses. It runs before the
+        // transaction opens, so a slow gateway holds neither a DB connection nor
+        // the user row. It only reads: the token is still unspent if it fails.
+        RosterMembership membership = lookUpRoster(token);
+        tx.executeWithoutResult(status -> activateInTransaction(token, membership));
+    }
+
+    /**
+     * Asks Courses about the student behind an activation token without
+     * consuming it. Anything that is not a pending student with an invitation
+     * code skips the call: the transactional part rejects an invalid link.
+     *
+     * @param token the activation token sent by email
+     * @return the roster answer, or UNAVAILABLE when there is nothing to ask
+     */
+    private RosterMembership lookUpRoster(String token) {
+        return ephemeralTokens.find(activationKey(hash(token)))
+                .flatMap(id -> repo.findByIdAndDeletedAtIsNull(UUID.fromString(id)))
+                .filter(u -> u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
+                .flatMap(u -> ephemeralTokens.find(invitationKey(u.getEmail()))
+                        .map(code -> roster.check(code, u.getEmail())))
+                .orElse(RosterMembership.UNAVAILABLE);
+    }
+
+    private void activateInTransaction(String token, RosterMembership membership) {
         // 1. Mutex: atomic consume, EXACTLY as before. Two requests with the
         //    same link: only one obtains the token; the other gets invalidLink.
         UUID userId = ephemeralTokens.consume(activationKey(hash(token))) // Single-use, atomic.
@@ -327,11 +379,18 @@ public class RegistrationService {
 
         if (u.getRole() == Role.STUDENT) {
             String invitationCode = readInvitationCode(u);
-            // Asked here, once the email is proven, so the student learns right
+            // Asked in lookUpRoster, once the email is proven, so the student learns right
             // away. Only MEMBER skips PENDING_COURSE: NOT_MEMBER waits for a
             // professor's exception, and UNAVAILABLE waits for STUDENT_ENROLLED,
             // which Courses sends once it processes STUDENT_REGISTERED.
-            boolean onRoster = roster.check(invitationCode, u.getEmail()) == RosterMembership.MEMBER;
+            boolean onRoster = membership == RosterMembership.MEMBER;
+            if (!onRoster) {
+                // Cause only for support. The response and the mail stay identical
+                // for both (rule 5): a different text would reveal who is on the
+                // roster. No invitation code and no email in the line (rule 7).
+                LOG.info("Student {} waits in PENDING_COURSE: roster cause={}", u.getId(),
+                        membership == RosterMembership.NOT_MEMBER ? "NOT_MEMBER" : "UNAVAILABLE");
+            }
             if (onRoster) {
                 u.activateAfterCourseValidation();
             }
@@ -408,6 +467,12 @@ public class RegistrationService {
         return "invitacion:" + email;
     }
 
+    private String attemptsKey(String email) {
+        // COPY of InvitationCodeStore.attemptsKey, like invitationKey mirrors
+        // InvitationCodeStore.read; keep the two in sync.
+        return "invitacion-intentos:" + email;
+    }
+
     /**
      * The token is stored hashed: whoever can read Redis must not be able to
      * activate another person's account. Plain SHA-256 is sufficient because
@@ -427,7 +492,7 @@ public class RegistrationService {
     }
 
     /**
-     * Stores the invitation code with the same TTL as the activation link.
+     * Stores the invitation code with the configured invitation TTL.
      *
      * @param u the user the code belongs to
      * @param code the invitation code from Courses
@@ -439,14 +504,17 @@ public class RegistrationService {
         // It is stored through EphemeralTokenService (the permitted users/
         // boundary into Redis), not OtpService: that engine is for six-digit
         // codes verified by a person, not for carrying data between two steps.
-        ephemeralTokens.save(invitationKey(u.getEmail()), code, ACTIVATION_TTL);
+        ephemeralTokens.save(invitationKey(u.getEmail()), code, invitationTtl);
+        // New code, new attempt budget: a deleted or deactivated account's
+        // counter must not leak into a re-registration with the same email.
+        ephemeralTokens.consume(attemptsKey(u.getEmail()));
     }
 
     /**
      * The value is needed INSIDE the transaction for the event payload, but it
      * is no longer burned there: {@code find} leaves the key alive. If the
      * transaction rolls back there is nothing to restore for the invitation
-     * code; if it commits, the leftover key expires by TTL (24 h) and is inert
+     * code; if it commits, the leftover key expires by TTL (users.registration.invitation-ttl) and is inert
      * (only read from {@code activate()}, which the replay guard already
      * blocks). A missing code returns a controlled error without burning the
      * token — an improvement over the previous consume.

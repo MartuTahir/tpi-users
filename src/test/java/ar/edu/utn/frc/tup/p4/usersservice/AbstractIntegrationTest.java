@@ -81,7 +81,10 @@ public abstract class AbstractIntegrationTest {
                 .withCommand(
                         "--character-set-server=utf8mb4",
                         "--collation-server=utf8mb4_0900_ai_ci",
-                        "--default-time-zone=+00:00");
+                        "--default-time-zone=+00:00",
+                        // Spring caches one context per distinct test setup and each keeps
+                        // its own Hikari pool: the default 151 runs out past ~14 contexts.
+                        "--max-connections=500");
 
         REDIS = new RedisContainer(DockerImageName.parse("redis:7-alpine"));
 
@@ -143,6 +146,7 @@ public abstract class AbstractIntegrationTest {
         // (FOR UPDATE SKIP LOCKED) and timing out the test's own inserts. The
         // real publish is verified in its own IT.
         r.add("users.outbox.poller-enabled", () -> "false");
+        r.add("users.courses.reconcile-enabled", () -> "false");
         // Same reasoning as the poller: with no broker there is no container to
         // listen. The listener is tested by calling the method directly.
         r.add("users.kafka.listener-auto-startup", () -> "false");

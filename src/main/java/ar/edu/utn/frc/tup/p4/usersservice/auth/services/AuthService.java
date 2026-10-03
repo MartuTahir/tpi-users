@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -106,6 +107,20 @@ public class AuthService {
             throw ApiException.invalidCredentials();
         }
 
+        // A PENDING_EMAIL account has a findable row and a working password, so the
+        // check above let it through: without this guard it completed the 2FA
+        // challenge and left holding a token whose `est` claim reads PENDING_EMAIL.
+        //
+        // Placed AFTER the null check on purpose. Before it, a wrong password against
+        // a PENDING_EMAIL address would answer 403 while an unregistered address
+        // answers 401, which is an oracle for who is registered.
+        // DEACTIVATED needs no guard here: deactivate() sets deleted_at, so the row
+        // is unfindable and the check above already refused it. PENDING_COURSE must
+        // keep completing the login, so this cannot become an "anything but ACTIVE".
+        if (verifiedCredentials.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(verifiedCredentials.accountStatus());
+        }
+
         // A successful attempt does not consume the budget, and forgives past
         // offenses: strikes and any running lock are cleared too.
         store.clearRateLimit("login", key);
@@ -183,6 +198,23 @@ public class AuthService {
      */
     TokenResponse issueWithSessionId(UUID userId, String sid, String familyId) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
+
+        // The chokepoint. Every token this service signs is built here, whoever
+        // asked for it: phase two of the login, a direct issueTokenPair call, or a
+        // refresh. The guard in login() covers only the password step, which left
+        // the other two open. A refresh token lives 7 DAYS, so one minted while
+        // the account could still get one went on producing `est=PENDING_EMAIL`
+        // access tokens for that whole window, and every refresh slid the window
+        // forward again.
+        //
+        // DEACTIVATED needs no check here: tokenData() reads through
+        // findByIdAndDeletedAtIsNull and deactivate() sets deleted_at, so a
+        // deleted account already failed the line above. PENDING_COURSE must keep
+        // receiving tokens, hence the exact-state test and never "anything that
+        // is not ACTIVE".
+        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(tokenData.accountStatus());
+        }
 
         TokenClaims claims = TokenClaims.forPerson(userId, tokenData.roles(), sid,
                 tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin()).build();

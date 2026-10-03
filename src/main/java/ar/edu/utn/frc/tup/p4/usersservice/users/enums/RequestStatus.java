@@ -9,5 +9,7 @@ public enum RequestStatus {
     /** Accepted by an admin. */
     APPROVED,
     /** Rejected by an admin. */
-    REJECTED
+    REJECTED,
+    /** Deadline elapsed without a decision. */
+    EXPIRED
 }

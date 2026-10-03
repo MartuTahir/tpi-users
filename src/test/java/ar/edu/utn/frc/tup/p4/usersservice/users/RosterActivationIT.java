@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
@@ -8,10 +9,17 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+import java.time.Duration;
 
 import java.util.UUID;
 
@@ -35,6 +43,8 @@ class RosterActivationIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired TestActivationSpy mailSpy;
     @Autowired TestRosterStub roster;
+    @Autowired StringRedisTemplate redis;
+    @Autowired RegistrationProperties registrationProperties;
 
     private User registerAndVerify(RosterMembership answer) {
         String email = "roster-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -131,10 +141,125 @@ class RosterActivationIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_roster_is_asked_before_the_activation_transaction_opens() {
+        registerAndVerify(RosterMembership.MEMBER);
+
+        assertThat(roster.askedInsideTransaction()).isFalse();
+    }
+
+    @Test
     void the_roster_is_asked_with_the_registered_code_and_email() {
         User u = registerAndVerify(RosterMembership.MEMBER);
 
         assertThat(roster.lastInvitationCode()).isEqualTo(INVITATION_CODE);
         assertThat(roster.lastEmail()).isEqualTo(u.getEmail());
+    }
+
+    private int mailCount(EmailType type, User u) {
+        return (int) outbox.findAll().stream().filter(e -> {
+            try {
+                return type.eventType().equals(mapper.readTree(e.getPayload()).path("eventType").asText())
+                        && u.getId().equals(e.getAggregateId());
+            } catch (Exception ex) {
+                throw new IllegalStateException(ex);
+            }
+        }).count();
+    }
+
+    private ListAppender<ILoggingEvent> captureServiceLog() {
+        Logger logger = (Logger) LoggerFactory.getLogger(RegistrationService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        return appender;
+    }
+
+    private void releaseServiceLog(ListAppender<ILoggingEvent> appender) {
+        ((Logger) LoggerFactory.getLogger(RegistrationService.class)).detachAppender(appender);
+    }
+
+    @Test
+    void NOT_MEMBER_and_UNAVAILABLE_look_the_same_to_the_student() {
+        User notMember = registerAndVerify(RosterMembership.NOT_MEMBER);
+        User unavailable = registerAndVerify(RosterMembership.UNAVAILABLE);
+
+        for (User u : new User[] {notMember, unavailable}) {
+            assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+            assertThat(mailCount(EmailType.REQUEST_PENDING, u)).isEqualTo(1);
+            assertThat(mailCount(EmailType.WHITELISTING_RESOLVED, u)).isZero();
+            assertThat(outboxHas("STUDENT_REGISTERED", u)).isTrue();
+        }
+    }
+
+    @Test
+    void the_roster_cause_is_logged_without_the_invitation_code_or_the_email() {
+        ListAppender<ILoggingEvent> appender = captureServiceLog();
+        try {
+            User notMember = registerAndVerify(RosterMembership.NOT_MEMBER);
+            User unavailable = registerAndVerify(RosterMembership.UNAVAILABLE);
+
+            var lines = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertThat(lines).anyMatch(l -> l.contains(notMember.getId().toString())
+                    && l.contains("cause=NOT_MEMBER"));
+            assertThat(lines).anyMatch(l -> l.contains(unavailable.getId().toString())
+                    && l.contains("cause=UNAVAILABLE"));
+            assertThat(lines).noneMatch(l -> l.contains(INVITATION_CODE)
+                    || l.contains(notMember.getEmail()) || l.contains(unavailable.getEmail()));
+        } finally {
+            releaseServiceLog(appender);
+        }
+    }
+
+    @Test
+    void a_student_on_the_roster_logs_no_waiting_cause() {
+        ListAppender<ILoggingEvent> appender = captureServiceLog();
+        try {
+            registerAndVerify(RosterMembership.MEMBER);
+
+            assertThat(appender.list).noneMatch(e -> e.getFormattedMessage().contains("cause="));
+        } finally {
+            releaseServiceLog(appender);
+        }
+    }
+
+    @Test
+    void the_invitation_code_lives_for_the_configured_ttl() {
+        String email = "ttl-" + UUID.randomUUID() + "@utn.edu.ar";
+        registration.registerStudent("Ana", "Perez", "1111", email,
+                "validpassword1", INVITATION_CODE, "v1");
+
+        Long seconds = redis.getExpire("invitacion:" + email);
+
+        assertThat(seconds).isNotNull().isPositive()
+                .isLessThanOrEqualTo(registrationProperties.invitationTtl().toSeconds())
+                .isGreaterThan(registrationProperties.invitationTtl().toSeconds() - 60);
+    }
+
+    @Test
+    void resending_the_activation_link_renews_the_invitation_code_ttl() {
+        String email = "renew-" + UUID.randomUUID() + "@utn.edu.ar";
+        registration.registerStudent("Ana", "Perez", "1111", email,
+                "validpassword1", INVITATION_CODE, "v1");
+        redis.expire("invitacion:" + email, Duration.ofMinutes(5));
+        assertThat(redis.getExpire("invitacion:" + email)).isLessThanOrEqualTo(300L);
+
+        registration.resendActivation(email);
+
+        assertThat(redis.getExpire("invitacion:" + email))
+                .isGreaterThan(registrationProperties.invitationTtl().toSeconds() - 60);
+        assertThat(redis.opsForValue().get("invitacion:" + email)).isEqualTo(INVITATION_CODE);
+    }
+
+    @Test
+    void a_new_registration_resets_a_stale_attempt_counter() {
+        String email = "counter-" + UUID.randomUUID() + "@utn.edu.ar";
+        // A previous (deleted/deactivated) account with the same email left a
+        // stale counter within the TTL; the new sign-up must not inherit it.
+        redis.opsForValue().set("invitacion-intentos:" + email, "7");
+
+        registration.registerStudent("Ana", "Perez", "1111", email,
+                "validpassword1", INVITATION_CODE, "v1");
+
+        assertThat(redis.opsForValue().get("invitacion-intentos:" + email)).isNull();
     }
 }

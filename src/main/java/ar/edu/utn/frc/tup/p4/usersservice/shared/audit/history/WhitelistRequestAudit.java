@@ -42,6 +42,10 @@ public class WhitelistRequestAudit extends AuditRecord {
     @Column(name = "status")
     private RequestStatus status;
 
+    /** Deadline of the request in this previous-state snapshot. */
+    @Column(name = "expires_at", nullable = false)
+    private Instant expiresAt;
+
     /** Admin who resolved the request, if it was resolved. */
     @Column(name = "resolved_by", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -96,6 +100,11 @@ public class WhitelistRequestAudit extends AuditRecord {
      */
     public RequestStatus getStatus() {
         return status;
+    }
+
+    /** @return the deadline preserved in this snapshot */
+    public Instant getExpiresAt() {
+        return expiresAt;
     }
 
     /**

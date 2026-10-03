@@ -63,6 +63,8 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     private static final String GROUP = "users-service";
     private static final String PRODUCER = "tema-02-cursos-matricula";
     private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
+    /** More partitions than the single-partition DLT, so the source partition may not exist there. */
+    private static final int SOURCE_PARTITIONS = 3;
     private static final Duration RETRY_BUDGET = Duration.ofSeconds(20);
     private static final Duration POISON_BUDGET = Duration.ofSeconds(10);
 
@@ -151,6 +153,50 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             assertDeadLetter(records.getFirst(), key, partition, message,
                     DataAccessResourceFailureException.class);
             verify(listener, times(4)).consume(message);
+        }
+    }
+
+    @Test
+    void aStudentStillPendingEmailIsRetriedThreeTimesThenDeadLetteredOnce() throws Exception {
+        // Pins today's behavior: STUDENT_ENROLLED for an account that has not
+        // verified its email is an invalid transition, not a discard.
+        User user = User.create("Ana", "P", "dlq-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        user = users.saveAndFlush(user);
+        assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
+        String key = user.getId().toString();
+        String message = envelope(UUID.randomUUID(), user.getId(), "MANUAL_TEACHER", PRODUCER, 1);
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(COURSES_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = publish(key, message);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, RETRY_BUDGET);
+            assertThat(records).hasSize(1);
+            assertDeadLetter(records.getFirst(), key, partition, message, InvalidTransitionException.class);
+            verify(listener, times(4)).consume(message);
+            assertThat(users.findById(user.getId()).orElseThrow().getAccountStatus())
+                    .isEqualTo(AccountStatus.PENDING_EMAIL);
+            assertThat(enablingMails(user)).isZero();
+        }
+    }
+
+    @Test
+    void aRecordFromAPartitionMissingInTheDltIsStillDeadLettered() throws Exception {
+        int missingInDlt = SOURCE_PARTITIONS - 1;
+        String key = UUID.randomUUID().toString();
+        String message = invalidPayload(UUID.randomUUID());
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(COURSES_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = kafka.send(COURSES_EVENTS, missingInDlt, key, message)
+                    .get(10, java.util.concurrent.TimeUnit.SECONDS).getRecordMetadata().partition();
+            assertThat(partition).isEqualTo(missingInDlt);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, POISON_BUDGET);
+            assertThat(records).hasSize(1);
+            assertThat(records.getFirst().partition()).isLessThan(missingInDlt);
+            assertDeadLetter(records.getFirst(), key, partition, message, CourseEventPoisonException.class);
         }
     }
 
@@ -287,7 +333,7 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     private void assertDeadLetter(ConsumerRecord<String, String> deadLetter, String key, int partition,
                                   String value, Class<? extends Throwable> cause) {
         assertThat(deadLetter.key()).isEqualTo(key);
-        assertThat(deadLetter.partition()).isEqualTo(partition);
+        // The producer picks the physical DLT partition; the source one travels in the header.
         assertThat(deadLetter.value()).isEqualTo(value);
         assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_TOPIC)).isEqualTo(COURSES_EVENTS);
         assertThat(headerInt(deadLetter, KafkaHeaders.DLT_ORIGINAL_PARTITION)).isEqualTo(partition);
@@ -339,7 +385,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
         }
         assertThat(consumer.assignment()).isNotEmpty();
         consumer.seekToEnd(consumer.assignment());
-        consumer.poll(Duration.ofMillis(200));
+        // seekToEnd is lazy: position() resolves it now, so a dead letter written
+        // right after the next publish cannot land before the consumer's position.
+        consumer.assignment().forEach(consumer::position);
     }
 
     private List<ConsumerRecord<String, String>> pollAny(
@@ -384,7 +432,7 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
         try (AdminClient admin = AdminClient.create(Map.of(
                 AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(
-                    new NewTopic(COURSES_EVENTS, 1, (short) 1),
+                    new NewTopic(COURSES_EVENTS, SOURCE_PARTITIONS, (short) 1),
                     new NewTopic(COURSES_DLT, 1, (short) 1),
                     new NewTopic(USERS_EVENTS, 1, (short) 1),
                     new NewTopic(NOTIFICATIONS_EVENTS, 1, (short) 1),

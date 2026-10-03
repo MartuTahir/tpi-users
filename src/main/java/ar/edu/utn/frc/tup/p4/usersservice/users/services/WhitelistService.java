@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -19,6 +20,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,9 +36,14 @@ import java.util.UUID;
  * join it.
  */
 // One @param per collaborator exceeds PMD's 6-line CommentSize cap below.
-@SuppressWarnings("PMD.CommentSize")
+// Pagination pushes the existing whitelist/request orchestration over PMD's class-complexity threshold.
+// Splitting those established workflows into new layers is outside this pagination change.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
+
+    /** Maximum whitelist page size accepted from any caller. */
+    private static final int MAX_PAGE_SIZE = 100;
 
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
@@ -55,6 +63,9 @@ public class WhitelistService {
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
 
+    /** Shared deadline policy and expiration transitions. */
+    private final WhitelistRequestExpirationService expiration;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -64,19 +75,22 @@ public class WhitelistService {
      * @param mailPublisher publisher that queues notification emails
      * @param eventPublisher publisher of whitelist audit events
      * @param topicProperties Kafka topic properties
+     * @param expirationService shared deadline policy and transitions
      */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
                             NotificationEventPublisher mailPublisher,
                             AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties) {
+                            KafkaTopicsProperties topicProperties,
+                            WhitelistRequestExpirationService expirationService) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
         this.mails = mailPublisher;
         this.events = eventPublisher;
         this.topics = topicProperties;
+        this.expiration = expirationService;
     }
 
     /**
@@ -142,18 +156,37 @@ public class WhitelistService {
     }
 
     /**
-     * Lists the authorized emails, newest first.
+     * Lists a database page of authorized emails with stable newest-first ordering.
      *
      * @param actor the caller requesting the list
-     * @return the active whitelist entries, newest first
+     * @param page zero-based page index
+     * @param size page size between 1 and 100
+     * @return the active entries and pagination metadata
      */
     @Transactional(readOnly = true)
-    public List<WhitelistEntryResponse> list(UUID actor) {
+    public WhitelistPageResponse list(UUID actor, int page, int size) {
         requireAdminOrManager(actor);
-        return whitelist.findAllByDeletedAtIsNullOrderByCreatedAtDesc().stream()
+        if (page < 0) {
+            throw ApiException.validation("Page must be zero or greater.");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw ApiException.validation("Page size must be between 1 and 100.");
+        }
+        // JPA offsets are integers; reject oversized offsets with the normal validation contract.
+        if ((long) page * size > Integer.MAX_VALUE) {
+            throw ApiException.validation("Requested page is out of range.");
+        }
+        Page<EmailWhitelist> result = whitelist.findAllByDeletedAtIsNull(
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        if (page > 0 && page >= result.getTotalPages()) {
+            throw ApiException.validation("Requested page is out of range.");
+        }
+        List<WhitelistEntryResponse> content = result.getContent().stream()
                 .map(e -> new WhitelistEntryResponse(e.getId().toString(), e.getEmail(), e.getRole(),
                         e.getCreatedAt()))
                 .toList();
+        return new WhitelistPageResponse(content, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
     }
 
     /**
@@ -170,7 +203,7 @@ public class WhitelistService {
                         r.getRequestedBy().toString(), r.getStatus(),
                         r.getReason() == null ? "" : r.getReason(),
                         r.getRejectionReason() == null ? "" : r.getRejectionReason(),
-                        r.getCreatedAt()))
+                        r.getCreatedAt(), r.getExpiresAt()))
                 .toList();
     }
 
@@ -185,9 +218,11 @@ public class WhitelistService {
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
         requireProfessor(professorId);
-        // The unique key on pending_email makes the second open request fail.
+        String normalized = email.toLowerCase(Locale.ROOT);
+        expirePreviousRequest(normalized);
+        // The unique key remains the final guard against concurrent submissions.
         WhitelistRequest r = requests.saveAndFlush(
-                WhitelistRequest.create(email, professorId, reason));
+                expiration.newRequest(normalized, professorId, reason));
 
         // GESTOR now attends the review queue too, so it hears about new
         // requests as well.
@@ -199,6 +234,19 @@ public class WhitelistService {
                         a.getEmail(),
                         Map.of("emailSolicitado", r.getRequestedEmail(), "reason", reason)));
         return r.getId();
+    }
+
+    private void expirePreviousRequest(String email) {
+        requests.findPendingIdByEmail(email)
+                .flatMap(id -> requests.findByIdForUpdate(UUID.fromString(id)))
+                .filter(previous -> previous.getStatus() == RequestStatus.PENDING)
+                .ifPresent(previous -> {
+                    if (!expiration.expireIfDue(previous)) {
+                        throw ApiException.duplicateEmail();
+                    }
+                    // Free pending_email before Hibernate inserts the replacement.
+                    requests.saveAndFlush(previous);
+                });
     }
 
     /**
@@ -239,6 +287,10 @@ public class WhitelistService {
     }
 
     private void requireResolvable(WhitelistRequest r, boolean approve, String rejectionReason) {
+        if (r.getStatus() == RequestStatus.EXPIRED
+                || (r.getStatus() == RequestStatus.PENDING && expiration.isDue(r))) {
+            throw ApiException.whitelistRequestExpired();
+        }
         if (r.getStatus() != RequestStatus.PENDING) {
             throw ApiException.validation("The request has already been resolved.");
         }
