@@ -75,19 +75,19 @@ class AvatarControllerIT extends AbstractIntegrationTest {
         when(signed.expiration()).thenReturn(Instant.now().plusSeconds(300));
         when(presigner.presignPutObject(any(PutObjectPresignRequest.class))).thenReturn(signed);
 
-        HttpResponse<String> r = send("POST", "/upload-url", "{\"contentType\":\"image/png\",\"size\":2048}", caller);
+        HttpResponse<String> r = send("POST", "/upload-url", "{\"content_type\":\"image/png\",\"size\":2048}", caller);
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
         assertThat(body.get("url").asText()).isEqualTo("http://public:3900/b/k?sig=1");
         assertThat(body.get("key").asText()).matches("avatars/" + caller + "/[0-9a-f-]{36}\\.png");
-        assertThat(Instant.parse(body.get("expiresAt").asText())).isAfter(Instant.now());
+        assertThat(Instant.parse(body.get("expires_at").asText())).isAfter(Instant.now());
     }
 
     @Test
     void upload_url_rejects_missing_fields_with_validation() throws Exception {
-        for (String bad : new String[] {"{\"size\":10}", "{\"contentType\":\"image/png\",\"size\":0}",
-            "{\"contentType\":\" \",\"size\":10}"}) {
+        for (String bad : new String[] {"{\"size\":10}", "{\"content_type\":\"image/png\",\"size\":0}",
+            "{\"content_type\":\" \",\"size\":10}"}) {
             HttpResponse<String> r = send("POST", "/upload-url", bad, caller);
 
             assertThat(r.statusCode()).isEqualTo(400);
@@ -97,9 +97,9 @@ class AvatarControllerIT extends AbstractIntegrationTest {
 
     @Test
     void upload_url_rejects_a_disallowed_type_and_an_oversize_file() throws Exception {
-        HttpResponse<String> type = send("POST", "/upload-url", "{\"contentType\":\"image/gif\",\"size\":10}", caller);
+        HttpResponse<String> type = send("POST", "/upload-url", "{\"content_type\":\"image/gif\",\"size\":10}", caller);
         HttpResponse<String> size = send("POST", "/upload-url",
-                "{\"contentType\":\"image/png\",\"size\":" + (5 * 1024 * 1024 + 1) + "}", caller);
+                "{\"content_type\":\"image/png\",\"size\":" + (5 * 1024 * 1024 + 1) + "}", caller);
 
         assertThat(type.statusCode()).isEqualTo(400);
         assertThat(type.body()).contains("/errors/invalid-avatar");
@@ -110,7 +110,7 @@ class AvatarControllerIT extends AbstractIntegrationTest {
     @Test
     void a_service_principal_gets_403() throws Exception {
         HttpResponse<String> r = HttpClient.newHttpClient().send(
-                request("POST", "/upload-url", "{\"contentType\":\"image/png\",\"size\":10}")
+                request("POST", "/upload-url", "{\"content_type\":\"image/png\",\"size\":10}")
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                         .header(IdentityHeaders.SERVICE_ID, "courses-service").build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -132,8 +132,8 @@ class AvatarControllerIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        assertThat(body.get("avatarRef").asText()).isEqualTo(key);
-        assertThat(body.get("avatarUrl").asText()).isEqualTo("http://public:3900/b/read?sig=2");
+        assertThat(body.get("avatar_ref").asText()).isEqualTo(key);
+        assertThat(body.get("avatar_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
         assertThat(users.findById(caller).orElseThrow().getAvatarRef()).isEqualTo(key);
     }
 

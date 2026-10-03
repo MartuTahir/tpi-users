@@ -64,14 +64,16 @@ class AuditControllerIT extends AbstractIntegrationTest {
         assertThat(body.get("items")).hasSize(2);
         JsonNode newest = body.get("items").get(0);
         JsonNode oldest = body.get("items").get(1);
-        assertThat(newest.get("entityType").asText()).isEqualTo("USER");
-        assertThat(newest.get("entityId").asText()).isEqualTo(target.toString());
+        assertThat(newest.get("entity_type").asText()).isEqualTo("USER");
+        assertThat(newest.get("entity_id").asText()).isEqualTo(target.toString());
         // The snapshot is the state BEFORE each update: STUDENT before the first
         // change, PROFESSOR before the second. The newest entry is the latter.
         assertThat(newest.get("snapshot").get("role").asText()).isEqualTo("PROFESSOR");
+        // Multi-word snapshot keys travel in snake_case like every other body field.
+        assertThat(newest.get("snapshot").get("first_names").asText()).isEqualTo("Audit");
         assertThat(oldest.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
-        assertThat(Instant.parse(newest.get("changedAt").asText()))
-                .isAfterOrEqualTo(Instant.parse(oldest.get("changedAt").asText()));
+        assertThat(Instant.parse(newest.get("changed_at").asText()))
+                .isAfterOrEqualTo(Instant.parse(oldest.get("changed_at").asText()));
     }
 
     @Test
