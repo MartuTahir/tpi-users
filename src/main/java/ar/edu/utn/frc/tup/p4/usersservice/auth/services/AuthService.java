@@ -171,12 +171,12 @@ public class AuthService {
         return issueTokenPair(userId);
     }
 
-/**
+    /**
      * DEC-22 - the post-2FA login is the ONLY operation that writes
      * session:{userId}. Refresh does not modify it.
      *
      * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
-     * {@link IssueWithSessionId} is the chokepoint that every path (phase two
+     * {@link #issueWithSessionId} is the chokepoint that every path (phase two
      * of the login, a direct {@code issueTokenPair} call, a refresh) crosses
      * before signing a token, but the guard there throws AFTER the state has
      * already been read, which is fine for tokens signed in memory and not
