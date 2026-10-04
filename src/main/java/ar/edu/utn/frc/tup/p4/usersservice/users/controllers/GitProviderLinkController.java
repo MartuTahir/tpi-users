@@ -113,7 +113,9 @@ public class GitProviderLinkController {
 
         byte[] raw = new byte[STATE_BYTES];
         RANDOM.nextBytes(raw);
-        String state = HexFormat.of().formatHex(raw);
+        // The provider rides in the echoed state. Bitbucket's COOP header
+        // drops sessionStorage on the way back, so the callback reads it here.
+        String state = HexFormat.of().formatHex(raw) + "." + gp.name();
         // DEC-GL-09: plain "userId:provider" — no JSON until a third field is needed.
         ephemeral.save("gitlink:" + state, userId + ":" + gp.name(), stateTtl);
         return new GitLinkStartResponse(registry.require(gp).authorizationUrl(state).toString());
