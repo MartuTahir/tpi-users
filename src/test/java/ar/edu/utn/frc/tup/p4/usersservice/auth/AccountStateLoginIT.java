@@ -220,6 +220,127 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
                 });
     }
 
+    @Test
+    void anIssueTokenPairForPendingEmailLeavesNoSession() {
+        // `issueTokenPair` is the only Redis-side writer of `session:{userId}`
+        // (DEC-22) and the chokepoint for the post-2FA login (HU #4075). A guard
+        // that fires AFTER saveSession answers 403 on the wire and still leaves
+        // the user with a session pointing at a sid that never received a token.
+        // A later refresh then sees that sid is no longer the current one and
+        // answers sessionSuperseded, which is a working oracle for "something
+        // changed under me" and a denial-of-service for the user.
+        //
+        // The first three lines pin the contract; the LAST one pins the order.
+        // Run the test against the buggy code and that last assertion is what
+        // goes red, which is the only signal that says "the guard is at the
+        // wrong end".
+        User user = userIn(AccountStatus.PENDING_EMAIL, "issue" + SUF);
+
+        assertThatThrownBy(() -> auth.issueTokenPair(user.getId()))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException error = (ApiException) e;
+                    assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                    assertThat(error.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                });
+
+        // The order assertion: no session was written. A guard that throws
+        // AFTER saveSession has already populated `session:{userId}` is
+        // correct on the wire (it answers 403) and wrong in practice: the
+        // account now has a Redis row that nothing the auth service exposes
+        // can ever resolve into a token.
+        assertThat(store.findSessionId(user.getId())).isEmpty();
+    }
+
+    @Test
+    void aRefreshForPendingEmailLeavesTheRefreshTokenAlive() {
+        // One step deeper than the login case. rotateRefresh reads the
+        // presented token, deletes it and leaves the "already rotated"
+        // marker in ONE Lua call (RedisTokenStore), so the moment refresh()
+        // hits that line the token is gone from Redis. If the issuer guard
+        // then throws 403, the honest client retries the refresh; the retry
+        // sees the rotated marker; the store takes that as a theft signal
+        // and revokes the whole family. A 403 becomes a self-DoS of a
+        // legitimate session, in a flow where nobody mistyped a password
+        // and nobody is replaying a stolen token.
+        //
+        // The test goes red on the buggy code at the SECOND refresh: the
+        // token was consumed, so the second call lands on the rotated
+        // marker, and the resulting error type is SESSION_CLOSED, not
+        // PENDING_ACCOUNT. After the fix the second call hits the guard
+        // again and answers PENDING_ACCOUNT, which proves neither the
+        // token nor the family were touched.
+        User user = userIn(AccountStatus.PENDING_COURSE, "refreshkeep" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+
+        user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
+        repo.saveAndFlush(user);
+
+        ApiException first = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(first.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(first.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+
+        // The order assertion: the same token, presented again, answers the
+        // SAME way. If rotateRefresh had run, the second call would see the
+        // rotated marker, take it as a replay and answer SESSION_CLOSED.
+        ApiException second = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(second.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+    }
+
+    @Test
+    void aRefreshForARevokedFamilyOnPendingEmailAnswersSessionClosedNotPending() {
+        // A token whose family is revoked belongs to a theft signal: whoever
+        // holds it must get sessionClosed. If the PENDING_EMAIL precheck ran
+        // BEFORE the family check, this same call would answer 403 naming
+        // PENDING_EMAIL -- an oracle telling a stale or stolen token holder
+        // that the account exists and is pending. The family check has to win.
+        User user = userIn(AccountStatus.PENDING_COURSE, "famrev" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+        String familyId = store.refresh(tokens.refreshToken()).orElseThrow().familyId();
+        store.revokeFamily(familyId);
+
+        user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.SESSION_CLOSED);
+        // No accountStatus extra: naming PENDING_EMAIL here is the oracle.
+        assertThat(error.getExtras()).doesNotContainKey("accountStatus");
+
+        // The token was not consumed and the family stays revoked: a second
+        // presentation answers the SAME sessionClosed, not a rotated-marker
+        // replay signal.
+        ApiException again = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(again.getType()).isEqualTo(ErrorTypes.SESSION_CLOSED);
+    }
+
+    @Test
+    void aRefreshForDeactivatedUserThrowsInvalidCredentialsAndLeavesTokenAlive() {
+        // tokenData() reads through findByIdAndDeletedAtIsNull and deactivate()
+        // sets deleted_at, so a soft-deleted account cannot be looked up and
+        // the refresh answers the same 401 an unknown account gets -- no oracle.
+        // The token and its family stay alive in Redis: nothing in refresh()
+        // consumed them, because tokenData() threw before rotateRefresh ran.
+        User user = userIn(AccountStatus.PENDING_COURSE, "deactrefresh" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+
+        user.deactivate();
+        repo.saveAndFlush(user);
+
+        ApiException first = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(first.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(first.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
+        assertThat(first.getExtras()).doesNotContainKey("accountStatus");
+
+        // The order assertion: the same token, presented again, throws the
+        // SAME way. If rotateRefresh had run, the second call would land on
+        // the rotated marker and answer SESSION_CLOSED instead.
+        ApiException second = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(second.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
+    }
+
     /**
      * @param action the call expected to be refused
      * @return the {@link ApiException} it refused with
