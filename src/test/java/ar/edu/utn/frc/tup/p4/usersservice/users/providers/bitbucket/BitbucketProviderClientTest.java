@@ -3,9 +3,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.providers.bitbucket;
 import ar.edu.utn.frc.tup.p4.usersservice.config.BitbucketProviderProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -150,11 +154,23 @@ class BitbucketProviderClientTest {
     void a_rejected_code_is_an_invalid_link_state() {
         tokenStatus.set(400);
         tokenResponse.set("{\"error\":\"invalid_grant\"}");
+        Logger logger = (Logger) LoggerFactory.getLogger(BitbucketProviderClient.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            assertThatThrownBy(() -> client.exchange("code-1"))
+                    .isInstanceOf(ApiException.class)
+                    .satisfies(e -> assertThat(((ApiException) e).getType())
+                            .isEqualTo(ErrorTypes.INVALID_LINK_STATE));
+        } finally {
+            logger.detachAppender(logs);
+        }
 
-        assertThatThrownBy(() -> client.exchange("code-1"))
-                .isInstanceOf(ApiException.class)
-                .satisfies(e -> assertThat(((ApiException) e).getType())
-                        .isEqualTo(ErrorTypes.INVALID_LINK_STATE));
+        assertThat(logs.list).anySatisfy(event ->
+                assertThat(event.getFormattedMessage()).contains("HTTP 400"));
+        assertThat(logs.list).noneSatisfy(event ->
+                assertThat(event.getFormattedMessage()).contains("code-1"));
     }
 
     @Test

@@ -137,6 +137,16 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Whether a display name fits the username column.
+     *
+     * @param username display name from the provider
+     * @return true when it is short enough to store
+     */
+    public static boolean usernameFits(String username) {
+        return username != null && username.length() <= EXTERNAL_ID_COLUMN_LENGTH;
+    }
+
+    /**
      * Returns the cached display username.
      *
      * @return the username

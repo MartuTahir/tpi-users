@@ -98,6 +98,7 @@ public class GitProviderLinkService {
                 throw ApiException.providerInvalidIdentity();
             }
         } else if (isBlank(identity.externalUserId()) || isBlank(identity.username())
+                || !GitProviderLink.usernameFits(identity.username())
                 || isBlank(identity.authorEmail())) {
             throw ApiException.providerInvalidIdentity();
         }

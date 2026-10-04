@@ -314,6 +314,19 @@ class GitProviderLinkServiceTest {
     }
 
     @Test
+    void bitbucket_link_with_a_username_past_the_column_does_not_create_the_link() {
+        stubActiveUser();
+        String tooLong = "n".repeat(101);
+
+        assertThatThrownBy(() -> service(false).link(
+                id(), GitProvider.BITBUCKET, new GitProviderIdentity("{uuid}", tooLong, "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
     void unlink_bitbucket_does_not_clear_github_username_or_reopen_onboarding() {
         stubActiveUser();
         user.completeOnboarding(true);

@@ -29,8 +29,8 @@ import java.util.List;
 /**
  * Bitbucket Cloud implementation of {@link GitProviderClient}.
  * The access token and the refresh token are used once to read the account
- * and then discarded (DEC-BB-11). Nothing here is logged: not the secret,
- * the code, the tokens, or the email.
+ * and then discarded (DEC-BB-11). A rejected token exchange is logged as a
+ * warning. The secret, the code, the tokens, and the email are not.
  */
 @Component
 @ConditionalOnExpression(BitbucketProviderProperties.ACTIVE_CONDITION)
@@ -166,6 +166,7 @@ public class BitbucketProviderClient implements GitProviderClient {
                 .retrieve()
                 .onStatus(status -> status.value() == HttpStatus.BAD_REQUEST.value(),
                         (req, res) -> {
+                            LOG.warn("Bitbucket rejected the token exchange with HTTP 400");
                             throw ApiException.invalidLinkState();
                         })
                 .onStatus(status -> status.is4xxClientError() || status.is5xxServerError(),
