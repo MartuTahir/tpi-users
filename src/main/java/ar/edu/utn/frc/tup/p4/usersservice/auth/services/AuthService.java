@@ -260,27 +260,42 @@ public class AuthService {
      */
     @Transactional
     public TokenResponse refresh(String refreshJti) {
-        // The PENDING_EMAIL check has to fire BEFORE rotateRefresh. rotateRefresh
-        // reads the presented token, deletes it and leaves the "already rotated"
-        // marker in ONE Lua call (RedisTokenStore), so by the time the chokepoint
-        // guard in issueWithSessionId throws, the token is already gone from
-        // Redis and the family has been left with a marker. The honest client
-        // retries the refresh; the retry sees the marker; the store takes that
-        // as a theft signal and revokes the whole family. A 403 becomes a
-        // self-DoS of a legitimate session, in a flow where nobody mistyped a
-        // password and nobody is replaying a stolen token.
+        // The PENDING_EMAIL check has to fire BEFORE rotateRefresh, which reads
+        // the presented token, deletes it and leaves the "already rotated"
+        // marker in ONE Lua call (RedisTokenStore). A guard that throws after
+        // it converts the 403 into a self-DoS of a legitimate session: the
+        // honest client retries the refresh, the retry sees the marker, the
+        // store takes that as a theft signal and revokes the whole family.
         //
-        // store.refresh() is a GET, not a consume: it is safe to call before
-        // rotateRefresh and it lets us look up the user without touching Redis
-        // state. The check is conditional on the token being present, because a
-        // missing token may be either unknown OR already rotated (deleted, only
-        // the marker remains), and falling into the switch below is the only
-        // place that distinguishes the two and owns reuse detection. Short-
-        // circuiting here would break the theft signal: any caller that did not
-        // see a token would get sessionClosed without the family being revoked.
+        // It also has to fire AFTER the family and session checks: a token
+        // whose family is revoked, or whose session was superseded, must answer
+        // sessionClosed/sessionSuperseded -- telling the holder of a stale or
+        // stolen token that the account is PENDING_EMAIL would be an oracle.
+        //
+        // store.refresh() is a GET, not a consume: it lets us run the family
+        // and session checks and the precheck on the SAME data the rotation
+        // will consume, without touching Redis state. A missing token may be
+        // either unknown OR already rotated (deleted, only the marker remains),
+        // and falling into the switch below is the only place that
+        // distinguishes the two and owns reuse detection. Short-circuiting
+        // here would break the theft signal: any caller that did not see a
+        // token would get sessionClosed without the family being revoked.
         var known = store.refresh(refreshJti);
         if (known.isPresent()) {
-            var tokenData = credentials.tokenData(known.get().userId());
+            var data = known.get();
+
+            // Family and session checks first: a token whose family is revoked,
+            // or whose session was superseded, must answer sessionClosed /
+            // sessionSuperseded -- telling the holder of a stale or stolen
+            // token that the account is PENDING_EMAIL would be an oracle.
+            checkFamilyAndSession(data);
+
+            // The precheck: after the family/session checks (no oracle), before
+            // the consume (no self-DoS). The chokepoint guard in
+            // issueWithSessionId stays as defense in depth; this second
+            // tokenData() call is free because it joins the same persistence
+            // context, so JPA first-level cache returns the same record.
+            var tokenData = credentials.tokenData(data.userId());
             if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
                 throw ApiException.pendingAccount(tokenData.accountStatus());
             }
@@ -309,6 +324,29 @@ public class AuthService {
             case Unknown unknown -> throw ApiException.sessionClosed();
         };
 
+        // 1-2. Revoked family means a previous theft signal. Re-checked on the
+        // consumed data: the precheck above ran on the GET, and the rotation is
+        // the authority that actually consumed the token.
+        checkFamilyAndSession(data);
+
+        // The session is alive and being used: slide its window so it does not
+        // expire underneath a refresh chain that is still going. EXPIRE only —
+        // the sid is not rewritten, so DEC-22 ("login is the only writer") holds.
+        store.touchSession(data.userId(), jwt.refreshTtl());
+
+        // 4. Rotate the REFRESH (not the sid): the old token was already consumed
+        // above, and the marker it left flags the family for the refresh life.
+        return issueWithSessionId(data.userId(), data.sid(), data.familyId());
+    }
+
+    /**
+     * Revoked family or superseded session means a previous theft signal or a
+     * newer login: both exit with a SESSION type, never PENDING_ACCOUNT, so a
+     * stale or stolen token never learns the account state.
+     *
+     * @param data the refresh token metadata
+     */
+    private void checkFamilyAndSession(TokenStore.RefreshData data) {
         // 1-2. Revoked family means a previous theft signal.
         if (store.isFamilyRevoked(data.familyId())) {
             throw ApiException.sessionClosed();
@@ -322,15 +360,6 @@ public class AuthService {
             store.revokeFamily(data.familyId());
             throw currentSessionId == null ? ApiException.sessionClosed() : ApiException.sessionSuperseded();
         }
-
-        // The session is alive and being used: slide its window so it does not
-        // expire underneath a refresh chain that is still going. EXPIRE only —
-        // the sid is not rewritten, so DEC-22 ("login is the only writer") holds.
-        store.touchSession(data.userId(), jwt.refreshTtl());
-
-        // 4. Rotate the REFRESH (not the sid): the old token was already consumed
-        // above, and the marker it left flags the family for the refresh life.
-        return issueWithSessionId(data.userId(), data.sid(), data.familyId());
     }
 
     /**
