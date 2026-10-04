@@ -284,17 +284,13 @@ public class AuthService {
         if (known.isPresent()) {
             var data = known.get();
 
-            // Family and session checks first: a token whose family is revoked,
-            // or whose session was superseded, must answer sessionClosed /
-            // sessionSuperseded -- telling the holder of a stale or stolen
-            // token that the account is PENDING_EMAIL would be an oracle.
+            // Family and session checks first (no account-state oracle).
             checkFamilyAndSession(data);
 
-            // The precheck: after the family/session checks (no oracle), before
-            // the consume (no self-DoS). The chokepoint guard in
-            // issueWithSessionId stays as defense in depth; this second
-            // tokenData() call is free because it joins the same persistence
-            // context, so JPA first-level cache returns the same record.
+            // The PENDING_EMAIL precheck: after the checks, before the consume.
+            // The chokepoint guard in issueWithSessionId stays as defense in
+            // depth; this second tokenData() call is free because it joins the
+            // same persistence context (JPA first-level cache).
             var tokenData = credentials.tokenData(data.userId());
             if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
                 throw ApiException.pendingAccount(tokenData.accountStatus());
@@ -311,10 +307,18 @@ public class AuthService {
         // whole family dies with it. Consuming the token is ONE atomic store
         // call, so of any number of concurrent requests only one gets the data.
         //
-        // The exits of this method return a SESSION type, not invalid-credentials:
+        // The rotation exits below return a SESSION type, not invalid-credentials:
         // nobody mistyped a password, the session stopped existing. The frontend
         // branches on type, and with invalid-credentials it would show "wrong
         // username or password" in a flow where neither was requested.
+        //
+        // The one exception is a DEACTIVATED user, which exits EARLIER (the
+        // precheck above): tokenData() reads through findByIdAndDeletedAtIsNull
+        // and deactivate() sets deleted_at, so the account is unfindable and the
+        // call throws invalid-credentials before any rotation. That is deliberate
+        // anti-enumeration — a deactivated account is indistinguishable from an
+        // unknown one — and it leaves the family untouched: the account is gone
+        // and the token can never produce a session again.
         var data = switch (store.rotateRefresh(refreshJti, jwt.refreshTtl())) {
             case Rotated rotated -> rotated.data();
             case Reused reused -> {
