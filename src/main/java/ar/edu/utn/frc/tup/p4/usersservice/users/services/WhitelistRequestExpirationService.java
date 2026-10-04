@@ -1,0 +1,100 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import org.springframework.data.domain.Limit;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.Clock;
+import java.util.List;
+import java.util.UUID;
+
+/** Short audited expiration transactions, independent of the Redis lease. */
+@Service
+public class WhitelistRequestExpirationService {
+
+    /** Source of due requests and their row locks. */
+    private final WhitelistRequestRepository requests;
+
+    /** Immutable per-request deadline policy. */
+    private final WhitelistRequestProperties properties;
+
+    /** Existing UTC clock used for creation and human-resolution guards. */
+    private final Clock clock;
+
+    /**
+     * @param repository source of requests
+     * @param requestProperties configured deadline policy
+     * @param requestClock existing UTC clock
+     */
+    public WhitelistRequestExpirationService(WhitelistRequestRepository repository,
+                                             WhitelistRequestProperties requestProperties, Clock requestClock) {
+        this.requests = repository;
+        this.properties = requestProperties;
+        this.clock = requestClock;
+    }
+
+    /**
+     * Initializes one immutable deadline using the current runtime policy.
+     * @param email normalized requested email
+     * @param requester requester identifier
+     * @param reason justification
+     * @return a new pending entity to persist in the caller's transaction
+     */
+    public WhitelistRequest newRequest(String email, UUID requester, String reason) {
+        Instant now = clock.instant();
+        return WhitelistRequest.create(email, requester, reason, now, now.plus(properties.expirationTtl()));
+    }
+
+    /**
+     * @param request request checked after acquiring its row lock
+     * @return whether its deadline has elapsed, independently of persisted status
+     */
+    public boolean isDue(WhitelistRequest request) {
+        return request.isDue(clock.instant());
+    }
+
+    /**
+     * Applies renewal expiration inside the caller's existing transaction.
+     * @param request locked pending request
+     * @return whether its deadline allowed expiration
+     */
+    public boolean expireIfDue(WhitelistRequest request) {
+        Instant now = clock.instant();
+        if (!request.isDue(now)) {
+            return false;
+        }
+        request.expire(now);
+        return true;
+    }
+
+    /**
+     * Returns bounded candidates without holding row locks across a whole cycle.
+     * @param now expiration cutoff
+     * @param afterId last attempted identifier, or null on wraparound
+     * @param batchSize maximum number of candidates
+     * @return candidate ids, rechecked inside each expiration transaction
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> findDueIds(Instant now, UUID afterId, int batchSize) {
+        return requests.findDueIds(now, afterId, Limit.of(batchSize));
+    }
+
+    /**
+     * Claims and expires a row atomically with its Hibernate history snapshot.
+     * @param id candidate identifier
+     * @param now expiration cutoff
+     * @return whether this call expired a still-pending row
+     */
+    @Transactional
+    public boolean expire(UUID id, Instant now) {
+        return requests.findDueByIdForUpdate(id, now).map(request -> {
+            request.expire(now);
+            requests.saveAndFlush(request);
+            return true;
+        }).orElse(false);
+    }
+}

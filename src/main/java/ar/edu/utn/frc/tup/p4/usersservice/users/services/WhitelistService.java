@@ -63,6 +63,9 @@ public class WhitelistService {
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
 
+    /** Shared deadline policy and expiration transitions. */
+    private final WhitelistRequestExpirationService expiration;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -72,19 +75,22 @@ public class WhitelistService {
      * @param mailPublisher publisher that queues notification emails
      * @param eventPublisher publisher of whitelist audit events
      * @param topicProperties Kafka topic properties
+     * @param expirationService shared deadline policy and transitions
      */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
                             NotificationEventPublisher mailPublisher,
                             AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties) {
+                            KafkaTopicsProperties topicProperties,
+                            WhitelistRequestExpirationService expirationService) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
         this.mails = mailPublisher;
         this.events = eventPublisher;
         this.topics = topicProperties;
+        this.expiration = expirationService;
     }
 
     /**
@@ -197,7 +203,7 @@ public class WhitelistService {
                         r.getRequestedBy().toString(), r.getStatus(),
                         r.getReason() == null ? "" : r.getReason(),
                         r.getRejectionReason() == null ? "" : r.getRejectionReason(),
-                        r.getCreatedAt()))
+                        r.getCreatedAt(), r.getExpiresAt()))
                 .toList();
     }
 
@@ -212,9 +218,11 @@ public class WhitelistService {
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
         requireProfessor(professorId);
-        // The unique key on pending_email makes the second open request fail.
+        String normalized = email.toLowerCase(Locale.ROOT);
+        expirePreviousRequest(normalized);
+        // The unique key remains the final guard against concurrent submissions.
         WhitelistRequest r = requests.saveAndFlush(
-                WhitelistRequest.create(email, professorId, reason));
+                expiration.newRequest(normalized, professorId, reason));
 
         // GESTOR now attends the review queue too, so it hears about new
         // requests as well.
@@ -226,6 +234,19 @@ public class WhitelistService {
                         a.getEmail(),
                         Map.of("emailSolicitado", r.getRequestedEmail(), "reason", reason)));
         return r.getId();
+    }
+
+    private void expirePreviousRequest(String email) {
+        requests.findPendingIdByEmail(email)
+                .flatMap(id -> requests.findByIdForUpdate(UUID.fromString(id)))
+                .filter(previous -> previous.getStatus() == RequestStatus.PENDING)
+                .ifPresent(previous -> {
+                    if (!expiration.expireIfDue(previous)) {
+                        throw ApiException.duplicateEmail();
+                    }
+                    // Free pending_email before Hibernate inserts the replacement.
+                    requests.saveAndFlush(previous);
+                });
     }
 
     /**
@@ -266,6 +287,10 @@ public class WhitelistService {
     }
 
     private void requireResolvable(WhitelistRequest r, boolean approve, String rejectionReason) {
+        if (r.getStatus() == RequestStatus.EXPIRED
+                || (r.getStatus() == RequestStatus.PENDING && expiration.isDue(r))) {
+            throw ApiException.whitelistRequestExpired();
+        }
         if (r.getStatus() != RequestStatus.PENDING) {
             throw ApiException.validation("The request has already been resolved.");
         }

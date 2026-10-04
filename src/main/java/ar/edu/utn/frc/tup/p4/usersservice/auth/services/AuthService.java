@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -106,6 +107,20 @@ public class AuthService {
             throw ApiException.invalidCredentials();
         }
 
+        // A PENDING_EMAIL account has a findable row and a working password, so the
+        // check above let it through: without this guard it completed the 2FA
+        // challenge and left holding a token whose `est` claim reads PENDING_EMAIL.
+        //
+        // Placed AFTER the null check on purpose. Before it, a wrong password against
+        // a PENDING_EMAIL address would answer 403 while an unregistered address
+        // answers 401, which is an oracle for who is registered.
+        // DEACTIVATED needs no guard here: deactivate() sets deleted_at, so the row
+        // is unfindable and the check above already refused it. PENDING_COURSE must
+        // keep completing the login, so this cannot become an "anything but ACTIVE".
+        if (verifiedCredentials.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(verifiedCredentials.accountStatus());
+        }
+
         // A successful attempt does not consume the budget, and forgives past
         // offenses: strikes and any running lock are cleared too.
         store.clearRateLimit("login", key);
@@ -160,15 +175,40 @@ public class AuthService {
      * DEC-22 - the post-2FA login is the ONLY operation that writes
      * session:{userId}. Refresh does not modify it.
      *
+     * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
+     * {@link #issueWithSessionId} is the chokepoint that every path (phase two
+     * of the login, a direct {@code issueTokenPair} call, a refresh) crosses
+     * before signing a token, but the guard there throws AFTER the state has
+     * already been read, which is fine for tokens signed in memory and not
+     * fine for {@code saveSession}, which is a Redis write that
+     * {@code @Transactional} does not roll back. A guard that throws after
+     * the write leaves the account with a session pointing at a sid that
+     * never received a token: the wire says 403 and Redis says "this user
+     * has a session". A subsequent refresh then sees a different current
+     * sid and answers sessionSuperseded, which is a working oracle for
+     * "something changed under me" and a denial of service for the user.
+     *
+     * <p>The second {@code tokenData()} call inside {@code issueWithSessionId}
+     * is free: it joins this same persistence context, so JPA first-level
+     * cache returns the same record without a second query, and the
+     * chokepoint is kept as defense in depth.
+     *
      * @param userId the user who completed the login
      * @return the new access and refresh tokens
      */
     @Transactional
     public TokenResponse issueTokenPair(UUID userId) {
+        // Order matters: this read has to happen BEFORE saveSession.
+        var tokenData = credentials.tokenData(userId);
+        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(tokenData.accountStatus());
+        }
         String sid = UUID.randomUUID().toString();
         // Bounded by the refresh lifetime: nothing outlives a refresh token,
         // so a session nobody refreshed in that long is unreachable anyway.
-        // Without a TTL the key was immortal, one per person who ever logged in.
+        // Without a TTL the key was immortal, one per person who ever logged in
+        // and never logged out, for as long as the instance lives, and the AOF
+        // makes them survive restarts too.
         store.saveSession(userId, sid, jwt.refreshTtl());
         return issueWithSessionId(userId, sid, UUID.randomUUID().toString());
     }
@@ -183,6 +223,23 @@ public class AuthService {
      */
     TokenResponse issueWithSessionId(UUID userId, String sid, String familyId) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
+
+        // The chokepoint. Every token this service signs is built here, whoever
+        // asked for it: phase two of the login, a direct issueTokenPair call, or a
+        // refresh. The guard in login() covers only the password step, which left
+        // the other two open. A refresh token lives 7 DAYS, so one minted while
+        // the account could still get one went on producing `est=PENDING_EMAIL`
+        // access tokens for that whole window, and every refresh slid the window
+        // forward again.
+        //
+        // DEACTIVATED needs no check here: tokenData() reads through
+        // findByIdAndDeletedAtIsNull and deactivate() sets deleted_at, so a
+        // deleted account already failed the line above. PENDING_COURSE must keep
+        // receiving tokens, hence the exact-state test and never "anything that
+        // is not ACTIVE".
+        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(tokenData.accountStatus());
+        }
 
         TokenClaims claims = TokenClaims.forPerson(userId, tokenData.roles(), sid,
                 tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin()).build();
@@ -203,6 +260,43 @@ public class AuthService {
      */
     @Transactional
     public TokenResponse refresh(String refreshJti) {
+        // The PENDING_EMAIL check has to fire BEFORE rotateRefresh, which reads
+        // the presented token, deletes it and leaves the "already rotated"
+        // marker in ONE Lua call (RedisTokenStore). A guard that throws after
+        // it converts the 403 into a self-DoS of a legitimate session: the
+        // honest client retries the refresh, the retry sees the marker, the
+        // store takes that as a theft signal and revokes the whole family.
+        //
+        // It also has to fire AFTER the family and session checks: a token
+        // whose family is revoked, or whose session was superseded, must answer
+        // sessionClosed/sessionSuperseded -- telling the holder of a stale or
+        // stolen token that the account is PENDING_EMAIL would be an oracle.
+        //
+        // store.refresh() is a GET, not a consume: it lets us run the family
+        // and session checks and the precheck on the SAME data the rotation
+        // will consume, without touching Redis state. A missing token may be
+        // either unknown OR already rotated (deleted, only the marker remains),
+        // and falling into the switch below is the only place that
+        // distinguishes the two and owns reuse detection. Short-circuiting
+        // here would break the theft signal: any caller that did not see a
+        // token would get sessionClosed without the family being revoked.
+        var known = store.refresh(refreshJti);
+        if (known.isPresent()) {
+            var data = known.get();
+
+            // Family and session checks first (no account-state oracle).
+            checkFamilyAndSession(data);
+
+            // The PENDING_EMAIL precheck: after the checks, before the consume.
+            // The chokepoint guard in issueWithSessionId stays as defense in
+            // depth; this second tokenData() call is free because it joins the
+            // same persistence context (JPA first-level cache).
+            var tokenData = credentials.tokenData(data.userId());
+            if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
+                throw ApiException.pendingAccount(tokenData.accountStatus());
+            }
+        }
+
         // Step 3 is the one this spec adds over the flow manifest section 10
         // ("checking here or letting it fail at the gateway are equivalent").
         // They are NOT: the refresh lives 7 DAYS. Without the check, a
@@ -213,10 +307,18 @@ public class AuthService {
         // whole family dies with it. Consuming the token is ONE atomic store
         // call, so of any number of concurrent requests only one gets the data.
         //
-        // The exits of this method return a SESSION type, not invalid-credentials:
+        // The rotation exits below return a SESSION type, not invalid-credentials:
         // nobody mistyped a password, the session stopped existing. The frontend
         // branches on type, and with invalid-credentials it would show "wrong
         // username or password" in a flow where neither was requested.
+        //
+        // The one exception is a DEACTIVATED user, which exits EARLIER (the
+        // precheck above): tokenData() reads through findByIdAndDeletedAtIsNull
+        // and deactivate() sets deleted_at, so the account is unfindable and the
+        // call throws invalid-credentials before any rotation. That is deliberate
+        // anti-enumeration — a deactivated account is indistinguishable from an
+        // unknown one — and it leaves the family untouched: the account is gone
+        // and the token can never produce a session again.
         var data = switch (store.rotateRefresh(refreshJti, jwt.refreshTtl())) {
             case Rotated rotated -> rotated.data();
             case Reused reused -> {
@@ -226,6 +328,29 @@ public class AuthService {
             case Unknown unknown -> throw ApiException.sessionClosed();
         };
 
+        // 1-2. Revoked family means a previous theft signal. Re-checked on the
+        // consumed data: the precheck above ran on the GET, and the rotation is
+        // the authority that actually consumed the token.
+        checkFamilyAndSession(data);
+
+        // The session is alive and being used: slide its window so it does not
+        // expire underneath a refresh chain that is still going. EXPIRE only —
+        // the sid is not rewritten, so DEC-22 ("login is the only writer") holds.
+        store.touchSession(data.userId(), jwt.refreshTtl());
+
+        // 4. Rotate the REFRESH (not the sid): the old token was already consumed
+        // above, and the marker it left flags the family for the refresh life.
+        return issueWithSessionId(data.userId(), data.sid(), data.familyId());
+    }
+
+    /**
+     * Revoked family or superseded session means a previous theft signal or a
+     * newer login: both exit with a SESSION type, never PENDING_ACCOUNT, so a
+     * stale or stolen token never learns the account state.
+     *
+     * @param data the refresh token metadata
+     */
+    private void checkFamilyAndSession(TokenStore.RefreshData data) {
         // 1-2. Revoked family means a previous theft signal.
         if (store.isFamilyRevoked(data.familyId())) {
             throw ApiException.sessionClosed();
@@ -239,15 +364,6 @@ public class AuthService {
             store.revokeFamily(data.familyId());
             throw currentSessionId == null ? ApiException.sessionClosed() : ApiException.sessionSuperseded();
         }
-
-        // The session is alive and being used: slide its window so it does not
-        // expire underneath a refresh chain that is still going. EXPIRE only —
-        // the sid is not rewritten, so DEC-22 ("login is the only writer") holds.
-        store.touchSession(data.userId(), jwt.refreshTtl());
-
-        // 4. Rotate the REFRESH (not the sid): the old token was already consumed
-        // above, and the marker it left flags the family for the refresh life.
-        return issueWithSessionId(data.userId(), data.sid(), data.familyId());
     }
 
     /**

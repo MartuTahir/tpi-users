@@ -810,7 +810,7 @@ El interceptor lee la anotación del `HandlerMethod`. Sin anotación, aplican lo
 ### 9.3 Lo que NO existe — decisión explícita
 
 - ❌ **No hay estado de rechazo.** Si el legajo nunca valida y el profesor nunca otorga la excepción, la cuenta queda en `PENDING_COURSE` **indefinidamente**. Es el comportamiento esperado por `RF-USR-05e` (*"sin registro en el padrón no hay participación posible"*), **no un caso de error**.
-- ❌ **No hay expiración.** No hay job de limpieza, no hay timeout, no hay `PENDING_COURSE → DEACTIVATED` automático.
+- ❌ **No hay expiración.** El reconciler re-chequea el padrón periódicamente, pero no hay job de limpieza, no hay timeout, y no hay `PENDING_COURSE → DEACTIVATED` automático.
 - ❌ **No hay estado "pendiente de 2FA".** Si la persona nunca ingresa el código, no se persiste ningún cambio: el intento de login simplemente no llegó a emitir tokens.
 - ❌ **No hay `VALIDADO_PADRON`/`VALIDADO_EXCEPCION`** (**DEC-09**).
 
@@ -2119,8 +2119,10 @@ mover el consume lo rompe.
   auto-expiran por TTL y el mail viaja por el outbox (misma transacción MySQL,
   `DEC-45b`): no hay anuncio de algo que no pasó.
 - **`registerStudent` / `registerManager` / `registerProfessor`**: las keys que
-  escriben antes del commit son inertes si la tx falla y expiran por TTL (24 h).
-  No es un estado pegado — el usuario reintenta el registro.
+  escriben antes del commit son inertes si la tx falla y expiran por TTL — el
+  token de activación a las 24 h, y el código de invitación con
+  `users.registration.invitation-ttl` (7 días por defecto). No es un estado
+  pegado — el usuario reintenta el registro.
 - **`verifyTwoFactor` / `issueTokenPair` / `refresh`**: no escriben MySQL, no
   hay transacción que pueda fallar.
 - **`PasswordService.change()`**: borrar la sesión antes del commit es

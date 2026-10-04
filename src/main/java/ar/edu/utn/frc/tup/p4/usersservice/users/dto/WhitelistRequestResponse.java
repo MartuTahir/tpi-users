@@ -15,12 +15,14 @@ import java.time.Instant;
  * @param reason          the reason given by the requester
  * @param rejectionReason the rejection reason, when rejected
  * @param createdAt       when the request was created
+ * @param expiresAt       the authoritative expiration deadline
  */
-// 7-component record: checkstyle requires one @param per component, which
+// 8-component record: checkstyle requires one @param per component, which
 // exceeds PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
 public record WhitelistRequestResponse(String id, String email,
                                        @JsonProperty("requested_by") String requestedBy,
                                        RequestStatus status, String reason,
                                        @JsonProperty("rejection_reason") String rejectionReason,
-                                       @JsonProperty("created_at") Instant createdAt) { }
+                                       @JsonProperty("created_at") Instant createdAt,
+                                       @JsonProperty("expires_at") Instant expiresAt) { }
