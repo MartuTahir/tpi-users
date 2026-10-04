@@ -65,7 +65,11 @@ public class RegistrationController {
     @ApiResponse(responseCode = "409", description = """
             `type`: `duplicate-email`. An ACTIVE account with that email already exists.
             Uniqueness applies to active rows, not historical ones: nothing is physically
-            deleted (non-negotiable 6), so an email from a deactivated account can be reused.""")
+            deleted (non-negotiable 6), so an email from a deactivated account can be reused.
+
+            `type`: `duplicate-legajo`. An account already holds that legajo. Unlike
+            the email, the legajo is unique across the whole history: a deactivated
+            account keeps it, so it cannot be registered again.""")
     @PostMapping("/student")
     public void registerStudent(@Valid @RequestBody StudentRegistrationRequest r) {
         registration.registerStudent(r.firstNames(), r.lastNames(), r.legajo(), r.email(),

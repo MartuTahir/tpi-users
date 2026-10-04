@@ -48,11 +48,15 @@ class RosterActivationIT extends AbstractIntegrationTest {
 
     private User registerAndVerify(RosterMembership answer) {
         String email = "roster-" + UUID.randomUUID() + "@utn.edu.ar";
-        registration.registerStudent("Ana", "Perez", "1111", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
         roster.answer(answer);
         registration.activate(mailSpy.latestActivationToken());
         return repo.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+    }
+
+    private static String uniqueLegajo() {
+        return "L" + UUID.randomUUID().toString().substring(0, 12);
     }
 
     private boolean outboxHas(String eventType, User u) {
@@ -225,7 +229,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     @Test
     void the_invitation_code_lives_for_the_configured_ttl() {
         String email = "ttl-" + UUID.randomUUID() + "@utn.edu.ar";
-        registration.registerStudent("Ana", "Perez", "1111", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
 
         Long seconds = redis.getExpire("invitacion:" + email);
@@ -238,7 +242,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     @Test
     void resending_the_activation_link_renews_the_invitation_code_ttl() {
         String email = "renew-" + UUID.randomUUID() + "@utn.edu.ar";
-        registration.registerStudent("Ana", "Perez", "1111", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
         redis.expire("invitacion:" + email, Duration.ofMinutes(5));
         assertThat(redis.getExpire("invitacion:" + email)).isLessThanOrEqualTo(300L);
@@ -257,7 +261,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
         // stale counter within the TTL; the new sign-up must not inherit it.
         redis.opsForValue().set("invitacion-intentos:" + email, "7");
 
-        registration.registerStudent("Ana", "Perez", "1111", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
 
         assertThat(redis.opsForValue().get("invitacion-intentos:" + email)).isNull();
