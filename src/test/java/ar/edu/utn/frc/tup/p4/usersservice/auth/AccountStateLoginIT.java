@@ -288,6 +288,59 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         assertThat(second.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
     }
 
+    @Test
+    void aRefreshForARevokedFamilyOnPendingEmailAnswersSessionClosedNotPending() {
+        // A token whose family is revoked belongs to a theft signal: whoever
+        // holds it must get sessionClosed. If the PENDING_EMAIL precheck ran
+        // BEFORE the family check, this same call would answer 403 naming
+        // PENDING_EMAIL -- an oracle telling a stale or stolen token holder
+        // that the account exists and is pending. The family check has to win.
+        User user = userIn(AccountStatus.PENDING_COURSE, "famrev" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+        String familyId = store.refresh(tokens.refreshToken()).orElseThrow().familyId();
+        store.revokeFamily(familyId);
+
+        user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.SESSION_CLOSED);
+        // No accountStatus extra: naming PENDING_EMAIL here is the oracle.
+        assertThat(error.getExtras()).doesNotContainKey("accountStatus");
+
+        // The token was not consumed and the family stays revoked: a second
+        // presentation answers the SAME sessionClosed, not a rotated-marker
+        // replay signal.
+        ApiException again = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(again.getType()).isEqualTo(ErrorTypes.SESSION_CLOSED);
+    }
+
+    @Test
+    void aRefreshForDeactivatedUserThrowsInvalidCredentialsAndLeavesTokenAlive() {
+        // tokenData() reads through findByIdAndDeletedAtIsNull and deactivate()
+        // sets deleted_at, so a soft-deleted account cannot be looked up and
+        // the refresh answers the same 401 an unknown account gets -- no oracle.
+        // The token and its family stay alive in Redis: nothing in refresh()
+        // consumed them, because tokenData() threw before rotateRefresh ran.
+        User user = userIn(AccountStatus.PENDING_COURSE, "deactrefresh" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+
+        user.deactivate();
+        repo.saveAndFlush(user);
+
+        ApiException first = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(first.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(first.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
+        assertThat(first.getExtras()).doesNotContainKey("accountStatus");
+
+        // The order assertion: the same token, presented again, throws the
+        // SAME way. If rotateRefresh had run, the second call would land on
+        // the rotated marker and answer SESSION_CLOSED instead.
+        ApiException second = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(second.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
+    }
+
     /**
      * @param action the call expected to be refused
      * @return the {@link ApiException} it refused with
