@@ -13,9 +13,11 @@ ar.edu.utn.frc.tup.p4.usersservice.auth.tokens
 ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor
 ar.edu.utn.frc.tup.p4.usersservice.config
 ar.edu.utn.frc.tup.p4.usersservice.shared.audit
+ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history
 ar.edu.utn.frc.tup.p4.usersservice.shared.events
 ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities
 ar.edu.utn.frc.tup.p4.usersservice.shared.gates
+ar.edu.utn.frc.tup.p4.usersservice.shared.locks
 ar.edu.utn.frc.tup.p4.usersservice.shared.notifications
 ar.edu.utn.frc.tup.p4.usersservice.shared.security
 ar.edu.utn.frc.tup.p4.usersservice.shared.tx
@@ -23,6 +25,7 @@ ar.edu.utn.frc.tup.p4.usersservice.shared.web
 ar.edu.utn.frc.tup.p4.usersservice.users
 ar.edu.utn.frc.tup.p4.usersservice.users.cli
 ar.edu.utn.frc.tup.p4.usersservice.users.controllers
+ar.edu.utn.frc.tup.p4.usersservice.users.courses
 ar.edu.utn.frc.tup.p4.usersservice.users.dto
 ar.edu.utn.frc.tup.p4.usersservice.users.entities
 ar.edu.utn.frc.tup.p4.usersservice.users.enums
