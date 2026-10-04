@@ -188,7 +188,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
     @Test
     void a_whitelist_request_snapshot_pins_the_snake_case_keys() throws Exception {
         UUID request = whitelistRequests.saveAndFlush(
-                WhitelistRequest.create(uniqueEmail("request"), admin, "Course access")).getId();
+                WhitelistRequest.create(uniqueEmail("request"), admin, "Course access",
+                        Instant.parse("2030-01-01T00:00:00Z"), Instant.parse("2030-01-08T00:00:00Z"))).getId();
         transactions.executeWithoutResult(status -> {
             WhitelistRequest managed = whitelistRequests.findById(request).orElseThrow();
             managed.approve(admin);
