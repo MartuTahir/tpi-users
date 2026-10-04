@@ -28,6 +28,9 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     /** Max length of external user id and username columns. */
     private static final int EXTERNAL_ID_COLUMN_LENGTH = 100;
 
+    /** Max length of a mailbox (DEC-BB-13). */
+    private static final int AUTHOR_EMAIL_COLUMN_LENGTH = 254;
+
     /** Owning platform user id. */
     @Column(name = "user_id", columnDefinition = "CHAR(36)", nullable = false)
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -47,6 +50,13 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     private String username;
 
     /**
+     * Confirmed Bitbucket account email, used as the commit author.
+     * GitHub leaves it null (DEC-BB-13). Never returned by the link API.
+     */
+    @Column(name = "author_email", length = AUTHOR_EMAIL_COLUMN_LENGTH)
+    private String authorEmail;
+
+    /**
      * JPA only: entities are created through {@link #create}.
      */
     protected GitProviderLink() {
@@ -63,6 +73,20 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
      */
     public static GitProviderLink create(UUID userId, GitProvider provider,
                                          String externalUserId, String username) {
+        return create(userId, provider, externalUserId, username, null);
+    }
+
+    /**
+     * @param userId platform user id
+     * @param provider Git provider
+     * @param externalUserId stable provider-side id
+     * @param username display username cache
+     * @param authorEmail confirmed email, or null for GitHub
+     * @return the new link
+     */
+    public static GitProviderLink create(UUID userId, GitProvider provider,
+                                         String externalUserId, String username,
+                                         String authorEmail) {
         GitProviderLink link = new GitProviderLink();
         Instant now = Instant.now();
         link.setId(UUID.randomUUID());
@@ -70,6 +94,7 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
         link.provider = provider;
         link.externalUserId = externalUserId;
         link.username = username;
+        link.authorEmail = authorEmail;
         link.setCreatedAt(now);
         link.setUpdatedAt(now);
         return link;
@@ -112,11 +137,30 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Whether a display name fits the username column.
+     *
+     * @param username display name from the provider
+     * @return true when it is short enough to store
+     */
+    public static boolean usernameFits(String username) {
+        return username != null && username.length() <= EXTERNAL_ID_COLUMN_LENGTH;
+    }
+
+    /**
      * Returns the cached display username.
      *
      * @return the username
      */
     public String getUsername() {
         return username;
+    }
+
+    /**
+     * Returns the confirmed Bitbucket email stored as the commit author.
+     *
+     * @return the author email, or null for a GitHub link
+     */
+    public String getAuthorEmail() {
+        return authorEmail;
     }
 }

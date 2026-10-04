@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.BitbucketProviderProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GitProviderProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
@@ -39,8 +40,8 @@ public class GitProviderLinkService {
     private final GitProviderLinkRepository links;
     /** Loads and updates the account owning each provider link. */
     private final UserRepository users;
-    /** Whether onboarding requires an active GitHub link. */
-    private final boolean githubLinkRequired;
+    /** Whether onboarding requires at least one active provider link. */
+    private final boolean providerLinkRequired;
     /** Writes domain events to the transactional outbox. */
     private final AccountEventPublisher events;
     /** Kafka topic names. */
@@ -55,6 +56,7 @@ public class GitProviderLinkService {
      * @param accountEventPublisher writes domain events to the outbox
      * @param kafkaTopicsProperties Kafka topic names
      * @param githubEnabled configured GitHub feature flag
+     * @param bitbucketEnabled configured Bitbucket feature flag
      */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
@@ -62,15 +64,18 @@ public class GitProviderLinkService {
                                   AccountEventPublisher accountEventPublisher,
                                   KafkaTopicsProperties kafkaTopicsProperties,
                                   @Value("#{" + GitProviderProperties.ACTIVE_CONDITION + "}")
-                                  boolean githubEnabled) {
+                                  boolean githubEnabled,
+                                  @Value("#{" + BitbucketProviderProperties.ACTIVE_CONDITION + "}")
+                                  boolean bitbucketEnabled) {
         this.links = linkRepository;
         this.users = userRepository;
         this.events = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
-        // Requiring a link is only safe while an adapter can actually produce
-        // one. Reading the flag alone used to lock every user out of the app
-        // when it was on without credentials.
-        this.githubLinkRequired = githubEnabled && registry.supports(GitProvider.GITHUB);
+        // DEC-BB-12: a link is required only while some provider can actually
+        // produce one. With both off, the tour alone closes onboarding.
+        boolean githubLive = githubEnabled && registry.supports(GitProvider.GITHUB);
+        boolean bitbucketLive = bitbucketEnabled && registry.supports(GitProvider.BITBUCKET);
+        this.providerLinkRequired = githubLive || bitbucketLive;
     }
 
     /**
@@ -85,9 +90,16 @@ public class GitProviderLinkService {
     public void link(UUID userId, GitProvider provider, GitProviderIdentity identity) {
         User user = requireActiveUser(userId);
 
-        // Checked before any write: a malformed username from the provider must
-        // not leave a GitProviderLink row behind with nothing on the user side.
-        if (!User.isValidGithubUsername(identity.username())) {
+        // GitHub usernames follow GitHub's own rules. A Bitbucket nickname does
+        // not (DEC-BB-02), but it still needs a uuid, a display name and a
+        // confirmed email or the commit cannot be attributed (DEC-BB-13).
+        if (provider == GitProvider.GITHUB) {
+            if (!User.isValidGithubUsername(identity.username())) {
+                throw ApiException.providerInvalidIdentity();
+            }
+        } else if (isBlank(identity.externalUserId()) || isBlank(identity.username())
+                || !GitProviderLink.usernameFits(identity.username())
+                || isBlank(identity.authorEmail())) {
             throw ApiException.providerInvalidIdentity();
         }
 
@@ -101,8 +113,9 @@ public class GitProviderLinkService {
         }
 
         try {
+            String authorEmail = provider == GitProvider.BITBUCKET ? identity.authorEmail() : null;
             links.saveAndFlush(GitProviderLink.create(
-                    userId, provider, identity.externalUserId(), identity.username()));
+                    userId, provider, identity.externalUserId(), identity.username(), authorEmail));
         } catch (DataIntegrityViolationException e) {
             // A concurrent callback slipped in between the checks above and
             // this insert. The UNIQUE keys caught it, but the generic handler
@@ -110,9 +123,11 @@ public class GitProviderLinkService {
             throw duplicateLink(e);
         }
 
-        // DEC-GL-11: mirror the provider login onto users.github_username.
-        user.mirrorGithubUsername(identity.username());
-        closeOnboardingIfReady(user); // DEC-GL-14
+        // DEC-BB-05: only a GitHub link writes users.github_username.
+        if (provider == GitProvider.GITHUB) {
+            user.mirrorGithubUsername(identity.username());
+        }
+        closeOnboardingIfReady(user);
         users.save(user);
     }
 
@@ -129,10 +144,12 @@ public class GitProviderLinkService {
                 .orElseThrow(ApiException::providerNotLinked);
         link.softDelete();
         links.save(link);
-        // DEC-GL-13 / DEC-GL-15: clear the mirror so GET /me does not lie.
-        user.clearGithubUsername();
+        // DEC-BB-05: a Bitbucket unlink must not clear users.github_username.
         // Do NOT touch first_login or guided_tour_completed.
-        users.save(user);
+        if (provider == GitProvider.GITHUB) {
+            user.clearGithubUsername();
+            users.save(user);
+        }
     }
 
     /**
@@ -146,13 +163,19 @@ public class GitProviderLinkService {
         User user = users.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(ApiException::accessDenied);
         List<GitProviderLink> active = links.findByUserIdAndDeletedAtIsNull(userId);
+        boolean releasedGithub = false;
         for (GitProviderLink link : active) {
+            if (link.getProvider() == GitProvider.GITHUB) {
+                releasedGithub = true;
+            }
             link.softDelete();
         }
         if (!active.isEmpty()) {
             links.saveAll(active);
-            user.clearGithubUsername();
-            users.save(user);
+            if (releasedGithub) {
+                user.clearGithubUsername();
+                users.save(user);
+            }
         }
     }
 
@@ -173,19 +196,20 @@ public class GitProviderLinkService {
     }
 
     /**
-     * DEC-GL-14. Called from link() and from completeOnboarding().
-     * With GitHub linking live, first_login clears only when the tour is done AND
-     * there is an active link. With it off, the tour alone is enough (DEC-GL-05).
+     * DEC-BB-12. Called from link() and from completeOnboarding().
+     * While any provider is actually available, first_login clears only when the
+     * tour is done AND there is at least one active link, GitHub or Bitbucket.
+     * With both providers off, the tour alone is enough.
      *
      * @param user account whose onboarding state may be closed
      */
     void closeOnboardingIfReady(User user) {
-        // Already closed: unlink never reopens onboarding (DEC-GL-14), so a
-        // re-link or a repeated tour confirmation is not news.
+        // Already closed: unlink never reopens onboarding, so a re-link or a
+        // repeated tour confirmation is not news.
         if (!user.isFirstLogin() || !user.isGuidedTourCompleted()) {
             return;
         }
-        if (githubLinkRequired && !hasActiveGitHubLink(user.getId())) {
+        if (providerLinkRequired && !hasActiveLink(user.getId())) {
             return;
         }
         user.clearFirstLogin();
@@ -207,8 +231,12 @@ public class GitProviderLinkService {
                 : ApiException.providerAlreadyLinked();
     }
 
-    private boolean hasActiveGitHubLink(UUID userId) {
-        return links.existsByUserIdAndProviderAndDeletedAtIsNull(userId, GitProvider.GITHUB);
+    private boolean hasActiveLink(UUID userId) {
+        return !links.findByUserIdAndDeletedAtIsNull(userId).isEmpty();
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     private User requireActiveUser(UUID userId) {
