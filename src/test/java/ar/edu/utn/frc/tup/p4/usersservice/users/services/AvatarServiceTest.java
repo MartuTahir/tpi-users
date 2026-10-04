@@ -13,6 +13,7 @@ import org.mockito.InOrder;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -39,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,8 +59,18 @@ class AvatarServiceTest {
     User user = User.create("Ana", "Perez", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1");
     UUID userId = user.getId();
 
-    private String keyFor(UUID id, String ext) {
+    /** A key shaped like what {@link AvatarService#requestUpload} hands out: confirm() accepts it. */
+    private String pendingKeyFor(UUID id, String ext) {
+        return "pending/" + id + "/" + UUID.randomUUID() + "." + ext;
+    }
+
+    /** A key shaped like an already-promoted avatar: what {@code avatar_ref} holds between confirms. */
+    private String avatarKeyFor(UUID id, String ext) {
         return "avatars/" + id + "/" + UUID.randomUUID() + "." + ext;
+    }
+
+    private static String promotedKeyOf(String pendingKey) {
+        return "avatars/" + pendingKey.substring("pending/".length());
     }
 
     private void headReturns(String contentType, Long length) {
@@ -88,7 +100,7 @@ class AvatarServiceTest {
 
         AvatarUploadResponse r = service.requestUpload(userId, "image/png", 1234);
 
-        assertThat(r.key()).matches("avatars/" + userId + "/[0-9a-f-]{36}\\.png");
+        assertThat(r.key()).matches("pending/" + userId + "/[0-9a-f-]{36}\\.png");
         assertThat(r.url()).startsWith("http://public:3900/");
         assertThat(r.expiresAt()).isEqualTo(expiry);
         ArgumentCaptor<PutObjectPresignRequest> captor = ArgumentCaptor.forClass(PutObjectPresignRequest.class);
@@ -157,78 +169,80 @@ class AvatarServiceTest {
     // ---- confirm ----
 
     @Test
-    void confirm_saves_the_key_and_deletes_the_previous_object() {
-        String old = keyFor(userId, "jpg");
+    void confirm_promotes_the_pending_object_and_deletes_the_previous_avatar() {
+        String old = avatarKeyFor(userId, "jpg");
         user.changeAvatar(old);
-        String key = keyFor(userId, "png");
+        String pending = pendingKeyFor(userId, "png");
+        String expectedKey = promotedKeyOf(pending);
         userExists();
         headReturns("image/png", 1000L);
 
-        service.confirm(userId, key);
+        service.confirm(userId, pending);
 
-        assertThat(user.getAvatarRef()).isEqualTo(key);
+        assertThat(user.getAvatarRef()).isEqualTo(expectedKey);
         verify(users).save(user);
+        ArgumentCaptor<CopyObjectRequest> copy = ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3).copyObject(copy.capture());
+        assertThat(copy.getValue().sourceKey()).isEqualTo(pending);
+        assertThat(copy.getValue().destinationKey()).isEqualTo(expectedKey);
+        // Both the just-promoted pending object and the old avatar go: two separate deletes.
         ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(s3).deleteObject(del.capture());
-        assertThat(del.getValue().key()).isEqualTo(old);
+        verify(s3, times(2)).deleteObject(del.capture());
+        assertThat(del.getAllValues().stream().map(DeleteObjectRequest::key))
+                .containsExactlyInAnyOrder(pending, old);
     }
 
     @Test
-    void confirm_without_a_previous_avatar_deletes_nothing() {
-        String key = keyFor(userId, "webp");
+    void confirm_without_a_previous_avatar_deletes_only_the_pending_object() {
+        String pending = pendingKeyFor(userId, "webp");
         userExists();
         headReturns("image/webp", 1L);
 
-        service.confirm(userId, key);
+        service.confirm(userId, pending);
 
-        assertThat(user.getAvatarRef()).isEqualTo(key);
-        verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
-    }
-
-    @Test
-    void confirm_of_the_same_key_does_not_delete_it() {
-        String key = keyFor(userId, "png");
-        user.changeAvatar(key);
-        userExists();
-        headReturns("image/png", 10L);
-
-        service.confirm(userId, key);
-
-        verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+        assertThat(user.getAvatarRef()).isEqualTo(promotedKeyOf(pending));
+        ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3).deleteObject(del.capture());
+        assertThat(del.getValue().key()).isEqualTo(pending);
     }
 
     @Test
     void confirm_succeeds_even_if_deleting_the_old_object_fails() {
-        user.changeAvatar(keyFor(userId, "jpg"));
-        String key = keyFor(userId, "png");
+        user.changeAvatar(avatarKeyFor(userId, "jpg"));
+        String pending = pendingKeyFor(userId, "png");
         userExists();
         headReturns("image/png", 10L);
         when(s3.deleteObject(any(DeleteObjectRequest.class))).thenThrow(SdkClientException.create("down"));
 
-        service.confirm(userId, key);
+        service.confirm(userId, pending);
 
-        assertThat(user.getAvatarRef()).isEqualTo(key);
+        assertThat(user.getAvatarRef()).isEqualTo(promotedKeyOf(pending));
     }
 
     @Test
     void confirm_that_loses_a_concurrent_update_deletes_its_object_and_answers_409() {
-        String previous = keyFor(userId, "jpg");
+        String previous = avatarKeyFor(userId, "jpg");
         user.changeAvatar(previous);
-        String key = keyFor(userId, "png");
+        String pending = pendingKeyFor(userId, "png");
+        String key = promotedKeyOf(pending);
         userExists();
         headReturns("image/png", 10L);
         when(users.save(user)).thenThrow(new ObjectOptimisticLockingFailureException(User.class, userId));
 
-        assertThatThrownBy(() -> service.confirm(userId, key))
+        assertThatThrownBy(() -> service.confirm(userId, pending))
                 .satisfies(t -> assertApi(t, 409, ErrorTypes.AVATAR_CONFLICT));
+
+        // The pending object (promote) and the loser's own promoted object go; the winner's
+        // avatar (`previous`, still referenced by the row that won the race) must survive.
         ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(s3).deleteObject(del.capture());
-        assertThat(del.getValue().key()).isEqualTo(key);
+        verify(s3, times(2)).deleteObject(del.capture());
+        assertThat(del.getAllValues().stream().map(DeleteObjectRequest::key))
+                .containsExactlyInAnyOrder(pending, key);
     }
 
     @Test
     void confirm_rejects_a_key_of_another_user_with_403() {
-        String foreign = keyFor(UUID.randomUUID(), "png");
+        String foreign = pendingKeyFor(UUID.randomUUID(), "png");
 
         assertThatThrownBy(() -> service.confirm(userId, foreign))
                 .satisfies(t -> assertApi(t, 403, ErrorTypes.ACCESS_DENIED));
@@ -237,9 +251,12 @@ class AvatarServiceTest {
 
     @Test
     void confirm_rejects_malformed_keys_with_403() {
-        for (String bad : new String[] {null, "", "avatars/" + userId + "/x.png",
-            "avatars/" + userId + "/" + UUID.randomUUID() + ".gif",
-            "avatars/" + userId + "/../" + UUID.randomUUID() + ".png",
+        for (String bad : new String[] {null, "", "pending/" + userId + "/x.png",
+            "pending/" + userId + "/" + UUID.randomUUID() + ".gif",
+            "pending/" + userId + "/../" + UUID.randomUUID() + ".png",
+            // The already-promoted shape: confirm() only ever accepts a pending/ key, never
+            // the final key, so a client cannot aim it back at the live avatar's own key.
+            "avatars/" + userId + "/" + UUID.randomUUID() + ".png",
             "other/" + userId + "/" + UUID.randomUUID() + ".png"}) {
             assertThatThrownBy(() -> service.confirm(userId, bad))
                     .satisfies(t -> assertApi(t, 403, ErrorTypes.ACCESS_DENIED));
@@ -251,30 +268,31 @@ class AvatarServiceTest {
         when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(NoSuchKeyException.builder()
                 .statusCode(404).build());
 
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.AVATAR_NOT_UPLOADED));
         verify(users, never()).save(any(User.class));
     }
 
     @Test
     void confirm_deletes_an_oversize_object_before_answering_400() {
-        String key = keyFor(userId, "png");
+        String pending = pendingKeyFor(userId, "png");
         headReturns("image/png", 5 * MB + 1);
 
-        assertThatThrownBy(() -> service.confirm(userId, key))
+        assertThatThrownBy(() -> service.confirm(userId, pending))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
 
         InOrder order = inOrder(s3);
         order.verify(s3).headObject(any(HeadObjectRequest.class));
         order.verify(s3).deleteObject(any(DeleteObjectRequest.class));
         verify(users, never()).save(any(User.class));
+        verify(s3, never()).copyObject(any(CopyObjectRequest.class));
     }
 
     @Test
     void confirm_deletes_an_object_whose_type_does_not_match_the_extension() {
         headReturns("image/jpeg", 10L);
 
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
         verify(s3).deleteObject(any(DeleteObjectRequest.class));
     }
@@ -283,7 +301,7 @@ class AvatarServiceTest {
     void confirm_deletes_an_object_without_a_content_type() {
         headReturns(null, 10L);
 
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
         verify(s3).deleteObject(any(DeleteObjectRequest.class));
     }
@@ -291,15 +309,15 @@ class AvatarServiceTest {
     @Test
     void confirm_rejects_a_disallowed_type_and_a_missing_length() {
         headReturns("text/html", 10L);
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
 
         headReturns("image/png", null);
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
 
         headReturns("image/png", 0L);
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
     }
 
@@ -308,7 +326,7 @@ class AvatarServiceTest {
         headReturns("image/png", 6 * MB);
         when(s3.deleteObject(any(DeleteObjectRequest.class))).thenThrow(SdkClientException.create("down"));
 
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
     }
 
@@ -316,12 +334,25 @@ class AvatarServiceTest {
     void confirm_answers_503_on_a_storage_5xx_or_a_client_error() {
         when(s3.headObject(any(HeadObjectRequest.class)))
                 .thenThrow(S3Exception.builder().statusCode(500).build());
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 503, ErrorTypes.STORAGE_UNAVAILABLE));
 
         when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(SdkClientException.create("down"));
-        assertThatThrownBy(() -> service.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 503, ErrorTypes.STORAGE_UNAVAILABLE));
+    }
+
+    @Test
+    void confirm_answers_503_when_the_promote_copy_fails() {
+        headReturns("image/png", 10L);
+        when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(SdkClientException.create("down"));
+
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
+                .satisfies(t -> assertApi(t, 503, ErrorTypes.STORAGE_UNAVAILABLE));
+        verify(users, never()).save(any(User.class));
+        // A failed copy leaves only the pending object; it is not cleaned up here; the
+        // bucket's lifecycle rule still expires it.
+        verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test
@@ -329,7 +360,7 @@ class AvatarServiceTest {
         AvatarService off = new AvatarService(
                 new StorageProperties("http://g:1", "http://g:1", "garage", "b", null, null), s3, presigner, users);
 
-        assertThatThrownBy(() -> off.confirm(userId, keyFor(userId, "png")))
+        assertThatThrownBy(() -> off.confirm(userId, pendingKeyFor(userId, "png")))
                 .satisfies(t -> assertApi(t, 503, ErrorTypes.STORAGE_UNAVAILABLE));
     }
 
@@ -337,7 +368,7 @@ class AvatarServiceTest {
 
     @Test
     void delete_clears_the_reference_and_removes_the_object() {
-        String key = keyFor(userId, "png");
+        String key = avatarKeyFor(userId, "png");
         user.changeAvatar(key);
         userExists();
 
@@ -362,7 +393,7 @@ class AvatarServiceTest {
 
     @Test
     void delete_does_not_fail_when_the_storage_is_down() {
-        user.changeAvatar(keyFor(userId, "png"));
+        user.changeAvatar(avatarKeyFor(userId, "png"));
         userExists();
         when(s3.deleteObject(any(DeleteObjectRequest.class))).thenThrow(SdkClientException.create("down"));
 
