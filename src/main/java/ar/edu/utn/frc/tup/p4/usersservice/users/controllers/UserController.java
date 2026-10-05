@@ -87,7 +87,7 @@ public class UserController {
                         `firstLogin` by itself — a successful provider link is also required
                         (DEC-GL-14). When GitHub is disabled, the tour alone is enough (DEC-GL-05).
 
-                        Body: `{ "tourOk": true }` only. Username and avatar are no longer accepted
+                        Body: `{ "tour_ok": true }` only. Username and avatar are no longer accepted
                         (DEC-GL-11, DEC-GL-21).""")
     @ApiResponse(responseCode = OK, description = "Tour recorded. The onboarding gate may still block until GitHub is linked.")
     @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
