@@ -30,7 +30,9 @@ class LoginHistoryMigrationIT extends AbstractIntegrationTest {
         assertThat(tableCount(jdbc, "login_history")).as("login_history before the upgrade").isZero();
         List<String> before = appliedVersions(jdbc);
 
-        Flyway.configure().dataSource(url, "root", MYSQL.getPassword()).load().migrate();
+        // Up to V89 only: a later migration must not make this test fail for an unrelated change.
+        Flyway.configure().dataSource(url, "root", MYSQL.getPassword())
+                .target(MigrationVersion.fromVersion("89")).load().migrate();
 
         assertThat(tableCount(jdbc, "login_history")).as("login_history after the upgrade").isOne();
         List<String> after = appliedVersions(jdbc);
