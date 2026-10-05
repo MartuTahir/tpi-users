@@ -238,7 +238,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                 .header("X-Principal-Type", "user").header("X-User-Id", reviewer.toString())
                 .header("X-User-Roles", role.name())
                 .method("PATCH", HttpRequest.BodyPublishers.ofString(
-                        "{\"approve\":" + approve + ",\"rejectionReason\":\"Reason\"}"))
+                        "{\"approve\":" + approve + ",\"rejection_reason\":\"Reason\"}"))
                 .build();
         return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
     }
