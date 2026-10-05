@@ -113,27 +113,52 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     void uploads_confirms_reads_back_and_replaces_the_previous_avatar() throws Exception {
         UUID id = persistUser();
         byte[] first = bytes(1000, 1);
-        String firstKey = upload(id, "image/png", first);
-        avatars.confirm(id, firstKey);
+        String firstPending = upload(id, "image/png", first);
+        avatars.confirm(id, firstPending);
 
         var me = userService.me(id);
+        String firstKey = promotedKeyOf(firstPending);
         assertThat(me.avatarRef()).isEqualTo(firstKey);
+        assertThat(exists(firstPending)).as("promote removes the pending object").isFalse();
         HttpResponse<byte[]> read = http.send(
                 HttpRequest.newBuilder(URI.create(me.avatarUrl())).GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         assertThat(read.statusCode()).isEqualTo(200);
         assertThat(read.body()).isEqualTo(first);
 
-        String secondKey = upload(id, "image/jpeg", bytes(500, 2));
-        avatars.confirm(id, secondKey);
+        String secondPending = upload(id, "image/jpeg", bytes(500, 2));
+        avatars.confirm(id, secondPending);
+        String secondKey = promotedKeyOf(secondPending);
 
         assertThat(users.findById(id).orElseThrow().getAvatarRef()).isEqualTo(secondKey);
-        assertThat(exists(firstKey)).as("the previous object is removed").isFalse();
+        assertThat(exists(firstKey)).as("the previous avatar is removed").isFalse();
         assertThat(exists(secondKey)).isTrue();
 
         avatars.delete(id);
         assertThat(users.findById(id).orElseThrow().getAvatarRef()).isNull();
         assertThat(exists(secondKey)).isFalse();
+    }
+
+    @Test
+    void reusing_the_presigned_url_after_confirm_does_not_touch_the_live_avatar() throws Exception {
+        UUID id = persistUser();
+        byte[] original = bytes(1000, 5);
+        AvatarUploadResponse ticket = avatars.requestUpload(id, "image/png", original.length);
+        assertThat(put(ticket.url(), "image/png", original).statusCode()).isEqualTo(200);
+        avatars.confirm(id, ticket.key());
+        String liveKey = users.findById(id).orElseThrow().getAvatarRef();
+
+        // The presigned URL is still inside its 1-minute window, but confirm() already
+        // promoted and deleted the pending object underneath it: re-uploading just recreates
+        // an abandoned pending/ object (left for the bucket's lifecycle rule) and never
+        // reaches the live avatar at its own, different key.
+        assertThat(put(ticket.url(), "image/png", bytes(1000, 6)).statusCode()).isEqualTo(200);
+
+        HttpResponse<byte[]> read = http.send(
+                HttpRequest.newBuilder(URI.create(userService.me(id).avatarUrl())).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(read.body()).isEqualTo(original);
+        assertThat(exists(liveKey)).isTrue();
     }
 
     @Test
@@ -159,7 +184,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     @Test
     void an_oversize_object_uploaded_directly_is_rejected_and_removed_on_confirm() {
         UUID id = persistUser();
-        String key = "avatars/" + id + "/" + UUID.randomUUID() + ".png";
+        String key = "pending/" + id + "/" + UUID.randomUUID() + ".png";
         s3.putObject(PutObjectRequest.builder().bucket(BUCKET).key(key).contentType("image/png").build(),
                 RequestBody.fromBytes(new byte[5 * 1024 * 1024 + 1]));
 
@@ -173,7 +198,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     @Test
     void an_object_with_a_type_that_does_not_match_the_key_is_rejected_and_removed() {
         UUID id = persistUser();
-        String key = "avatars/" + id + "/" + UUID.randomUUID() + ".png";
+        String key = "pending/" + id + "/" + UUID.randomUUID() + ".png";
         s3.putObject(PutObjectRequest.builder().bucket(BUCKET).key(key).contentType("text/html").build(),
                 RequestBody.fromBytes(bytes(50, 4)));
 
@@ -186,9 +211,13 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     void confirming_a_key_that_was_never_uploaded_is_rejected() {
         UUID id = persistUser();
 
-        assertThatThrownBy(() -> avatars.confirm(id, "avatars/" + id + "/" + UUID.randomUUID() + ".png"))
+        assertThatThrownBy(() -> avatars.confirm(id, "pending/" + id + "/" + UUID.randomUUID() + ".png"))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("No uploaded avatar");
+    }
+
+    private static String promotedKeyOf(String pendingKey) {
+        return "avatars/" + pendingKey.substring("pending/".length());
     }
 
     private String upload(UUID id, String type, byte[] body) throws IOException, InterruptedException {
