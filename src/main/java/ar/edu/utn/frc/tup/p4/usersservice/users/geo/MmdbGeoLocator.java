@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.geo;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.IpLiteral;
 import com.maxmind.geoip2.DatabaseReader;
 import com.maxmind.geoip2.model.CityResponse;
 import org.slf4j.Logger;
@@ -9,9 +10,7 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Resolves an IP against a local {@code .mmdb} city database (DB-IP Lite or
@@ -24,9 +23,6 @@ public class MmdbGeoLocator implements GeoLocator, Closeable {
 
     /** Logger; never receives an IP. */
     private static final Logger LOG = LoggerFactory.getLogger(MmdbGeoLocator.class);
-
-    /** A dotted quad. Anything else with no colon would make the JDK query DNS. */
-    private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
 
     /** Reads the database; thread-safe and meant to be shared. */
     private final DatabaseReader reader;
@@ -48,7 +44,7 @@ public class MmdbGeoLocator implements GeoLocator, Closeable {
      */
     @Override
     public GeoLocation locate(String ipAddress) {
-        InetAddress address = parse(ipAddress);
+        InetAddress address = IpLiteral.parse(ipAddress);
         if (address == null || address.isSiteLocalAddress() || address.isLoopbackAddress()
                 || address.isAnyLocalAddress() || address.isLinkLocalAddress()) {
             return GeoLocation.UNKNOWN;
@@ -60,28 +56,6 @@ public class MmdbGeoLocator implements GeoLocator, Closeable {
             // The IP is sensitive: only the exception type is logged.
             LOG.warn("GEO_LOOKUP_FAILED cause={}", failure.getClass().getSimpleName());
             return GeoLocation.UNKNOWN;
-        }
-    }
-
-    /**
-     * Only literals are parsed: {@code InetAddress.getByName} on anything else
-     * would resolve a host name over the network.
-     *
-     * @param ipAddress the text to parse, possibly {@code null}
-     * @return the parsed address, or {@code null} when it is not an IP literal
-     */
-    private static InetAddress parse(String ipAddress) {
-        if (ipAddress == null) {
-            return null;
-        }
-        boolean literal = ipAddress.indexOf(':') >= 0 || IPV4.matcher(ipAddress).matches();
-        if (!literal) {
-            return null;
-        }
-        try {
-            return InetAddress.getByName(ipAddress);
-        } catch (UnknownHostException invalid) {
-            return null;
         }
     }
 

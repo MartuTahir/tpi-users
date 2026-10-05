@@ -35,11 +35,13 @@ class GeoDatabaseUpdaterTest {
     GeoDatabaseDownloader downloader = mock(GeoDatabaseDownloader.class);
     SwitchableGeoLocator locator = new SwitchableGeoLocator(ip -> GeoLocation.UNKNOWN);
     Path target;
+    Path candidate;
     GeoDatabaseUpdater updater;
 
     @BeforeEach
     void setUp() {
         target = dir.resolve("dbip-city-lite.mmdb");
+        candidate = dir.resolve("dbip-city-lite.mmdb.new");
         updater = new GeoDatabaseUpdater(locator, target, Duration.ofDays(30), Duration.ofHours(24),
                 downloader, clock, file -> ip -> PLACE);
     }
@@ -61,7 +63,7 @@ class GeoDatabaseUpdaterTest {
 
         assertThat(updater.refreshIfNeeded()).isTrue();
 
-        verify(downloader).download(YearMonth.of(2026, 10), target);
+        verify(downloader).download(YearMonth.of(2026, 10), candidate);
         assertThat(locator.locate("8.8.8.8")).isEqualTo(PLACE);
     }
 
@@ -74,7 +76,7 @@ class GeoDatabaseUpdaterTest {
 
         assertThat(updater.refreshIfNeeded()).isTrue();
 
-        verify(downloader).download(YearMonth.of(2026, 9), target);
+        verify(downloader).download(YearMonth.of(2026, 9), candidate);
         assertThat(locator.locate("8.8.8.8")).isEqualTo(PLACE);
     }
 
@@ -104,7 +106,7 @@ class GeoDatabaseUpdaterTest {
 
         assertThat(updater.refreshIfNeeded()).isTrue();
 
-        verify(downloader).download(YearMonth.of(2026, 10), target);
+        verify(downloader).download(YearMonth.of(2026, 10), candidate);
         assertThat(locator.locate("8.8.8.8")).isEqualTo(PLACE);
     }
 
@@ -157,5 +159,81 @@ class GeoDatabaseUpdaterTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> GeoDatabaseUpdater.requireValidDatabase(file))
                 .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void a_blank_path_means_not_configured_and_nothing_is_downloaded() throws Exception {
+        GeoDatabaseUpdater blank = new GeoDatabaseUpdater(locator, Path.of(""), Duration.ofDays(30),
+                Duration.ofHours(24), downloader, clock, file -> ip -> PLACE);
+
+        assertThat(blank.refreshIfNeeded()).isFalse();
+
+        verify(downloader, never()).download(any(YearMonth.class), any(Path.class));
+    }
+
+    /** A file that downloaded and passed the metadata check but cannot be opened. */
+    private GeoDatabaseUpdater withAnUnopenableDownload() {
+        return new GeoDatabaseUpdater(locator, target, Duration.ofDays(30), Duration.ofHours(24), downloader, clock,
+                file -> {
+                    throw new IOException("not a database");
+                });
+    }
+
+    private void downloadWrites(String content) throws Exception {
+        doAnswer(call -> Files.writeString(call.<Path>getArgument(1), content)).when(downloader)
+                .download(any(YearMonth.class), any(Path.class));
+    }
+
+    private void assertNoLeftovers() {
+        assertThat(candidate).doesNotExist();
+        assertThat(dir.resolve("dbip-city-lite.mmdb.bak")).doesNotExist();
+        assertThat(dir.resolve("dbip-city-lite.mmdb.probe")).doesNotExist();
+    }
+
+    @Test
+    void a_new_file_that_cannot_be_opened_gives_the_working_one_back_with_its_original_date() throws Exception {
+        Instant fortyDaysAgo = NOW.minus(Duration.ofDays(40));
+        fileLastModified(fortyDaysAgo);
+        downloadWrites("file with the marker but unreadable");
+
+        assertThat(withAnUnopenableDownload().refreshIfNeeded()).isFalse();
+
+        // Not just "the old locator keeps serving": the file on disk is the good one again,
+        // and its date is still old, so a restart reads it and the next check retries soon.
+        assertThat(Files.readString(target)).isEqualTo("old db");
+        assertThat(Files.getLastModifiedTime(target).toInstant()).isEqualTo(fortyDaysAgo);
+        assertNoLeftovers();
+    }
+
+    @Test
+    void a_first_download_that_cannot_be_opened_leaves_no_file_behind() throws Exception {
+        downloadWrites("unreadable");
+
+        assertThat(withAnUnopenableDownload().refreshIfNeeded()).isFalse();
+
+        assertThat(target).doesNotExist();
+        assertNoLeftovers();
+    }
+
+    @Test
+    void a_successful_renewal_replaces_the_old_file_and_leaves_nothing_behind() throws Exception {
+        fileLastModified(NOW.minus(Duration.ofDays(40)));
+        downloadWrites("new db");
+
+        assertThat(updater.refreshIfNeeded()).isTrue();
+
+        assertThat(Files.readString(target)).isEqualTo("new db");
+        assertNoLeftovers();
+    }
+
+    @Test
+    void a_failed_download_leaves_the_working_file_and_no_leftovers() throws Exception {
+        fileLastModified(NOW.minus(Duration.ofDays(40)));
+        doThrow(new IOException("reset by peer")).when(downloader).download(any(YearMonth.class), any(Path.class));
+
+        assertThat(updater.refreshIfNeeded()).isFalse();
+
+        assertThat(Files.readString(target)).isEqualTo("old db");
+        assertNoLeftovers();
     }
 }

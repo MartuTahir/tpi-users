@@ -152,10 +152,15 @@ public class AuthService {
     /**
      * Phase 2: verifies the code and only then issues tokens.
      *
+     * <p>Transactional on its own, not just through the overload below: calling
+     * that one with {@code this} skips the Spring proxy, so without this the
+     * callers of this form would run outside the transaction.
+     *
      * @param challengeId the challenge id returned by {@link #login}
      * @param code the 2FA code the user received
      * @return the new access and refresh tokens
      */
+    @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
         return verifyTwoFactor(challengeId, code, ClientContext.NONE);
     }

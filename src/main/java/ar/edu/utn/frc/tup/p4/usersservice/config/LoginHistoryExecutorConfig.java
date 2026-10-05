@@ -25,6 +25,10 @@ public class LoginHistoryExecutorConfig {
     /** How long a shutdown waits for queued writes. */
     private static final int SHUTDOWN_WAIT_SECONDS = 10;
 
+    // The queue is bounded ON PURPOSE and a full queue drops the write (it is
+    // logged by LoginHistoryService) instead of blocking. Do not "fix" that
+    // by making it block: it would tie a login's latency, and its success,
+    // to this pool, which is exactly what this class exists to prevent.
     /** @return a small bounded pool dedicated to history writes */
     @Bean(name = LOGIN_HISTORY_EXECUTOR)
     public ThreadPoolTaskExecutor loginHistoryExecutor() {

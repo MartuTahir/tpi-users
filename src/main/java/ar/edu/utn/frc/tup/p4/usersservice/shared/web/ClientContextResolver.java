@@ -1,60 +1,77 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.regex.Pattern;
+import java.net.InetAddress;
 
 /**
- * Reads the client IP and user agent of a request. Behind nginx the TCP peer
- * is always a proxy. nginx SETS X-Real-IP (a client cannot forge it) but
- * APPENDS to X-Forwarded-For (a client can prepend), so X-Real-IP wins.
+ * Reads the client IP and user agent of a request.
+ *
+ * <p>Anyone can send {@code X-Real-IP} or {@code X-Forwarded-For}, so they are
+ * trusted by WHO sent the request, not by name: only when the TCP peer is in the
+ * configured trusted-proxy ranges (the same idea as the gateway's
+ * {@code trusted-proxies}). Any other peer gets its own address recorded and its
+ * headers ignored. Behind a trusted proxy, nginx SETS {@code X-Real-IP} (a client
+ * cannot overwrite it), so it wins; otherwise {@code X-Forwarded-For} is read
+ * from the right, skipping trusted proxies, because the left end is whatever the
+ * client chose to send.
  */
-@SuppressWarnings("PMD.AtLeastOneConstructor")
+// The class and resolve() comments explain the trust rules; they exceed
+// PMD's CommentSize cap on purpose.
+@SuppressWarnings("PMD.CommentSize")
 @Component
 public class ClientContextResolver {
 
-    /** Longest textual IP: an IPv6 address with an embedded IPv4 tail. */
-    private static final int MAX_IP_LENGTH = 45;
+    /** Proxies whose forwarding headers are believed. */
+    private final TrustedProxies trusted;
 
-    /** Hex digits, dots and colons: enough for IPv4 and IPv6, nothing else. */
-    private static final Pattern IP_CHARS = Pattern.compile("[0-9A-Fa-f:.]{2," + MAX_IP_LENGTH + "}");
+    /**
+     * @param trustedProxies comma-separated ranges, e.g. {@code 172.16.0.0/12,127.0.0.1/32}
+     */
+    public ClientContextResolver(
+            @Value("${app.client-ip.trusted-proxies:172.16.0.0/12,127.0.0.1/32,::1/128}") String trustedProxies) {
+        this.trusted = TrustedProxies.parse(trustedProxies);
+    }
 
     /**
      * @param request the incoming request
      * @return the client IP and user agent, each possibly {@code null}
      */
     public ClientContext resolve(HttpServletRequest request) {
-        String ip = validIp(request.getHeader("X-Real-IP"));
-        if (ip == null) {
-            ip = validIp(firstOf(request.getHeader("X-Forwarded-For")));
+        InetAddress peer = IpLiteral.parse(request.getRemoteAddr());
+        InetAddress client = peer;
+        if (peer != null && trusted.contains(peer)) {
+            InetAddress forwarded = forwardedClient(request);
+            if (forwarded != null) {
+                client = forwarded;
+            }
         }
-        if (ip == null) {
-            ip = validIp(request.getRemoteAddr());
-        }
+        String ip = client == null ? null : IpLiteral.canonical(client);
         return new ClientContext(ip, request.getHeader("User-Agent"));
     }
 
-    private static String firstOf(String forwardedFor) {
+    private InetAddress forwardedClient(HttpServletRequest request) {
+        InetAddress real = IpLiteral.parse(request.getHeader("X-Real-IP"));
+        if (real != null) {
+            return real;
+        }
+        String forwardedFor = request.getHeader("X-Forwarded-For");
         if (forwardedFor == null) {
             return null;
         }
-        int comma = forwardedFor.indexOf(',');
-        return comma < 0 ? forwardedFor : forwardedFor.substring(0, comma);
-    }
-
-    /**
-     * A header is client-influenced text that ends up in a table and, later, in
-     * a screen: anything that is not an IP literal is dropped, not escaped.
-     *
-     * @param candidate the raw header value, possibly {@code null}
-     * @return the trimmed IP literal, or {@code null} when it is not one
-     */
-    private static String validIp(String candidate) {
-        if (candidate == null) {
-            return null;
+        String[] hops = forwardedFor.split(",");
+        for (int index = hops.length - 1; index >= 0; index--) {
+            InetAddress hop = IpLiteral.parse(hops[index]);
+            if (hop == null) {
+                // A broken entry means the chain cannot be trusted any further left.
+                return null;
+            }
+            if (!trusted.contains(hop)) {
+                return hop;
+            }
         }
-        String trimmed = candidate.trim();
-        return IP_CHARS.matcher(trimmed).matches() ? trimmed : null;
+        return null;
     }
 }

@@ -11,6 +11,11 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.YearMonth;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -23,8 +28,19 @@ import java.util.zip.GZIPInputStream;
 @SuppressWarnings("PMD.CommentSize")
 public class GeoDatabaseDownloader {
 
-    /** The whole transfer, not just the connection, gets this long. */
-    private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(15);
+    /**
+     * How long the server has to start answering. {@code HttpRequest.timeout}
+     * only bounds the wait for the response headers, NOT the reading of the
+     * body, so the transfer has a deadline of its own (see {@code transferLimit}).
+     */
+    private static final Duration HEADERS_TIMEOUT = Duration.ofMinutes(2);
+
+    /** Cuts a transfer that stalls: closing the stream wakes up the blocked read. */
+    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "geo-download-watchdog");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     /** HTTP status that means "that month is not there". */
     private static final int NOT_FOUND = 404;
@@ -47,18 +63,25 @@ public class GeoDatabaseDownloader {
     /** Rejects a file that is not a database. */
     private final Validator validator;
 
+    /** The most the body of one download may take, start to finish. */
+    private final Duration transferLimit;
+
     /**
      * @param httpClient used for the download
      * @param publishUrl where the monthly files are published
      * @param maxUnzippedBytes the most this will write to disk
      * @param fileValidator accepts or rejects the downloaded file
+     * @param maxTransferTime how long reading the body may take before it is cut
      */
+    // The collaborators and limits of one download; a parameter object would only rename them.
+    @SuppressWarnings("PMD.ExcessiveParameterList")
     public GeoDatabaseDownloader(HttpClient httpClient, String publishUrl, long maxUnzippedBytes,
-                                 Validator fileValidator) {
+                                 Validator fileValidator, Duration maxTransferTime) {
         this.http = httpClient;
         this.baseUrl = publishUrl.endsWith("/") ? publishUrl.substring(0, publishUrl.length() - 1) : publishUrl;
         this.maxBytes = maxUnzippedBytes;
         this.validator = fileValidator;
+        this.transferLimit = maxTransferTime;
     }
 
     /**
@@ -74,7 +97,7 @@ public class GeoDatabaseDownloader {
         Path folder = target.toAbsolutePath().getParent();
         Files.createDirectories(folder);
         URI uri = URI.create(baseUrl + "/dbip-city-lite-" + month + ".mmdb.gz");
-        HttpRequest request = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT).GET().build();
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(HEADERS_TIMEOUT).GET().build();
 
         Path partial = Files.createTempFile(folder, "dbip-", ".part");
         try {
@@ -86,12 +109,47 @@ public class GeoDatabaseDownloader {
                 if (response.statusCode() != OK) {
                     throw new IOException("unexpected HTTP status " + response.statusCode());
                 }
-                unzip(body, partial);
+                unzipWithinTheLimit(body, partial);
             }
             validator.validate(partial);
             Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(partial);
+        }
+    }
+
+    /**
+     * Reads the body, but never for longer than the transfer limit: a server that
+     * sends the headers and then stalls would otherwise block this thread, and
+     * with it every later check, forever and without a log line.
+     *
+     * @param gzipped the response body
+     * @param destination where the unzipped bytes are written
+     * @throws IOException on a failed or too slow transfer
+     */
+    private void unzipWithinTheLimit(InputStream gzipped, Path destination) throws IOException {
+        AtomicBoolean timedOut = new AtomicBoolean();
+        ScheduledFuture<?> cut = WATCHDOG.schedule(() -> {
+            timedOut.set(true);
+            closeQuietly(gzipped);
+        }, transferLimit.toMillis(), TimeUnit.MILLISECONDS);
+        try {
+            unzip(gzipped, destination);
+        } catch (IOException failure) {
+            if (timedOut.get()) {
+                throw new IOException("download took longer than " + transferLimit, failure);
+            }
+            throw failure;
+        } finally {
+            cut.cancel(false);
+        }
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+            // Already failing: this only exists to wake up a blocked read.
         }
     }
 

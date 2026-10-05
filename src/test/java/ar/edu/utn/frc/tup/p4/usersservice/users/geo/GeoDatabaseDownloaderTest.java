@@ -14,6 +14,7 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.YearMonth;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
@@ -42,6 +43,19 @@ class GeoDatabaseDownloaderTest {
             exchange.getResponseBody().write(gzipped);
             exchange.close();
         });
+        // Sends the start of a valid download and then goes silent: the headers arrive
+        // (so HttpRequest.timeout is satisfied) but the body never finishes.
+        server.createContext("/stall/dbip-city-lite-2026-10.mmdb.gz", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write(gzipped, 0, Math.min(12, gzipped.length));
+            exchange.getResponseBody().flush();
+            try {
+                Thread.sleep(6_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            exchange.close();
+        });
         server.createContext("/error", exchange -> {
             exchange.sendResponseHeaders(500, -1);
             exchange.close();
@@ -64,7 +78,8 @@ class GeoDatabaseDownloaderTest {
 
     private GeoDatabaseDownloader downloader(String path, long maxBytes, GeoDatabaseDownloader.Validator validator) {
         String url = "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort() + path;
-        return new GeoDatabaseDownloader(HttpClient.newHttpClient(), url, maxBytes, validator);
+        return new GeoDatabaseDownloader(HttpClient.newHttpClient(), url, maxBytes, validator,
+                Duration.ofSeconds(30));
     }
 
     private long leftoversIn(Path folder) throws IOException {
@@ -132,6 +147,24 @@ class GeoDatabaseDownloaderTest {
         assertThatThrownBy(() -> downloader("", 5, file -> { }).download(YearMonth.of(2026, 10), target))
                 .isInstanceOf(IOException.class).hasMessageContaining("larger");
 
+        assertThat(Files.readString(target)).isEqualTo("old");
+        assertThat(leftoversIn(target.getParent())).isZero();
+    }
+
+    @Test
+    void a_server_that_sends_the_headers_and_then_stalls_is_cut_instead_of_blocking_forever() throws Exception {
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, "old");
+        String url = "http://" + server.getAddress().getHostString() + ":" + server.getAddress().getPort() + "/stall";
+        GeoDatabaseDownloader impatient = new GeoDatabaseDownloader(HttpClient.newHttpClient(), url, 1_000_000,
+                file -> { }, Duration.ofSeconds(1));
+
+        long start = System.currentTimeMillis();
+        assertThatThrownBy(() -> impatient.download(YearMonth.of(2026, 10), target))
+                .isInstanceOf(IOException.class);
+
+        assertThat(System.currentTimeMillis() - start).as("cut after the 1 s limit, well before the server's 6 s sleep")
+                .isLessThan(5_000);
         assertThat(Files.readString(target)).isEqualTo("old");
         assertThat(leftoversIn(target.getParent())).isZero();
     }

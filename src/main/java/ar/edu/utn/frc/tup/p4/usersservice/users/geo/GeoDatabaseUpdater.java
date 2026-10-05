@@ -15,6 +15,7 @@ import java.io.RandomAccessFile;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,6 +54,9 @@ public class GeoDatabaseUpdater {
 
     /** How much of the end of the file is searched for the marker. */
     private static final int METADATA_WINDOW = 128 * 1024;
+
+    /** The most reading one ~120 MB download may take before it is cut and retried later. */
+    private static final Duration TRANSFER_LIMIT = Duration.ofMinutes(15);
 
     /** How long to wait for a connection to the download server. */
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
@@ -102,7 +106,8 @@ public class GeoDatabaseUpdater {
                 new GeoDatabaseDownloader(
                         HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT)
                                 .followRedirects(HttpClient.Redirect.NORMAL).build(),
-                        publishUrl, MAX_UNZIPPED_BYTES, GeoDatabaseUpdater::requireValidDatabase),
+                        publishUrl, MAX_UNZIPPED_BYTES, GeoDatabaseUpdater::requireValidDatabase,
+                        TRANSFER_LIMIT),
                 Clock.systemUTC(), file -> new MmdbGeoLocator(file.toFile()));
     }
 
@@ -134,6 +139,10 @@ public class GeoDatabaseUpdater {
     /** Starts checking once the application is fully up, so startup is never slowed. */
     @EventListener(ApplicationReadyEvent.class)
     public void start() {
+        if (notConfigured()) {
+            LOG.info("GEO_UPDATE_DISABLED app.geo.database-path is blank: nothing to keep up to date");
+            return;
+        }
         worker.scheduleWithFixedDelay(this::refreshIfNeeded, 0, checkEvery.toSeconds(), TimeUnit.SECONDS);
     }
 
@@ -151,17 +160,15 @@ public class GeoDatabaseUpdater {
      */
     boolean refreshIfNeeded() {
         try {
-            if (!isStale()) {
+            if (notConfigured() || !isStale()) {
                 return false;
             }
-            YearMonth month = YearMonth.now(clock);
-            if (!download(month) && !download(month.minusMonths(1))) {
-                LOG.warn("GEO_UPDATE_FAILED no database published for the current or previous month");
+            if (!canReplaceCurrentFile()) {
+                LOG.warn("GEO_UPDATE_SKIPPED the current database is in use and cannot be replaced here;"
+                        + " delete the file and restart to renew it");
                 return false;
             }
-            locator.swap(opener.open(target));
-            LOG.info("GEO_UPDATED database in service");
-            return true;
+            return renew();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return false;
@@ -172,6 +179,18 @@ public class GeoDatabaseUpdater {
         }
     }
 
+    /**
+     * A blank path means "not configured", the same as {@link GeoConfig} reads it.
+     * Spring resolves a variable that is set but empty to {@code ""}, and
+     * {@code Path.of("")} would otherwise download the file next to the
+     * working directory, fail to move it, and repeat every check.
+     *
+     * @return {@code true} when there is no path to keep up to date
+     */
+    private boolean notConfigured() {
+        return target.toString().isBlank();
+    }
+
     private boolean isStale() throws IOException {
         if (!Files.isRegularFile(target)) {
             return true;
@@ -180,9 +199,90 @@ public class GeoDatabaseUpdater {
         return Duration.between(modified, clock.instant()).compareTo(refreshAfter) >= 0;
     }
 
-    private boolean download(YearMonth month) throws IOException, InterruptedException {
+    /**
+     * Downloads next to the database, never over it: the file in service is only
+     * touched by {@link #promote}, which can put it back.
+     *
+     * @return {@code true} when a renewed database is now in service
+     * @throws IOException when the files cannot be handled
+     * @throws InterruptedException when interrupted mid-download
+     */
+    private boolean renew() throws IOException, InterruptedException {
+        Path candidate = beside(".new");
         try {
-            downloader.download(month, target);
+            YearMonth month = YearMonth.now(clock);
+            if (!download(month, candidate) && !download(month.minusMonths(1), candidate)) {
+                LOG.warn("GEO_UPDATE_FAILED no database published for the current or previous month");
+                return false;
+            }
+            locator.swap(promote(candidate));
+            LOG.info("GEO_UPDATED database in service");
+            return true;
+        } finally {
+            Files.deleteIfExists(candidate);
+        }
+    }
+
+    /**
+     * Puts the downloaded file in service, and proves it opens BEFORE the old one
+     * is given up: the previous file is kept aside while the new one is moved in
+     * and opened, and put back (with its original date, so the next check
+     * retries soon) if the new one cannot be read. A file that only passed the
+     * metadata check must never leave the service without a database.
+     *
+     * @param candidate the downloaded file, still beside the database
+     * @return the locator over the new database
+     * @throws IOException when the new file cannot be installed or opened
+     */
+    private GeoLocator promote(Path candidate) throws IOException {
+        Path backup = beside(".bak");
+        boolean hadPrevious = Files.isRegularFile(target);
+        if (hadPrevious) {
+            Files.move(target, backup, StandardCopyOption.REPLACE_EXISTING);
+        }
+        try {
+            Files.move(candidate, target, StandardCopyOption.REPLACE_EXISTING);
+            GeoLocator fresh = opener.open(target);
+            Files.deleteIfExists(backup);
+            return fresh;
+        } catch (IOException | RuntimeException unusable) {
+            Files.deleteIfExists(target);
+            if (hadPrevious) {
+                Files.move(backup, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            throw unusable;
+        }
+    }
+
+    /**
+     * Whether the current file can be renamed. Where a file in use cannot be
+     * (Windows), finding out now saves downloading ~120 MB that could not be
+     * installed, every check.
+     *
+     * @return {@code true} when the file is not in use or there is none
+     * @throws IOException when the probe cannot put the file back
+     */
+    private boolean canReplaceCurrentFile() throws IOException {
+        if (!Files.isRegularFile(target)) {
+            return true;
+        }
+        Path probe = beside(".probe");
+        try {
+            Files.move(target, probe, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException inUse) {
+            return false;
+        }
+        Files.move(probe, target, StandardCopyOption.REPLACE_EXISTING);
+        return true;
+    }
+
+    private Path beside(String suffix) {
+        return target.resolveSibling(target.getFileName() + suffix);
+    }
+
+    private boolean download(YearMonth month, Path destination) throws IOException, InterruptedException {
+        try {
+            downloader.download(month, destination);
             return true;
         } catch (GeoDatabaseDownloader.NotPublishedException notYet) {
             return false;
