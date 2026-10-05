@@ -80,7 +80,7 @@ class AvatarControllerIT extends AbstractIntegrationTest {
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
         assertThat(body.get("url").asText()).isEqualTo("http://public:3900/b/k?sig=1");
-        assertThat(body.get("key").asText()).matches("avatars/" + caller + "/[0-9a-f-]{36}\\.png");
+        assertThat(body.get("key").asText()).matches("pending/" + caller + "/[0-9a-f-]{36}\\.png");
         assertThat(Instant.parse(body.get("expiresAt").asText())).isAfter(Instant.now());
     }
 
@@ -121,14 +121,15 @@ class AvatarControllerIT extends AbstractIntegrationTest {
 
     @Test
     void confirm_saves_the_avatar_and_returns_me_with_a_url() throws Exception {
-        String key = "avatars/" + caller + "/" + UUID.randomUUID() + ".png";
+        String pending = "pending/" + caller + "/" + UUID.randomUUID() + ".png";
+        String key = "avatars/" + pending.substring("pending/".length());
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType("image/png").contentLength(100L).build());
         PresignedGetObjectRequest read = mock(PresignedGetObjectRequest.class);
         when(read.url()).thenReturn(URI.create("http://public:3900/b/read?sig=2").toURL());
         when(presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(read);
 
-        HttpResponse<String> r = send("PUT", "", "{\"key\":\"" + key + "\"}", caller);
+        HttpResponse<String> r = send("PUT", "", "{\"key\":\"" + pending + "\"}", caller);
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
@@ -139,7 +140,7 @@ class AvatarControllerIT extends AbstractIntegrationTest {
 
     @Test
     void confirm_with_a_key_of_another_user_is_403() throws Exception {
-        String foreign = "avatars/" + UUID.randomUUID() + "/" + UUID.randomUUID() + ".png";
+        String foreign = "pending/" + UUID.randomUUID() + "/" + UUID.randomUUID() + ".png";
 
         HttpResponse<String> r = send("PUT", "", "{\"key\":\"" + foreign + "\"}", caller);
 
@@ -153,7 +154,7 @@ class AvatarControllerIT extends AbstractIntegrationTest {
                 .thenThrow(NoSuchKeyException.builder().statusCode(404).build());
 
         HttpResponse<String> r = send("PUT", "",
-                "{\"key\":\"avatars/" + caller + "/" + UUID.randomUUID() + ".png\"}", caller);
+                "{\"key\":\"pending/" + caller + "/" + UUID.randomUUID() + ".png\"}", caller);
 
         assertThat(r.statusCode()).isEqualTo(400);
         assertThat(r.body()).contains("/errors/avatar-not-uploaded");

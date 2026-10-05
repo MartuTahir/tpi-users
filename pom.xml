@@ -11,7 +11,7 @@
     </parent>
     <groupId>ar.edu.utn.frc.tup.p4</groupId>
     <artifactId>tpi-users</artifactId>
-    <version>1.1.0</version>
+    <version>1.3.0</version>
     <name>tpi-users</name>
     <description>TPI Users</description>
     <properties>
@@ -29,6 +29,9 @@
         <!-- Avatar storage (S3-compatible: Garage). Pinned; the BOM keeps every
              awssdk artifact on the same version. -->
         <awssdk.version>2.55.10</awssdk.version>
+        <!-- Offline IP-to-place lookup for the access history (HU #4068). Reads a
+             DB-IP Lite .mmdb file; nothing is sent anywhere. -->
+        <geoip2.version>5.0.2</geoip2.version>
     </properties>
 
     <dependencyManagement>
@@ -51,6 +54,11 @@
     </dependencyManagement>
 
     <dependencies>
+        <dependency>
+            <groupId>com.maxmind.geoip2</groupId>
+            <artifactId>geoip2</artifactId>
+            <version>${geoip2.version}</version>
+        </dependency>
         <!-- S3 client for profile avatars. The JDK-friendly url-connection client
              replaces the default Apache and Netty ones, which stay out of the jar. -->
         <dependency>

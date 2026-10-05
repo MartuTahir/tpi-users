@@ -63,13 +63,14 @@ class GitProviderLinkServiceTest {
 
     private GitProviderLinkService service(boolean githubEnabled) {
         return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), events, TOPICS, githubEnabled);
+                new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), events, TOPICS,
+                githubEnabled, false);
     }
 
     /** Enabled but with nothing registered: the requirement cannot be met, so it does not apply. */
     private GitProviderLinkService serviceWithoutAdapter() {
         return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of()), events, TOPICS, true);
+                new GitProviderClientRegistry(List.of()), events, TOPICS, true, true);
     }
 
     private void stubActiveUser() {
@@ -84,8 +85,8 @@ class GitProviderLinkServiceTest {
                 .thenReturn(Optional.empty());
         when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
-        when(links.existsByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
-                .thenReturn(true);
+        when(links.findByUserIdAndDeletedAtIsNull(id()))
+                .thenReturn(List.of(GitProviderLink.create(id(), GitProvider.GITHUB, "42", "octocat")));
 
         service(true).link(id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat"));
 
@@ -93,6 +94,7 @@ class GitProviderLinkServiceTest {
         verify(links).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getExternalUserId()).isEqualTo("42");
         assertThat(captor.getValue().getUsername()).isEqualTo("octocat");
+        assertThat(captor.getValue().getAuthorEmail()).isNull();
         assertThat(user.getGithubUsername()).isEqualTo("octocat");
         assertThat(user.isFirstLogin()).isFalse();
         verify(users).save(user);
@@ -160,16 +162,15 @@ class GitProviderLinkServiceTest {
 
     @Test
     void closeOnboardingIfReady_covers_DEC_GL_14_table() {
-        // PATCH tour, GitHub enabled, no link → first_login stays true
+        // PATCH tour, a provider is available, no link → first_login stays true
         user.completeOnboarding(true);
-        when(links.existsByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
-                .thenReturn(false);
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of());
         service(true).closeOnboardingIfReady(user);
         assertThat(user.isFirstLogin()).isTrue();
 
         // callback OK, tour already done → first_login false
-        when(links.existsByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
-                .thenReturn(true);
+        when(links.findByUserIdAndDeletedAtIsNull(id()))
+                .thenReturn(List.of(GitProviderLink.create(id(), GitProvider.GITHUB, "42", "octocat")));
         service(true).closeOnboardingIfReady(user);
         assertThat(user.isFirstLogin()).isFalse();
 
@@ -274,5 +275,88 @@ class GitProviderLinkServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ALREADY_LINKED));
+    }
+
+    @Test
+    void bitbucket_link_stores_the_email_and_does_not_touch_github_username() {
+        stubActiveUser();
+        user.completeOnboarding(true);
+        user.mirrorGithubUsername("octocat");
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(
+                GitProvider.BITBUCKET, "{uuid}")).thenReturn(Optional.empty());
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(
+                GitProviderLink.create(id(), GitProvider.BITBUCKET, "{uuid}", "a.b_c", "ada@utn.edu.ar")));
+
+        service(true).link(id(), GitProvider.BITBUCKET,
+                new GitProviderIdentity("{uuid}", "a.b_c", "ada@utn.edu.ar"));
+
+        ArgumentCaptor<GitProviderLink> captor = ArgumentCaptor.forClass(GitProviderLink.class);
+        verify(links).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getAuthorEmail()).isEqualTo("ada@utn.edu.ar");
+        assertThat(captor.getValue().getUsername()).isEqualTo("a.b_c");
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+        assertThat(user.isFirstLogin()).isFalse();
+    }
+
+    @Test
+    void bitbucket_link_without_a_confirmed_email_does_not_create_the_link() {
+        stubActiveUser();
+
+        assertThatThrownBy(() -> service(false).link(
+                id(), GitProvider.BITBUCKET, new GitProviderIdentity("{uuid}", "nick", "  ")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+        assertThat(user.getGithubUsername()).isNull();
+    }
+
+    @Test
+    void bitbucket_link_with_a_username_past_the_column_does_not_create_the_link() {
+        stubActiveUser();
+        String tooLong = "n".repeat(101);
+
+        assertThatThrownBy(() -> service(false).link(
+                id(), GitProvider.BITBUCKET, new GitProviderIdentity("{uuid}", tooLong, "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void unlink_bitbucket_does_not_clear_github_username_or_reopen_onboarding() {
+        stubActiveUser();
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        user.mirrorGithubUsername("octocat");
+        GitProviderLink link = GitProviderLink.create(
+                id(), GitProvider.BITBUCKET, "{uuid}", "nick", "ada@utn.edu.ar");
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
+                .thenReturn(Optional.of(link));
+
+        service(true).unlink(id(), GitProvider.BITBUCKET);
+
+        assertThat(link.getDeletedAt()).isNotNull();
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+        assertThat(user.isFirstLogin()).isFalse();
+        verify(users, never()).save(user);
+    }
+
+    @Test
+    void unlink_all_clears_github_username_only_when_a_github_link_is_released() {
+        when(users.findByIdAndDeletedAtIsNull(id())).thenReturn(Optional.of(user));
+        user.mirrorGithubUsername("octocat");
+        GitProviderLink bitbucket = GitProviderLink.create(
+                id(), GitProvider.BITBUCKET, "{uuid}", "nick", "ada@utn.edu.ar");
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(bitbucket));
+
+        service(false).unlinkAllActive(id());
+
+        assertThat(bitbucket.getDeletedAt()).isNotNull();
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+        verify(users, never()).save(user);
     }
 }

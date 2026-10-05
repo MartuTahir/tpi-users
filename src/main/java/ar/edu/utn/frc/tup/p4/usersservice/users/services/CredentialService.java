@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 
@@ -101,4 +102,13 @@ public interface CredentialService {
      * @param userId the user who just completed a login
      */
     void recordLogin(UUID userId);
+
+    /**
+     * HU #4068 - adds the login to the user's access history. Fire-and-forget:
+     * the write happens off the login thread and never throws.
+     *
+     * @param userId the user who just completed a login
+     * @param client where the request came from; no IP means nothing is recorded
+     */
+    void recordLoginHistory(UUID userId, ClientContext client);
 }

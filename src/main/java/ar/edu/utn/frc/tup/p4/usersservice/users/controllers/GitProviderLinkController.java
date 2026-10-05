@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkStartResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitProviderLinkView;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClientRegistry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GitProviderLinkService;
@@ -111,12 +112,17 @@ public class GitProviderLinkController {
             throw ApiException.providerAlreadyLinked();
         }
 
+        // Reject a disabled provider before storing state, or each attempt
+        // leaves a gitlink key in Redis until the state expires.
+        GitProviderClient client = registry.require(gp);
         byte[] raw = new byte[STATE_BYTES];
         RANDOM.nextBytes(raw);
-        String state = HexFormat.of().formatHex(raw);
+        // The provider rides in the echoed state. Bitbucket's COOP header
+        // drops sessionStorage on the way back, so the callback reads it here.
+        String state = HexFormat.of().formatHex(raw) + "." + gp.name();
         // DEC-GL-09: plain "userId:provider" — no JSON until a third field is needed.
         ephemeral.save("gitlink:" + state, userId + ":" + gp.name(), stateTtl);
-        return new GitLinkStartResponse(registry.require(gp).authorizationUrl(state).toString());
+        return new GitLinkStartResponse(client.authorizationUrl(state).toString());
     }
 
     /**

@@ -48,6 +48,8 @@ public final class ErrorTypes {
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */
     public static final URI DUPLICATE_EMAIL          = URI.create(BASE + "duplicate-email");
+    /** The legajo is already assigned to an active record. */
+    public static final URI DUPLICATE_LEGAJO         = URI.create(BASE + "duplicate-legajo");
     /** The supplied one-time code is invalid or expired. */
     public static final URI INVALID_CODE          = URI.create(BASE + "invalid-code");
     /**

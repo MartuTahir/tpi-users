@@ -11,9 +11,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -58,6 +60,8 @@ public class AuthController {
     private final PasswordService passwordService;
     /** Builds the session cookies issued on login/refresh. */
     private final SessionCookieService cookies;
+    /** Reads the client IP and user agent of a request. */
+    private final ClientContextResolver clientContext;
 
     /**
      * Builds the controller with its collaborators.
@@ -65,12 +69,14 @@ public class AuthController {
      * @param incomingAuth            the auth service driving login/verify/refresh.
      * @param incomingPasswordService the password reset service.
      * @param incomingCookies         the session cookie builder.
+     * @param incomingClientContext   reads the client IP and user agent.
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
-                          SessionCookieService incomingCookies) {
+                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
+        this.clientContext = incomingClientContext;
     }
 
     /**
@@ -109,6 +115,7 @@ public class AuthController {
      * (the same response for unknown, expired, and incorrect codes).
      *
      * @param req      the 2FA body (challengeId + code).
+     * @param request  the HTTP request, read for the client IP and user agent.
      * @param response the HTTP response used to set the new session cookies.
      * @return the {@link SessionResponse} built from the issued tokens.
      */
@@ -123,8 +130,9 @@ public class AuthController {
              produces this response.""")
     @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/verify")
-    public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletResponse response) {
-        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code());
+    public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
+                                  HttpServletResponse response) {
+        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
         setSessionCookies(response, tokens);
         return SessionResponse.from(tokens);
     }

@@ -42,6 +42,10 @@ public class GitProviderLinkAudit extends AuditRecord {
     @Column(name = "username")
     private String username;
 
+    /** Bitbucket author email copied by the audit listener. Null for GitHub. */
+    @Column(name = "author_email")
+    private String authorEmail;
+
     /** Instant the link was logically deleted, if it was. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -87,6 +91,15 @@ public class GitProviderLinkAudit extends AuditRecord {
      */
     public String getUsername() {
         return username;
+    }
+
+    /**
+     * Returns the author email stored on the link at the time of the snapshot.
+     *
+     * @return the email, or null when the provider does not use one
+     */
+    public String getAuthorEmail() {
+        return authorEmail;
     }
 
     /**

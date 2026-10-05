@@ -5,6 +5,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.enums;
  */
 public enum GitProvider {
 
-    /** GitHub is the only provider currently integrated. */
-    GITHUB
+    /** GitHub. */
+    GITHUB,
+
+    /** Bitbucket Cloud. */
+    BITBUCKET
 }
