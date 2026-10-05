@@ -4,3 +4,67 @@ Este proyecto es parte del Trabajo Práctico Integrador (TPI) realizado durante 
 de la asignatura Programación IV y Metodología de Sistemas II de la carrera 
 "Tecnicatura Universitaria en Programación" de la 
 "Universidad Tecnológica Nacional - Facultad Regional Córdoba".
+
+
+## Access history: location of a login (HU #4068)
+
+Every successful login is recorded in `login_history` (date, IP, user agent).
+The country and city are derived from the IP with a **local** DB-IP Lite
+database, so the IP never leaves the platform.
+
+**Nobody has to run anything.** Once the service is up it downloads the
+database by itself if it is missing, and renews it when it is older than 30
+days, on a thread of its own: it never delays startup or a login. Until the
+file exists the location is simply left empty, and if a download fails the
+service logs a warning and retries on the next check.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `APP_GEO_DATABASE_PATH` | `geo-data/dbip-city-lite.mmdb` | Where the file lives. Mount a volume here to keep it across restarts; without one it is downloaded again on each start (about 120 MB). |
+| `APP_GEO_AUTO_DOWNLOAD` | `true` | `false` to never download. Then place a `.mmdb` file at the path yourself, or leave the location empty. |
+| `APP_GEO_REFRESH_AFTER` | `P30D` | Age after which the file is renewed. DB-IP publishes monthly. |
+| `APP_GEO_CHECK_EVERY` | `PT24H` | How often the age is checked. |
+
+- A blank `APP_GEO_DATABASE_PATH` means "not configured": nothing is loaded or
+  downloaded.
+- The service needs outbound HTTPS to `download.db-ip.com`. Only the public
+  database is downloaded; no IP is ever sent.
+- The file is **not committed** (`geo-data/` is git-ignored).
+- A downloaded file goes in next to the database and replaces it only after it
+  passes a check **and opens as a database**; the old file is kept aside while
+  that is verified and put back if the new one cannot be read. A failed,
+  truncated or stalled download (it is cut after 15 minutes) never breaks a
+  working database.
+- On Windows a renewal cannot rename the file while the service has it open:
+  it logs `GEO_UPDATE_SKIPPED` and does not download. Delete
+  `geo-data/dbip-city-lite.mmdb` and restart to renew it. Linux containers,
+  where this is deployed, are not affected.
+- `./scripts/download-geo-db.sh` still downloads it by hand, e.g. for a machine
+  with `APP_GEO_AUTO_DOWNLOAD=false`.
+- Tests never download it. `MmdbGeoLocatorTest` and `LoginHistoryGeoIT` run only
+  where the file exists.
+
+### Where the recorded IP comes from
+
+`X-Real-IP` and `X-Forwarded-For` can be sent by anyone, so they are believed
+only when the request really comes from a trusted proxy, judged by the TCP peer
+(`request.getRemoteAddr()`), not by the header's name:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `APP_CLIENT_IP_TRUSTED_PROXIES` | `172.16.0.0/12,127.0.0.1/32,::1/128` | Ranges (CIDR) whose forwarding headers are believed. Same default as the gateway's `trusted-proxies`. Blank trusts nobody. A malformed entry stops the service at startup. |
+
+- From a trusted peer, `X-Real-IP` wins (nginx sets it, a client cannot
+  overwrite it). Without it, `X-Forwarded-For` is read from the right, skipping
+  trusted proxies, because its left end is whatever the client chose to send.
+- From any other peer the headers are ignored and the peer's own address is
+  recorded, so a request that reaches the service directly cannot choose it.
+- The value must be a real IPv4 or IPv6 address; anything else (`999.1.1.1`,
+  `deadbeef`, `1.2.3.4:8080`, a host name) is discarded, never stored.
+- If the proxies are on a network outside the default range (for example
+  `192.168.0.0/16`), set the variable, or every login is recorded with the
+  proxy's address.
+
+Geolocation by [DB-IP](https://db-ip.com), licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Keep this
+attribution in the docs and next to any screen that shows the location.

@@ -52,6 +52,10 @@ class RegistrationIT extends AbstractIntegrationTest {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
 
+    private String uniqueLegajo() {
+        return "L" + UUID.randomUUID().toString().substring(0, 12);
+    }
+
     /**
      * MySQL normalizes JSON when storing it (adding spaces after ":" and ","),
      * so the string read with findAll() is not byte-for-byte what Jackson wrote
@@ -73,7 +77,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Test
     void student_registration_remains_PENDING_EMAIL_and_does_not_publish_STUDENT_REGISTERED_yet() {
         String email = uniqueEmail("registration");
-        registration.registerStudent("Ana", "Perez", "76543", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
 
         String userId = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow().getId().toString();
@@ -88,7 +92,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Test
     void activation_moves_to_PENDING_COURSE_and_only_then_publishes_STUDENT_REGISTERED() {
         String email = uniqueEmail("event");
-        registration.registerStudent("Ana", "Perez", "76543", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
         String userId = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow().getId().toString();
 
@@ -157,12 +161,12 @@ class RegistrationIT extends AbstractIntegrationTest {
     void registration_without_accepting_the_current_terms_returns_400() {
         String email = uniqueEmail("no-terms");
 
-        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", "76543", email,
+        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", null))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", "76543", email,
+        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v0-old"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
@@ -174,7 +178,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void a_password_that_does_not_meet_the_policy_returns_400() {
         String email = uniqueEmail("weak-password");
 
-        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", "76543", email,
+        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "short", "PROG4-2026-A1", "v1"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
@@ -183,10 +187,10 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Test
     void two_registrations_with_the_same_active_email_fail_with_conflict() {
         String email = uniqueEmail("duplicate");
-        registration.registerStudent("Ana", "Perez", "76543", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        assertThatThrownBy(() -> registration.registerStudent("Other", "Name", "11111", email,
+        assertThatThrownBy(() -> registration.registerStudent("Other", "Name", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
@@ -213,7 +217,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         var losers = new ConcurrentLinkedQueue<RuntimeException>();
         List<Future<?>> attempts = new ArrayList<>();
 
-        for (String legajo : List.of("11111", "22222")) {
+        for (String legajo : List.of(uniqueLegajo(), uniqueLegajo())) {
             attempts.add(pool.submit(() -> {
                 ready.countDown();
                 start.await();
@@ -253,7 +257,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         // The test profile allows utn.edu.ar; gmail.com is outside it.
         String email = "outsider-" + UUID.randomUUID() + "@gmail.com";
 
-        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", "76543", email,
+        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1"))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.EMAIL_NOT_WHITELISTED)
@@ -265,7 +269,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Test
     void email_is_normalized_to_lowercase_during_registration() {
         String email = uniqueEmail("uppercase");
-        registration.registerStudent("Ana", "Perez", "76543", email.toUpperCase(),
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email.toUpperCase(),
                 "validpassword1", "PROG4-2026-A1", "v1");
 
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isPresent();

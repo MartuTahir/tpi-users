@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services.impl;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,20 +35,25 @@ public class CredentialServiceImpl implements CredentialService {
     private final UniformCostPasswordVerifier passwords;
     /** Records the first/last successful login (HU #4075). */
     private final UserProfileDetailsService profileDetails;
+    /** Appends to the user's access history (HU #4068). */
+    private final LoginHistoryService loginHistory;
 
     /**
      * @param userRepository used to look up and persist accounts
      * @param passwordEncoder encodes and matches password hashes
      * @param passwordVerifier verifies passwords in constant time
      * @param userProfileDetailsService records the first/last successful login
+     * @param loginHistoryService appends to the access history
      */
     public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
                                  UniformCostPasswordVerifier passwordVerifier,
-                                 UserProfileDetailsService userProfileDetailsService) {
+                                 UserProfileDetailsService userProfileDetailsService,
+                                 LoginHistoryService loginHistoryService) {
         this.repo = userRepository;
         this.encoder = passwordEncoder;
         this.passwords = passwordVerifier;
         this.profileDetails = userProfileDetailsService;
+        this.loginHistory = loginHistoryService;
     }
 
     /**
@@ -120,6 +127,20 @@ public class CredentialServiceImpl implements CredentialService {
             retryRecordLogin(userId);
         } catch (RuntimeException failure) {
             LOG.warn("PROFILE_ACCESS_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * HU #4068 - hands the login to the history writer, which queues it. The
+     * writer never throws, but this is the last line before tokens are issued,
+     * so a surprise here must not fail a login whose challenge is consumed.
+     */
+    @Override
+    public void recordLoginHistory(UUID userId, ClientContext client) {
+        try {
+            loginHistory.recordAsync(userId, client);
+        } catch (RuntimeException failure) {
+            LOG.warn("LOGIN_HISTORY_NOT_QUEUED userId={} cause={}", userId, failure.getClass().getSimpleName());
         }
     }
 

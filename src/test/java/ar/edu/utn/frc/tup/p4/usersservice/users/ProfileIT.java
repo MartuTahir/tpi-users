@@ -24,8 +24,9 @@ class ProfileIT extends AbstractIntegrationTest {
 
     @Test
     void profile_does_NOT_expose_email_legajo_or_status() {
+        String legajo = "L" + java.util.UUID.randomUUID().toString().substring(0, 12);
         User u = User.create("Ana", "Perez", "profile-" + java.util.UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
-        u.setLegajo("76543");
+        u.setLegajo(legajo);
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -38,7 +39,7 @@ class ProfileIT extends AbstractIntegrationTest {
         assertThat(profile.githubUsername()).isEqualTo("anaperez");
         assertThat(profile.toString())
                 .doesNotContain("profile@utn.edu.ar")
-                .doesNotContain("76543")
+                .doesNotContain(legajo)
                 .doesNotContain("ACTIVE");
     }
 
