@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialServiceImpl;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
@@ -57,7 +58,8 @@ class LoginTimingTest {
                 repository,
                 encoder,
                 new UniformCostPasswordVerifier(encoder),
-                mock(UserProfileDetailsService.class));
+                mock(UserProfileDetailsService.class),
+                mock(LoginHistoryService.class));
 
         warmUp(credentials);
 

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
@@ -151,12 +152,30 @@ public class AuthService {
     /**
      * Phase 2: verifies the code and only then issues tokens.
      *
+     * <p>Transactional on its own, not just through the overload below: calling
+     * that one with {@code this} skips the Spring proxy, so without this the
+     * callers of this form would run outside the transaction.
+     *
      * @param challengeId the challenge id returned by {@link #login}
      * @param code the 2FA code the user received
      * @return the new access and refresh tokens
      */
     @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
+        return verifyTwoFactor(challengeId, code, ClientContext.NONE);
+    }
+
+    /**
+     * Phase 2 with the origin of the request, so the login can be added to the
+     * user's access history (HU #4068).
+     *
+     * @param challengeId the challenge id returned by {@link #login}
+     * @param code the 2FA code the user received
+     * @param client where the request came from
+     * @return the new access and refresh tokens
+     */
+    @Transactional
+    public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
         UUID userId = ephemeralTokens.find("desafio:" + challengeId)
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
@@ -167,6 +186,8 @@ public class AuthService {
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
         credentials.recordLogin(userId);
+        // HU #4068 - queued, written after this transaction commits.
+        credentials.recordLoginHistory(userId, client);
 
         return issueTokenPair(userId);
     }
