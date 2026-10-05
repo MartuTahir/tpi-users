@@ -134,11 +134,13 @@ public class AvatarService {
             deleteQuietly(pendingKey);
             throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");
         }
-        // Promote out of pending/ before touching the row: once this returns, the live
+        // Look the user up first: a deactivated account must fail while the object is
+        // still under pending/, where the lifecycle rule expires it.
+        User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
+        // Promote out of pending/ before saving the row: once this returns, the live
         // avatar (if the save below wins the race) is past the lifecycle rule's reach.
         String key = "avatars/" + pendingKey.substring("pending/".length());
         promote(pendingKey, key);
-        User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
         try {

@@ -241,6 +241,20 @@ class AvatarServiceTest {
     }
 
     @Test
+    void confirm_for_a_deactivated_account_answers_403_without_promoting() {
+        String pending = pendingKeyFor(userId, "png");
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+        headReturns("image/png", 10L);
+
+        assertThatThrownBy(() -> service.confirm(userId, pending))
+                .satisfies(t -> assertApi(t, 403, ErrorTypes.ACCESS_DENIED));
+
+        // The object stays under pending/, where the lifecycle rule expires it.
+        verify(s3, never()).copyObject(any(CopyObjectRequest.class));
+        verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
     void confirm_rejects_a_key_of_another_user_with_403() {
         String foreign = pendingKeyFor(UUID.randomUUID(), "png");
 
@@ -344,6 +358,7 @@ class AvatarServiceTest {
 
     @Test
     void confirm_answers_503_when_the_promote_copy_fails() {
+        userExists();
         headReturns("image/png", 10L);
         when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(SdkClientException.create("down"));
 
