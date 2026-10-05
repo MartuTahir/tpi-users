@@ -12,6 +12,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -90,8 +91,11 @@ public class AvatarService {
             throw ApiException.invalidAvatar("The avatar must be between 1 byte and 5 MB.");
         }
         requireConfigured();
+        // Uploads land under pending/, never avatars/: one never confirmed (or that fails
+        // validation) must not need a cleanup job reasoning about the live avatar. The
+        // users-avatars bucket has a Garage lifecycle rule expiring pending/ after 1 day.
         // The original file name is never used: the key is ours.
-        String key = "avatars/" + userId + "/" + UUID.randomUUID() + "." + ext;
+        String key = "pending/" + userId + "/" + UUID.randomUUID() + "." + ext;
         PutObjectRequest put = PutObjectRequest.builder().bucket(props.bucket()).key(key)
                 .contentType(type)
                 .contentLength(size).build();
@@ -106,29 +110,37 @@ public class AvatarService {
 
     /**
      * Verifies the uploaded object and makes it the caller's avatar. The
-     * previous object is removed best effort.
+     * pending upload is promoted to its final key, and the previous avatar
+     * is removed best effort.
      *
      * @param userId the caller
-     * @param key the key returned by {@link #requestUpload}
+     * @param pendingKey the key returned by {@link #requestUpload}
      */
     // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
     @SuppressWarnings("PMD.PreserveStackTrace")
-    public void confirm(UUID userId, String key) {
+    public void confirm(UUID userId, String pendingKey) {
         requireConfigured();
-        if (key == null || !Pattern.matches("avatars/" + userId + "/[0-9a-f-]{36}\\.(jpg|png|webp)", key)) {
+        if (pendingKey == null
+                || !Pattern.matches("pending/" + userId + "/[0-9a-f-]{36}\\.(jpg|png|webp)", pendingKey)) {
             throw ApiException.accessDenied();
         }
-        HeadObjectResponse head = head(key);
-        String ext = key.substring(key.lastIndexOf('.') + 1);
+        HeadObjectResponse head = head(pendingKey);
+        String ext = pendingKey.substring(pendingKey.lastIndexOf('.') + 1);
         long length = head.contentLength() == null ? -1 : head.contentLength();
         // Map.of rejects a null lookup: an object stored without a type gets "" instead.
         String type = head.contentType() == null ? "" : head.contentType();
         if (length < 1 || length > MAX_BYTES || !ext.equals(EXT_BY_TYPE.get(type))) {
             // Uploaded straight to the storage, so only this check can stop it.
-            deleteQuietly(key);
+            deleteQuietly(pendingKey);
             throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");
         }
+        // Look the user up first: a deactivated account must fail while the object is
+        // still under pending/, where the lifecycle rule expires it.
         User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
+        // Promote out of pending/ before saving the row: once this returns, the live
+        // avatar (if the save below wins the race) is past the lifecycle rule's reach.
+        String key = "avatars/" + pendingKey.substring("pending/".length());
+        promote(pendingKey, key);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
         try {
@@ -141,6 +153,26 @@ public class AvatarService {
         if (previous != null && !previous.equals(key)) {
             deleteQuietly(previous);
         }
+    }
+
+    /**
+     * Copies a validated upload to its final key and removes the pending object.
+     * A failed copy leaves only the pending object, which the lifecycle rule
+     * still expires.
+     *
+     * @param pendingKey validated object under {@code pending/}
+     * @param key final object key under {@code avatars/}
+     */
+    private void promote(String pendingKey, String key) {
+        try {
+            s3.copyObject(CopyObjectRequest.builder()
+                    .sourceBucket(props.bucket()).sourceKey(pendingKey)
+                    .destinationBucket(props.bucket()).destinationKey(key)
+                    .build());
+        } catch (SdkException e) {
+            throw unavailable("promote", e);
+        }
+        deleteQuietly(pendingKey);
     }
 
     /**

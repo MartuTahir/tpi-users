@@ -499,7 +499,7 @@ La entidad `User` es **polimórfica**: un solo tipo con un campo `role`. **No** 
 |---|---|---|
 | `id` | `CHAR(36)` | UUID en texto (§6.0 regla 1). Identificador estable: es el `sub` del token y el `X-User-Id` |
 | `firstNames`, `lastNames` | `String` | Identidad de la persona (`RF-USR-05`) |
-| `legajo` | `String` | Se guarda; **no se valida contra padrón acá** (§13.4) |
+| `legajo` | `String` **único** | Se guarda; **no se valida contra padrón acá** (§13.4). Único en toda la historia (`uq_users_legajo`, `DEC-50`): un legajo no se reutiliza, ni siquiera después de una baja |
 | `email` | `String` **único** | Identificador de login. Protegido a nivel infraestructura, no de campo |
 | `password_hash` | `String` | **BCrypt**. `auth/` lo consulta vía `CredentialService`, nunca directo |
 | `role` | `enum Role` | `ADMIN` / `PROFESSOR` / `STUDENT` — **tres valores, ver §18 / INC-17** |
@@ -1721,6 +1721,7 @@ Los extras de `problem+json` son exactamente `account_status`, `retry_after_seco
 | **DEC-47** | **Credencial single-use: consumir como mutex, restaurar en rollback** | §18.2. `OnRollback` en `shared/tx`; `activate()` y `confirmReset()` lo usan. Prioridad alta (hallazgo HIGH de la auditoría) |
 | **DEC-48** | Rate limit con **bloqueo progresivo** (30 s → ×2 → 15 min, strikes 24 h deslizantes) en login, 2FA, reset y activación; solo login devuelve el presupuesto al bloquear | §11. Enmienda DEC-42 |
 | **DEC-49** | `GET /api/users` acepta `PROFESSOR` con el mismo recorte que `GESTOR`: solo cuentas activas `PROFESSOR` y `GESTOR`. `ADMIN` sigue viendo el directorio completo. Cualquier otro rol lo niega el servicio | §14.2, §15.2 |
+| **DEC-50** | **`legajo` único en toda la historia**: `uq_users_legajo` directo sobre la columna (los `NULL` de PROFESSOR/GESTOR/ADMIN no compiten) y error propio `duplicate-legajo`. Es una excepción deliberada a la unicidad entre activas: a diferencia del email (`DEC-21`), el legajo no se reutiliza tras una baja | §6.1. Migración `V88`; `LegajoUniquenessIT` |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 

@@ -38,12 +38,14 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper objectMapper;
 
     private UUID target;
+    private String targetLegajo;
     private UUID admin;
     private UUID professor;
 
     @BeforeEach
     void seedUsers() {
         target = persistActive("Ana", "Perez", Role.STUDENT);
+        targetLegajo = repo.findById(target).orElseThrow().getLegajo();
         admin = persistActive("Beto", "Quiroga", Role.ADMIN);
         professor = persistActive("Cami", "Diaz", Role.PROFESSOR);
     }
@@ -51,7 +53,9 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
     private UUID persistActive(String firstNames, String lastNames, Role role) {
         User u = User.create(firstNames, lastNames, "role-fields-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", role, "v1");
-        u.setLegajo("12345");
+        // The test database is shared and never cleaned: a fixed legajo would
+        // make the second seeded account collide (DEC-50, active rows only).
+        u.setLegajo("L" + UUID.randomUUID().toString().substring(0, 12));
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -77,7 +81,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
         JsonNode body = profileAs(admin, "ADMIN");
 
         assertThat(body.get("email").asText()).isNotBlank();
-        assertThat(body.get("legajo").asText()).isEqualTo("12345");
+        assertThat(body.get("legajo").asText()).isEqualTo(targetLegajo);
         assertThat(body.get("account_status").asText()).isEqualTo("ACTIVE");
     }
 
