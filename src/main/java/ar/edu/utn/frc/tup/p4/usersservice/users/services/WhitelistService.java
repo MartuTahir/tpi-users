@@ -14,7 +14,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
@@ -72,8 +71,7 @@ public class WhitelistService {
     private final WhitelistRequestExpirationService expiration;
 
     /** Public frontend URL used by registration invitation links. */
-    @Value("${users.front-url:https://app.tpi.utn.frc}")
-    private String frontUrl;
+    private final String frontUrl;
 
     /**
      * Creates the service with its collaborators.
@@ -85,6 +83,7 @@ public class WhitelistService {
      * @param eventPublisher publisher of whitelist audit events
      * @param topicProperties Kafka topic properties
      * @param expirationService shared deadline policy and transitions
+     * @param frontendUrl public frontend URL used in registration links
      */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
@@ -92,7 +91,8 @@ public class WhitelistService {
                             NotificationEventPublisher mailPublisher,
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService) {
+                            WhitelistRequestExpirationService expirationService,
+                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
@@ -100,6 +100,7 @@ public class WhitelistService {
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.expiration = expirationService;
+        this.frontUrl = frontendUrl;
     }
 
     /**
@@ -328,22 +329,19 @@ public class WhitelistService {
     }
 
     private void insertProfessorEntry(String email, UUID adminId) {
+        EmailWhitelist created;
         try {
-            EmailWhitelist created = whitelist.saveAndFlush(
+            created = whitelist.saveAndFlush(
                     EmailWhitelist.create(email, Role.PROFESSOR, adminId));
-            queueRegistrationInvitation(created);
         } catch (DataIntegrityViolationException raced) {
             // Another admin whitelisted the same email between the check and the insert.
             throw authorizedInTheMeantime(raced);
         }
+        queueRegistrationInvitation(created);
     }
 
     private void queueRegistrationInvitation(EmailWhitelist entry) {
-        boolean activeAccountExists = users.findByEmailAndDeletedAtIsNull(entry.getEmail())
-                .map(User::getAccountStatus)
-                .filter(AccountStatus.ACTIVE::equals)
-                .isPresent();
-        if (activeAccountExists) {
+        if (users.findByEmailAndDeletedAtIsNull(entry.getEmail()).isPresent()) {
             return;
         }
         mails.send(EmailType.WHITELIST_REGISTRATION_INVITATION,

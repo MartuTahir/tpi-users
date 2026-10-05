@@ -91,7 +91,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void unavailable_mail_service_does_not_block_the_whitelist_commit() {
+    void invitation_is_queued_without_a_synchronous_notifications_dependency() {
         UUID actor = adminId();
         String email = "mail-down-" + UUID.randomUUID() + "@utn.edu.ar";
 
@@ -132,6 +132,20 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         String email = "already-active-" + UUID.randomUUID() + "@utn.edu.ar";
         User existing = User.create("Already", "Active", email, "$2a$12$h", Role.PROFESSOR, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(existing);
+
+        UUID entryId = whitelist.add(actor, email, "PROFESSOR");
+
+        assertThat(countOutboxEvents(entryId, "EMAIL_WHITELIST_REGISTRATION_INVITATION")).isZero();
+        assertThat(countOutboxEvents(entryId, "WHITELIST_ENTRY_ADDED")).isEqualTo(1);
+    }
+
+    @Test
+    void pending_account_is_whitelisted_without_another_registration_invitation() {
+        UUID actor = adminId();
+        String email = "already-pending-" + UUID.randomUUID() + "@utn.edu.ar";
+        User existing = User.create("Already", "Pending", email, "$2a$12$h", Role.PROFESSOR, "v1");
+        assertThat(existing.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
         repo.saveAndFlush(existing);
 
         UUID entryId = whitelist.add(actor, email, "PROFESSOR");

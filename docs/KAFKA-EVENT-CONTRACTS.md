@@ -334,7 +334,7 @@ aggregate type is `user`.
 | `EMAIL_BREAKGLASS_ALERT` | Break-glass recovery creates an administrator; every other active administrator is alerted. | 1 | recipient `userId` / `user` | `adminId`: string UUID of the recovered administrator |
 | `EMAIL_WHITELIST_SUBMISSION` | A professor requests that an email be added to the whitelist; every active ADMIN and GESTOR is notified. | 1 | recipient `userId` / `user` | `emailSolicitado`: string email; `reason`: string |
 | `EMAIL_WHITELIST_DECISION` | An ADMIN or GESTOR approves or rejects a professor's whitelist request. | 1 | requester `userId` / `user` | `firstNames`: string; `emailSolicitado`: string email; `resultado`: `APPROVED` or `REJECTED`; `reason`: string, empty when absent |
-| `EMAIL_WHITELIST_REGISTRATION_INVITATION` | An email is authorized directly as PROFESSOR/GESTOR or a professor request is approved, unless an active account already exists. | 1 | `whitelistEntryId` / `whitelist` | `role`: `PROFESSOR` or `GESTOR`; `enlace`: string URL to `/register` |
+| `EMAIL_WHITELIST_REGISTRATION_INVITATION` | An email is authorized directly as PROFESSOR/GESTOR or a professor request is approved, unless a non-deleted account already exists. | 1 | `whitelistEntryId` / `whitelist` | `role`: `PROFESSOR` or `GESTOR`; `enlace`: string URL to `/register` |
 
 All listed variable fields are required in the producer payload. Adding,
 removing, or renaming one is a contract change and must be coordinated with the
