@@ -182,6 +182,17 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
+     * DEC-50: the legajo is unique regardless of the account state, so a
+     * deactivated account keeps blocking it (unlike the e-mail, DEC-21).
+     *
+     * @return a 409 for a legajo already used by any account
+     */
+    public static ApiException duplicateLegajo() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.DUPLICATE_LEGAJO,
+                "Duplicate legajo", "An account with that legajo already exists.");
+    }
+
+    /**
      * @param retryAfter how long the caller must wait before retrying
      * @return a 429 for a caller that exceeded an attempt limit
      */

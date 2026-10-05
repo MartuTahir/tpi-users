@@ -31,8 +31,12 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     @Autowired RollbackWrapper wrapper;
 
     private void registerStudent(String email) {
-        registration.registerStudent("Ana", "Perez", "76543", email,
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
+    }
+
+    private static String uniqueLegajo() {
+        return "L" + java.util.UUID.randomUUID().toString().substring(0, 12);
     }
 
     private AccountStatus statusOf(String email) {

@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -62,6 +63,13 @@ public class RegistrationService {
 
     /** Random bytes behind an activation token. */
     private static final int ACTIVATION_TOKEN_BYTES = 32;
+
+    /**
+     * Unique index behind the legajo race (DEC-50). The service check reports
+     * the friendly 409; this name tells the two constraints apart when the
+     * database wins the race instead.
+     */
+    private static final String LEGAJO_INDEX = "uq_users_legajo";
 
     /** Repository of users. */
     private final UserRepository repo;
@@ -182,6 +190,7 @@ public class RegistrationService {
 
     /**
      * Registers a STUDENT: institutional domain, legajo and invitation code.
+     * The legajo is unique across all accounts (DEC-50).
      *
      * @param firstNames the account holder's first names
      * @param lastNames the account holder's last names
@@ -199,8 +208,23 @@ public class RegistrationService {
         // institutionalEmail.validate(email) at the top of the matching method.
         institutionalEmail.validate(email);
         User u = create(firstNames, lastNames, email, password, Role.STUDENT, termsVersion);
-        u.setLegajo(legajo);
-        repo.saveAndFlush(u);
+        // Unique across the whole history (DEC-50), unlike the e-mail (DEC-21):
+        // a legajo is not reused, so a deactivated account keeps blocking it.
+        // The check gives the friendly 409; uq_users_legajo stays as the real
+        // guard when two registrations race.
+        String studentLegajo = legajo.trim();
+        if (repo.existsByLegajo(studentLegajo)) {
+            throw ApiException.duplicateLegajo();
+        }
+        u.setLegajo(studentLegajo);
+        try {
+            repo.saveAndFlush(u);
+        } catch (DataIntegrityViolationException raced) {
+            // A concurrent registration slipped in between the check above and
+            // this insert. Either unique key can have caught it, and the
+            // generic handler would answer `duplicate-email` for both.
+            throw registrationConflict(raced);
+        }
         // The invitation code is NOT persisted in users: it is Courses' data.
         // It lives ephemerally in Redis until the account is activated and
         // travels in the event.
@@ -267,6 +291,20 @@ public class RegistrationService {
             throw ApiException.duplicateEmail();
         }
         return User.create(firstNames, lastNames, normalized, encoder.encode(password), role, termsVersion);
+    }
+
+    /**
+     * Distinguishes the two unique-key races a student registration can hit
+     * (e-mail and legajo) so the client receives the right problem type.
+     *
+     * @param raced persistence exception raised by the conflicting insert
+     * @return API exception identifying the violated constraint
+     */
+    private static ApiException registrationConflict(DataIntegrityViolationException raced) {
+        String cause = raced.getMostSpecificCause().getMessage();
+        return cause != null && cause.contains(LEGAJO_INDEX)
+                ? ApiException.duplicateLegajo()
+                : ApiException.duplicateEmail();
     }
 
     /**

@@ -25,6 +25,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
 
     /**
+     * Duplicate-legajo check for registration (DEC-50). The key is unique
+     * across the whole history, not only active rows: uq_users_legajo is the
+     * guard when two registrations race.
+     * @param legajo the student number to look up
+     * @return whether any account already holds that legajo
+     */
+    boolean existsByLegajo(String legajo);
+
+    /**
      * @param id the account id to look up
      * @return the matching active account, if any
      */
