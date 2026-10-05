@@ -179,8 +179,8 @@ okc "email duplicado" "duplicate-email" "$(tipo "$(body POST /api/users/public/r
     \"password\":\"passwordvalida1\",\"invitation_code\":\"X\",\"terms_version\":\"v1\"}")")"
 
 okc "legajo duplicado" "duplicate-legajo" "$(tipo "$(body POST /api/users/public/registration/student \
-  "{\"firstNames\":\"R\",\"lastNames\":\"T\",\"legajo\":\"9$STAMP\",\"email\":\"legdup.$STAMP@utn.edu.ar\",
-    \"password\":\"passwordvalida1\",\"invitationCode\":\"X\",\"termsVersion\":\"v1\"}")")"
+  "{\"first_names\":\"R\",\"last_names\":\"T\",\"legajo\":\"9$STAMP\",\"email\":\"legdup.$STAMP@utn.edu.ar\",
+    \"password\":\"passwordvalida1\",\"invitation_code\":\"X\",\"terms_version\":\"v1\"}")")"
 
 okc "password corta" "validation" "$(tipo "$(body POST /api/users/public/registration/student \
   "{\"first_names\":\"R\",\"last_names\":\"T\",\"legajo\":\"2\",\"email\":\"corta.$STAMP@utn.edu.ar\",
