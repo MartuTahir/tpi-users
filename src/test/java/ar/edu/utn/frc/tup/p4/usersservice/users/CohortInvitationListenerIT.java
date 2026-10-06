@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -16,12 +18,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 /**
  * P-A acceptance: one E1 batch produces one E2 with every entry classified,
@@ -41,7 +48,8 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired ProcessedEventRepository processedEvents;
     @Autowired InvitationTokenService tokens;
-    @Autowired ObjectMapper mapper;
+    /** Spy that lets one test break the outbox write mid-transaction. */
+    @MockitoSpyBean ObjectMapper mapper;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -107,6 +115,11 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
 
     private String linkToken(JsonNode mail) {
         String link = mail.path("variables").path("enlace").asText();
+        return link.substring(link.indexOf("token=") + "token=".length());
+    }
+
+    private String linkTokenFrom(Map<String, Object> variables) {
+        String link = (String) variables.get("enlace");
         return link.substring(link.indexOf("token=") + "token=".length());
     }
 
@@ -213,6 +226,45 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
         // Contract rule 2: the budget belongs to the (cohort, e-mail) pair and
         // survives the resend; only a successful redeem or expiry clears it.
         assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(5);
+    }
+
+    @Test
+    void a_failed_transaction_compensates_the_token_and_the_redelivery_emits_the_mail() throws Exception {
+        String email = uniqueEmail("rollback");
+        account(email, Role.STUDENT, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        UUID entry = UUID.randomUUID();
+        String event = envelopeWith(UUID.randomUUID(), cohort, false, entry.toString(), email);
+        List<NotificationEventPublisher.MailRequestedPayload> failedMails = new ArrayList<>();
+
+        // Serializing the E4 fails after the token was issued: MySQL and the
+        // outbox roll back, and Redis must not keep a link without its mail.
+        doAnswer(invocation -> {
+            Object value = invocation.getArgument(0);
+            if (value instanceof EventEnvelope<?> envelope
+                    && envelope.payload() instanceof NotificationEventPublisher.MailRequestedPayload mail
+                    && failedMails.isEmpty()) {
+                failedMails.add(mail);
+                throw new IllegalStateException("mail outbox down");
+            }
+            return invocation.callRealMethod();
+        }).when(mapper).writeValueAsString(any());
+
+        assertThatThrownBy(() -> listener.consume(event)).isInstanceOf(IllegalStateException.class);
+
+        assertThat(failedMails).hasSize(1);
+        String rolledBackToken = linkTokenFrom(failedMails.get(0).variables());
+        assertThat(tokens.peek(rolledBackToken)).isEmpty();
+
+        // The same E1 is redelivered: its claim rolled back with the
+        // transaction, so it issues a fresh link and queues E4 again.
+        listener.consume(event);
+
+        List<JsonNode> mailsAfter = mailsFor(entry, EmailType.COURSE_INVITATION_EXISTING);
+        assertThat(mailsAfter).hasSize(1);
+        String redeliveredToken = linkToken(mailsAfter.get(0));
+        assertThat(redeliveredToken).isNotEqualTo(rolledBackToken);
+        assertThat(tokens.peek(redeliveredToken)).isPresent();
     }
 
     @Test

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -126,6 +127,12 @@ public class InvitationTokenService {
         String token = generateToken();
         String hash = TokenHashing.sha256Base64Url(token);
         ephemeral.save(tokenKey(hash), write(state), ttl);
+        // DEC-47 (see shared/tx/OnRollback): Redis does not roll back with the
+        // batch transaction. If the outbox write fails after this point, the
+        // compensation deletes the token just issued, so no link survives
+        // without its mail; the redelivery of the same E1 (whose processed
+        // claim rolled back too) issues a fresh link and queues E4 again.
+        OnRollback.run(() -> discardIssuedToken(courseCohortId, indexKey, hash));
         ephemeral.save(indexKey, hash, ttl);
         ephemeral.addToSet(cohortKey(courseCohortId), hash, properties.attemptsTtl());
         return confirmIssued(courseCohortId, indexKey, hash, state, token, ttl);
