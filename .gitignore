@@ -30,3 +30,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Geolocation database (HU #4068): downloaded, never committed ###
+geo-data/
