@@ -7,6 +7,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /** DEC-45b - leases a bounded batch, then publishes after the claim commit. */
 @Component
 @ConditionalOnProperty(prefix = "users.outbox", name = "poller-enabled", havingValue = "true", matchIfMissing = true)
@@ -42,15 +44,38 @@ public class OutboxPoller {
         if (Thread.currentThread().isInterrupted()) {
             return;
         }
-        for (OutboxClaim claim : store.claimBatch(batchSize)) {
+        List<OutboxClaim> claims = store.claimBatch(batchSize);
+        for (int index = 0; index < claims.size(); index++) {
             if (Thread.currentThread().isInterrupted()) {
+                releaseRemaining(claims, index);
                 return;
             }
+            OutboxClaim claim = claims.get(index);
             try {
                 publisher.publish(claim);
             } catch (RuntimeException exception) {
                 LOG.warn("OUTBOX_DELIVERY_DEFERRED eventId={}", claim.eventId(), exception);
             }
+            if (Thread.currentThread().isInterrupted()) {
+                releaseRemaining(claims, index);
+                return;
+            }
+        }
+    }
+
+    private void releaseRemaining(List<OutboxClaim> claims, int firstUnfinished) {
+        Thread.interrupted();
+        try {
+            for (OutboxClaim claim : claims.subList(firstUnfinished, claims.size())) {
+                try {
+                    // Releasing the current row again is safe if the publisher cleaned it.
+                    store.releaseClaim(claim);
+                } catch (RuntimeException exception) {
+                    LOG.warn("OUTBOX_RELEASE_FAILED eventId={}", claim.eventId(), exception);
+                }
+            }
+        } finally {
+            Thread.currentThread().interrupt();
         }
     }
 }

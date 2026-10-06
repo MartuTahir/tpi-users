@@ -173,6 +173,15 @@ public class OutboxEvent {
         this.status = OutboxStatus.IN_PROGRESS;
     }
 
+    /**
+     * Releases unfinished work without changing attempts or applying retry backoff.
+     * Subclasses overriding this must clear ownership and restore immediate eligibility.
+     */
+    public void releaseClaim() {
+        this.status = OutboxStatus.PENDING;
+        clearLease();
+    }
+
     @SuppressWarnings("PMD.NullAssignment")
     private void clearLease() {
         this.leaseToken = null;

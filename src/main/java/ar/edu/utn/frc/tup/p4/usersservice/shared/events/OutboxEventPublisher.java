@@ -29,20 +29,20 @@ public class OutboxEventPublisher {
 
     /**
      * Waits for Kafka outside MySQL, then finalizes through a separate proxy.
-     * On interruption the durable lease expires, including any remaining batch rows.
+     * On interruption cleanup releases the claim; lease expiry remains the fallback.
      *
      * @param claim immutable, committed publication snapshot
      */
     @Transactional(propagation = Propagation.NEVER)
     public void publish(OutboxClaim claim) {
-        if (!store.isOwned(claim)) {
+        if (!store.renewLease(claim)) {
             return;
         }
         try {
             kafka.send(claim.topic(), claim.messageKey(), claim.payload()).get();
         } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
             LOG.warn("OUTBOX_PUBLISH_INTERRUPTED eventId={} topic={}", claim.eventId(), claim.topic());
+            releaseInterruptedClaim(claim);
             return;
         } catch (Exception exception) {
             LOG.warn("OUTBOX_PUBLISH_FAILED eventId={} topic={}", claim.eventId(), claim.topic(), exception);
@@ -52,5 +52,17 @@ public class OutboxEventPublisher {
         // Failed acknowledgement leaves the lease recoverable.
         // Kafka may receive a duplicate after expiry.
         store.markPublished(claim);
+    }
+
+    private void releaseInterruptedClaim(OutboxClaim claim) {
+        // Allow database cleanup, then restore interruption even if cleanup fails.
+        Thread.interrupted();
+        try {
+            store.releaseClaim(claim);
+        } catch (RuntimeException exception) {
+            LOG.warn("OUTBOX_RELEASE_FAILED eventId={}", claim.eventId(), exception);
+        } finally {
+            Thread.currentThread().interrupt();
+        }
     }
 }

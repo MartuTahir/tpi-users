@@ -70,4 +70,18 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
               and e.status = IN_PROGRESS and e.leaseUntil > :now
             """)
     Optional<OutboxEvent> lockOwned(UUID id, UUID token, Instant now);
+
+    /**
+     * Locks an unfinished claim for cleanup without touching a reclaimed lease.
+     *
+     * @param id row identifier
+     * @param token persisted claim token
+     * @return matching claimed row, even if expired but not reclaimed
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select e from OutboxEvent e
+            where e.outboxId = :id and e.leaseToken = :token and e.status = IN_PROGRESS
+            """)
+    Optional<OutboxEvent> lockClaim(UUID id, UUID token);
 }

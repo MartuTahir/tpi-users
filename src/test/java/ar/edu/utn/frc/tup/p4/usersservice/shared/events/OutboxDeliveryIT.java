@@ -32,9 +32,10 @@ import org.testcontainers.utility.DockerImageName;
 
 import jakarta.persistence.EntityManagerFactory;
 import javax.sql.DataSource;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,12 +43,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -169,8 +172,11 @@ class OutboxDeliveryIT {
         OutboxClaim first = store.claimBatch(1).getFirst();
         expire(event);
         OutboxClaim second = store.claimBatch(1).getFirst();
+        assertThat(store.renewLease(first)).isFalse();
+        assertThat(store.renewLease(second)).isTrue();
         store.markPublished(first);
         store.scheduleRetry(first);
+        store.releaseClaim(first);
         OutboxEvent current = row(event);
         assertThat(current.getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
         assertThat(current.getLeaseToken()).isEqualTo(second.leaseToken());
@@ -237,7 +243,7 @@ class OutboxDeliveryIT {
         OutboxEvent a2 = save("K");
         OutboxEvent b1 = save("J");
         jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
-                Timestamp.from(a1.getCreatedAt().plusSeconds(1)), a2.getOutboxId().toString());
+                utc(a1.getCreatedAt().plusSeconds(1)), a2.getOutboxId().toString());
         tx.executeWithoutResult(status -> outbox.findById(a1.getOutboxId()).orElseThrow()
                 .deferUntil(Instant.now().plusSeconds(3600)));
         List<OutboxClaim> independent = store.claimBatch(10);
@@ -314,7 +320,7 @@ class OutboxDeliveryIT {
         OutboxClaim first = store.claimBatch(1).getFirst();
         // Kafka succeeds, but the acknowledgement transaction never runs (worker crash).
         OutboxDeliveryStore crashedStore = mock(OutboxDeliveryStore.class);
-        when(crashedStore.isOwned(first)).thenReturn(true);
+        when(crashedStore.renewLease(first)).thenAnswer(invocation -> store.renewLease(first));
         doThrow(new IllegalStateException("crash before database acknowledgement")).when(crashedStore).markPublished(first);
         assertThatThrownBy(() -> new OutboxEventPublisher(crashedStore, kafka).publish(first))
                 .isInstanceOf(IllegalStateException.class);
@@ -332,7 +338,7 @@ class OutboxDeliveryIT {
         OutboxEvent failed = save("K");
         OutboxEvent later = save("K");
         jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
-                Timestamp.from(failed.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
+                utc(failed.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
         OutboxEvent other = save("J");
         when(kafka.send(eq(failed.getDestinationTopic()), eq(failed.getMessageKey()), anyString()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
@@ -348,6 +354,7 @@ class OutboxDeliveryIT {
         OutboxEvent event = save("key");
         OutboxClaim delayed = store.claimBatch(1).getFirst();
         expire(event);
+        assertThat(store.renewLease(delayed)).isFalse();
         publisher.publish(delayed);
         store.markPublished(delayed);
         store.scheduleRetry(delayed);
@@ -356,6 +363,118 @@ class OutboxDeliveryIT {
         assertThat(row(event).getAttempts()).isZero();
         publisher.publish(store.claimBatch(1).getFirst());
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    void queuedClaimRenewsAndCommitsItsFullLeaseBeforeKafkaSend() {
+        OutboxEvent first = save("K");
+        OutboxEvent queued = save("J");
+        List<OutboxClaim> batch = store.claimBatch(2);
+        OutboxClaim firstClaim = batch.stream().filter(claim -> claim.messageKey().equals("K")).findFirst().orElseThrow();
+        OutboxClaim queuedClaim = batch.stream().filter(claim -> claim.messageKey().equals("J")).findFirst().orElseThrow();
+        jdbc.update("UPDATE outbox_events SET lease_until = ? WHERE outbox_id = ?",
+                utc(Instant.now().plusSeconds(30)), queued.getOutboxId().toString());
+        Instant oldExpiry = row(queued).getLeaseUntil();
+        publisher.publish(firstClaim);
+        Instant beforeSend = Instant.now();
+        when(kafka.send(eq(queuedClaim.topic()), eq("J"), anyString())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            // This separate repository transaction sees renewal only if it committed.
+            OutboxEvent renewed = row(queued);
+            assertThat(renewed.getLeaseUntil()).isAfter(oldExpiry).isAfter(beforeSend.plusSeconds(299));
+            assertThat(renewed.getLeaseToken()).isEqualTo(queuedClaim.leaseToken());
+            return CompletableFuture.completedFuture(null);
+        });
+        publisher.publish(queuedClaim);
+        assertThat(row(first).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(row(queued).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    void interruptedPublicationReleasesCurrentClaimWithoutFailureBackoff() throws Exception {
+        OutboxEvent event = save("key");
+        jdbc.update("UPDATE outbox_events SET attempts = 7 WHERE outbox_id = ?", event.getOutboxId().toString());
+        makeRetryDue(event);
+        OutboxClaim claim = store.claimBatch(1).getFirst();
+        interruptDuringKafkaWait("key", () -> publisher.publish(claim));
+        assertReleased(event, 7);
+        assertThat(store.claimBatch(1)).extracting(OutboxClaim::eventId).containsExactly(claim.eventId());
+    }
+
+    @Test
+    void interruptionReleasesRemainingBatchWithoutChangingAlreadyPublishedRows() throws Exception {
+        OutboxEvent completed = save("A");
+        OutboxEvent interrupted = save("B");
+        OutboxEvent remaining = save("C");
+        OutboxEvent last = save("D");
+        List<OutboxEvent> batch = List.of(completed, interrupted, remaining, last);
+        for (int index = 0; index < batch.size(); index++) {
+            jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
+                    utc(completed.getCreatedAt().plusSeconds(index)), batch.get(index).getOutboxId().toString());
+        }
+        interruptDuringKafkaWait("B", () -> new OutboxPoller(store, publisher, 4).publishPending());
+        assertThat(row(completed).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(row(completed).getPublishedAt()).isNotNull();
+        assertReleased(interrupted, 0);
+        assertReleased(remaining, 0);
+        assertReleased(last, 0);
+        verify(kafka, never()).send(anyString(), eq("C"), anyString());
+        verify(kafka, never()).send(anyString(), eq("D"), anyString());
+        assertThat(store.claimBatch(4)).hasSize(3);
+    }
+
+    @Test
+    void failedInterruptionCleanupLeavesClaimRecoverableByLeaseExpiry() throws Exception {
+        OutboxEvent event = save("key");
+        OutboxClaim claim = store.claimBatch(1).getFirst();
+        OutboxDeliveryStore unavailableStore = mock(OutboxDeliveryStore.class);
+        when(unavailableStore.renewLease(claim)).thenAnswer(invocation -> store.renewLease(claim));
+        doThrow(new IllegalStateException("database unavailable during shutdown")).when(unavailableStore).releaseClaim(claim);
+        OutboxEventPublisher interruptedPublisher = new OutboxEventPublisher(unavailableStore, kafka);
+        interruptDuringKafkaWait("key", () -> interruptedPublisher.publish(claim));
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
+        assertThat(row(event).getLeaseToken()).isEqualTo(claim.leaseToken());
+        assertThat(row(event).getAttempts()).isZero();
+        assertThat(store.claimBatch(1)).isEmpty();
+        expire(event);
+        OutboxClaim recovered = store.claimBatch(1).getFirst();
+        assertSameContract(claim, recovered);
+        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        publisher.publish(recovered);
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    void releaseDoesNotAlterPublishedRowsOrIncrementAttempts() {
+        OutboxEvent event = save("key");
+        OutboxClaim claim = store.claimBatch(1).getFirst();
+        publisher.publish(claim);
+        Instant publishedAt = row(event).getPublishedAt();
+        store.releaseClaim(claim);
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(row(event).getPublishedAt()).isEqualTo(publishedAt);
+        assertThat(row(event).getAttempts()).isZero();
+    }
+
+    @Test
+    void leaseExpiryDuringKafkaSendCannotFinalizeReclaimedClaim() {
+        OutboxEvent event = save("key");
+        OutboxClaim claim = store.claimBatch(1).getFirst();
+        AtomicReference<OutboxClaim> reclaimed = new AtomicReference<>();
+        when(kafka.send(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            expire(event);
+            reclaimed.set(store.claimBatch(1).getFirst());
+            return CompletableFuture.completedFuture(null);
+        });
+        publisher.publish(claim);
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
+        assertThat(row(event).getLeaseToken()).isEqualTo(reclaimed.get().leaseToken()).isNotEqualTo(claim.leaseToken());
+        assertSameContract(claim, reclaimed.get());
+        doReturn(CompletableFuture.completedFuture(null)).when(kafka).send(anyString(), anyString(), anyString());
+        publisher.publish(reclaimed.get());
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        verify(kafka, org.mockito.Mockito.times(2)).send(claim.topic(), claim.messageKey(), claim.payload());
     }
 
     @Test
@@ -401,12 +520,51 @@ class OutboxDeliveryIT {
 
     private void expire(OutboxEvent event) {
         jdbc.update("UPDATE outbox_events SET lease_until = ? WHERE outbox_id = ?",
-                Timestamp.from(Instant.now().minusSeconds(1)), event.getOutboxId().toString());
+                utc(Instant.now().minusSeconds(1)), event.getOutboxId().toString());
     }
 
     private void makeRetryDue(OutboxEvent event) {
         jdbc.update("UPDATE outbox_events SET next_attempt_at = ? WHERE outbox_id = ?",
-                Timestamp.from(Instant.now().minusSeconds(1)), event.getOutboxId().toString());
+                utc(Instant.now().minusSeconds(1)), event.getOutboxId().toString());
+    }
+
+    private static LocalDateTime utc(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+
+    private void assertReleased(OutboxEvent event, int attempts) {
+        OutboxEvent released = row(event);
+        assertThat(released.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(released.getLeaseToken()).isNull();
+        assertThat(released.getLeaseUntil()).isNull();
+        assertThat(released.getNextAttemptAt()).isNull();
+        assertThat(released.getPublishedAt()).isNull();
+        assertThat(released.getAttempts()).isEqualTo(attempts);
+    }
+
+    private void interruptDuringKafkaWait(String key, Runnable delivery) throws Exception {
+        CountDownLatch sending = new CountDownLatch(1);
+        CompletableFuture<SendResult<String, String>> acknowledgement = new CompletableFuture<>();
+        AtomicReference<Thread> worker = new AtomicReference<>();
+        when(kafka.send(anyString(), eq(key), anyString())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            sending.countDown();
+            return acknowledgement;
+        });
+        try (var workers = Executors.newSingleThreadExecutor()) {
+            var result = workers.submit(() -> {
+                worker.set(Thread.currentThread());
+                delivery.run();
+                return Thread.currentThread().isInterrupted();
+            });
+            try {
+                assertThat(sending.await(10, TimeUnit.SECONDS)).isTrue();
+                worker.get().interrupt();
+                assertThat(result.get(10, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                acknowledgement.complete(null);
+            }
+        }
     }
 
     private static void assertSameContract(OutboxClaim first, OutboxClaim retry) {

@@ -75,6 +75,36 @@ public class OutboxDeliveryStore {
     }
 
     /**
+     * Refreshes a valid lease; the proxy commits before Kafka publication begins.
+     *
+     * @param claim snapshot whose token must still own an unexpired claim
+     * @return whether the lease was renewed
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean renewLease(OutboxClaim claim) {
+        return outbox.lockOwned(claim.outboxId(), claim.leaseToken(), Instant.now()).map(event -> {
+            Instant now = Instant.now();
+            // A lease may expire while this transaction waits for the row lock.
+            if (!event.getLeaseUntil().isAfter(now)) {
+                return false;
+            }
+            event.claim(claim.leaseToken(), now.plus(leaseDuration));
+            return true;
+        }).orElse(false);
+    }
+
+    /**
+     * Releases an unfinished claim without counting a Kafka failure or adding backoff.
+     * Token fencing also permits safe cleanup of expired, unreclaimed claims.
+     *
+     * @param claim snapshot whose token must still own the claimed row
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void releaseClaim(OutboxClaim claim) {
+        outbox.lockClaim(claim.outboxId(), claim.leaseToken()).ifPresent(event -> event.releaseClaim());
+    }
+
+    /**
      * Acknowledges only the current owner; a reclaimed or expired lease is ignored.
      *
      * @param claim snapshot acknowledged by Kafka

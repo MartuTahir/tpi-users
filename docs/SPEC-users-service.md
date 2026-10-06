@@ -412,6 +412,9 @@ El primero es grave por una razón específica de este dominio: **`RF-USR-05e` d
 - Kafka acknowledgement is awaited without a MySQL transaction or row lock.
   A separate short transaction marks an owned claim `PUBLISHED` or returns it
   to `PENDING` with capped exponential backoff. There is no abandonment threshold.
+- Each valid claim renews its lease in a short transaction immediately before
+  Kafka send. Interruption triggers best-effort owner-safe release of unfinished
+  claims without counting a Kafka failure; lease expiry remains the cleanup fallback.
 - Expired claims and legacy `FAILED` rows are recoverable automatically.
   Delivery is **at least once**: an acknowledged Kafka record may be sent again
   after a crash before database finalization, with the same `event_id`.
@@ -619,15 +622,23 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 - El evento se inserta **en la misma transacción** que el cambio de estado que lo origina. Si la transacción hace rollback, el evento no existe: no se puede anunciar algo que no pasó.
 - `OutboxPoller` is not transactional. Its persistence collaborator commits a
   bounded claim batch before returning immutable publication snapshots. Each
-  snapshot's ownership and expiry are rechecked before sending to Kafka.
+  snapshot renews its still-valid lease under a short row lock immediately before
+  sending to Kafka. Renewal commits before network I/O; stale or expired tokens
+  cannot renew or resurrect a claim.
 - A claim is exclusive until `lease_until`; at or after expiry it can be claimed
   with a new token. Success and failure finalization require the row id, current
   token, `IN_PROGRESS` status, and an unexpired lease under a short row lock.
   Stale workers cannot acknowledge or release a newer worker's lease.
 - Failures increment observable `attempts`, release the lease, and schedule
   `next_attempt_at` using `base * 2^(attempt - 1)`, capped at the maximum delay.
-  No attempt count makes an event terminal. Interrupted workers preserve their
-  interrupt flag and leave durable claims recoverable through lease expiry.
+  No attempt count makes an event terminal.
+- On interruption, the publisher and poller best-effort release the current and
+  remaining unfinished batch claims in separate short transactions. Cleanup
+  requires the matching row id, token and `IN_PROGRESS` state, so published rows
+  and newer owners are protected. Released claims return immediately to `PENDING`
+  without incrementing attempts or applying backoff. Cleanup temporarily clears
+  the thread interrupt flag and always restores it. If MySQL cleanup fails,
+  the durable lease still expires and permits automatic recovery.
 - Scoped Spring properties (no shared configuration changes):
   `users.outbox.batch-size` defaults to 100; `users.outbox.lease-duration` to
   `PT5M`; `users.outbox.retry-base-delay` to the polling delay (`PT3S` by default);
@@ -646,6 +657,8 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 - If Kafka succeeds but the acknowledgement transaction fails or the worker dies,
   lease expiry redrives the unchanged event. Duplicates are expected; consumers
   deduplicate by `event_id`. No Kafka/distributed transaction is introduced.
+  A send that exceeds its freshly renewed lease can still overlap a reclaim;
+  per-send renewal mitigates queued-batch expiry without promising exactly once.
 
 > **The claim query uses `FOR UPDATE SKIP LOCKED`.** MySQL 8 workers lease
 > disjoint eligible heads; locks and connections are released before Kafka waiting.
