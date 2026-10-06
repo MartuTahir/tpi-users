@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.boot.context.properties.bind.Name;
 
 import java.time.Duration;
+import java.util.Objects;
 
 /**
  * Bulk course-invitation settings bound from {@code users.invitations}.
@@ -12,6 +13,7 @@ import java.time.Duration;
  * @param batchSize e-mails resolved per {@code IN} query and chunked per roster
  * @param maxLinkTtl ceiling for the TTL Cursos asks for (30 days)
  * @param attemptsTtl how long the wrong-code counter and the revocation set survive
+ * @param rate per-token budgets of the public endpoints
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 @ConfigurationProperties(prefix = "users.invitations")
@@ -19,7 +21,8 @@ public record InvitationProperties(
         @Name("max-code-attempts") @DefaultValue("5") int maxCodeAttempts,
         @Name("batch-size") @DefaultValue("500") int batchSize,
         @Name("max-link-ttl") @DefaultValue("P30D") Duration maxLinkTtl,
-        @Name("attempts-ttl") @DefaultValue("P30D") Duration attemptsTtl) {
+        @Name("attempts-ttl") @DefaultValue("P30D") Duration attemptsTtl,
+        Rate rate) {
 
     /** Smallest link TTL Usuarios accepts, whatever Cursos asks for. */
     private static final Duration MIN_LINK_TTL = Duration.ofHours(1);
@@ -43,6 +46,55 @@ public record InvitationProperties(
         }
         if (attemptsTtl == null || attemptsTtl.isZero() || attemptsTtl.isNegative()) {
             throw new IllegalArgumentException("users.invitations.attempts-ttl must be a positive duration");
+        }
+        Objects.requireNonNull(rate, "users.invitations.rate is required");
+    }
+
+    /**
+     * Counters per token of the public endpoints. The gateway still rate limits
+     * by IP; these budgets live next to the token so changing IP does not
+     * reset them.
+     * @param registerMax registrations allowed per token and window
+     * @param registerWindow window of {@code registerMax}
+     * @param avatarMax avatar uploads allowed per token and window
+     * @param avatarWindow window of {@code avatarMax}
+     * @param resendOtpMax OTP resends allowed per token and window
+     * @param resendOtpWindow window of {@code resendOtpMax}
+     * @param peekMax peeks allowed per token and window
+     * @param peekWindow window of {@code peekMax}
+     * @param redeemMax redeems allowed per token and window
+     * @param redeemWindow window of {@code redeemMax}
+     */
+    @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
+    public record Rate(
+            @Name("register-max") @DefaultValue("10") int registerMax,
+            @Name("register-window") @DefaultValue("PT1H") Duration registerWindow,
+            @Name("avatar-max") @DefaultValue("10") int avatarMax,
+            @Name("avatar-window") @DefaultValue("PT1H") Duration avatarWindow,
+            @Name("resend-otp-max") @DefaultValue("3") int resendOtpMax,
+            @Name("resend-otp-window") @DefaultValue("PT15M") Duration resendOtpWindow,
+            @Name("peek-max") @DefaultValue("120") int peekMax,
+            @Name("peek-window") @DefaultValue("PT15M") Duration peekWindow,
+            @Name("redeem-max") @DefaultValue("30") int redeemMax,
+            @Name("redeem-window") @DefaultValue("PT15M") Duration redeemWindow) {
+
+        /** Validates that no budget is zero or negative, naming the property. */
+        public Rate {
+            if (registerMax < MIN_POSITIVE) {
+                throw new IllegalArgumentException("users.invitations.rate.register-max must be positive");
+            }
+            if (avatarMax < MIN_POSITIVE) {
+                throw new IllegalArgumentException("users.invitations.rate.avatar-max must be positive");
+            }
+            if (resendOtpMax < MIN_POSITIVE) {
+                throw new IllegalArgumentException("users.invitations.rate.resend-otp-max must be positive");
+            }
+            if (peekMax < MIN_POSITIVE) {
+                throw new IllegalArgumentException("users.invitations.rate.peek-max must be positive");
+            }
+            if (redeemMax < MIN_POSITIVE) {
+                throw new IllegalArgumentException("users.invitations.rate.redeem-max must be positive");
+            }
         }
     }
 }

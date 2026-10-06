@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.otp.OtpService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
@@ -46,18 +47,23 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     /** Verifier for second-factor codes. */
     private final SecondFactorProvider secondFactor;
 
+    /** Generator and verifier of 6-digit codes for the invitation flow. */
+    private final OtpService otp;
+
     /**
      * Creates the adapter over the {@code auth/} stores.
      *
      * @param redisTemplate the Redis template for ephemeral values
      * @param tokenStore the store for sessions and usage counters
      * @param secondFactorProvider the second-factor verification provider
+     * @param otpService the OTP engine shared with 2FA
      */
     public RedisEphemeralTokenService(StringRedisTemplate redisTemplate, TokenStore tokenStore,
-                                      SecondFactorProvider secondFactorProvider) {
+                                      SecondFactorProvider secondFactorProvider, OtpService otpService) {
         this.redis = redisTemplate;
         this.tokens = tokenStore;
         this.secondFactor = secondFactorProvider;
+        this.otp = otpService;
     }
 
     /**
@@ -188,5 +194,28 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     @Override
     public void removeFromSet(String key, String member) {
         redis.opsForSet().remove(key, member);
+    }
+
+    /**
+     * Generates a 6-digit code through the shared OTP engine.
+     *
+     * @param key the OTP storage key
+     * @param ttl how long the code stays valid
+     * @return the generated code
+     */
+    @Override
+    public String generateOtp(String key, Duration ttl) {
+        return otp.generate(key, ttl);
+    }
+
+    /**
+     * Verifies and consumes a code through the shared OTP engine.
+     *
+     * @param key the OTP storage key
+     * @param code the code supplied by the caller
+     */
+    @Override
+    public void verifyOtp(String key, String code) {
+        otp.verify(key, code);
     }
 }
