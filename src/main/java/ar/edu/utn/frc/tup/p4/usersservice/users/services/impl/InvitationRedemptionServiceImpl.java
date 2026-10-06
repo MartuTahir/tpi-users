@@ -1,0 +1,217 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services.impl;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationProgressPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.InvitationSessionIssuedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.InvitationTokenLockedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationClassifier;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenState;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Redeems an invitation magic link: asks Courses about the code outside any
+ * transaction, spends one wrong-code attempt per {@code NOT_MEMBER} and, when
+ * the code matches, consumes the token, activates the account and writes E3
+ * ({@code REDEEMED}), the session audit and {@code EMAIL_LOGIN_NOTICE}.
+ */
+@SuppressWarnings("PMD.CommentSize") // Constructor @param tags push past the cap.
+@Service
+public class InvitationRedemptionServiceImpl implements InvitationRedemptionService {
+
+    /** Logs lock and rollback decisions; never a token or an e-mail. */
+    private static final Logger LOG = LoggerFactory.getLogger(InvitationRedemptionServiceImpl.class);
+
+    /** E3 type on users.events. */
+    private static final String PROGRESS_EVENT_TYPE = "COHORT_INVITATION_PROGRESS";
+
+    /** Audit type of an emitted magic-link session. */
+    private static final String SESSION_ISSUED_EVENT_TYPE = "INVITATION_SESSION_ISSUED";
+
+    /** Audit type of a burned link. */
+    private static final String TOKEN_LOCKED_EVENT_TYPE = "INVITATION_TOKEN_LOCKED";
+
+    /** Version fixed by the shared contract. */
+    private static final int EVENT_VERSION = 1;
+
+    /** Outbox aggregate of E3 and its audit trail. */
+    private static final String COHORT_AGGREGATE = "course-cohort";
+
+    /** Outbox aggregate of the session audit. */
+    private static final String USER_AGGREGATE = "user";
+
+    /** Token state and counters in Redis. */
+    private final InvitationTokenService tokens;
+
+    /** Account rows, active only: a closed account never redeems. */
+    private final UserRepository repo;
+
+    /** Roster check over HTTP, through the gateway. */
+    private final CourseRosterClient roster;
+
+    /** Writes E3 and the audit trail to the transactional outbox. */
+    private final AccountEventPublisher events;
+
+    /** Queues the login-notice mail. */
+    private final NotificationEventPublisher mails;
+
+    /** Topic catalogue. */
+    private final KafkaTopicsProperties topics;
+
+    /** Wrong-code budget and TTL settings. */
+    private final InvitationProperties properties;
+
+    /** Opens the short transaction that records a locked token. */
+    private final TransactionTemplate tx;
+
+    /**
+     * @param invitationTokenService token state in Redis
+     * @param userRepository active account rows
+     * @param courseRosterClient roster check over HTTP
+     * @param accountEventPublisher writes E3 and the audit trail to the outbox
+     * @param notificationEventPublisher queues the login notice
+     * @param kafkaTopics topic catalogue
+     * @param invitationProperties wrong-code budget and TTL settings
+     * @param transactionManager opens the locked-token transaction
+     */
+    public InvitationRedemptionServiceImpl(InvitationTokenService invitationTokenService,
+                                           UserRepository userRepository,
+                                           CourseRosterClient courseRosterClient,
+                                           AccountEventPublisher accountEventPublisher,
+                                           NotificationEventPublisher notificationEventPublisher,
+                                           KafkaTopicsProperties kafkaTopics,
+                                           InvitationProperties invitationProperties,
+                                           PlatformTransactionManager transactionManager) {
+        this.tokens = invitationTokenService;
+        this.repo = userRepository;
+        this.roster = courseRosterClient;
+        this.events = accountEventPublisher;
+        this.mails = notificationEventPublisher;
+        this.topics = kafkaTopics;
+        this.properties = invitationProperties;
+        this.tx = new TransactionTemplate(transactionManager);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public CourseCheck verifyCourseCode(String token, String invitationCode) {
+        Optional<InvitationTokenState> peeked = tokens.peek(token);
+        if (peeked.isEmpty()) {
+            return CourseCheck.INVALID_TOKEN;
+        }
+        InvitationTokenState state = peeked.get();
+        Optional<User> account = redeemableAccount(state.email());
+        if (account.isEmpty()) {
+            return CourseCheck.INVALID_TOKEN;
+        }
+        RosterMembership membership = roster.check(invitationCode, state.email());
+        return switch (membership) {
+            case MEMBER -> CourseCheck.MEMBER;
+            case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
+            case NOT_MEMBER -> spendAttempt(state, account.get());
+        };
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID redeem(String token) {
+        InvitationTokenState state = tokens.consume(token).orElseThrow(ApiException::invalidInvitation);
+        // DEC-47: Redis does not roll back with MySQL. If anything after this
+        // throws, the student keeps a usable link instead of a dead one.
+        OnRollback.run(() -> tokens.restore(token, state));
+
+        User u = repo.findByEmailAndDeletedAtIsNull(state.email())
+                .orElseThrow(ApiException::invalidInvitation);
+        // Rule 3 of the contract: re-classify when the link is used. A closed
+        // account is never recreated and never activated.
+        if (InvitationClassifier.isDeactivated(u) || u.getRole() != Role.STUDENT) {
+            throw ApiException.invalidInvitation();
+        }
+        if (u.getAccountStatus() == AccountStatus.PENDING_EMAIL) {
+            // The OTP was not verified. The token revives on rollback, so the
+            // student can go back to the registration step.
+            throw ApiException.pendingAccount(u.getAccountStatus());
+        }
+        u.activateAfterCourseValidation();
+        repo.save(u);
+        tokens.clearCodeAttempts(state.courseCohortId(), state.email());
+
+        Instant now = Instant.now();
+        events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
+                EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
+                        "REDEEMED", u.getId(), now));
+        events.publish(topics.identityAuditEvents(), u.getId().toString(), SESSION_ISSUED_EVENT_TYPE,
+                EVENT_VERSION, USER_AGGREGATE, u.getId(),
+                new InvitationSessionIssuedPayload(u.getId(), state.rosterEntryId(),
+                        state.courseCohortId(), now));
+        // Same transaction as the session: the owner of the mailbox learns
+        // about every magic-link login (contract decision 3).
+        mails.send(EmailType.LOGIN_NOTICE, u.getId(), u.getEmail(),
+                Map.of("firstNames", u.getFirstNames(), "fecha", now.toString()));
+        return u.getId();
+    }
+
+    private Optional<User> redeemableAccount(String email) {
+        // findByIdAndDeletedAtIsNull through its e-mail sibling: a deactivated
+        // account is logically deleted and therefore unfindable, which is the
+        // generic 404 the anti-enumeration rule asks for.
+        return repo.findByEmailAndDeletedAtIsNull(email)
+                .filter(u -> u.getRole() == Role.STUDENT);
+    }
+
+    private CourseCheck spendAttempt(InvitationTokenState state, User account) {
+        int attempts = tokens.recordCodeAttempt(state.courseCohortId(), state.email());
+        if (attempts >= properties.maxCodeAttempts()) {
+            tokens.revoke(state.courseCohortId(), state.email());
+            lockInTransaction(state, account, attempts);
+            LOG.info("INVITATION_TOKEN_LOCKED courseCohortId={} attempts={}",
+                    state.courseCohortId(), attempts);
+            return CourseCheck.LOCKED;
+        }
+        return CourseCheck.NOT_MEMBER;
+    }
+
+    private void lockInTransaction(InvitationTokenState state, User account, int attempts) {
+        tx.executeWithoutResult(status -> {
+            Instant now = Instant.now();
+            events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
+                    EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                    new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
+                            "LOCKED", account.getId(), now));
+            events.publish(topics.identityAuditEvents(), state.rosterEntryId().toString(),
+                    TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                    new InvitationTokenLockedPayload(state.rosterEntryId(), state.courseCohortId(),
+                            attempts, now));
+        });
+    }
+}

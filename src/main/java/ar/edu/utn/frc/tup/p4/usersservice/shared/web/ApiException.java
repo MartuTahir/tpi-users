@@ -294,6 +294,36 @@ public final class ApiException extends RuntimeException {
                 "Storage unavailable", "The avatar storage is not available. Try again later.");
     }
 
+    /**
+     * Anti-enumeration: the same 404 for an unknown, expired, already used or
+     * revoked invitation link. The detail never says which of the four it is.
+     *
+     * @return a 404 for an unusable invitation link
+     */
+    public static ApiException invalidInvitation() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.INVALID_INVITATION,
+                "Invalid invitation", "The invitation is not valid, has expired or was already used.");
+    }
+
+    /**
+     * @return a 409 for an invitation that exhausted its wrong-code budget
+     */
+    public static ApiException invitationLocked() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.INVITATION_LOCKED,
+                "Invitation locked", "Too many wrong course codes. The invitation is no longer usable.");
+    }
+
+    /**
+     * Courses answered 429/5xx/timeout: the request is retryable and no
+     * attempt or token was consumed.
+     *
+     * @return a 503 for a roster check that could not be answered
+     */
+    public static ApiException courseUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.COURSE_UNAVAILABLE,
+                "Course service unavailable", "The course service did not answer. Try again later.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;

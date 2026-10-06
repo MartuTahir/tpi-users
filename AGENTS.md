@@ -26,8 +26,8 @@ shared/    errors, security, account gates, events, mail
 ```
 
 `auth/` and `users/` are modules of the **same** service. They call each other
-through direct method calls, never over HTTP. The boundary between them is two
-interfaces — `CredentialService` and `EphemeralTokenService` — and it is covered
+through direct method calls, never over HTTP. The boundary between them is three interfaces — `CredentialService`,
+`EphemeralTokenService` and `InvitationRedemptionService` — and it is covered
 by a test that fails if anything crosses it another way.
 
 ## Non-negotiables

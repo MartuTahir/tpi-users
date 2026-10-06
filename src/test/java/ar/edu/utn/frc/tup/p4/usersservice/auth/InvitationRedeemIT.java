@@ -1,0 +1,184 @@
+package ar.edu.utn.frc.tup.p4.usersservice.auth;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+/**
+ * P-B acceptance for {@code redeem} over HTTP: a matching code issues the
+ * session cookies and writes E3 REDEEMED + the session audit + the login
+ * notice in one transaction; a used link answers the generic 404 without new
+ * effects; an unavailable Courses is retryable and consumes nothing; five
+ * wrong codes burn the link and publish LOCKED. Courses is mocked here; the
+ * real contract of the client lives in its own tests.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class InvitationRedeemIT extends AbstractIntegrationTest {
+
+    private static final String REDEEM = "/api/users/public/invitations/redeem";
+    private static final String GOOD_CODE = "PROG4-2026";
+
+    @LocalServerPort int port;
+    @Autowired InvitationTokenService tokens;
+    @Autowired UserRepository repo;
+    @Autowired OutboxRepository outbox;
+    @Autowired ObjectMapper mapper;
+    @MockitoBean CourseRosterClient roster;
+
+    private String uniqueEmail(String prefix) {
+        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    private User activeStudent(String email) {
+        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        return repo.saveAndFlush(u);
+    }
+
+    private HttpResponse<String> redeem(String token, String code) throws Exception {
+        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"" + code + "\"}";
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + port + REDEEM))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private List<OutboxEvent> outboxFor(String eventType, UUID aggregateId) {
+        return outbox.findAll().stream()
+                .filter(e -> eventType.equals(e.getEventType()))
+                .filter(e -> aggregateId.equals(e.getAggregateId()))
+                .toList();
+    }
+
+    @Test
+    void a_matching_code_issues_the_session_cookies_and_the_three_events() throws Exception {
+        String email = uniqueEmail("redeem-ok");
+        User u = activeStudent(email);
+        UUID cohort = UUID.randomUUID();
+        UUID entry = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+
+        HttpResponse<String> response = redeem(token, GOOD_CODE);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().allValues("Set-Cookie"))
+                .anySatisfy(c -> assertThat(c).startsWith("fu_at="))
+                .anySatisfy(c -> assertThat(c).startsWith("fu_rt="));
+        assertThat(repo.findById(u.getId()).orElseThrow().getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+
+        List<OutboxEvent> progress = outboxFor("COHORT_INVITATION_PROGRESS", cohort);
+        assertThat(progress).hasSize(1);
+        JsonNode progressPayload = mapper.readTree(progress.get(0).getPayload()).get("payload");
+        assertThat(progressPayload.get("step").asText()).isEqualTo("REDEEMED");
+        assertThat(progressPayload.get("userId").asText()).isEqualTo(u.getId().toString());
+        assertThat(progressPayload.get("rosterEntryId").asText()).isEqualTo(entry.toString());
+        assertThat(outboxFor("INVITATION_SESSION_ISSUED", u.getId())).hasSize(1);
+        List<OutboxEvent> notices = outboxFor(EmailType.LOGIN_NOTICE.eventType(), u.getId());
+        assertThat(notices).hasSize(1);
+        assertThat(mapper.readTree(notices.get(0).getPayload()).get("payload").get("to").asText())
+                .isEqualTo(email);
+        assertThat(tokens.peek(token)).isEmpty();
+    }
+
+    @Test
+    void a_second_redeem_of_the_same_link_is_404_and_writes_nothing_new() throws Exception {
+        String email = uniqueEmail("redeem-replay");
+        User u = activeStudent(email);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        assertThat(redeem(token, GOOD_CODE).statusCode()).isEqualTo(200);
+        long effects = outboxFor("COHORT_INVITATION_PROGRESS", cohort).size()
+                + outboxFor("INVITATION_SESSION_ISSUED", u.getId()).size()
+                + outboxFor(EmailType.LOGIN_NOTICE.eventType(), u.getId()).size();
+
+        HttpResponse<String> replay = redeem(token, GOOD_CODE);
+
+        assertThat(replay.statusCode()).isEqualTo(404);
+        assertThat(replay.body()).contains("/errors/invalid-invitation");
+        assertThat(outboxFor("COHORT_INVITATION_PROGRESS", cohort).size()
+                + outboxFor("INVITATION_SESSION_ISSUED", u.getId()).size()
+                + outboxFor(EmailType.LOGIN_NOTICE.eventType(), u.getId()).size())
+                .isEqualTo(effects);
+        assertThat(effects).isEqualTo(3);
+    }
+
+    @Test
+    void UNAVAILABLE_is_503_and_consumes_neither_attempts_nor_the_token() throws Exception {
+        String email = uniqueEmail("redeem-unavailable");
+        activeStudent(email);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.UNAVAILABLE);
+
+        HttpResponse<String> response = redeem(token, GOOD_CODE);
+
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(response.body()).contains("/errors/course-unavailable");
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(tokens.codeAttempts(cohort, email)).isZero();
+    }
+
+    @Test
+    void four_wrong_codes_keep_the_link_and_the_fifth_locks_it() throws Exception {
+        String email = uniqueEmail("redeem-locked");
+        User u = activeStudent(email);
+        UUID cohort = UUID.randomUUID();
+        UUID entry = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check("WRONG", email)).thenReturn(RosterMembership.NOT_MEMBER);
+
+        for (int attempt = 1; attempt <= 4; attempt++) {
+            HttpResponse<String> response = redeem(token, "WRONG");
+            assertThat(response.statusCode()).as("attempt %s", attempt).isEqualTo(400);
+            assertThat(response.body()).contains("/errors/invalid-code");
+            assertThat(tokens.peek(token)).isPresent();
+        }
+
+        HttpResponse<String> fifth = redeem(token, "WRONG");
+
+        assertThat(fifth.statusCode()).isEqualTo(409);
+        assertThat(fifth.body()).contains("/errors/invitation-locked");
+        assertThat(tokens.peek(token)).isEmpty();
+        List<OutboxEvent> locked = outboxFor("COHORT_INVITATION_PROGRESS", cohort);
+        assertThat(locked).hasSize(1);
+        JsonNode payload = mapper.readTree(locked.get(0).getPayload()).get("payload");
+        assertThat(payload.get("step").asText()).isEqualTo("LOCKED");
+        assertThat(payload.get("rosterEntryId").asText()).isEqualTo(entry.toString());
+        assertThat(outboxFor("INVITATION_TOKEN_LOCKED", cohort)).hasSize(1);
+    }
+}

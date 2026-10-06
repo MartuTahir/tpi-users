@@ -74,6 +74,8 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/public/registration/professor",
             "/api/users/public/registration/activate",
             "/api/users/public/registration/resend-activation",
+            "/api/users/public/invitations/peek",
+            "/api/users/public/invitations/redeem",
             "/api/users/public/legal/terms",
             "/api/users/auth/logout",
             "/api/users/auth/password/change",

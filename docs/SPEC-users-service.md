@@ -51,7 +51,7 @@
 | U1 | `auth/` **NUNCA** accede directo a la tabla `users`. Si necesita datos de un usuario, llama a un método público de `users/`. | manifiesto §02.1 |
 | U2 | `users/` **NUNCA** abre su propia conexión a Redis. Ni cliente propio, ni `RedisTemplate` inyectado. | manifiesto §02.1 |
 | U3 | La comunicación entre módulos es una **llamada de método Java** (interfaz + implementación inyectada). Nunca HTTP interno, nunca una cola. | manifiesto §02.1 |
-| U4 | Cada módulo vive en su propio paquete, **sin imports cruzados** salvo por las dos interfaces explícitas de §5. | manifiesto §02.1 |
+| U4 | Cada módulo vive en su propio paquete, **sin imports cruzados** salvo por las tres interfaces explícitas de §5. | manifiesto §02.1 |
 | U5 | `users-service` **NO valida el JWT**. Su `Authentication` sale de los headers `X-*` que inyecta el Gateway (**DEC-08**, §7). | DEC-08 |
 | U6 | La autorización de rol vive **entera acá**: capa 1 (`@PreAuthorize`) y capa 2 (regla de negocio). El Gateway no filtra por rol. | Gateway §07 · manifiesto §07 |
 | U7 | No existe el prefijo `/internal/**`. Lo que distingue una llamada de servicio es el **rol `MS` del token**, no la URL. | Gateway §00 · manifiesto §12.1 |
@@ -351,7 +351,15 @@ Test de arquitectura obligatorio (ArchUnit o equivalente), en `§19`:
 |---|---|
 | U1 | Ninguna clase de `auth.**` importa `users.repositories.**` ni `users.entities.User` |
 | U2 | Ninguna clase de `users.**` importa `org.springframework.data.redis.**` |
-| U4 | `auth.**` solo importa de `users.**` la interfaz `CredentialService` (+ sus records y enums); `users.**` solo importa de `auth.**` la interfaz `EphemeralTokenService` |
+| U4 | `auth.**` solo importa de `users.**` las interfaces `CredentialService` e `InvitationRedemptionService` (+ sus records y enums); `users.**` solo importa de `auth.**` la interfaz `EphemeralTokenService` |
+
+La tercera puerta, `users.services.InvitationRedemptionService`, nace con las
+invitaciones masivas: el `redeem` público necesita emitir la sesión, que vive
+en `auth/`, mientras el token, la activación y el outbox viven en `users/`.
+`auth.services.InvitationRedeemService` pregunta el roster por HTTP **fuera de
+transacción** y después abre una transacción que consume el token, activa la
+cuenta y emite la sesión, todo junto. `ArchitectureTest` fija la allowlist por
+prefijo, así que una cuarta puerta falla en vez de ensanchar la frontera.
 
 ---
 

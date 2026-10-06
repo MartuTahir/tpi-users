@@ -18,7 +18,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -133,7 +132,7 @@ public class AuthController {
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
         TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
-        setSessionCookies(response, tokens);
+        cookies.writeTo(response, tokens);
         return SessionResponse.from(tokens);
     }
 
@@ -171,13 +170,8 @@ public class AuthController {
             throw ApiException.validation("refreshToken must be a UUID");
         }
         TokenResponse tokens = auth.refresh(refreshJti);
-        setSessionCookies(response, tokens);
+        cookies.writeTo(response, tokens);
         return SessionResponse.from(tokens);
-    }
-
-    private void setSessionCookies(HttpServletResponse response, TokenResponse tokens) {
-        response.addHeader(HttpHeaders.SET_COOKIE, cookies.access(tokens.accessToken()).toString());
-        response.addHeader(HttpHeaders.SET_COOKIE, cookies.refresh(tokens.refreshToken()).toString());
     }
 
     /**

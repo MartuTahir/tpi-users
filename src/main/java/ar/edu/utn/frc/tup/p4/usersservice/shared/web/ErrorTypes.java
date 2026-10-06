@@ -88,5 +88,16 @@ public final class ErrorTypes {
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
 
+    /**
+     * A magic-link invitation that is unknown, expired, already used or
+     * administratively revoked. One type for all four, on purpose: telling
+     * them apart would be an oracle about other people's links.
+     */
+    public static final URI INVALID_INVITATION       = URI.create(BASE + "invalid-invitation");
+    /** The invitation is burned after exhausting its wrong-code budget. */
+    public static final URI INVITATION_LOCKED        = URI.create(BASE + "invitation-locked");
+    /** Courses did not answer the roster check; the request is retryable. */
+    public static final URI COURSE_UNAVAILABLE       = URI.create(BASE + "course-unavailable");
+
     private ErrorTypes() { }
 }
