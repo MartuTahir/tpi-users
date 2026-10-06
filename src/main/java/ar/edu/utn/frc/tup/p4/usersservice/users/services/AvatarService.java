@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -61,7 +62,7 @@ public class AvatarService {
      * @param userRepository user persistence
      */
     public AvatarService(StorageProperties storageProperties, S3Client s3Client,
-                         S3Presigner s3Presigner, UserRepository userRepository) {
+                         @Qualifier("s3Presigner") S3Presigner s3Presigner, UserRepository userRepository) {
         this.props = storageProperties;
         this.s3 = s3Client;
         this.presigner = s3Presigner;

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
@@ -47,6 +48,24 @@ public class StorageConfig {
     public S3Presigner s3Presigner(StorageProperties p) {
         return S3Presigner.builder()
                 .endpointOverride(URI.create(p.publicEndpoint()))
+                .region(Region.of(p.region()))
+                .credentialsProvider(credentials(p))
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+                .build();
+    }
+
+    /**
+     * Signs asset uploads against the endpoint reachable by the calling service.
+     *
+     * @param p shared storage settings
+     * @param assets asset-specific settings
+     * @return the service-facing asset presigner
+     */
+    @Bean(name = "assetsPresigner", destroyMethod = "close")
+    @ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
+    public S3Presigner assetsPresigner(StorageProperties p, AssetProperties assets) {
+        return S3Presigner.builder()
+                .endpointOverride(URI.create(assets.uploadEndpoint()))
                 .region(Region.of(p.region()))
                 .credentialsProvider(credentials(p))
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
