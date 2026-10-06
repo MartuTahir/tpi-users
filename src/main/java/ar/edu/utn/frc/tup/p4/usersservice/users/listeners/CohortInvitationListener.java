@@ -155,6 +155,9 @@ public class CohortInvitationListener {
      * @param payload the parsed {@code payload} node
      * @return the typed batch
      */
+    // Rule 7 forbids the rejected value in a log and Jackson's message embeds
+    // it, so dropping the cause is deliberate: see the catch below.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     private CohortInvitationsRequestedPayload readPayload(JsonNode payload) {
         if (payload == null || !payload.isObject()) {
             throw invalidPayload("payload is not an object");
