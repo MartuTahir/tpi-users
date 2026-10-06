@@ -63,7 +63,7 @@ class InvitationBatchServiceTest {
         KafkaTopicsProperties topics = new KafkaTopicsProperties(
                 "users.events", "notifications.events", "identity.audit.events", "courses.events");
         // batchSize = 2 so a 3-entry batch proves the chunking.
-        InvitationProperties properties = new InvitationProperties(5, 2,
+        InvitationProperties properties = new InvitationProperties(5, 2, 500,
                 Duration.ofDays(30), Duration.ofDays(30),
                 new InvitationProperties.Rate(10, Duration.ofHours(1), 10, Duration.ofHours(1),
                         3, Duration.ofMinutes(15), 120, Duration.ofMinutes(15),

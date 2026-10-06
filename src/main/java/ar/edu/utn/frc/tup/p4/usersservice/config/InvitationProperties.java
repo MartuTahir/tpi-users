@@ -11,6 +11,8 @@ import java.util.Objects;
  * Bulk course-invitation settings bound from {@code users.invitations}.
  * @param maxCodeAttempts wrong course codes per (cohort, e-mail) before the token is burned
  * @param batchSize e-mails resolved per {@code IN} query and chunked per roster
+ * @param maxEntriesPerEvent safety ceiling of entries in one E1; the producer
+ *        contract fixes 200, this default sits above it and turns abuse into poison
  * @param maxLinkTtl ceiling for the TTL Cursos asks for (30 days); the cohort
  *        revocation set gets this same TTL, so it never expires before a link
  * @param attemptsTtl how long the wrong-code counter survives; at least
@@ -22,6 +24,7 @@ import java.util.Objects;
 public record InvitationProperties(
         @Name("max-code-attempts") @DefaultValue("5") int maxCodeAttempts,
         @Name("batch-size") @DefaultValue("500") int batchSize,
+        @Name("max-entries-per-event") @DefaultValue("500") int maxEntriesPerEvent,
         @Name("max-link-ttl") @DefaultValue("P30D") Duration maxLinkTtl,
         @Name("attempts-ttl") @DefaultValue("P30D") Duration attemptsTtl,
         Rate rate) {
@@ -42,6 +45,9 @@ public record InvitationProperties(
         }
         if (batchSize < MIN_POSITIVE) {
             throw new IllegalArgumentException("users.invitations.batch-size must be positive");
+        }
+        if (maxEntriesPerEvent < MIN_POSITIVE) {
+            throw new IllegalArgumentException("users.invitations.max-entries-per-event must be positive");
         }
         if (maxLinkTtl == null || maxLinkTtl.compareTo(MIN_LINK_TTL) < 0) {
             throw new IllegalArgumentException("users.invitations.max-link-ttl must be at least 1 hour");

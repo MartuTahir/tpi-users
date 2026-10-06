@@ -55,6 +55,16 @@ class InvitationPropertiesTest {
             InvitationProperties properties = context.getBean(InvitationProperties.class);
             assertThat(properties.maxLinkTtl()).isEqualTo(Duration.ofDays(30));
             assertThat(properties.attemptsTtl()).isEqualTo(Duration.ofDays(30));
+            assertThat(properties.maxEntriesPerEvent()).isEqualTo(500);
         });
+    }
+
+    @Test
+    void aNonPositiveEntriesCeilingFailsStartup() {
+        runner.withPropertyValues("users.invitations.max-entries-per-event=0")
+                .run(context -> assertThat(context.getStartupFailure())
+                        .isNotNull()
+                        .rootCause()
+                        .hasMessageContaining("users.invitations.max-entries-per-event"));
     }
 }

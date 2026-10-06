@@ -37,7 +37,7 @@ class InvitationTokenServiceTest {
     private static final UUID ENTRY = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final String EMAIL = "ana@utn.edu.ar";
     private static final InvitationProperties PROPS =
-            new InvitationProperties(5, 500, Duration.ofDays(30), Duration.ofDays(30),
+            new InvitationProperties(5, 500, 500, Duration.ofDays(30), Duration.ofDays(30),
                     new InvitationProperties.Rate(10, Duration.ofHours(1), 10, Duration.ofHours(1),
                             3, Duration.ofMinutes(15), 120, Duration.ofMinutes(15),
                             30, Duration.ofMinutes(15)));
@@ -77,7 +77,7 @@ class InvitationTokenServiceTest {
 
     @Test
     void the_cohort_revocation_set_outlives_every_link_not_the_attempt_counter() {
-        InvitationProperties distinct = new InvitationProperties(5, 500,
+        InvitationProperties distinct = new InvitationProperties(5, 500, 500,
                 Duration.ofDays(30), Duration.ofDays(45), PROPS.rate());
         InvitationTokenService service = new InvitationTokenService(ephemeral, mapper, distinct);
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());

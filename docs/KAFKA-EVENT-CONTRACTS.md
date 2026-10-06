@@ -554,7 +554,10 @@ mail is sent.
     and survives the resend (contract rule 2); only a successful redeem or the
     counter's own TTL clears it.
   - `entries[]`: `rosterEntryId`, `email`. Up to 200 entries per message;
-    a bigger roster arrives in several batches.
+    a bigger roster arrives in several batches. Usuarios additionally enforces
+    `users.invitations.max-entries-per-event` (default 500) as its own safety
+    ceiling: a payload above it is poison and goes straight to the DLT, while
+    the producer contract stays at 200.
 
 Idempotency: the event id is claimed in `processed_events`, so a redelivery is
 a no-op. Unknown types and versions are ignored; an invalid producer or payload

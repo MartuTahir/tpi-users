@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationContractProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload.InvitationEntryPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationBatchService;
@@ -59,17 +60,23 @@ public class CohortInvitationListener {
     /** Applies the batch: classification, tokens, E2/E4 and audit. */
     private final InvitationBatchService batches;
 
+    /** Invitation limits: the per-event entries ceiling. */
+    private final InvitationProperties properties;
+
     /**
      * @param objectMapper deserializes the raw Kafka record
      * @param contractProperties expected event contract
      * @param invitationBatchService applies the batch in one transaction
+     * @param invitationProperties invitation limits, such as the entries ceiling
      */
     public CohortInvitationListener(ObjectMapper objectMapper,
                                     InvitationContractProperties contractProperties,
-                                    InvitationBatchService invitationBatchService) {
+                                    InvitationBatchService invitationBatchService,
+                                    InvitationProperties invitationProperties) {
         this.mapper = objectMapper;
         this.contract = contractProperties;
         this.batches = invitationBatchService;
+        this.properties = invitationProperties;
     }
 
     /**
@@ -168,6 +175,13 @@ public class CohortInvitationListener {
                 || batch.courseName() == null || batch.courseName().isBlank()
                 || batch.entries() == null) {
             throw invalidPayload("payload is missing required fields");
+        }
+        // The contract fixes 200 entries and this service accepts up to the
+        // configured ceiling: a producer that overshoots loads a transaction
+        // far beyond what was agreed, so it is poison like any other schema
+        // violation.
+        if (batch.entries().size() > properties.maxEntriesPerEvent()) {
+            throw invalidPayload("entries exceed the configured maximum");
         }
         for (InvitationEntryPayload entry : batch.entries()) {
             if (entry == null || entry.rosterEntryId() == null
