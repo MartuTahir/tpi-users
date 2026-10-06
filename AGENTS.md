@@ -132,5 +132,6 @@ only ever sees the `X-*` headers.
 |---|---|
 | `docs/plans/users-service.md` | The implementation plan, task by task |
 | `docs/SPEC-users-service.md` | The decisions (`DEC-xx`) and the reasoning behind them |
+| `docs/invitations-runbook.md` | Invitation flow on-call guide: revocation, stuck outbox, TTL, secret retention |
 | `../TASK-ASSIGNMENT.md` | Who owns which files |
 | `../AGENT-SETUP.md` | Getting your agent configured |
