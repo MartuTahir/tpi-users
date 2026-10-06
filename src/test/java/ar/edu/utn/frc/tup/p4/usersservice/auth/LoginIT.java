@@ -96,7 +96,7 @@ class LoginIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void secondLoginOverwritesTheFirstSession() throws Exception {
+    void secondLoginKeepsBothSessionsActive() throws Exception {
         User user = createActiveUser("f3" + SUF, "validpassword1");
 
         var challenge1 = auth.login("f3" + SUF, "validpassword1");
@@ -108,7 +108,9 @@ class LoginIT extends AbstractIntegrationTest {
         String sid2 = SignedJWT.parse(tokens2.accessToken()).getJWTClaimsSet().getStringClaim("sid");
 
         assertThat(sid1).isNotEqualTo(sid2);
-        assertThat(store.findSessionId(user.getId())).contains(sid2);   // the latest one wins
+        assertThat(store.findSession(user.getId(), sid1)).isPresent();
+        assertThat(store.findSession(user.getId(), sid2)).isPresent();
+        assertThat(store.findSessions(user.getId())).hasSize(2);
     }
 
     @Test

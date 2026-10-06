@@ -8,6 +8,9 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +28,9 @@ public class RedisTokenStore implements TokenStore {
 
     /** Redis key prefix for active sessions. */
     private static final String SESSION_PREFIX = "session:";
+
+    /** Redis key prefix for each user's active-session index. */
+    private static final String SESSION_INDEX_PREFIX = "sessions:";
 
     /** Redis key prefix for refresh tokens. */
     private static final String REFRESH_PREFIX = "refresh:";
@@ -152,7 +158,16 @@ public class RedisTokenStore implements TokenStore {
      */
     @Override
     public void saveSession(UUID userId, String sid, Duration ttl) {
-        redis.opsForValue().set(SESSION_PREFIX + userId, sid, ttl);
+        Instant now = Instant.now();
+        saveSession(userId, new SessionData(sid, null, null, null, null, null, now, now), ttl);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void saveSession(UUID userId, SessionData session, Duration ttl) {
+        redis.opsForValue().set(sessionKey(userId, session.sid()), write(session), ttl);
+        redis.opsForZSet().add(sessionIndexKey(userId), session.sid(), expiresAt(ttl));
+        redis.expire(sessionIndexKey(userId), ttl);
     }
 
     /**
@@ -163,11 +178,51 @@ public class RedisTokenStore implements TokenStore {
      * @param ttl duration to set for session expiry
      */
     @Override
-    public void touchSession(UUID userId, Duration ttl) {
-        // EXPIRE, not SET: the sid must not change here (DEC-22). On a key that
-        // is already gone this is a no-op, which is the correct outcome — a
-        // session that expired is not resurrected by using its refresh token.
-        redis.expire(SESSION_PREFIX + userId, ttl);
+    public void touchSession(UUID userId, String sid, Duration ttl) {
+        findSession(userId, sid).ifPresent(session -> {
+            SessionData touched = new SessionData(session.sid(), session.familyId(),
+                    session.userAgent(), session.ipAddress(), session.country(), session.city(),
+                    session.startedAt(), Instant.now());
+            redis.opsForValue().set(sessionKey(userId, sid), write(touched), ttl);
+            redis.opsForZSet().add(sessionIndexKey(userId), sid, expiresAt(ttl));
+            redis.expire(sessionIndexKey(userId), ttl);
+        });
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<SessionData> findSession(UUID userId, String sid) {
+        return Optional.ofNullable(redis.opsForValue().get(sessionKey(userId, sid)))
+                .map(this::readSession);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<SessionData> findSessions(UUID userId) {
+        String index = sessionIndexKey(userId);
+        redis.opsForZSet().removeRangeByScore(index, 0, Instant.now().toEpochMilli());
+        var ids = redis.opsForZSet().range(index, 0, -1);
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<String> sessionIds = new ArrayList<>(ids);
+        List<String> keys = sessionIds.stream().map(sid -> sessionKey(userId, sid)).toList();
+        List<String> values = redis.opsForValue().multiGet(keys);
+        if (values == null) {
+            return List.of();
+        }
+        List<SessionData> sessions = new ArrayList<>();
+        for (int i = 0; i < values.size(); i++) {
+            String value = values.get(i);
+            if (value == null) {
+                redis.opsForZSet().remove(index, sessionIds.get(i));
+            } else {
+                sessions.add(readSession(value));
+            }
+        }
+        return sessions.stream()
+                .sorted(Comparator.comparing(SessionData::lastUsedAt).reversed())
+                .toList();
     }
 
     /**
@@ -179,7 +234,14 @@ public class RedisTokenStore implements TokenStore {
      */
     @Override
     public Optional<String> findSessionId(UUID userId) {
-        return Optional.ofNullable(redis.opsForValue().get(SESSION_PREFIX + userId));
+        return findSessions(userId).stream().findFirst().map(SessionData::sid);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void deleteSession(UUID userId, String sid) {
+        redis.delete(sessionKey(userId, sid));
+        redis.opsForZSet().remove(sessionIndexKey(userId), sid);
     }
 
     /**
@@ -190,7 +252,13 @@ public class RedisTokenStore implements TokenStore {
      */
     @Override
     public void deleteSession(UUID userId) {
-        redis.delete(SESSION_PREFIX + userId);
+        List<String> keys = findSessions(userId).stream()
+                .map(session -> sessionKey(userId, session.sid()))
+                .toList();
+        if (!keys.isEmpty()) {
+            redis.delete(keys);
+        }
+        redis.delete(List.of(sessionIndexKey(userId), SESSION_PREFIX + userId));
     }
 
     /**
@@ -321,6 +389,18 @@ public class RedisTokenStore implements TokenStore {
         return STRIKES_PREFIX + bucket + ":" + key;
     }
 
+    private String sessionKey(UUID userId, String sid) {
+        return SESSION_PREFIX + userId + ":" + sid;
+    }
+
+    private String sessionIndexKey(UUID userId) {
+        return SESSION_INDEX_PREFIX + userId;
+    }
+
+    private double expiresAt(Duration ttl) {
+        return Instant.now().plus(ttl).toEpochMilli();
+    }
+
     /**
      * The real remaining lock time, rounded up so a caller never tells a
      * client to retry a millisecond too early.
@@ -333,7 +413,7 @@ public class RedisTokenStore implements TokenStore {
         return Duration.ofSeconds(Math.max(seconds, 1));
     }
 
-    private String write(RefreshData data) {
+    private String write(Object data) {
         try {
             return mapper.writeValueAsString(data);
         } catch (Exception exception) {
@@ -344,6 +424,14 @@ public class RedisTokenStore implements TokenStore {
     private RefreshData read(String json) {
         try {
             return mapper.readValue(json, RefreshData.class);
+        } catch (Exception exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private SessionData readSession(String json) {
+        try {
+            return mapper.readValue(json, SessionData.class);
         } catch (Exception exception) {
             throw new IllegalStateException(exception);
         }

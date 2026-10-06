@@ -67,16 +67,13 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void supersededDeviceReceives401AndItsFamilyIsRevoked() {
-        // A is logged in, B logs in, and A attempts to refresh.
+    void eachConcurrentSessionCanRefreshIndependently() {
+        // A is logged in, B logs in, and both sessions remain active.
         UUID id = createUser("ref2" + SUF);
         TokenResponse fromA = auth.issueTokenPair(id);
-        TokenResponse fromB = auth.issueTokenPair(id);   // overwrites the session
+        TokenResponse fromB = auth.issueTokenPair(id);
 
-        assertThatThrownBy(() -> auth.refresh(fromA.refreshToken()))
-                .isInstanceOf(ApiException.class);
-
-        // B's refresh token still works.
+        assertThat(auth.refresh(fromA.refreshToken()).accessToken()).isNotBlank();
         assertThat(auth.refresh(fromB.refreshToken()).accessToken()).isNotBlank();
     }
 
@@ -125,9 +122,10 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     @Test
     void the_session_key_expires_with_the_refresh_lifetime() {
         UUID id = createUser("ttl1" + SUF);
-        auth.issueTokenPair(id);
+        TokenResponse tokens = auth.issueTokenPair(id);
+        String sid = store.refresh(tokens.refreshToken()).orElseThrow().sid();
 
-        Long ttl = redis.getExpire("session:" + id, TimeUnit.SECONDS);
+        Long ttl = redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS);
 
         assertThat(ttl).isNotNull().isPositive()
                 .isLessThanOrEqualTo(jwt.refreshTtl().toSeconds());
@@ -150,12 +148,12 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
         String sid = store.findSessionId(id).orElseThrow();
 
         // Bring the key close to death, as a week of elapsed time would.
-        redis.expire("session:" + id, Duration.ofSeconds(30));
-        assertThat(redis.getExpire("session:" + id, TimeUnit.SECONDS)).isLessThanOrEqualTo(30);
+        redis.expire("session:" + id + ":" + sid, Duration.ofSeconds(30));
+        assertThat(redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS)).isLessThanOrEqualTo(30);
 
         auth.refresh(tokens1.refreshToken());
 
-        assertThat(redis.getExpire("session:" + id, TimeUnit.SECONDS))
+        assertThat(redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS))
                 .isGreaterThan(30);
         assertThat(store.findSessionId(id)).contains(sid);   // the sid did NOT change
     }

@@ -49,11 +49,12 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
 
         if (USER_PRINCIPAL.equals(principalType)) {
             authenticate(new GatewayPrincipal(USER_PRINCIPAL,
-                            UUID.fromString(req.getHeader(IdentityHeaders.USER_ID)), null),
+                            UUID.fromString(req.getHeader(IdentityHeaders.USER_ID)), null,
+                            req.getHeader(IdentityHeaders.SESSION_ID)),
                     rolesFrom(req.getHeader(IdentityHeaders.USER_ROLES)));
         } else if (SERVICE_PRINCIPAL.equals(principalType)) {
             authenticate(new GatewayPrincipal(SERVICE_PRINCIPAL, null,
-                            req.getHeader(IdentityHeaders.SERVICE_ID)),
+                            req.getHeader(IdentityHeaders.SERVICE_ID), null),
                     scopesFrom(req.getHeader(IdentityHeaders.SERVICE_SCOPES)));
         }
         // Third case: no headers -> public route.
