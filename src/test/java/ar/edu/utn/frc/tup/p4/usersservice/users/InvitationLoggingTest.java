@@ -12,9 +12,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
+import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -35,6 +37,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 /**
@@ -89,15 +92,24 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     private void assertNoSecretWasLogged(String... secrets) {
         assertThat(appender.list)
                 .filteredOn(e -> {
-                    String message = e.getFormattedMessage();
+                    String logged = fullLog(e);
                     for (String secret : secrets) {
-                        if (message.contains(secret)) {
+                        if (logged.contains(secret)) {
                             return true;
                         }
                     }
                     return false;
                 })
                 .isEmpty();
+    }
+
+    /** Message plus stack trace: a logged exception hides secrets there too. */
+    private static String fullLog(ILoggingEvent event) {
+        String message = event.getFormattedMessage();
+        if (event.getThrowableProxy() == null) {
+            return message;
+        }
+        return message + System.lineSeparator() + ThrowableProxyUtil.asString(event.getThrowableProxy());
     }
 
     @Test
@@ -127,6 +139,31 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         String token = link.substring(link.indexOf("token=") + "token=".length());
 
         assertNoSecretWasLogged(email, token, link, "enlace");
+    }
+
+    @Test
+    void a_payload_that_cannot_be_read_logs_neither_the_value_nor_the_jackson_message() {
+        // rosterEntryId carries an e-mail: Jackson's conversion error repeats
+        // the rejected value in its message, and that value is exactly what
+        // must never reach a log file (rule 7).
+        String badValue = uniqueEmail("log-bad-entry");
+        String event = """
+               {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
+                "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
+                           "linkTtlSeconds":604800,"resend":false,
+                           "entries":[{"rosterEntryId":"%s","email":"otra@utn.edu.ar"}]}}
+               """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), badValue);
+
+        assertThatThrownBy(() -> listener.consume(event)).isInstanceOf(CourseEventPoisonException.class);
+
+        assertNoSecretWasLogged(badValue);
+        assertThat(appender.list)
+                .anySatisfy(e -> {
+                    assertThat(e.getFormattedMessage()).contains("KAFKA_EVENT_PAYLOAD_INVALID");
+                    assertThat(e.getFormattedMessage()).contains("field=payload");
+                    assertThat(e.getFormattedMessage()).contains("cause=InvalidFormatException");
+                });
     }
 
     @Test

@@ -156,8 +156,13 @@ public class CohortInvitationListener {
         try {
             batch = mapper.treeToValue(payload, CohortInvitationsRequestedPayload.class);
         } catch (JsonProcessingException exception) {
-            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID reason=payload cannot be read", exception);
-            throw new CourseEventPoisonException("Cohort invitation payload cannot be read", exception);
+            // Jackson's own message embeds the rejected value (rule 7): log a
+            // fixed category, the field and the exception class only. The
+            // poison exception carries no cause either, so the value cannot
+            // reach a framework log or the DLT stack trace through it.
+            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={} cause={}", PAYLOAD,
+                    exception.getClass().getSimpleName());
+            throw new CourseEventPoisonException("Cohort invitation payload cannot be read");
         }
         if (batch.batchId() == null || batch.courseCohortId() == null
                 || batch.courseName() == null || batch.courseName().isBlank()
