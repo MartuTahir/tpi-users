@@ -1,0 +1,84 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetConfirmRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetUploadRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetUploadResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.AssetService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Service-authenticated write endpoints for the content-addressed asset store. */
+@Tag(name = "Assets", description = "Content-addressed assets: two-step write for microservices.")
+@SecurityRequirement(name = OpenApiConfig.SERVICE_SCHEME)
+@RestController
+@ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
+@RequestMapping("${app.api.private-path}/assets")
+public class AssetController {
+
+    /** Application service for asset writes. */
+    private final AssetService assets;
+
+    /** @param assetService application service for asset writes */
+    public AssetController(AssetService assetService) {
+        this.assets = assetService;
+    }
+
+    /**
+     * Issues a presigned URL for a service to upload bytes directly to storage.
+     *
+     * @param principal authenticated service principal
+     * @param body requested media type and byte size
+     * @return presigned upload details
+     */
+    @Operation(summary = "Presigned URL to upload an asset",
+            description = "Requires scope `users.assets.write` and uploads raw bytes directly to storage.")
+    @ApiResponse(responseCode = "200", description = "The upload URL and pending object key.")
+    @ApiResponse(responseCode = "400", description = "The requested asset metadata is invalid.")
+    @PreAuthorize("hasAuthority('users.assets.write')")
+    @PostMapping("/upload-url")
+    public AssetUploadResponse uploadUrl(@AuthenticationPrincipal GatewayPrincipal principal,
+                                         @Valid @RequestBody AssetUploadRequest body) {
+        return assets.requestUpload(requireService(principal), body.contentType(), body.size());
+    }
+
+    /**
+     * Confirms an uploaded object, hashes its bytes and publishes the immutable asset.
+     *
+     * @param principal authenticated service principal
+     * @param body pending object key returned by upload-url
+     * @return content hash and stored metadata
+     */
+    @Operation(summary = "Confirms an uploaded asset")
+    @ApiResponse(responseCode = "200", description = "The hash, size and content type.")
+    @ApiResponse(responseCode = "400", description = "The object is missing or invalid.")
+    @ApiResponse(responseCode = "403", description = "The pending key belongs to another service.")
+    @ApiResponse(responseCode = "429", description = "All confirmation slots are busy.")
+    @ApiResponse(responseCode = "507", description = "The storage quota was exceeded.")
+    @PreAuthorize("hasAuthority('users.assets.write')")
+    @PostMapping("/confirm")
+    public AssetResponse confirm(@AuthenticationPrincipal GatewayPrincipal principal,
+                                 @Valid @RequestBody AssetConfirmRequest body) {
+        return assets.confirm(requireService(principal), body.key());
+    }
+
+    private static String requireService(GatewayPrincipal principal) {
+        if (principal == null || !principal.isService() || principal.serviceId() == null) {
+            throw ApiException.accessDenied();
+        }
+        return principal.serviceId();
+    }
+}
