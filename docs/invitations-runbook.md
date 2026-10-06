@@ -112,10 +112,19 @@ window is too wide for a leaked roster, lower it and revoke.
 
 The `enlace` variable (the magic link) travels in `outbox_events`, in
 `notifications.events`, in Notifications' retry topics and in its DLT. Nothing
-in Usuarios logs it, but retention has to stay bounded on those topics:
-dispatch purging of the sent outbox rows and short retry/DLT retention are the
-mitigations agreed in the shared contract (rule 5). Treat `mail.events.dlt` as
-secret material.
+in Usuarios logs it, but retention has to stay bounded on those topics: purging
+the dispatched outbox rows and short retry/DLT retention are the mitigations
+agreed in the shared contract (rule 5). Treat `mail.events.dlt` as secret
+material.
+
+**Follow-up (not implemented in this change).** Usuarios does not purge
+`PUBLISHED` rows of `outbox_events` yet, and the bounded retention of
+`notifications.events`, its retry lanes and `mail.events.dlt` is not configured
+here either: the outbox is shared infrastructure and the open PR #100 is
+changing it, so a purge added now would collide with that work. Until both are
+agreed with the outbox owner, treat any `outbox_events.payload` row and any
+copy of `mail.events.dlt` as live secret material: a link stops working only
+when its token expires (at most `max-link-ttl`, 30 days).
 
 ## Useful Redis keys (read-only, never paste values into tickets)
 
