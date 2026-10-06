@@ -36,7 +36,7 @@ class LoginHistoryServiceReadTest {
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-        AccessHistoryPageResponse page = service.getMyHistory(userId, 0, 10);
+        AccessHistoryPageResponse page = service.getHistory(userId, 0, 10);
 
         assertThat(page.content()).isEmpty();
         assertThat(page.totalElements()).isZero();
@@ -51,7 +51,7 @@ class LoginHistoryServiceReadTest {
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(row), PageRequest.of(0, 10), 1));
 
-        AccessHistoryPageResponse page = service.getMyHistory(userId, 0, 10);
+        AccessHistoryPageResponse page = service.getHistory(userId, 0, 10);
 
         assertThat(page.content()).singleElement().satisfies(entry -> {
             assertThat(entry.loggedInAt()).isEqualTo(at);
@@ -64,21 +64,21 @@ class LoginHistoryServiceReadTest {
 
     @Test
     void a_negative_page_is_rejected() {
-        assertThatThrownBy(() -> service.getMyHistory(UUID.randomUUID(), -1, 10))
+        assertThatThrownBy(() -> service.getHistory(UUID.randomUUID(), -1, 10))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.VALIDATION));
     }
 
     @Test
     void a_zero_page_size_is_rejected() {
-        assertThatThrownBy(() -> service.getMyHistory(UUID.randomUUID(), 0, 0))
+        assertThatThrownBy(() -> service.getHistory(UUID.randomUUID(), 0, 0))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.VALIDATION));
     }
 
     @Test
     void a_page_size_over_100_is_rejected() {
-        assertThatThrownBy(() -> service.getMyHistory(UUID.randomUUID(), 0, 101))
+        assertThatThrownBy(() -> service.getHistory(UUID.randomUUID(), 0, 101))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.VALIDATION));
     }
@@ -89,14 +89,14 @@ class LoginHistoryServiceReadTest {
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(5, 10), 30));
 
-        assertThatThrownBy(() -> service.getMyHistory(userId, 5, 10))
+        assertThatThrownBy(() -> service.getHistory(userId, 5, 10))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.VALIDATION));
     }
 
     @Test
     void an_offset_that_overflows_integer_is_rejected() {
-        assertThatThrownBy(() -> service.getMyHistory(UUID.randomUUID(), Integer.MAX_VALUE, 100))
+        assertThatThrownBy(() -> service.getHistory(UUID.randomUUID(), Integer.MAX_VALUE, 100))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.VALIDATION));
     }

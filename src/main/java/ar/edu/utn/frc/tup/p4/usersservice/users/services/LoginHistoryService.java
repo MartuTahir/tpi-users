@@ -111,15 +111,15 @@ public class LoginHistoryService {
     }
 
     /**
-     * The caller's own login history, newest first.
+     * A user's login history, newest first.
      *
-     * @param userId the caller whose history is read
+     * @param userId the user whose history is read
      * @param page zero-based page index
      * @param size page size between 1 and {@link #MAX_PAGE_SIZE}
      * @return the requested page and the total number of active rows
      */
     @Transactional(readOnly = true)
-    public AccessHistoryPageResponse getMyHistory(UUID userId, int page, int size) {
+    public AccessHistoryPageResponse getHistory(UUID userId, int page, int size) {
         if (page < 0) {
             throw ApiException.validation("Page must be zero or greater.");
         }

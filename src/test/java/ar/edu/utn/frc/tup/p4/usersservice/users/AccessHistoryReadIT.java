@@ -42,7 +42,11 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
     @Autowired WebApplicationContext context;
 
     private User activeUser(String email) {
-        User user = User.create("Ana", "Perez", email, encoder.encode(PASSWORD), Role.STUDENT, "v1");
+        return activeUser(email, Role.STUDENT);
+    }
+
+    private User activeUser(String email, Role role) {
+        User user = User.create("Ana", "Perez", email, encoder.encode(PASSWORD), role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
@@ -50,7 +54,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void getMyHistory_returns_newest_first_and_paginates() {
+    void getHistory_returns_newest_first_and_paginates() {
         User user = activeUser("read" + SUF);
         Instant now = Instant.now();
 
@@ -61,7 +65,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         history.save(LoginHistory.create(user.getId(), now, "203.0.113.3",
                 "Safari", "AR", "Cordoba"));
 
-        AccessHistoryPageResponse first = loginHistoryService.getMyHistory(user.getId(), 0, 2);
+        AccessHistoryPageResponse first = loginHistoryService.getHistory(user.getId(), 0, 2);
 
         assertThat(first.content()).hasSize(2);
         assertThat(first.totalElements()).isEqualTo(3);
@@ -71,7 +75,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         assertThat(first.content().get(1).ipAddress()).isEqualTo("203.0.113.2");
         assertThat(first.content().get(0).loggedInAt()).isAfter(first.content().get(1).loggedInAt());
 
-        AccessHistoryPageResponse second = loginHistoryService.getMyHistory(user.getId(), 1, 2);
+        AccessHistoryPageResponse second = loginHistoryService.getHistory(user.getId(), 1, 2);
 
         assertThat(second.content()).hasSize(1);
         assertThat(second.content().get(0).ipAddress()).isEqualTo("203.0.113.1");
@@ -121,5 +125,41 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @Test
+    void http_admin_reads_another_users_history() throws Exception {
+        User admin = activeUser("admin" + SUF, Role.ADMIN);
+        User target = activeUser("target" + SUF);
+        Instant now = Instant.now();
+        history.save(LoginHistory.create(target.getId(), now, "203.0.113.20",
+                "Firefox", "AR", "Cordoba"));
+
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/api/users/{id}/access-history", target.getId())
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", admin.getId().toString())
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].ipAddress").value("203.0.113.20"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+    }
+
+    @Test
+    void http_non_admin_is_rejected_when_reading_another_users_history() throws Exception {
+        User caller = activeUser("caller" + SUF);
+        User target = activeUser("target2" + SUF);
+
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/api/users/{userId}/access-history", target.getId())
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", caller.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
     }
 }

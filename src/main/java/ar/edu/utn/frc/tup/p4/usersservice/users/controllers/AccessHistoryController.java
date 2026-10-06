@@ -11,9 +11,12 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 /**
  * Exposes the caller's own login history, newest first.
@@ -62,6 +65,31 @@ public class AccessHistoryController {
             @AuthenticationPrincipal GatewayPrincipal p,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        return loginHistory.getMyHistory(p.id(), page, size);
+        return loginHistory.getHistory(p.id(), page, size);
+    }
+
+    /**
+     * Lists another user's login history, newest first. ADMIN only.
+     *
+     * @param id the user whose history is read
+     * @param page zero-based page index
+     * @param size page size between 1 and 100
+     * @return the requested page of that user's logins
+     */
+    @Operation(summary = "Another user's login history (ADMIN)",
+               description = """
+                        Returns the login history of the given user, newest first. Only an ADMIN
+                        can read someone else's history; a person is limited to `/me/access-history`.""")
+    @ApiResponse(responseCode = "200", description = """
+            Page with `content`, `page`, `size`, `totalElements` and `totalPages`.""")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid paging parameters.")
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
+    @GetMapping("/{id}/access-history")
+    @PreAuthorize("hasRole('ADMIN')")
+    public AccessHistoryPageResponse userHistory(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
+        return loginHistory.getHistory(id, page, size);
     }
 }
