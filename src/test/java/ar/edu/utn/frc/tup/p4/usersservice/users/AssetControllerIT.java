@@ -74,6 +74,10 @@ class AssetControllerIT extends AbstractIntegrationTest {
         assertThat(spec.at("/components/securitySchemes/serviceToken").isMissingNode()).isFalse();
         assertThat(spec.at("/paths/~1api~1users~1assets~1upload-url/post/security").toString())
                 .contains("serviceToken");
+        assertThat(spec.at("/paths/~1api~1users~1public~1assets~1{hash}/get/responses/503")
+                .isMissingNode()).isFalse();
+        assertThat(spec.at("/paths/~1api~1users~1public~1assets~1{hash}/head/responses/503")
+                .isMissingNode()).isFalse();
     }
 
     private HttpResponse<String> get(String path) throws Exception {

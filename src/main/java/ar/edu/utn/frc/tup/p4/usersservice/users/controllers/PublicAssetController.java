@@ -55,6 +55,7 @@ public class PublicAssetController {
     @ApiResponse(responseCode = "200", description = "The asset bytes.")
     @ApiResponse(responseCode = "304", description = "The caller already has this asset.")
     @ApiResponse(responseCode = "404", description = "The asset does not exist.")
+    @ApiResponse(responseCode = "503", description = "The asset storage is unavailable.")
     @GetMapping("/{hash}")
     public ResponseEntity<StreamingResponseBody> get(
             @PathVariable String hash,
@@ -87,6 +88,10 @@ public class PublicAssetController {
      * @return headers or 304
      */
     @Operation(summary = "Reads an asset's headers by hash")
+    @ApiResponse(responseCode = "200", description = "The asset metadata.")
+    @ApiResponse(responseCode = "304", description = "The caller already has this asset.")
+    @ApiResponse(responseCode = "404", description = "The asset does not exist.")
+    @ApiResponse(responseCode = "503", description = "The asset storage is unavailable.")
     @RequestMapping(value = "/{hash}", method = RequestMethod.HEAD)
     public ResponseEntity<Void> head(
             @PathVariable String hash,

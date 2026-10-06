@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.config.AssetProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.support.GarageFixture;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.AssetSweeper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -39,6 +42,7 @@ class AssetStorageIT extends AbstractIntegrationTest {
     static void storage(DynamicPropertyRegistry registry) {
         registry.add("users.assets.enabled", () -> "true");
         registry.add("users.assets.sweep-enabled", () -> "false");
+        registry.add("users.assets.pending-retention", () -> "PT-1S");
         registry.add("users.assets.bucket", () -> BUCKET);
         registry.add("users.assets.upload-endpoint", GARAGE::endpoint);
         registry.add("users.storage.endpoint", GARAGE::endpoint);
@@ -57,6 +61,10 @@ class AssetStorageIT extends AbstractIntegrationTest {
     @Autowired
     @Qualifier("assetsPresigner")
     S3Presigner assetsPresigner;
+    @Autowired
+    AssetProperties assetProperties;
+    @Autowired
+    StorageProperties storageProperties;
 
     private final HttpClient http = HttpClient.newHttpClient();
 
@@ -103,6 +111,54 @@ class AssetStorageIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void rejectsBytesThatDoNotMatchTheDeclaredTypeIncludingMalformedGlb() throws Exception {
+        byte[] html = "<html>not-an-image</html>".getBytes(StandardCharsets.UTF_8);
+        JsonNode pngTicket = requestUpload("roadmap-service", "image/png", html.length);
+        assertThat(put(pngTicket.get("url").asText(), "image/png", html).statusCode()).isEqualTo(200);
+        HttpResponse<String> pngConfirm = confirm("roadmap-service", pngTicket.get("key").asText());
+        assertThat(pngConfirm.statusCode()).isEqualTo(400);
+        assertThat(pngConfirm.body()).contains("invalid-asset");
+
+        byte[] malformedGlb = new byte[20];
+        malformedGlb[0] = 'g';
+        malformedGlb[1] = 'l';
+        malformedGlb[2] = 'T';
+        malformedGlb[3] = 'F';
+        malformedGlb[4] = 2;
+        JsonNode glbTicket = requestUpload("roadmap-service", "model/gltf-binary", malformedGlb.length);
+        assertThat(put(glbTicket.get("url").asText(), "model/gltf-binary", malformedGlb).statusCode())
+                .isEqualTo(200);
+        HttpResponse<String> glbConfirm = confirm("roadmap-service", glbTicket.get("key").asText());
+        assertThat(glbConfirm.statusCode()).isEqualTo(400);
+        assertThat(glbConfirm.body()).contains("invalid-asset");
+    }
+
+    @Test
+    void mapsARealGarageQuotaRefusalTo507() throws Exception {
+        byte[] bytes = png(5000, 6);
+        String pendingKey = upload("roadmap-service", bytes);
+        try {
+            GARAGE.exec("bucket", "set-quotas", BUCKET, "--max-size", "1024B");
+            HttpResponse<String> response = confirm("roadmap-service", pendingKey);
+            assertThat(response.statusCode()).isEqualTo(507);
+            assertThat(response.body()).contains("storage-quota-exceeded");
+        } finally {
+            GARAGE.exec("bucket", "set-quotas", BUCKET, "--max-size", "none");
+            s3.deleteObject(builder -> builder.bucket(BUCKET).key(pendingKey));
+        }
+    }
+
+    @Test
+    void sweepsARealPendingObject() throws Exception {
+        String pendingKey = upload("roadmap-service", png(500, 7));
+        assertThat(exists(pendingKey)).isTrue();
+        AssetSweeper sweeper = new AssetSweeper(assetProperties, storageProperties, s3,
+                java.time.Clock.systemUTC());
+        assertThat(sweeper.sweepOnce()).isEqualTo(1);
+        assertThat(exists(pendingKey)).isFalse();
+    }
+
+    @Test
     void bothPresignersAreDistinctAndPublicReadsNeedNoIdentity() throws Exception {
         assertThat(avatarPresigner).isNotSameAs(assetsPresigner);
         byte[] bytes = png(500, 5);
@@ -112,8 +168,12 @@ class AssetStorageIT extends AbstractIntegrationTest {
     }
 
     private JsonNode requestUpload(String serviceId, int size) throws Exception {
+        return requestUpload(serviceId, "image/png", size);
+    }
+
+    private JsonNode requestUpload(String serviceId, String contentType, int size) throws Exception {
         HttpResponse<String> response = post("/api/users/assets/upload-url",
-                "{\"contentType\":\"image/png\",\"size\":" + size + "}", serviceId);
+                "{\"contentType\":\"" + contentType + "\",\"size\":" + size + "}", serviceId);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return JSON.readTree(response.body());
     }

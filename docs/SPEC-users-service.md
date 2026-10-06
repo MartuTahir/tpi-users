@@ -1395,8 +1395,8 @@ public class AuthController { … }
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
-| `POST /api/users/assets/upload-url` | `users/` | `hasRole('MS')` + `users.assets.write` | **N/A** (token de servicio; gate `users.assets.enabled`) |
-| `POST /api/users/assets/confirm` | `users/` | `hasRole('MS')` + `users.assets.write` | **N/A** (token de servicio; gate `users.assets.enabled`) |
+| `POST /api/users/assets/upload-url` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
+| `POST /api/users/assets/confirm` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
 | `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |

@@ -42,7 +42,7 @@ import java.util.concurrent.Semaphore;
 /** Content-addressed asset store for microservices. */
 @Service
 @ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
-@SuppressWarnings("PMD.PreserveStackTrace")
+@SuppressWarnings({"PMD.PreserveStackTrace", "PMD.GodClass"})
 public class AssetService {
 
     /** Logger; never receives keys, URLs or credentials. */
@@ -172,7 +172,11 @@ public class AssetService {
             ResponseInputStream<GetObjectResponse> body = s3.getObject(GetObjectRequest.builder()
                     .bucket(props.bucket()).key(AssetKeys.finalKey(hash)).build());
             GetObjectResponse response = body.response();
-            long size = response.contentLength() == null ? -1 : response.contentLength();
+            Long size = response.contentLength();
+            if (size == null || size < 0) {
+                closeQuietly(body);
+                throw ApiException.storageUnavailable();
+            }
             String type = response.contentType() == null ? "application/octet-stream" : response.contentType();
             return new AssetObject(hash, size, type, body);
         } catch (S3Exception e) {
@@ -194,7 +198,10 @@ public class AssetService {
     public AssetObject stat(String hash) {
         requireHash(hash);
         HeadObjectResponse response = headFinal(hash);
-        long size = response.contentLength() == null ? -1 : response.contentLength();
+        Long size = response.contentLength();
+        if (size == null || size < 0) {
+            throw ApiException.storageUnavailable();
+        }
         String type = response.contentType() == null ? "application/octet-stream" : response.contentType();
         return new AssetObject(hash, size, type, null);
     }
@@ -314,6 +321,14 @@ public class AssetService {
             Files.deleteIfExists(temp);
         } catch (IOException e) {
             LOG.warn("Could not delete an asset temp file: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    private static void closeQuietly(ResponseInputStream<?> body) {
+        try {
+            body.close();
+        } catch (IOException e) {
+            LOG.debug("Could not close an asset response stream: {}", e.getClass().getSimpleName());
         }
     }
 

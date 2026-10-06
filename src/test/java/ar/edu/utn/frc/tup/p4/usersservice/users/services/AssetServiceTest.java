@@ -205,6 +205,22 @@ class AssetServiceTest {
     }
 
     @Test
+    void missingStorageLengthIsReportedAsUnavailable() {
+        when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
+                GetObjectResponse.builder().contentType("image/png").build(),
+                new ByteArrayInputStream(png(50))));
+        assertThatThrownBy(() -> service().open(HASH))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.STORAGE_UNAVAILABLE));
+
+        when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
+                HeadObjectResponse.builder().contentType("image/png").build());
+        assertThatThrownBy(() -> service().stat(HASH))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.STORAGE_UNAVAILABLE));
+    }
+
+    @Test
     void quotaRefusalIsReportedAs507() {
         byte[] bytes = png(100);
         when(s3.headObject(any(HeadObjectRequest.class))).thenAnswer(invocation -> {

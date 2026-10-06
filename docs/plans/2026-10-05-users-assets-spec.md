@@ -5,8 +5,6 @@ Issue: 2026-P4-BE/tpi-users#90. Depends on tpi-system-compose#102 (done: bucket
 CORS `GET`/`HEAD`, no lifecycle rule).
 
 Status: **IMPLEMENTED on branch feature/users-assets-sha256** — see DEC-51.
-Decision record to be added as `DEC-51` in `docs/SPEC-users-service.md`.
-
 ## 1. Goal
 
 `users-service` becomes the platform's asset store. A microservice with a

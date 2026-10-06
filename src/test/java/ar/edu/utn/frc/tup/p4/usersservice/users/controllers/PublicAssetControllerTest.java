@@ -12,6 +12,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -60,6 +61,21 @@ class PublicAssetControllerTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.get(HASH, '"' + HASH + '"'))
                 .isInstanceOf(ApiException.class);
         verify(assets, never()).open(anyString());
+    }
+
+    @Test
+    void missingLengthIsMappedToStorageUnavailable() {
+        when(assets.open(HASH)).thenThrow(ApiException.storageUnavailable());
+        assertThatThrownBy(() -> controller.get(HASH, null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(
+                                ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes.STORAGE_UNAVAILABLE));
+
+        when(assets.stat(HASH)).thenThrow(ApiException.storageUnavailable());
+        assertThatThrownBy(() -> controller.head(HASH, null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(
+                                ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes.STORAGE_UNAVAILABLE));
     }
 
     @Test
