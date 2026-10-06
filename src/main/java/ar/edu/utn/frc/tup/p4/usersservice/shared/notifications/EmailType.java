@@ -22,6 +22,8 @@ public enum EmailType {
     BREAKGLASS_ALERT("EMAIL_BREAKGLASS_ALERT"),
     /** Whitelist request submitted. Vars: emailSolicitado, reason. */
     WHITELIST_SUBMISSION("EMAIL_WHITELIST_SUBMISSION"),
+    /** Invites an authorized staff member to register. Vars: role, enlace. */
+    WHITELIST_REGISTRATION_INVITATION("EMAIL_WHITELIST_REGISTRATION_INVITATION"),
     /**
      * Whitelist decision. Vars: firstNames, emailSolicitado, resultado, reason.
      */

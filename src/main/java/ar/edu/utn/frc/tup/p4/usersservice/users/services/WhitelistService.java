@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -45,6 +46,9 @@ public class WhitelistService {
     /** Maximum whitelist page size accepted from any caller. */
     private static final int MAX_PAGE_SIZE = 100;
 
+    /** Aggregate type used by invitation mail requests before a user exists. */
+    private static final String WHITELIST_AGGREGATE = "whitelist";
+
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
 
@@ -66,6 +70,9 @@ public class WhitelistService {
     /** Shared deadline policy and expiration transitions. */
     private final WhitelistRequestExpirationService expiration;
 
+    /** Public frontend URL used by registration invitation links. */
+    private final String frontUrl;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -76,6 +83,7 @@ public class WhitelistService {
      * @param eventPublisher publisher of whitelist audit events
      * @param topicProperties Kafka topic properties
      * @param expirationService shared deadline policy and transitions
+     * @param frontendUrl public frontend URL used in registration links
      */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
@@ -83,7 +91,8 @@ public class WhitelistService {
                             NotificationEventPublisher mailPublisher,
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService) {
+                            WhitelistRequestExpirationService expirationService,
+                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
@@ -91,6 +100,7 @@ public class WhitelistService {
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.expiration = expirationService;
+        this.frontUrl = frontendUrl;
     }
 
     /**
@@ -131,6 +141,8 @@ public class WhitelistService {
                 "whitelist", created.getId(),
                 new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
                         effectiveRole.name(), actor.toString()));
+
+        queueRegistrationInvitation(created);
 
         return created.getId();
     }
@@ -317,12 +329,24 @@ public class WhitelistService {
     }
 
     private void insertProfessorEntry(String email, UUID adminId) {
+        EmailWhitelist created;
         try {
-            whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, adminId));
+            created = whitelist.saveAndFlush(
+                    EmailWhitelist.create(email, Role.PROFESSOR, adminId));
         } catch (DataIntegrityViolationException raced) {
             // Another admin whitelisted the same email between the check and the insert.
             throw authorizedInTheMeantime(raced);
         }
+        queueRegistrationInvitation(created);
+    }
+
+    private void queueRegistrationInvitation(EmailWhitelist entry) {
+        if (users.findByEmailAndDeletedAtIsNull(entry.getEmail()).isPresent()) {
+            return;
+        }
+        mails.send(EmailType.WHITELIST_REGISTRATION_INVITATION,
+                WHITELIST_AGGREGATE, entry.getId(), entry.getEmail(),
+                Map.of("role", entry.getRole().name(), "enlace", frontUrl + "/register"));
     }
 
     private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {

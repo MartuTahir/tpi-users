@@ -16,6 +16,7 @@ import java.util.UUID;
  * templates and renders the HTML from the {@code variables} handed off here.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class NotificationEventPublisher {
 
     /** Writes mail-request events to the transactional outbox. */
@@ -64,13 +65,30 @@ public class NotificationEventPublisher {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
+        send(type, "user", userId, to, variables);
+    }
+
+    /**
+     * Writes a mail request associated with an aggregate that is not a user.
+     * This is used when an e-mail must be sent before the recipient has an
+     * account, such as a whitelist registration invitation.
+     *
+     * @param type email type to request
+     * @param aggregateType aggregate category associated with the request
+     * @param aggregateId aggregate identifier and Kafka partitioning key
+     * @param to recipient address
+     * @param variables template variables
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void send(EmailType type, String aggregateType, UUID aggregateId,
+                     String to, Map<String, Object> variables) {
         outbox.publish(
                 topics.notificationsEvents(),
-                userId.toString(),
+                aggregateId.toString(),
                 type.eventType(),
                 1,
-                "user",
-                userId,
+                aggregateType,
+                aggregateId,
                 new MailRequestedPayload(to, variables));
     }
 }
