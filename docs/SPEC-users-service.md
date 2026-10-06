@@ -1399,6 +1399,15 @@ public class AuthController { … }
 | `GET /api/users/whitelist/requests` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · cola completa, pendientes y resueltas |
 | `PATCH /api/users/whitelist/requests/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · aprobar / rechazar |
 
+**Profile scopes:** service callers still need `users.profile.read` to reach
+`GET /api/users/profile/{id}`. The additional `users.legajo.read` authority
+controls only the `legajo` field in that profile: without it, the field is
+`null`; with it, a service caller receives `legajo`, while `email` and
+`accountStatus` remain `null`. ADMIN keeps the existing three-field projection;
+PROFESSOR and GESTOR still receive none of those fields. The new scope must be
+registered in `tpi-system-compose` and the service client re-seeded before a
+consumer can request it.
+
 **`GET /api/users/whitelist` — pagination contract:**
 
 - **Authorization:** ADMIN / GESTOR; all three account gates still apply.
@@ -1429,12 +1438,16 @@ public class AuthController { … }
 @DeleteMapping("/{id}")
 public void deactivate(@PathVariable UUID id, @Valid @RequestBody BajaReforzadaRequest req) { … }
 
-@PreAuthorize("hasRole('MS') and hasAuthority('users.profile.read')")
+@PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
 @GetMapping("/profile/{id}")
 public ProfileResponse perfil(@PathVariable UUID id) { … }
 ```
 
-El scope se valida como **authority plana** (sin prefijo `ROLE_`), que es exactamente cómo lo mapea el filtro. *"Sos un servicio"* **no alcanza**: además hay que traer el recurso puntual que corresponde.
+The scopes are checked as **plain authorities** (without a `ROLE_` prefix),
+which is how `GatewayIdentityFilter` maps them. A service caller needs
+`users.profile.read` for the route and `users.legajo.read` only for the
+`legajo` field. The latter never grants route access by itself. People retain
+the existing profile access rule.
 
 ### 15.2 Capa 2 · regla de negocio
 

@@ -108,6 +108,16 @@ class OpenApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void profile_documents_the_dedicated_legajo_scope_and_field_limits() throws Exception {
+        JsonNode operation = JSON.readTree(get(SPEC).body())
+                .path("paths").path("/api/users/profile/{id}").path("get");
+
+        assertThat(operation.path("description").asText()).contains("users.legajo.read");
+        assertThat(operation.path("description").asText()).contains("email");
+        assertThat(operation.path("description").asText()).contains("accountStatus");
+    }
+
+    @Test
     void el_spec_no_se_sirve_fuera_del_prefijo_publico() throws Exception {
         // La razon de todo el diseño: el gateway solo deja pasar sin JWT lo que
         // matchea /api/*/public/**, y nginx solo proxea /api/. Si el spec deja
