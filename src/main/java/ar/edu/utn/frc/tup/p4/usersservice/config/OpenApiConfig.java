@@ -42,6 +42,9 @@ public class OpenApiConfig {
     /** The name private controllers use to reference the scheme. */
     public static final String COOKIE_SCHEME = "cookieAuth";
 
+    /** The name service-facing controllers use to reference the scheme. */
+    public static final String SERVICE_SCHEME = "serviceToken";
+
     /** The name of the reusable error-body schema. */
     private static final String PROBLEM = "ProblemDetail";
 
@@ -78,7 +81,8 @@ public class OpenApiConfig {
 
                                 Routes under `/api/users/public/**` are anonymous; all others
                                 require a current access token."""))
-                .components(new Components().addSecuritySchemes(COOKIE_SCHEME,
+                .components(new Components().addSecuritySchemes(SERVICE_SCHEME, serviceScheme())
+                        .addSecuritySchemes(COOKIE_SCHEME,
                         new SecurityScheme()
                                 .type(SecurityScheme.Type.APIKEY)
                                 .in(SecurityScheme.In.COOKIE)
@@ -97,6 +101,14 @@ public class OpenApiConfig {
                                         4 seconds after login (the gateway caches session state for
                                         3 seconds), and the stack's first login may return 503 because
                                         BCrypt cost 12 is slow on a cold JVM.""")));
+    }
+
+    private static SecurityScheme serviceScheme() {
+        return new SecurityScheme()
+                .type(SecurityScheme.Type.HTTP)
+                .scheme("bearer")
+                .description("A gateway-validated service token with scope `users.assets.write` and "
+                        + "audience `users-service`.");
     }
 
     /**
