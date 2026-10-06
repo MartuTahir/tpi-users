@@ -80,6 +80,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/me",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
+            "/api/users/profile/{id}/git-author",
             "/api/users",
             "/api/users/{id}",
             "/api/users/{id}/role",
@@ -200,6 +201,20 @@ class OpenApiIT extends AbstractIntegrationTest {
         // Y donde el endpoint NO dice nada, el customizer sigue rellenando.
         String generico = paths.at("/~1api~1users~1me/get/responses/400/description").asText();
         assertThat(generico).contains("validation");
+    }
+
+    @Test
+    void git_author_route_documents_its_scope_and_response_fields() throws Exception {
+        JsonNode paths = JSON.readTree(get(SPEC).body()).get("paths");
+        JsonNode operation = paths.at("/~1api~1users~1profile~1{id}~1git-author/get");
+        JsonNode schema = JSON.readTree(get(SPEC).body())
+                .at("/components/schemas/GitAuthorResponse/properties");
+
+        assertThat(operation.isMissingNode()).isFalse();
+        assertThat(operation.toString()).contains("users.git-author.read", "GitAuthorResponse");
+        assertThat(schema.has("userId")).isTrue();
+        assertThat(schema.has("githubUsername")).isTrue();
+        assertThat(schema.has("authorEmail")).isTrue();
     }
 
     @Test
