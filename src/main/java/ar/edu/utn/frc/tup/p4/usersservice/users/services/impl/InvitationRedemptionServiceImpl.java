@@ -2,12 +2,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services.impl;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationProgressPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.InvitationSessionIssuedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.InvitationTokenLockedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
@@ -85,6 +87,9 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
     /** Wrong-code budget and TTL settings. */
     private final InvitationProperties properties;
 
+    /** Per-token budget of the redeem endpoint. */
+    private final EphemeralTokenService ephemeral;
+
     /** Opens the short transaction that records a locked token. */
     private final TransactionTemplate tx;
 
@@ -96,6 +101,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
      * @param notificationEventPublisher queues the login notice
      * @param kafkaTopics topic catalogue
      * @param invitationProperties wrong-code budget and TTL settings
+     * @param ephemeralTokenService per-token budget of the redeem endpoint
      * @param transactionManager opens the locked-token transaction
      */
     public InvitationRedemptionServiceImpl(InvitationTokenService invitationTokenService,
@@ -105,6 +111,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                                            NotificationEventPublisher notificationEventPublisher,
                                            KafkaTopicsProperties kafkaTopics,
                                            InvitationProperties invitationProperties,
+                                           EphemeralTokenService ephemeralTokenService,
                                            PlatformTransactionManager transactionManager) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
@@ -113,6 +120,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         this.mails = notificationEventPublisher;
         this.topics = kafkaTopics;
         this.properties = invitationProperties;
+        this.ephemeral = ephemeralTokenService;
         this.tx = new TransactionTemplate(transactionManager);
     }
 
@@ -121,6 +129,11 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
      */
     @Override
     public CourseCheck verifyCourseCode(String token, String invitationCode) {
+        ephemeral.checkRateLimit("invitation-redeem", TokenHashing.sha256Base64Url(token),
+                        properties.rate().redeemWindow(), properties.rate().redeemMax())
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
         Optional<InvitationTokenState> peeked = tokens.peek(token);
         if (peeked.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;

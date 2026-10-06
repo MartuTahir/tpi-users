@@ -1,0 +1,111 @@
+# Invitations runbook
+
+Operational guide for the bulk course-invitation flow (`tema-01-users-service`).
+It covers what can go wrong, how to see it and what to do. The shared contract
+lives in `docs/KAFKA-EVENT-CONTRACTS.md`; the endpoints are public under
+`/api/users/public/invitations/**` except the administrative revocation.
+
+## What lives where
+
+| State | Place | TTL |
+|---|---|---|
+| Magic-link token | Redis `invit:token:{sha256}` | `linkTtlSeconds` from Cursos, clamped to 1 h – 720 h |
+| Live-token index | Redis `invit:index:{courseCohortId}:{email}` | same as the token |
+| Wrong-code counter | Redis `invit:attempts:{courseCohortId}:{email}` | `users.invitations.attempts-ttl` (30 days) |
+| Cohort revocation set | Redis `invit:cohort:{courseCohortId}` | `users.invitations.attempts-ttl`, renewed on issue |
+| 6-digit code | Redis `invit:otp:{sha256}` | `users.otp.activation-ttl` (30 min) |
+| Accounts | MySQL `users` | forever (logical deletion only) |
+| Events | MySQL `outbox_events` → Kafka | poller marks `PUBLISHED`; `FAILED` after 20 attempts |
+
+The plaintext token only exists in the mail that Notifications sends and in the
+link the student clicks. Redis stores its SHA-256, the audit events store no
+token at all, and no log line may contain a token, an e-mail or a link.
+
+## Revoke a leaked or wrong link
+
+`DELETE /api/users/invitations` (ADMIN session required), idempotent, always 204:
+
+```bash
+# One address of one cohort
+curl -X DELETE -b "fu_at=<token>" \
+  "http://localhost:3000/api/users/invitations?course_cohort_id=<cohort>&email=ana@frc.utn.edu.ar"
+
+# Every live link of a cohort
+curl -X DELETE -b "fu_at=<token>" \
+  "http://localhost:3000/api/users/invitations?course_cohort_id=<cohort>"
+```
+
+Both write `INVITATION_TOKEN_REVOKED` to `identity.audit.events` BEFORE touching
+Redis. A revoked link answers the same 404 `invalid-invitation` as an unknown
+one. Repeating the call is safe.
+
+## A link leaked outside the mailbox
+
+1. Revoke the pair (or the cohort) as above.
+2. Ask Cursos to resend the invitation (`resend:true`): Usuarios issues a new
+   token, invalidates the old index, and clears the wrong-code counter.
+3. Check `identity.audit.events` for `INVITATION_TOKEN_ISSUED` (the new link)
+   and `INVITATION_TOKEN_REVOKED`. If a session was already issued,
+   `INVITATION_SESSION_ISSUED` says which account and when; if it looks
+   fraudulent, deactivate the account through the admin API — that closes its
+   session (DEC-22).
+
+## Outbox rows stuck or `FAILED`
+
+```sql
+SELECT destination_topic, event_type, status, attempts, next_attempt_at, created_at
+FROM outbox_events
+WHERE status <> 'PUBLISHED'
+ORDER BY created_at;
+```
+
+- `PENDING` with a recent `next_attempt_at`: the poller is retrying; a broker
+  outage defers one polling delay per attempt.
+- `FAILED` (20 failed attempts): fix the broker/topic, then requeue:
+  `UPDATE outbox_events SET status='PENDING', attempts=0, next_attempt_at=NULL WHERE outbox_id=...`.
+  Order is per message key: a held key blocks its newer rows.
+- `FAILED` on an E4 mail means that invitation has no delivered link; after
+  requeueing, verify the row becomes `PUBLISHED`, or ask for a `resend:true`.
+
+## Panel rows stuck in QUEUED / "sin confirmación"
+
+The panel belongs to Cursos. A row in `QUEUED` for more than 15 minutes without
+a delivery result is shown as "no confirmation", because E5
+(`MAIL_DELIVERY_RESULT`) is not implemented yet (issue #74). Usuarios is not the
+source of truth: check that the E2 classification and the E4 mail are
+`PUBLISHED` in `outbox_events`; if they are, the pending part is on the
+Notifications/Cursos side.
+
+## Courses does not answer the roster check
+
+`redeem` answers `503 course-unavailable` and consumes nothing: neither the
+token nor a code attempt. The student can retry. Repeated 503s point to the
+gateway/Courses path (`users.courses.*`), not to Usuarios.
+
+## TTL review
+
+Cursos decides the link lifetime per cohort (default there: 72 h) and Usuarios
+only clamps it to `[1 h, users.invitations.max-link-ttl]`. If invitations are
+being clicked after they expire, raise the cohort setting in the panel; if the
+window is too wide for a leaked roster, lower it and revoke.
+
+## Secret retention
+
+The `enlace` variable (the magic link) travels in `outbox_events`, in
+`notifications.events`, in Notifications' retry topics and in its DLT. Nothing
+in Usuarios logs it, but retention has to stay bounded on those topics:
+dispatch purging of the sent outbox rows and short retry/DLT retention are the
+mitigations agreed in the shared contract (rule 5). Treat `mail.events.dlt` as
+secret material.
+
+## Useful Redis keys (read-only, never paste values into tickets)
+
+```bash
+redis-cli --scan --pattern 'invit:token:*'        # live links, hashed
+redis-cli --scan --pattern 'invit:cohort:*'       # revocable sets per cohort
+redis-cli TTL 'invit:index:<cohort>:<email>'      # remaining link lifetime
+```
+
+Never copy a full value: `invit:token:` holds the link state and
+`invit:otp:` would reveal a login code. Revoking through the endpoint (which
+audits) is always preferable to deleting keys by hand.

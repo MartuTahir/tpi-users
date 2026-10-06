@@ -83,6 +83,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/public/legal/terms",
             "/api/users/auth/logout",
             "/api/users/auth/password/change",
+            "/api/users/invitations",
             "/api/users/me",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",

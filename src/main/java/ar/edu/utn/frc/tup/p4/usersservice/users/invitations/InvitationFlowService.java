@@ -163,6 +163,8 @@ public class InvitationFlowService {
      * @return what the page must show and which screen comes next
      */
     public InvitationPeekResponse peek(String token) {
+        rateLimit("invitation-peek", token,
+                properties.rate().peekWindow(), properties.rate().peekMax());
         InvitationTokenState state = tokens.peek(token).orElseThrow(ApiException::invalidInvitation);
         User account = newestAccount(state.email());
         if (account == null) {
