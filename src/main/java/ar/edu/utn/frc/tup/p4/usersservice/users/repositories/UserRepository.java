@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +24,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return the matching active account, if any
      */
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
+
+    /**
+     * Every row that ever used one of these e-mails, NO deleted-at filter:
+     * deactivated accounts must be seen (SKIPPED, not invisible) and callers
+     * keep the newest row per e-mail; batches arrive normalized.
+     * @param emails the normalized e-mails to look up
+     * @return the matching rows, deactivated ones included
+     */
+    List<User> findByEmailIn(Collection<String> emails);
 
     /**
      * Duplicate-legajo check for registration (DEC-50). The key is unique

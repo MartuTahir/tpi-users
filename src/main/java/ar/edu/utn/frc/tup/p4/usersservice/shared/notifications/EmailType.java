@@ -27,7 +27,14 @@ public enum EmailType {
     /**
      * Whitelist decision. Vars: firstNames, emailSolicitado, resultado, reason.
      */
-    WHITELIST_DECISION("EMAIL_WHITELIST_DECISION");
+    WHITELIST_DECISION("EMAIL_WHITELIST_DECISION"),
+    /** Bulk invitation for an existing account. Vars: materia, enlace, vence_en_horas. */
+    COURSE_INVITATION_EXISTING("EMAIL_COURSE_INVITATION_EXISTING"),
+    /** Bulk invitation without an account; RESUME uses it too.
+     * Vars: materia, enlace, vence_en_horas. */
+    COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
+    /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
+    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE");
 
     /** Outbox event type recorded when this e-mail is requested. */
     private final String outboxEventType;
