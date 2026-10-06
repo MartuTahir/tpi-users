@@ -21,17 +21,17 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 public class OutboxEvent {
 
-    /** Minimum allowed retry attempts threshold. */
-    private static final int MIN_ALLOWED_ATTEMPTS = 1;
+    /** SQL representation shared by persisted UUID fields. */
+    private static final String UUID_COLUMN = "CHAR(36)";
 
     /** Unique identifier of the outbox record. */
     @Id
-    @Column(name = "outbox_id", columnDefinition = "CHAR(36)")
+    @Column(name = "outbox_id", columnDefinition = UUID_COLUMN)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID outboxId;
 
     /** Unique identifier of the domain event. */
-    @Column(name = "event_id", nullable = false, unique = true, columnDefinition = "CHAR(36)")
+    @Column(name = "event_id", nullable = false, unique = true, columnDefinition = UUID_COLUMN)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID eventId;
 
@@ -44,7 +44,7 @@ public class OutboxEvent {
     private String aggregateType;
 
     /** Identifier of the aggregate root. */
-    @Column(name = "aggregate_id", nullable = false, columnDefinition = "CHAR(36)")
+    @Column(name = "aggregate_id", nullable = false, columnDefinition = UUID_COLUMN)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID aggregateId;
 
@@ -72,6 +72,15 @@ public class OutboxEvent {
     /** Earliest instant a later poll may claim this still-pending row. */
     @Column(name = "next_attempt_at")
     private Instant nextAttemptAt;
+
+    /** Persisted fencing token identifying the current claim owner. */
+    @Column(name = "lease_token", columnDefinition = UUID_COLUMN)
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID leaseToken;
+
+    /** Expiration instant after which a crashed worker's claim can be reclaimed. */
+    @Column(name = "lease_until")
+    private Instant leaseUntil;
 
     /** Timestamp when the outbox record was created. */
     @Column(name = "created_at", nullable = false)
@@ -138,22 +147,37 @@ public class OutboxEvent {
     public void markPublished() {
         this.status = OutboxStatus.PUBLISHED;
         this.publishedAt = Instant.now();
+        clearLease();
     }
 
     /**
-     * Records a failed attempt, updating to FAILED if threshold reached.
-     * Subclasses overriding this must increment attempts and check limit.
-     *
-     * @param maxAttempts maximum retry attempts before marking as failed
+     * Records a failure and releases the claim for backoff, without terminal abandonment.
+     * Subclasses overriding this must retain recoverability.
      */
-    public void recordFailedAttempt(int maxAttempts) {
-        if (maxAttempts < MIN_ALLOWED_ATTEMPTS) {
-            throw new IllegalArgumentException("maxAttempts must be a positive integer");
-        }
-        this.attempts++;
-        if (attempts >= maxAttempts) {
-            this.status = OutboxStatus.FAILED;
-        }
+    public void recordFailedAttempt() {
+        this.attempts = attempts == Integer.MAX_VALUE ? attempts : attempts + 1;
+        this.status = OutboxStatus.PENDING;
+        clearLease();
+    }
+
+    /**
+     * Assigns a durable claim under the repository's row lock.
+     * Subclasses overriding this must persist both ownership and expiry.
+     *
+     * @param token unique ownership token for this claim
+     * @param until lease expiration
+     */
+    public void claim(UUID token, Instant until) {
+        this.leaseToken = Objects.requireNonNull(token, "lease token is required");
+        this.leaseUntil = Objects.requireNonNull(until, "lease expiration is required");
+        this.status = OutboxStatus.IN_PROGRESS;
+    }
+
+    @SuppressWarnings("PMD.NullAssignment")
+    private void clearLease() {
+        this.leaseToken = null;
+        this.leaseUntil = null;
+        this.nextAttemptAt = null;
     }
 
     /**
@@ -286,5 +310,15 @@ public class OutboxEvent {
      */
     public Instant getNextAttemptAt() {
         return nextAttemptAt;
+    }
+
+    /** @return the persisted claim ownership token, or null when unclaimed */
+    public UUID getLeaseToken() {
+        return leaseToken;
+    }
+
+    /** @return the current lease expiration, or null when unclaimed */
+    public Instant getLeaseUntil() {
+        return leaseUntil;
     }
 }
