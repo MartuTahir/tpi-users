@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 import java.util.List;
 
 /**
- * A database-paginated page of the caller's own login history, newest first.
+ * A database-paginated page of a user's login history, newest first.
  *
  * @param content entries in this page
  * @param page zero-based page index

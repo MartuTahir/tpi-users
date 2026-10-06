@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -19,10 +21,10 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /**
- * Exposes the caller's own login history, newest first.
+ * Exposes the login history of the caller and, for an ADMIN, of any user.
  */
 @Tag(name = "Access History",
-     description = "The caller's own successful logins, paginated and newest first.")
+     description = "Successful logins of the caller, or of any user for an ADMIN, newest first.")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}")
@@ -31,16 +33,21 @@ public class AccessHistoryController {
     /** Default number of entries per page. */
     private static final String DEFAULT_PAGE_SIZE = "10";
 
-    /** Reads the caller's login history. */
+    /** Reads the login history. */
     private final LoginHistoryService loginHistory;
 
+    /** Resolves the ADMIN query target, so an unknown id is not "never logged in". */
+    private final UserRepository users;
+
     /**
-     * Creates the controller with its login history service.
+     * Creates the controller with its collaborators.
      *
      * @param loginHistoryService login history read service
+     * @param userRepository user lookup, used only by the ADMIN query
      */
-    public AccessHistoryController(LoginHistoryService loginHistoryService) {
+    public AccessHistoryController(LoginHistoryService loginHistoryService, UserRepository userRepository) {
         this.loginHistory = loginHistoryService;
+        this.users = userRepository;
     }
 
     /**
@@ -83,13 +90,15 @@ public class AccessHistoryController {
     @ApiResponse(responseCode = "200", description = """
             Page with `content`, `page`, `size`, `totalElements` and `totalPages`.""")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid paging parameters.")
-    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
+    @ApiResponse(responseCode = "403", description = """
+            `type`: `access-denied`. The caller is not ADMIN, or the target user does not exist.""")
     @GetMapping("/{id}/access-history")
     @PreAuthorize("hasRole('ADMIN')")
     public AccessHistoryPageResponse userHistory(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
+        users.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
         return loginHistory.getHistory(id, page, size);
     }
 }

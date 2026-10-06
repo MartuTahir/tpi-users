@@ -155,10 +155,23 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         User target = activeUser("target2" + SUF);
 
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        mvc.perform(get("/api/users/{userId}/access-history", target.getId())
+        mvc.perform(get("/api/users/{id}/access-history", target.getId())
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", caller.getId().toString())
                         .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
+    }
+
+    @Test
+    void http_admin_querying_an_unknown_user_returns_403() throws Exception {
+        User admin = activeUser("admin-unknown" + SUF, Role.ADMIN);
+
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/api/users/{id}/access-history", UUID.randomUUID())
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", admin.getId().toString())
+                        .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
     }

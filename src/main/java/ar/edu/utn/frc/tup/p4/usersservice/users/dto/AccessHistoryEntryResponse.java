@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 import java.time.Instant;
 
 /**
- * One entry of the caller's own login history.
+ * One entry of a user's login history.
  *
  * @param loggedInAt when the login completed
  * @param ipAddress the client IP address
