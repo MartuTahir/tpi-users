@@ -2126,7 +2126,7 @@ usan `RegistrationService.activate()` (token + índice de activación;
 `PasswordService.confirmReset()` (token de reset). Los ITs que fijan el
 comportamiento están en `ActivationLinkIT` y `PasswordResetIT`.
 
-### 18.3 GitHub commit-author email · `DEC-50`
+### 18.3 GitHub commit-author email · `DEC-51`
 
 The GitHub link flow requests `GET /user/emails` with the same one-time OAuth
 access token used for `GET /user`. It stores only the address whose `primary`
