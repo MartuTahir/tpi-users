@@ -17,12 +17,13 @@ import java.util.UUID;
 /**
  * Consumes {@code COHORT_INVITATIONS_REQUESTED} (E1) from Cursos. Validates
  * type, version and producer against the configured contract, dead-letters
- * malformed payloads and delegates to
+ * events of its own type with an invalid producer or payload and delegates to
  * {@link InvitationBatchService}, which writes E2, the E4 mails and the audit
  * trail in one transaction. Its own consumer group keeps it from competing
  * with {@link CourseValidationListener} for the partitions of
  * {@code courses.events}: two listeners sharing a group would be competing
- * consumers of each other's records.
+ * consumers of each other's records, and each group must own the poison
+ * decision for its own contract so a record never lands twice in the DLT.
  */
 @SuppressWarnings("PMD.CommentSize") // The group rationale needs the lines.
 @Component
@@ -72,15 +73,20 @@ public class CohortInvitationListener {
     }
 
     /**
-     * Kafka listener for invitation requests. Unknown types and versions are
-     * ignored with a log; an invalid producer or payload is poison and is not
-     * retried; a repeated eventId is a no-op inside the batch service.
+     * Kafka listener for invitation requests. Records that are not JSON cannot
+     * be attributed to this contract and are ignored; unknown types and
+     * versions are ignored with a log; an invalid producer or payload of this
+     * event type is poison and is not retried; a repeated eventId is a no-op
+     * inside the batch service.
      *
      * @param message the raw Kafka record value, a JSON-encoded envelope
      */
     @KafkaListener(topics = "${users.kafka.topics.courses-events}", groupId = GROUP_ID)
     public void consume(String message) {
         JsonNode root = readRoot(message);
+        if (root == null) {
+            return;
+        }
         if (!contract.eventType().equals(text(root.get(EVENT_TYPE)))) {
             LOG.info("KAFKA_EVENT_UNKNOWN eventId={} eventType={}",
                     text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)));
@@ -104,18 +110,21 @@ public class CohortInvitationListener {
     }
 
     /**
-     * Parses the record. Invalid JSON is poison and is not retried.
+     * Parses the record. A record that is not JSON cannot be attributed to
+     * this contract, so it is ignored: the poison decision for
+     * {@code courses.events} belongs to {@link CourseValidationListener}.
+     * Both groups dead-lettering the same record would duplicate it.
      *
      * @param message raw Kafka value
-     * @return the parsed JSON
+     * @return the parsed JSON, or null when the record is not JSON
      */
     private JsonNode readRoot(String message) {
         try {
             return mapper.readTree(message);
         } catch (Exception exception) {
-            LOG.error("KAFKA_EVENT_INVALID topic=courses.events", exception);
-            throw new CourseEventPoisonException(
-                    "Cohort invitation event is not valid JSON", exception);
+            LOG.warn("KAFKA_EVENT_NOT_PARSED topic=courses.events reason={}",
+                    exception.getClass().getSimpleName());
+            return null;
         }
     }
 
