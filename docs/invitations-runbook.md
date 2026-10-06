@@ -12,7 +12,7 @@ lives in `docs/KAFKA-EVENT-CONTRACTS.md`; the endpoints are public under
 | Magic-link token | Redis `invit:token:{sha256}` | `linkTtlSeconds` from Cursos, clamped to 1 h – 720 h |
 | Live-token index | Redis `invit:index:{courseCohortId}:{email}` | same as the token |
 | Wrong-code counter | Redis `invit:attempts:{courseCohortId}:{email}` | `users.invitations.attempts-ttl` (30 days) |
-| Cohort revocation set | Redis `invit:cohort:{courseCohortId}` | `users.invitations.attempts-ttl`, renewed on issue |
+| Cohort revocation set | Redis `invit:cohort:{courseCohortId}` | `users.invitations.max-link-ttl`, renewed on issue |
 | 6-digit code | Redis `invit:otp:{sha256}` | `users.otp.activation-ttl` (30 min) |
 | Accounts | MySQL `users` | forever (logical deletion only) |
 | Events | MySQL `outbox_events` → Kafka | poller marks `PUBLISHED`; `FAILED` after 20 attempts |

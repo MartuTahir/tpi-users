@@ -11,8 +11,10 @@ import java.util.Objects;
  * Bulk course-invitation settings bound from {@code users.invitations}.
  * @param maxCodeAttempts wrong course codes per (cohort, e-mail) before the token is burned
  * @param batchSize e-mails resolved per {@code IN} query and chunked per roster
- * @param maxLinkTtl ceiling for the TTL Cursos asks for (30 days)
- * @param attemptsTtl how long the wrong-code counter and the revocation set survive
+ * @param maxLinkTtl ceiling for the TTL Cursos asks for (30 days); the cohort
+ *        revocation set gets this same TTL, so it never expires before a link
+ * @param attemptsTtl how long the wrong-code counter survives; at least
+ *        {@code maxLinkTtl}, so the budget never resets while a link is live
  * @param rate per-token budgets of the public endpoints
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
@@ -46,6 +48,13 @@ public record InvitationProperties(
         }
         if (attemptsTtl == null || attemptsTtl.isZero() || attemptsTtl.isNegative()) {
             throw new IllegalArgumentException("users.invitations.attempts-ttl must be a positive duration");
+        }
+        // The counter must outlive the longest link the service can issue:
+        // a shorter TTL would reset the wrong-code budget while a token is
+        // still redeemable.
+        if (attemptsTtl.compareTo(maxLinkTtl) < 0) {
+            throw new IllegalArgumentException(
+                    "users.invitations.attempts-ttl must be at least users.invitations.max-link-ttl");
         }
         Objects.requireNonNull(rate, "users.invitations.rate is required");
     }

@@ -134,7 +134,11 @@ public class InvitationTokenService {
         // claim rolled back too) issues a fresh link and queues E4 again.
         OnRollback.run(() -> discardIssuedToken(courseCohortId, indexKey, hash));
         ephemeral.save(indexKey, hash, ttl);
-        ephemeral.addToSet(cohortKey(courseCohortId), hash, properties.attemptsTtl());
+        // The revocation set must outlive every possible link, so it gets the
+        // max link TTL, not the (validated >=) attempts TTL. A shorter set
+        // would lose the hashes while tokens are still redeemable, turning an
+        // ADMIN's cohort revocation into a no-op for the surviving links.
+        ephemeral.addToSet(cohortKey(courseCohortId), hash, properties.maxLinkTtl());
         return confirmIssued(courseCohortId, indexKey, hash, state, token, ttl);
     }
 
@@ -226,7 +230,7 @@ public class InvitationTokenService {
         String hash = TokenHashing.sha256Base64Url(token);
         ephemeral.save(tokenKey(hash), write(state), remaining);
         ephemeral.save(indexKey(state.courseCohortId(), state.email()), hash, remaining);
-        ephemeral.addToSet(cohortKey(state.courseCohortId()), hash, properties.attemptsTtl());
+        ephemeral.addToSet(cohortKey(state.courseCohortId()), hash, properties.maxLinkTtl());
     }
 
     /**

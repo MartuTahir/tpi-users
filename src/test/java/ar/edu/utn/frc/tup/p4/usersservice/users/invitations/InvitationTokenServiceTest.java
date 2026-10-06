@@ -71,8 +71,23 @@ class InvitationTokenServiceTest {
         verify(ephemeral).save(startsWith("invit:index:"),
                 eq(TokenHashing.sha256Base64Url(issue.secret())), eq(Duration.ofHours(72)));
         verify(ephemeral).addToSet(eq("invit:cohort:" + COHORT),
-                eq(TokenHashing.sha256Base64Url(issue.secret())), eq(PROPS.attemptsTtl()));
+                eq(TokenHashing.sha256Base64Url(issue.secret())), eq(PROPS.maxLinkTtl()));
         assertThat(tokenJson.getValue()).contains("\"v\":1").contains(EMAIL);
+    }
+
+    @Test
+    void the_cohort_revocation_set_outlives_every_link_not_the_attempt_counter() {
+        InvitationProperties distinct = new InvitationProperties(5, 500,
+                Duration.ofDays(30), Duration.ofDays(45), PROPS.rate());
+        InvitationTokenService service = new InvitationTokenService(ephemeral, mapper, distinct);
+        when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
+
+        service.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofDays(7), false);
+
+        // The set must live as long as the longest possible link (30 days),
+        // not as long as the counter happens to live (45 days).
+        verify(ephemeral).addToSet(eq("invit:cohort:" + COHORT), anyString(), eq(Duration.ofDays(30)));
     }
 
     @Test
