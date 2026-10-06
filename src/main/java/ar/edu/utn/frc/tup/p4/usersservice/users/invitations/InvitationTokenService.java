@@ -128,7 +128,57 @@ public class InvitationTokenService {
         ephemeral.save(tokenKey(hash), write(state), ttl);
         ephemeral.save(indexKey, hash, ttl);
         ephemeral.addToSet(cohortKey(courseCohortId), hash, properties.attemptsTtl());
+        return confirmIssued(courseCohortId, indexKey, hash, state, token, ttl);
+    }
+
+    /**
+     * Re-reads the index after writing token, index and set. E1 batches of one
+     * cohort share a partition and a single consumer, so the only way two
+     * processes rotate the same link is a rebalance that briefly leaves both
+     * reading the partition. This is a bounded mitigation, NOT atomicity: when
+     * the re-read shows another hash, this process lost the race, so its token
+     * is deleted and the winner's state is returned (no second mail). In the
+     * worst interleaving both processes can still finish before the other's
+     * write, leaving one token out of the index; it stays redeemable through
+     * {@code peek} until it expires or an ADMIN revokes the pair.
+     *
+     * @param courseCohortId cohort the link belongs to
+     * @param indexKey live-token index of the pair
+     * @param hash hash of the token this process just wrote
+     * @param state state of that token
+     * @param token plaintext of that token
+     * @param ttl effective TTL of that token
+     * @return this token's issue, or the winner's state when the race was lost
+     */
+    private InvitationTokenIssue confirmIssued(UUID courseCohortId, String indexKey, String hash,
+                                               InvitationTokenState state, String token, Duration ttl) {
+        Optional<String> indexed = ephemeral.find(indexKey);
+        if (indexed.isPresent() && !hash.equals(indexed.get())) {
+            LOG.warn("INVITATION_ISSUE_SUPERSEDED courseCohortId={}", courseCohortId);
+            discardIssuedToken(courseCohortId, indexKey, hash);
+            return liveState(indexKey)
+                    .map(live -> new InvitationTokenIssue(live, null, null))
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Invitation index was replaced but its state is unreadable"));
+        }
         return new InvitationTokenIssue(state, token, ttl);
+    }
+
+    /**
+     * Deletes one token this process just wrote, plus its index when it still
+     * points at that token, and its member of the cohort set. The index is
+     * checked first so a concurrent rotation's index is never removed.
+     *
+     * @param courseCohortId cohort the token belongs to
+     * @param indexKey live-token index of the pair
+     * @param hash hash of the token to discard
+     */
+    private void discardIssuedToken(UUID courseCohortId, String indexKey, String hash) {
+        ephemeral.delete(tokenKey(hash));
+        if (ephemeral.find(indexKey).filter(hash::equals).isPresent()) {
+            ephemeral.delete(indexKey);
+        }
+        ephemeral.removeFromSet(cohortKey(courseCohortId), hash);
     }
 
     /**

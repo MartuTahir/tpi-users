@@ -125,6 +125,31 @@ class InvitationTokenServiceTest {
     }
 
     @Test
+    void a_token_superseded_by_a_concurrent_rotation_is_discarded_and_the_live_one_returned() throws Exception {
+        String foreignHash = TokenHashing.sha256Base64Url("foreign-token");
+        InvitationTokenState foreign = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
+                COHORT, "otra@utn.edu.ar", "Programacion IV", Instant.now().plus(Duration.ofDays(2)));
+        when(ephemeral.find("invit:index:" + COHORT + ":" + EMAIL))
+                .thenReturn(Optional.empty(), Optional.of(foreignHash));
+        when(ephemeral.find("invit:token:" + foreignHash))
+                .thenReturn(Optional.of(mapper.writeValueAsString(foreign)));
+
+        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), false);
+
+        assertThat(issue.secret()).isNull();
+        assertThat(issue.mailRequired()).isFalse();
+        assertThat(issue.state()).isEqualTo(foreign);
+        ArgumentCaptor<String> indexWrite = ArgumentCaptor.forClass(String.class);
+        verify(ephemeral).save(startsWith("invit:index:"), indexWrite.capture(), any());
+        String lostHash = indexWrite.getValue();
+        verify(ephemeral).delete("invit:token:" + lostHash);
+        verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, lostHash);
+        // The re-read showed the winner's hash, so its index must be untouched.
+        verify(ephemeral, never()).delete("invit:index:" + COHORT + ":" + EMAIL);
+    }
+
+    @Test
     void a_ttl_below_the_floor_is_clamped_up_and_logged() {
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
 

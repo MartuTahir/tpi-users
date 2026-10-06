@@ -53,6 +53,22 @@ one. Repeating the call is safe.
    fraudulent, deactivate the account through the admin API — that closes its
    session (DEC-22).
 
+## Two simultaneous resends
+
+Rotating a link is several Redis commands, not one atomic step: it consumes
+the old index and then writes the new token, index and cohort-set member.
+Events of one cohort share a partition and a single consumer processes them,
+so the only window is a rebalance that briefly leaves two consumers reading
+that partition. After writing, each process re-reads the index and, when
+another process already wrote its own hash, deletes its token and answers with
+the winner's state, so only one mail is queued.
+
+The window is narrowed, not closed: in the worst interleaving both tokens can
+be live while only one is indexed, and the unindexed one still passes `peek`
+and `redeem` until it expires. If an incident points there, do not try to fix
+Redis by hand: revoke the pair (or the cohort) as above and ask Cursos for a
+new `resend:true`.
+
 ## Outbox rows stuck or `FAILED`
 
 ```sql
