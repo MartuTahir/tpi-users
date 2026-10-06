@@ -899,10 +899,11 @@ Es una lectura, no una brecha — pero es una tensión real con la letra del PRD
   | Scope | Qué pasa hoy | `DEC-26` |
   |---|---|---|
   | `users.profile.read` | `aud: users-service`, que está en la allowlist | ✅ **emitible** |
+| `users.assets.write` | `aud: users-service`, writes assets to platform storage | ✅ **emitible** when `users.assets.enabled=true` |
   | `users.padron.notify` | deriva `aud: users-service`, pero el flujo es **Kafka**: no hay request HTTP y el `aud` no lo mira nadie | ❌ **no emitible por `client_credentials`.** Se marca en `service_clients` como scope de solo-Kafka. Cierra `TODO-16` |
   | `mailing.debug.read` | apuntaba a un endpoint HTTP de mailing | ❌ 🔧 **eliminado del catálogo** por `DEC-41`: `notifications-service` es solo consumidor de Kafka |
 
-  **Catálogo efectivamente emitible hoy: un solo scope, `users.profile.read`.** El arranque **falla** si una fila de `service_clients` tiene un scope no emitible entre sus `scopes_permitidos`: es un error de datos, no un caso a manejar en runtime.
+  **El catálogo efectivamente emitible incluye `users.profile.read` y `users.assets.write`.** El arranque **falla** si una fila de `service_clients` tiene un scope no emitible entre sus `scopes_permitidos`: es un error de datos, no un caso a manejar en runtime.
 - El rol `MS` **nunca** se asigna a una persona: no es un valor posible del enum `Role` de la entidad `User`. Es un valor que solo aparece en el claim `roles` de un token de servicio.
 - Los tokens de servicio son **100 % stateless**: sin `sid`, sin escritura en Redis, sin chequeo de sesión.
 
@@ -1378,6 +1379,8 @@ public class AuthController { … }
 | `POST /api/users/public/auth/2fa/resend` | `auth/` | **DEC-33** · reenvía el código de 2FA. Cierra INC-20 |
 | `GET /api/users/public/legal/terms` | `users/` | **DEC-31** · texto vigente de T&C, legible sin cuenta |
 | `GET /.well-known/jwks.json` | `auth/` | Claves públicas · **única excepción real a la convención** |
+| `GET /api/users/public/assets/{hash}` | `users/` | anonymous read by SHA-256, immutable cache |
+| `HEAD /api/users/public/assets/{hash}` | `users/` | anonymous metadata read without opening the body |
 
 ### 14.2 Rutas privadas (requieren headers de identidad)
 
@@ -1392,6 +1395,8 @@ public class AuthController { … }
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
+| `POST /api/users/assets/upload-url` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
+| `POST /api/users/assets/confirm` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
 | `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
@@ -1711,6 +1716,7 @@ Los dos flujos (cambio voluntario y recuperación por olvido) **terminan revocan
 | **DEC-48** | Rate limit con **bloqueo progresivo** (30 s → ×2 → 15 min, strikes 24 h deslizantes) en login, 2FA, reset y activación; solo login devuelve el presupuesto al bloquear | §11. Enmienda DEC-42 |
 | **DEC-49** | `GET /api/users` acepta `PROFESSOR` con el mismo recorte que `GESTOR`: solo cuentas activas `PROFESSOR` y `GESTOR`. `ADMIN` sigue viendo el directorio completo. Cualquier otro rol lo niega el servicio | §14.2, §15.2 |
 | **DEC-50** | **`legajo` único en toda la historia**: `uq_users_legajo` directo sobre la columna (los `NULL` de PROFESSOR/GESTOR/ADMIN no compiten) y error propio `duplicate-legajo`. Es una excepción deliberada a la unicidad entre activas: a diferencia del email (`DEC-21`), el legajo no se reutiliza tras una baja | §6.1. Migración `V88`; `LegajoUniquenessIT` |
+| **DEC-51** | **Content-addressed asset store.** The service computes the sha256 at confirm time (it reads the object into a bounded temp file, hashes it and publishes those same bytes under `assets/<hash>`); the content type comes from the bytes (magic numbers), never from the client; there is no ticket table (the key `pending/<serviceId>/<uuid>` identifies the owner); `assets/<hash>` is immutable; abandoned `pending/` objects are removed by the service's own sweep; public reads go through the service. **Ships disabled** (`users.assets.enabled=false`) until the gateway isolates the asset routes (own rate limit, concurrency lane and circuit breaker) | Issue #90. Spec `docs/plans/2026-10-05-users-assets-spec.md`; `AssetStorageIT`, `AssetControllerIT` |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
