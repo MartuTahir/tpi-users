@@ -66,6 +66,20 @@ class InvitationTokenServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_wrong_code_counter_survives_a_rotation() {
+        tokens.issueOrReuse(cohort, email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false);
+        tokens.recordCodeAttempt(cohort, email);
+        tokens.recordCodeAttempt(cohort, email);
+
+        tokens.issueOrReuse(cohort, email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), true);
+
+        // Contract rule 2: a resend rotates the link but never the budget.
+        assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(2);
+    }
+
+    @Test
     void the_wrong_code_counter_survives_and_resets() {
         assertThat(tokens.codeAttempts(cohort, email)).isZero();
         assertThat(tokens.recordCodeAttempt(cohort, email)).isEqualTo(1);

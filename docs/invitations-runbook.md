@@ -43,7 +43,10 @@ one. Repeating the call is safe.
 
 1. Revoke the pair (or the cohort) as above.
 2. Ask Cursos to resend the invitation (`resend:true`): Usuarios issues a new
-   token, invalidates the old index, and clears the wrong-code counter.
+   token and invalidates the old index. The wrong-code counter is NOT cleared:
+   the budget belongs to the (cohort, e-mail) pair and survives every resend
+   (contract rule 2). Only a successful redeem or the counter's own TTL clears
+   it.
 3. Check `identity.audit.events` for `INVITATION_TOKEN_ISSUED` (the new link)
    and `INVITATION_TOKEN_REVOKED`. If a session was already issued,
    `INVITATION_SESSION_ISSUED` says which account and when; if it looks

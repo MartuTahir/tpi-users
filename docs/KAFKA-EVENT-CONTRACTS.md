@@ -550,7 +550,9 @@ mail is sent.
   - `linkTtlSeconds`: TTL Cursos asks for; Usuarios clamps it to
     `[1 h, users.invitations.max-link-ttl]` and reports the real expiry in E2.
   - `resend`: `false` keeps a live link and re-publishes E2 without a new mail;
-    `true` rotates the token and clears its wrong-code counter.
+    `true` rotates the token. The wrong-code counter is per (cohort, e-mail)
+    and survives the resend (contract rule 2); only a successful redeem or the
+    counter's own TTL clears it.
   - `entries[]`: `rosterEntryId`, `email`. Up to 200 entries per message;
     a bigger roster arrives in several batches.
 

@@ -89,7 +89,9 @@ public class InvitationTokenService {
      * With {@code resend=false} and a live token for (cohort, e-mail) no new
      * token is created and no mail is required (contract rule 1). With
      * {@code resend=true} the previous token is invalidated first, so two
-     * links are never valid at once.
+     * links are never valid at once. The wrong-code counter is per
+     * (cohort, e-mail) and survives the resend (contract rule 2): a fresh link
+     * never hands back a spent budget.
      *
      * @param courseCohortId cohort the invitation belongs to
      * @param email normalized destination e-mail
@@ -107,9 +109,10 @@ public class InvitationTokenService {
         String indexKey = indexKey(courseCohortId, email);
         if (resend) {
             invalidate(indexKey, courseCohortId);
-            // Contract rule 1: resend:true is the gesture that hands back a
-            // fresh budget, together with a fresh link.
-            ephemeral.delete(attemptsKey(courseCohortId, email));
+            // Contract rule 2: the wrong-code counter is per (cohort, e-mail)
+            // and survives the resend. Only its natural expiry or a successful
+            // redeem clear it, so re-sending a link never returns a spent
+            // budget to a brute-force attempt.
         } else {
             Optional<InvitationTokenState> live = liveState(indexKey);
             if (live.isPresent()) {
@@ -206,8 +209,11 @@ public class InvitationTokenService {
     }
 
     /**
-     * Revokes the live token of one (cohort, e-mail): deletes the token, its
-     * index and its counter. Idempotent: revoking what is gone is a no-op.
+     * Revokes the live token of one (cohort, e-mail): deletes the token and
+     * its index. The wrong-code counter survives, like it does across a
+     * resend (contract rule 2): revoking a leaked link and issuing a new one
+     * must never hand back a spent budget. Idempotent: revoking what is gone
+     * is a no-op.
      *
      * @param courseCohortId cohort the invitation belongs to
      * @param email normalized e-mail of the student
@@ -218,13 +224,14 @@ public class InvitationTokenService {
             ephemeral.delete(tokenKey(hash));
             ephemeral.removeFromSet(cohortKey(courseCohortId), hash);
         });
-        ephemeral.delete(attemptsKey(courseCohortId, email));
     }
 
     /**
      * Revokes every live token of a cohort using the secondary index, never
      * SCAN or KEYS (the boundary exposes neither). Tokens whose state already
-     * expired are skipped: their index expires with them.
+     * expired are skipped: their index expires with them. The wrong-code
+     * counters survive the revocation (contract rule 2): a later resend must
+     * not return a spent budget.
      *
      * @param courseCohortId cohort whose links are revoked
      * @return how many live tokens were deleted
@@ -237,7 +244,6 @@ public class InvitationTokenService {
             if (state.isPresent()) {
                 ephemeral.delete(tokenKey(hash));
                 ephemeral.delete(indexKey(courseCohortId, state.get().email()));
-                ephemeral.delete(attemptsKey(courseCohortId, state.get().email()));
                 revoked++;
             }
             ephemeral.removeFromSet(cohortKey(courseCohortId), hash);

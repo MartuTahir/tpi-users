@@ -189,14 +189,16 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void resend_true_rotates_the_link_and_clears_the_attempt_counter() {
+    void resend_true_rotates_the_link_without_resetting_the_attempt_budget() {
         String email = uniqueEmail("rotate");
         account(email, Role.STUDENT, AccountStatus.ACTIVE);
         UUID cohort = UUID.randomUUID();
         UUID entry = UUID.randomUUID();
         listener.consume(envelopeWith(UUID.randomUUID(), cohort, false, entry.toString(), email));
         String oldToken = linkToken(mailsFor(entry, EmailType.COURSE_INVITATION_EXISTING).get(0));
-        tokens.recordCodeAttempt(cohort, email);
+        for (int attempt = 0; attempt < 5; attempt++) {
+            tokens.recordCodeAttempt(cohort, email);
+        }
 
         listener.consume(envelopeWith(UUID.randomUUID(), cohort, true, entry.toString(), email));
 
@@ -208,7 +210,9 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
         String newToken = tokensInMails.stream().filter(t -> !t.equals(oldToken)).findFirst().orElseThrow();
         assertThat(tokens.peek(oldToken)).isEmpty();
         assertThat(tokens.peek(newToken)).isPresent();
-        assertThat(tokens.codeAttempts(cohort, email)).isZero();
+        // Contract rule 2: the budget belongs to the (cohort, e-mail) pair and
+        // survives the resend; only a successful redeem or expiry clears it.
+        assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(5);
     }
 
     @Test

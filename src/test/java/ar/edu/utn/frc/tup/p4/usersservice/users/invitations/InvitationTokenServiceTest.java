@@ -106,8 +106,22 @@ class InvitationTokenServiceTest {
 
         verify(ephemeral).delete("invit:token:" + oldHash);
         verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, oldHash);
-        verify(ephemeral).delete("invit:attempts:" + COHORT + ":" + EMAIL);
+        // Contract rule 2: the wrong-code budget belongs to the pair and must
+        // survive a resend.
+        verify(ephemeral, never()).delete("invit:attempts:" + COHORT + ":" + EMAIL);
         assertThat(issue.mailRequired()).isTrue();
+    }
+
+    @Test
+    void a_resend_never_resets_the_wrong_code_counter() {
+        when(ephemeral.consume("invit:index:" + COHORT + ":" + EMAIL)).thenReturn(Optional.empty());
+        tokens.recordCodeAttempt(COHORT, EMAIL);
+        tokens.recordCodeAttempt(COHORT, EMAIL);
+
+        tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), true);
+
+        verify(ephemeral, never()).delete("invit:attempts:" + COHORT + ":" + EMAIL);
     }
 
     @Test
@@ -168,6 +182,8 @@ class InvitationTokenServiceTest {
         verify(ephemeral).delete("invit:token:" + hash);
         verify(ephemeral).delete("invit:index:" + COHORT + ":" + EMAIL);
         verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, hash);
+        // Rule 2: a revocation, like a resend, never returns the budget.
+        verify(ephemeral, never()).delete("invit:attempts:" + COHORT + ":" + EMAIL);
     }
 
     @Test

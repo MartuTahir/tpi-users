@@ -153,6 +153,26 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_correct_code_still_redeems_when_the_wrong_code_budget_is_spent() throws Exception {
+        String email = uniqueEmail("redeem-budget");
+        activeStudent(email);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            tokens.recordCodeAttempt(cohort, email);
+        }
+        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+
+        HttpResponse<String> response = redeem(token, GOOD_CODE);
+
+        // The budget only gates wrong codes; the owner of the mailbox still
+        // gets in, and the successful redeem clears the counter.
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(tokens.codeAttempts(cohort, email)).isZero();
+    }
+
+    @Test
     void four_wrong_codes_keep_the_link_and_the_fifth_locks_it() throws Exception {
         String email = uniqueEmail("redeem-locked");
         User u = activeStudent(email);
