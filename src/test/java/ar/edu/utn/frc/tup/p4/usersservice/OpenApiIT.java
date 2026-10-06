@@ -77,6 +77,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/public/legal/terms",
             "/api/users/auth/logout",
             "/api/users/auth/password/change",
+            "/api/users/auth/assessment-tokens",
             "/api/users/me",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
@@ -184,6 +185,12 @@ class OpenApiIT extends AbstractIntegrationTest {
         JsonNode privada = paths.at("/~1api~1users~1me/get/responses");
         assertThat(privada.has("401")).isTrue();
         assertThat(privada.has("403")).isTrue();
+
+        JsonNode assessment = paths.at("/~1api~1users~1auth~1assessment-tokens/post/responses");
+        assertThat(assessment.has("400")).isTrue();
+        assertThat(assessment.has("403")).isTrue();
+        assertThat(assessment.get("400").get("description").asText()).contains("validation");
+        assertThat(assessment.get("403").get("description").asText()).contains("access-denied");
     }
 
     @Test
