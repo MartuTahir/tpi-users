@@ -33,7 +33,7 @@ class ProfileIT extends AbstractIntegrationTest {
         u.mirrorGithubUsername("anaperez");
         repo.saveAndFlush(u);
 
-        var profile = users.profile(null, u.getId());
+        var profile = users.profile(null, u.getId(), false);
 
         assertThat(profile.firstNames()).isEqualTo("Ana");
         assertThat(profile.githubUsername()).isEqualTo("anaperez");
@@ -51,7 +51,7 @@ class ProfileIT extends AbstractIntegrationTest {
         u.clearFirstLogin();
         u.mirrorGithubUsername("bq");
         repo.saveAndFlush(u);
-        assertThat(users.profile(null, u.getId()).githubUsername()).doesNotContain("http");
+        assertThat(users.profile(null, u.getId(), false).githubUsername()).doesNotContain("http");
     }
 
     @Test
@@ -66,12 +66,12 @@ class ProfileIT extends AbstractIntegrationTest {
         other.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(other);
 
-        assertThatThrownBy(() -> users.profile(student.getId(), other.getId()))
+        assertThatThrownBy(() -> users.profile(student.getId(), other.getId(), false))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getStatus())
                 .isEqualTo(HttpStatus.FORBIDDEN);
 
-        assertThatThrownBy(() -> users.profile(student.getId(), student.getId()))
+        assertThatThrownBy(() -> users.profile(student.getId(), student.getId(), false))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getStatus())
                 .isEqualTo(HttpStatus.FORBIDDEN);
@@ -89,6 +89,6 @@ class ProfileIT extends AbstractIntegrationTest {
         target.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(target);
 
-        assertThat(users.profile(admin.getId(), target.getId()).firstNames()).isEqualTo("Target");
+        assertThat(users.profile(admin.getId(), target.getId(), false).firstNames()).isEqualTo("Target");
     }
 }
