@@ -560,6 +560,13 @@ Idempotency: the event id is claimed in `processed_events`, so a redelivery is
 a no-op. Unknown types and versions are ignored; an invalid producer or payload
 is poison and goes straight to `courses.events.DLT` (no retries).
 
+Unreadable JSON cannot be attributed to any contract: the invitation listener
+ignores it and the poison decision for `courses.events` stays with the
+course-validation listener, so no record lands twice in the DLT. A record whose
+type, version and producer match E1 but whose payload is invalid (a missing
+`batchId`, for example) is poison: the invitation listener dead-letters it with
+no retries, even though the course-validation group discards it as unknown.
+
 Retention: the E4 mail request carries the link (`enlace`) as a secret in
 transit, so the dispatched outbox rows and the notifications retry/DLT topics
 must be purged on a bounded schedule (contract rule 5). Usuarios never logs the

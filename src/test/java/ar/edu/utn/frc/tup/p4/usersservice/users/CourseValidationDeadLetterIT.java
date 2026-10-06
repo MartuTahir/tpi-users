@@ -245,6 +245,28 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anAttributableInvitationWithAnInvalidPayloadIsDeadLetteredWithoutRetries() throws Exception {
+        // Correct type, version and producer but an invalid payload: exactly
+        // then the invitation listener owns the poison decision. Unreadable
+        // JSON stays with CourseValidationListener, so no record is written to
+        // the DLT twice.
+        String key = UUID.randomUUID().toString();
+        String message = invalidInvitationPayload(UUID.randomUUID());
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(COURSES_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = publish(key, message);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, POISON_BUDGET);
+            assertThat(records).hasSize(1);
+            assertDeadLetter(records.getFirst(), key, partition, message,
+                    CourseEventPoisonException.class, INVITATIONS_GROUP);
+            verify(invitations, timeout(5_000).times(1)).consume(message);
+            verify(listener, timeout(5_000).times(1)).consume(message);
+        }
+    }
+
+    @Test
     void anInvalidUserIdIsDeadLetteredWithoutRetries() throws Exception {
         String message = """
                 {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
@@ -370,6 +392,15 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
                             "linkTtlSeconds":604800,"resend":false,
                             "entries":[{"rosterEntryId":"%s","email":"invitee@utn.edu.ar"}]}}
                 """.formatted(eventId, producer, UUID.randomUUID(), COHORT_ID, UUID.randomUUID());
+    }
+
+    private static String invalidInvitationPayload(UUID eventId) {
+        return """
+                {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
+                 "payload":{"courseCohortId":"%s","courseName":"Programacion IV",
+                            "linkTtlSeconds":604800,"resend":false,"entries":[]}}
+                """.formatted(eventId, PRODUCER, COHORT_ID);
     }
 
     private void assertDeadLetter(ConsumerRecord<String, String> deadLetter, String key, int partition,
