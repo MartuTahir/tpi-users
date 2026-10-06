@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -51,16 +52,22 @@ public class LoginHistoryService {
     /** Runs the writes away from the login thread. */
     private final Executor executor;
 
+    /** Resolves a user, so an unknown id is rejected instead of read as "no logins". */
+    private final UserRepository users;
+
     /**
      * @param historyRepository login history repository
      * @param geoLocator IP-to-place lookup
      * @param historyExecutor pool the history writes run on
+     * @param userRepository user lookup, used to resolve the ADMIN query target
      */
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
-                               @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor) {
+                               @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor,
+                               UserRepository userRepository) {
         this.history = historyRepository;
         this.geo = geoLocator;
         this.executor = historyExecutor;
+        this.users = userRepository;
     }
 
     /**
@@ -141,5 +148,22 @@ public class LoginHistoryService {
                 .toList();
         return new AccessHistoryPageResponse(content, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
+    }
+
+    /**
+     * A user's login history, newest first, after resolving that the user
+     * exists. An unknown or deleted id is rejected instead of reading as "no
+     * logins", matching how every other {@code /{id}} endpoint resolves its
+     * target.
+     *
+     * @param id the user whose history is read
+     * @param page zero-based page index
+     * @param size page size between 1 and {@link #MAX_PAGE_SIZE}
+     * @return the requested page and the total number of active rows
+     */
+    @Transactional(readOnly = true)
+    public AccessHistoryPageResponse getHistoryOf(UUID id, int page, int size) {
+        users.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
+        return getHistory(id, page, size);
     }
 }

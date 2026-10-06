@@ -2,9 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -36,18 +34,13 @@ public class AccessHistoryController {
     /** Reads the login history. */
     private final LoginHistoryService loginHistory;
 
-    /** Resolves the ADMIN query target, so an unknown id is not "never logged in". */
-    private final UserRepository users;
-
     /**
-     * Creates the controller with its collaborators.
+     * Creates the controller with its login history service.
      *
      * @param loginHistoryService login history read service
-     * @param userRepository user lookup, used only by the ADMIN query
      */
-    public AccessHistoryController(LoginHistoryService loginHistoryService, UserRepository userRepository) {
+    public AccessHistoryController(LoginHistoryService loginHistoryService) {
         this.loginHistory = loginHistoryService;
-        this.users = userRepository;
     }
 
     /**
@@ -98,7 +91,6 @@ public class AccessHistoryController {
             @PathVariable UUID id,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        users.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
-        return loginHistory.getHistory(id, page, size);
+        return loginHistory.getHistoryOf(id, page, size);
     }
 }

@@ -4,14 +4,18 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
@@ -26,9 +30,10 @@ class LoginHistoryServiceReadTest {
 
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
+    UserRepository users = mock(UserRepository.class);
     /** Runs the write inline so the read test does not need a real pool. */
     Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users);
 
     @Test
     void an_empty_history_returns_an_empty_page() {
@@ -99,5 +104,29 @@ class LoginHistoryServiceReadTest {
         assertThatThrownBy(() -> service.getHistory(UUID.randomUUID(), Integer.MAX_VALUE, 100))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.VALIDATION));
+    }
+
+    @Test
+    void getHistoryOf_rejects_an_unknown_user() {
+        UUID id = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getHistoryOf(id, 0, 10))
+                .isInstanceOfSatisfying(ApiException.class,
+                        failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ACCESS_DENIED));
+    }
+
+    @Test
+    void getHistoryOf_returns_the_page_when_the_user_exists() {
+        UUID id = UUID.randomUUID();
+        User existing = User.create("Ana", "Perez", "owner@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        when(users.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+
+        AccessHistoryPageResponse page = service.getHistoryOf(id, 0, 10);
+
+        assertThat(page.content()).isEmpty();
+        assertThat(page.totalElements()).isZero();
     }
 }
