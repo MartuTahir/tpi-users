@@ -58,7 +58,7 @@ class WhitelistPaginationTest {
     private final User actor = User.create("Test", "Manager", "manager@example.com", "$2a$12$h", Role.GESTOR, "v1");
     private final WhitelistService service = new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
             mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
-            mock(WhitelistRequestExpirationService.class));
+            mock(WhitelistRequestExpirationService.class), "https://app.example");
     private MockMvc mvc;
 
     @BeforeEach

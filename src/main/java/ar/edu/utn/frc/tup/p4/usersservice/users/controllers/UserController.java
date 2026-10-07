@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -98,19 +99,21 @@ public class UserController {
     }
 
     /**
-     * Another person's profile: name, GitHub username, and avatar for every
-     * caller; email, legajo and account status added on top for an ADMIN.
-     * @param p  the authenticated caller, or a service principal
-     * @param id id of the account whose profile is requested
-     * @return the profile fields visible to the caller's role
+     * Returns another person's profile, with fields scoped to the caller.
+     * @param p the authenticated caller
+     * @param authentication the caller's authorities
+     * @param id the account whose profile is requested
+     * @return the profile fields visible to the caller
      */
     @Operation(summary = "Another person's profile, scoped to the caller's role",
                description = """
                         What any classmate can see: name, GitHub username, and avatar. An ADMIN
                         caller additionally gets `email`, `legajo` and `accountStatus` — the same
-                        fields the ADMIN directory exposes; those three come back `null` for
-                        PROFESSOR, GESTOR, or a service caller. Use `/me` for the caller's OWN
-                        account.""")
+                        fields the ADMIN directory exposes. A service caller with
+                        `users.legajo.read` also gets `legajo`; its `email` and `accountStatus`
+                        remain `null`. Without that scope, `legajo` is `null`. PROFESSOR and
+                        GESTOR continue to receive `null` for all three fields. Use `/me` for the
+                        caller's OWN account.""")
     @ApiResponse(responseCode = OK, description = "Profile, scoped to the caller's role.")
     @ApiResponse(responseCode = "403", description = """
             `type`: `access-denied`. A service token without the `users.profile.read` scope, or a
@@ -129,8 +132,12 @@ public class UserController {
     // a second one exists, a token issued for `cursos.*` would walk into this
     // endpoint unless somebody had added this line first.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
-    public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
-        return users.profile(p.isPerson() ? p.id() : null, id);
+    public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
+                                   Authentication authentication,
+                                   @PathVariable UUID id) {
+        boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
+        return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo);
     }
 
     /**

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -28,9 +29,10 @@ class LoginHistoryServiceTest {
 
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
+    UserRepository users = mock(UserRepository.class);
     /** Runs the write inline so the test can assert on it. */
     Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users);
 
     @Test
     void a_login_is_saved_with_the_ip_user_agent_and_derived_place() {
@@ -81,7 +83,7 @@ class LoginHistoryServiceTest {
         Executor full = task -> {
             throw new RejectedExecutionException("queue full");
         };
-        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full);
+        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full, users);
 
         assertThatCode(() -> saturated.recordAsync(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
                 .doesNotThrowAnyException();

@@ -164,6 +164,19 @@ class ClientCredentialsIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void usersAssetsWriteIsIssuableForTheUsersServiceAudience() throws Exception {
+        String clientId = "roadmap-service-" + UUID.randomUUID();
+        repository.saveAndFlush(ServiceClient.create(
+                clientId, encoder.encode("roadmap-secret"), "Roadmap", Set.of("users.assets.write")));
+
+        String jwt = service.issueServiceToken(clientId, "roadmap-secret", "users.assets.write", "users-service");
+
+        var claims = SignedJWT.parse(jwt).getJWTClaimsSet();
+        assertThat(claims.getAudience()).containsExactly("users-service");
+        assertThat(claims.getStringClaim("scope")).contains("users.assets.write");
+    }
+
+    @Test
     void wrongSecretAndUnknownClientReturnSameError() {
         String wrongSecret = capture(() -> service.issueServiceToken(
                 CLIENT_ID, "wrong", "users.profile.read", "users-service"));

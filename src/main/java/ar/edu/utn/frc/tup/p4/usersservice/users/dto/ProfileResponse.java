@@ -5,8 +5,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * Another account's profile. The base fields are what any PROFESSOR or
- * GESTOR sees; {@code email}, {@code legajo} and {@code accountStatus} are
- * populated only for an ADMIN caller and are {@code null} otherwise.
+ * GESTOR sees; {@code email} and {@code accountStatus} are populated only for
+ * an ADMIN caller. {@code legajo} is populated for an ADMIN or for a service
+ * caller authorized with {@code users.legajo.read} and is {@code null} otherwise.
  *
  * @param id unique identifier of the user
  * @param firstNames first name(s) of the user
@@ -15,7 +16,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param avatarRef reference to the user's avatar image, if any
  * @param avatarUrl presigned URL to read the avatar (valid for one hour), if any
  * @param email the account email, ADMIN only
- * @param legajo the student/staff file number, ADMIN only
+ * @param legajo the student/staff file number, ADMIN or authorized service only
  * @param accountStatus the account's lifecycle status, ADMIN only
  */
 // DEC-36 - what any classmate sees. No e-mail, no legajo, no status by

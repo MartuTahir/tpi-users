@@ -6,12 +6,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -40,6 +41,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository repo;
+    @Autowired ObjectMapper objectMapper;
 
     private UUID target;
     private UUID caller;
@@ -61,6 +63,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     private UUID persistActive(String firstNames, String lastNames, String github, Role role) {
         User u = User.create(firstNames, lastNames, "scope-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", role, "v1");
+        u.setLegajo("L" + UUID.randomUUID().toString().substring(0, 12));
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -73,6 +76,12 @@ class ProfileScopeIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, scopes));
+    }
+
+    private JsonNode serviceProfile(String scopes) throws IOException, InterruptedException {
+        HttpResponse<String> response = asService(scopes);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return objectMapper.readTree(response.body());
     }
 
     private HttpResponse<String> asPerson() throws IOException, InterruptedException {
@@ -103,11 +112,31 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_service_token_WITHOUT_the_scope_is_denied() throws Exception {
-        HttpResponse<String> response = asService("MS,cursos.inscripciones.read");
+    void a_service_with_both_scopes_gets_only_the_legajo_in_addition_to_the_base_profile() throws Exception {
+        JsonNode body = serviceProfile("MS,users.profile.read,users.legajo.read");
+
+        assertThat(body.get("legajo").asText()).isEqualTo(repo.findById(target).orElseThrow().getLegajo());
+        assertThat(body.get("email").isNull()).isTrue();
+        assertThat(body.get("accountStatus").isNull()).isTrue();
+    }
+
+    @Test
+    void a_service_with_only_the_profile_scope_does_not_get_the_legajo() throws Exception {
+        JsonNode body = serviceProfile("MS,users.profile.read");
+
+        assertThat(body.get("legajo").isNull()).isTrue();
+        assertThat(body.get("email").isNull()).isTrue();
+        assertThat(body.get("accountStatus").isNull()).isTrue();
+    }
+
+    @Test
+    void a_service_token_WITHOUT_the_profile_scope_is_denied_even_with_the_legajo_scope() throws Exception {
+        HttpResponse<String> response = asService("MS,users.legajo.read");
 
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat(response.body()).contains("access-denied");
+        assertThat(response.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/problem+json");
     }
 
     /**
