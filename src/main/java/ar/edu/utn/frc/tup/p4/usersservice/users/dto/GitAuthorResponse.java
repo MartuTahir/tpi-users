@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * GitHub commit-author identity available to an explicitly scoped service.
@@ -9,4 +10,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * @param authorEmail captured primary verified address, or null for an older link
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
-public record GitAuthorResponse(String userId, String githubUsername, String authorEmail) { }
+public record GitAuthorResponse(
+        @JsonProperty("user_id") String userId,
+        @JsonProperty("github_username") String githubUsername,
+        @JsonProperty("author_email") String authorEmail) { }

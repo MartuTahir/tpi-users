@@ -2225,7 +2225,7 @@ students must unlink and link GitHub again; their old records keep a null
 
 The email is private author metadata. It is not logged, published in events, or
 added to the general profile projection. `GET /api/users/profile/{id}/git-author`
-exposes only `userId`, `githubUsername`, and `authorEmail` to a service holding
+exposes only `user_id`, `github_username`, and `author_email` to a service holding
 `users.git-author.read` and role `MS`; an absent link returns null author fields.
 
 ## 19. Definition of Done

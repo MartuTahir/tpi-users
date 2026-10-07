@@ -66,10 +66,10 @@ class GitAuthorIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(body.properties().stream().map(java.util.Map.Entry::getKey).toList())
-                .containsExactlyInAnyOrder("userId", "githubUsername", "authorEmail");
-        assertThat(body.get("userId").asText()).isEqualTo(target.toString());
-        assertThat(body.get("githubUsername").asText()).isEqualTo("octocat");
-        assertThat(body.get("authorEmail").asText()).isEqualTo("author@example.test");
+                .containsExactlyInAnyOrder("user_id", "github_username", "author_email");
+        assertThat(body.get("user_id").asText()).isEqualTo(target.toString());
+        assertThat(body.get("github_username").asText()).isEqualTo("octocat");
+        assertThat(body.get("author_email").asText()).isEqualTo("author@example.test");
     }
 
     @Test
@@ -87,8 +87,8 @@ class GitAuthorIT extends AbstractIntegrationTest {
         JsonNode body = json.readTree(response.body());
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(body.get("githubUsername").isNull()).isTrue();
-        assertThat(body.get("authorEmail").isNull()).isTrue();
+        assertThat(body.get("github_username").isNull()).isTrue();
+        assertThat(body.get("author_email").isNull()).isTrue();
     }
 
     @Test
@@ -98,8 +98,8 @@ class GitAuthorIT extends AbstractIntegrationTest {
 
         JsonNode body = json.readTree(request("MS,users.git-author.read").body());
 
-        assertThat(body.get("githubUsername").isNull()).isTrue();
-        assertThat(body.get("authorEmail").isNull()).isTrue();
+        assertThat(body.get("github_username").isNull()).isTrue();
+        assertThat(body.get("author_email").isNull()).isTrue();
     }
 
     @Test
@@ -108,7 +108,7 @@ class GitAuthorIT extends AbstractIntegrationTest {
 
         JsonNode body = json.readTree(request("MS,users.git-author.read").body());
 
-        assertThat(body.get("githubUsername").asText()).isEqualTo("octocat");
-        assertThat(body.get("authorEmail").isNull()).isTrue();
+        assertThat(body.get("github_username").asText()).isEqualTo("octocat");
+        assertThat(body.get("author_email").isNull()).isTrue();
     }
 }

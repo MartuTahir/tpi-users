@@ -232,9 +232,9 @@ class OpenApiIT extends AbstractIntegrationTest {
 
         assertThat(operation.isMissingNode()).isFalse();
         assertThat(operation.toString()).contains("users.git-author.read", "GitAuthorResponse");
-        assertThat(schema.has("userId")).isTrue();
-        assertThat(schema.has("githubUsername")).isTrue();
-        assertThat(schema.has("authorEmail")).isTrue();
+        assertThat(schema.has("user_id")).isTrue();
+        assertThat(schema.has("github_username")).isTrue();
+        assertThat(schema.has("author_email")).isTrue();
     }
 
     @Test
