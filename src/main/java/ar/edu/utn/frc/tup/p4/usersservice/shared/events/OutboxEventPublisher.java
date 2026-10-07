@@ -2,29 +2,60 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+
 /** Publishes committed claim snapshots without holding a database transaction. */
 @Component
 public class OutboxEventPublisher {
 
+    /** Default wait bound used by direct callers. */
+    private static final Duration DEFAULT_SEND_TIMEOUT = Duration.ofMinutes(2);
+    /** Default lease used by direct callers. */
+    private static final Duration DEFAULT_LEASE_DURATION = Duration.ofMinutes(5);
     /** Logger for delivery failures, without recording payloads. */
     private static final Logger LOG = LoggerFactory.getLogger(OutboxEventPublisher.class);
     /** Independently transactional claim validation and finalization. */
     private final OutboxDeliveryStore store;
     /** Kafka client for the unchanged event contracts. */
     private final KafkaTemplate<String, String> kafka;
+    /** Maximum time to wait for Kafka before the lease can expire. */
+    private final Duration sendTimeout;
 
     /**
+     * Creates a publisher with the default send timeout for direct callers.
+     *
      * @param deliveryStore short database operations
      * @param kafkaTemplate Kafka publication client
      */
     public OutboxEventPublisher(OutboxDeliveryStore deliveryStore, KafkaTemplate<String, String> kafkaTemplate) {
+        this(deliveryStore, kafkaTemplate, DEFAULT_SEND_TIMEOUT, DEFAULT_LEASE_DURATION);
+    }
+
+    /**
+     * @param deliveryStore short database operations
+     * @param kafkaTemplate Kafka publication client
+     * @param timeout maximum time to wait for Kafka acknowledgement
+     * @param lease lease duration renewed before publication
+     */
+    @Autowired
+    public OutboxEventPublisher(OutboxDeliveryStore deliveryStore, KafkaTemplate<String, String> kafkaTemplate,
+            @Value("${users.outbox.send-timeout:PT2M}") Duration timeout,
+            @Value("${users.outbox.lease-duration:PT5M}") Duration lease) {
+        if (timeout == null || timeout.isNegative() || timeout.isZero() || lease == null
+                || timeout.compareTo(lease) >= 0) {
+            throw new IllegalArgumentException("Outbox send timeout must be positive and shorter than the lease");
+        }
         this.store = deliveryStore;
         this.kafka = kafkaTemplate;
+        this.sendTimeout = timeout;
     }
 
     /**
@@ -39,7 +70,8 @@ public class OutboxEventPublisher {
             return;
         }
         try {
-            kafka.send(claim.topic(), claim.messageKey(), claim.payload()).get();
+            kafka.send(claim.topic(), claim.messageKey(), claim.payload())
+                    .get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException exception) {
             LOG.warn("OUTBOX_PUBLISH_INTERRUPTED eventId={} topic={}", claim.eventId(), claim.topic());
             releaseInterruptedClaim(claim);
