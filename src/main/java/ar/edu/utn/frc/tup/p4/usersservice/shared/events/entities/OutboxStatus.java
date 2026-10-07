@@ -11,5 +11,7 @@ public enum OutboxStatus {
     /** Successfully published to the broker. */
     PUBLISHED,
     /** Legacy failure state, eligible for redrive; new delivery code never writes it. */
-    FAILED
+    FAILED,
+    /** Permanently excluded from delivery pending an operator redrive. */
+    PARKED
 }

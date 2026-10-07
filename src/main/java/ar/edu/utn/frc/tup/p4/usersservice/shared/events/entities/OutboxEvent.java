@@ -160,6 +160,12 @@ public class OutboxEvent {
         clearLease();
     }
 
+    /** Parks an exhausted event until an operator explicitly redrives it. */
+    public void park() {
+        this.status = OutboxStatus.PARKED;
+        clearLease();
+    }
+
     /**
      * Assigns a durable claim under the repository's row lock.
      * Subclasses overriding this must persist both ownership and expiry.
