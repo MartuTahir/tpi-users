@@ -102,7 +102,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("legajo").isNull()).isTrue();
-        assertThat(body.get("accountStatus").isNull()).isTrue();
+        assertThat(body.get("account_status").isNull()).isTrue();
     }
 
     @Test

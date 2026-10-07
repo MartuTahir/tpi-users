@@ -97,11 +97,11 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2))
-                .andExpect(jsonPath("$.content[0].ipAddress").value("203.0.113.11"))
+                .andExpect(jsonPath("$.content[0].ip_address").value("203.0.113.11"))
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(10))
-                .andExpect(jsonPath("$.totalElements").value(2))
-                .andExpect(jsonPath("$.totalPages").value(1));
+                .andExpect(jsonPath("$.total_elements").value(2))
+                .andExpect(jsonPath("$.total_pages").value(1));
     }
 
     @Test
@@ -142,11 +142,11 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
-                .andExpect(jsonPath("$.content[0].ipAddress").value("203.0.113.20"))
+                .andExpect(jsonPath("$.content[0].ip_address").value("203.0.113.20"))
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(10))
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.totalPages").value(1));
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
     }
 
     @Test
