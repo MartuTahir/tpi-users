@@ -57,17 +57,17 @@ public class TokenController {
                         destination. It is deliberately short-lived (`users.jwt.service-ttl`,
                         five minutes by default).
 
-                        `grantType` accepts only `client_credentials`. Any other value produces
+                        `grant_type` accepts only `client_credentials`. Any other value produces
                         400, not 501: the request is outside this endpoint's contract, rather
                         than an unimplemented feature.""")
     @ApiResponse(responseCode = "200", description = """
-             Token issued. The body contains `accessToken`, `tokenType` (`Bearer`), and
-             `expiresIn` in seconds.""")
+             Token issued. The body contains `access_token`, `token_type` (`Bearer`), and
+             `expires_in` in seconds.""")
     @ApiResponse(responseCode = "400", description = """
-             `type`: `validation`. Unsupported `grantType`, empty `scope`, or a `scope` or
+             `type`: `validation`. Unsupported `grant_type`, empty `scope`, or a `scope` or
              `audience` that is not enabled for the client.""")
     @ApiResponse(responseCode = "401", description = """
-             `type`: `invalid-credentials`. Incorrect `clientId` or `clientSecret`. The same
+             `type`: `invalid-credentials`. Incorrect `client_id` or `client_secret`. The same
              response is returned for an unknown client and an incorrect secret.""")
     @PostMapping("/token")
     public Map<String, Object> token(@Valid @RequestBody ClientCredentialsRequest request) {
@@ -84,8 +84,8 @@ public class TokenController {
         // keeps claiming five minutes after someone raises users.jwt.service-ttl,
         // and the client caches a token past its exp on the word of this field.
         return Map.of(
-                "accessToken", token,
-                "tokenType", "Bearer",
-                "expiresIn", jwt.serviceTtl().toSeconds());
+                "access_token", token,
+                "token_type", "Bearer",
+                "expires_in", jwt.serviceTtl().toSeconds());
     }
 }

@@ -83,7 +83,7 @@ public class AvatarController {
             description = "Checks the object really is an allowed image of at most 5 MB, "
                     + "saves it as the avatar and removes the previous one. An invalid "
                     + "object is deleted.")
-    @ApiResponse(responseCode = "200", description = "The caller's profile with the new `avatarUrl`.")
+    @ApiResponse(responseCode = "200", description = "The caller's profile with the new `avatar_url`.")
     @ApiResponse(responseCode = "400", description = "`type`: `avatar-not-uploaded` or `invalid-avatar`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied` - the key is not the caller's.")
     @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`.")

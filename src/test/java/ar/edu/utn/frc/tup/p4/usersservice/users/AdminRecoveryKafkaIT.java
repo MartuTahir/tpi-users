@@ -2,8 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxDeliveryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxPoller;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminRecoveryCommand;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -21,8 +21,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -54,8 +52,7 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
 
     @Autowired private AdminRecoveryCommand command;
     @Autowired private UserRepository users;
-    @Autowired private OutboxRepository outbox;
-    @Autowired private PlatformTransactionManager transactions;
+    @Autowired private OutboxDeliveryStore deliveryStore;
     @Autowired private ObjectMapper mapper;
 
     @Test
@@ -90,11 +87,14 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
                         "bootstrap.servers", KAFKA.getBootstrapServers(),
                         "key.serializer", StringSerializer.class,
                         "value.serializer", StringSerializer.class)));
-        OutboxPoller poller = new OutboxPoller(
-                new OutboxEventPublisher(outbox, kafka, Duration.ofSeconds(3)));
-        TransactionTemplate transaction = new TransactionTemplate(transactions);
-        for (int attempt = 0; attempt < 20; attempt++) {
-            transaction.executeWithoutResult(status -> poller.publishPending());
+        OutboxPoller poller = new OutboxPoller(deliveryStore,
+                new OutboxEventPublisher(deliveryStore, kafka), 100);
+        try {
+            for (int attempt = 0; attempt < 20; attempt++) {
+                poller.publishPending();
+            }
+        } finally {
+            kafka.destroy();
         }
     }
 
