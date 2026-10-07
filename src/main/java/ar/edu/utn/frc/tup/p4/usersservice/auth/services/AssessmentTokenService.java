@@ -104,6 +104,9 @@ public class AssessmentTokenService {
             throw ApiException.validation("expiresAt must be a whole-second instant within the allowed lifetime.");
         }
         long ttlSeconds = Duration.between(now, expiresAt).getSeconds();
+        if (ttlSeconds <= 0) {
+            throw ApiException.validation("expiresAt must be at least one whole second in the future.");
+        }
         try {
             revocations.authorize(attemptId, expiresAt.getEpochSecond(), ttlSeconds);
         } catch (RuntimeException exception) {

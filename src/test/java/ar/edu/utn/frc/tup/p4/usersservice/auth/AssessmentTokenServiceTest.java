@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.inOrder;
@@ -92,6 +93,24 @@ class AssessmentTokenServiceTest {
                     assertThat(((ApiException) error).getStatus().value()).isEqualTo(503);
                     assertThat(((ApiException) error).getType().toString()).contains("storage-unavailable");
                 });
+        verify(tokens, never()).signAssessmentToken(any());
+    }
+
+    @Test
+    void rejectsExpiryThatProducesZeroWholeSecondTtl() {
+        ScopeCatalog catalog = new ScopeCatalog(
+                "assessment.ingest:ingest-service,assessment.git:git-service,assessment.ai:ingest-service");
+        JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
+                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+        AssessmentTokenService fractionalClockService = new AssessmentTokenService(repository, tokens,
+                catalog, jwt, revocations,
+                Clock.fixed(NOW.plusMillis(500), ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> fractionalClockService.issue(CLIENT_ID, STUDENT_ID, ATTEMPT_ID,
+                NOW.plusSeconds(1), "ingest-service", Set.of("assessment.ingest")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(400));
+        verify(revocations, never()).authorize(any(), anyLong(), anyLong());
         verify(tokens, never()).signAssessmentToken(any());
     }
 
