@@ -642,7 +642,9 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 - Scoped Spring properties (no shared configuration changes):
   `users.outbox.batch-size` defaults to 100; `users.outbox.lease-duration` to
   `PT5M`; `users.outbox.retry-base-delay` to the polling delay (`PT3S` by default);
-  `users.outbox.retry-max-delay` to `PT5M`. The maximum must cover the base.
+  `users.outbox.retry-max-delay` to `PT5M`; `users.outbox.send-timeout` to
+  `PT2M`. The send timeout must be positive and shorter than the lease, and the
+  maximum retry delay must cover the base.
 - Every older unpublished row of the same `message_key` blocks its successors,
   including backoff, active leases, expired leases, and legacy failures. Ordering
   is deterministic by `(created_at, outbox_id)`; other keys can progress independently.
