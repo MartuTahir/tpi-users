@@ -2206,6 +2206,28 @@ usan `RegistrationService.activate()` (token + índice de activación;
 `PasswordService.confirmReset()` (token de reset). Los ITs que fijan el
 comportamiento están en `ActivationLinkIT` y `PasswordResetIT`.
 
+### 18.3 GitHub commit-author email · `DEC-51`
+
+The GitHub link flow requests `GET /user/emails` with the same one-time OAuth
+access token used for `GET /user`. It stores only the address whose `primary`
+and `verified` flags are both true. If GitHub denies email permission, returns
+no eligible address, or returns an unreadable response, the link fails with a
+named Problem Details type; it never stores a fabricated or null GitHub author.
+Provider failures remain `provider-unavailable` unless GitHub specifically
+denies the email permission.
+
+The OAuth App authorization scope is configured operationally as
+`GITHUB_SCOPE=user:email`. GitHub will show the email permission on the consent
+screen; students must authorize it to complete linking. Existing links cannot
+be backfilled because access tokens are discarded after exchange. Existing
+students must unlink and link GitHub again; their old records keep a null
+`author_email` until they do.
+
+The email is private author metadata. It is not logged, published in events, or
+added to the general profile projection. `GET /api/users/profile/{id}/git-author`
+exposes only `user_id`, `github_username`, and `author_email` to a service holding
+`users.git-author.read` and role `MS`; an absent link returns null author fields.
+
 ## 19. Definition of Done
 
 Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
