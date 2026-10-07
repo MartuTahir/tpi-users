@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.Instant;
 
 /**
@@ -10,6 +12,8 @@ import java.time.Instant;
  * @param expiresAt the exact signed expiration
  * @param jti the unique token identifier
  */
-public record AssessmentTokenResponse(String accessToken, String tokenType,
-                                      Instant expiresAt, String jti) {
+public record AssessmentTokenResponse(@JsonProperty("access_token") String accessToken,
+                                      @JsonProperty("token_type") String tokenType,
+                                      @JsonProperty("expires_at") Instant expiresAt,
+                                      @JsonProperty("jti") String jti) {
 }

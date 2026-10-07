@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -19,9 +20,9 @@ import java.util.UUID;
  */
 @SuppressWarnings("PMD.CommentSize")
 public record AssessmentTokenRequest(
-        @NotNull UUID studentId,
-        @NotNull UUID attemptId,
-        @NotNull Instant expiresAt,
-        @NotBlank String audience,
-        @NotEmpty List<@NotBlank String> scopes) {
+        @NotNull @JsonProperty("student_id") UUID studentId,
+        @NotNull @JsonProperty("attempt_id") UUID attemptId,
+        @NotNull @JsonProperty("expires_at") Instant expiresAt,
+        @NotBlank @JsonProperty("audience") String audience,
+        @NotEmpty @JsonProperty("scopes") List<@NotBlank String> scopes) {
 }

@@ -87,7 +87,7 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(first.statusCode()).isEqualTo(200);
         JsonNode response = json.readTree(first.body());
         JsonNode secondResponse = json.readTree(second.body());
-        String compact = response.get("accessToken").asText();
+        String compact = response.get("access_token").asText();
         SignedJWT token = SignedJWT.parse(compact);
         var jwt = token.getJWTClaimsSet();
         assertThat(token.getHeader().getAlgorithm().getName()).isEqualTo("RS256");
@@ -102,8 +102,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(jwt.getAudience()).containsExactly("ingest-service");
         assertThat(token.getPayload().toJSONObject().get("aud")).isEqualTo("ingest-service");
         assertThat(jwt.getExpirationTime().toInstant()).isEqualTo(expiresAt);
-        assertThat(response.get("expiresAt").asText()).isEqualTo(expiresAt.toString());
-        assertThat(response.get("tokenType").asText()).isEqualTo("Bearer");
+        assertThat(response.get("expires_at").asText()).isEqualTo(expiresAt.toString());
+        assertThat(response.get("token_type").asText()).isEqualTo("Bearer");
         assertThat(jwt.getJWTID()).isEqualTo(response.get("jti").asText());
         assertThat(jwt.getJWTID()).isNotEqualTo(secondResponse.get("jti").asText());
         assertThat(jwt.getClaim("roles")).isNull();
@@ -166,13 +166,13 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/api/users/public/auth/token"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"clientId\":\"" + AUTHORIZED_CLIENT
-                        + "\",\"clientSecret\":\"hash\",\"grantType\":\"client_credentials\","
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_id\":\"" + AUTHORIZED_CLIENT
+                        + "\",\"client_secret\":\"hash\",\"grant_type\":\"client_credentials\","
                         + "\"scope\":\"assessment.ingest\",\"audience\":\"ingest-service\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
 
         assertThat(response.statusCode()).isEqualTo(200);
-        String compact = json.readTree(response.body()).get("accessToken").asText();
+        String compact = json.readTree(response.body()).get("access_token").asText();
         assertThat(SignedJWT.parse(compact).getJWTClaimsSet().getStringClaim("type")).isEqualTo("service");
     }
 
@@ -206,8 +206,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     private String body(Instant expiresAt, String scopes, String audience) {
-        return "{\"studentId\":\"" + STUDENT_ID + "\",\"attemptId\":\"" + ATTEMPT_ID
-                + "\",\"expiresAt\":\"" + expiresAt + "\",\"audience\":\"" + audience
+        return "{\"student_id\":\"" + STUDENT_ID + "\",\"attempt_id\":\"" + ATTEMPT_ID
+                + "\",\"expires_at\":\"" + expiresAt + "\",\"audience\":\"" + audience
                 + "\",\"scopes\":" + scopes + "}";
     }
 
