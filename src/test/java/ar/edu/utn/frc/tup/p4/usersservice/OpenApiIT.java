@@ -118,6 +118,16 @@ class OpenApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void audit_documents_the_snake_case_entity_filter_and_legacy_alias() throws Exception {
+        JsonNode parameters = JSON.readTree(get(SPEC).body())
+                .path("paths").path("/api/users/admin/audit").path("get").path("parameters");
+
+        assertThat(parameters.toString()).contains("\"name\":\"entity_id\"")
+                .contains("\"name\":\"entityId\"")
+                .contains("entity_id takes precedence");
+    }
+
+    @Test
     void el_spec_no_se_sirve_fuera_del_prefijo_publico() throws Exception {
         // La razon de todo el diseño: el gateway solo deja pasar sin JWT lo que
         // matchea /api/*/public/**, y nginx solo proxea /api/. Si el spec deja

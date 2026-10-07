@@ -1721,6 +1721,10 @@ Los extras de `problem+json` son exactamente `account_status`, `retry_after_seco
 
 **Fuera de la convención, sin cambios:** los payloads de eventos Kafka y notificaciones, el estado en Redis (`RefreshData`), los claims del JWT/JWKS, los valores de enum, los headers y los path/query params.
 
+El filtro `entity_id` de `GET /api/users/admin/audit` es una excepción explícita para
+que coincida con `entity_id` en cada resultado. Se conserva `entityId` como alias
+de compatibilidad; si llegan ambos, prevalece `entity_id`.
+
 **Prohibida** la naming strategy global de Jackson (`spring.jackson.property-naming-strategy`) y `@JsonNaming`: renombrarían en silencio los payloads de Kafka y el estado en Redis, que tienen contrato propio y no viajan como body HTTP.
 
 ---

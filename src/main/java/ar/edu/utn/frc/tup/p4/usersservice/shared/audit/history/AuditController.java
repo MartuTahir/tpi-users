@@ -2,16 +2,19 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
 import java.time.Instant;
 import java.util.UUID;
 
@@ -46,7 +49,7 @@ public class AuditController {
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
      * @param entity only entries of this kind of entity
-     * @param entityId only entries about this audited row, e.g. the affected user
+     * @param queryParameters query parameters; entity_id takes precedence over the entityId alias
      * @param actor only entries produced by this user
      * @param from only entries at or after this instant (ISO-8601)
      * @param to only entries before this instant (ISO-8601)
@@ -55,13 +58,24 @@ public class AuditController {
      * @return the requested page of the log
      */
     @Operation(summary = "Lists the audit log (ADMIN)",
+               parameters = {
+                       @Parameter(name = "entity_id", in = ParameterIn.QUERY,
+                               description = "Audited row id. The legacy entityId alias is also accepted; "
+                                       + "entity_id takes precedence when both are supplied.",
+                               schema = @Schema(type = "string", format = "uuid")),
+                       @Parameter(name = "entityId", in = ParameterIn.QUERY, deprecated = true,
+                               description = "Legacy alias for entity_id; entity_id takes precedence.",
+                               schema = @Schema(type = "string", format = "uuid"))
+               },
                description = """
                         Every entry is the state an audited record had right before one of its
                         updates, together with who wrote that state and when. Newest first.
 
-                        All filters are optional and combine with AND. `entityId` is the id of the
-                        audited row: for `USER` entries it is the affected user. `actor` is the user
-                        who produced the entry's state. `from` is inclusive and `to` is exclusive.""")
+                        All filters are optional and combine with AND. `entity_id` is the id of the
+                        audited row: for `USER` entries it is the affected user. The legacy `entityId`
+                        alias is accepted; `entity_id` takes precedence if both are supplied. `actor`
+                        is the user who produced the entry's state. `from` is inclusive and `to` is
+                        exclusive.""")
     @ApiResponse(responseCode = "200", description = """
             Page with `items`, `page`, `size` and `total`. Each item contains `entity_type`,
             `entity_id`, `version`, `changed_at`, `actor_user`, `actor_service`, `trace_id` and
@@ -72,12 +86,29 @@ public class AuditController {
     @PreAuthorize("hasRole('ADMIN')")
     public AuditPageResponse list(
             @RequestParam(required = false) AuditEntityType entity,
-            @RequestParam(required = false) UUID entityId,
+            @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> queryParameters,
             @RequestParam(required = false) UUID actor,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        return audit.search(new AuditFilter(entity, entityId, actor, from, to), page, size);
+        boolean hasSnakeCaseEntityId = queryParameters.containsKey("entity_id");
+        String parameterName = hasSnakeCaseEntityId ? "entity_id" : "entityId";
+        String rawEntityId = queryParameters.getFirst(parameterName);
+        UUID effectiveEntityId = parseEntityId(rawEntityId, parameterName);
+        return audit.search(new AuditFilter(entity, effectiveEntityId, actor, from, to), page, size);
+    }
+
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private UUID parseEntityId(String rawEntityId, String parameterName) {
+        if (rawEntityId == null || rawEntityId.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(rawEntityId);
+        } catch (IllegalArgumentException ex) {
+            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.validation(
+                    "Parameter '" + parameterName + "' does not have the expected format.");
+        }
     }
 }

@@ -104,6 +104,20 @@ class AuditControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void snake_case_entity_id_filters_legacy_alias_remains_and_snake_case_wins() throws Exception {
+        JsonNode snakeCase = json.readTree(get("?entity_id=" + target, admin, "ADMIN").body());
+        JsonNode legacy = json.readTree(get("?entityId=" + target, admin, "ADMIN").body());
+        JsonNode both = json.readTree(get("?entity_id=" + target + "&entityId="
+                + UUID.randomUUID(), admin, "ADMIN").body());
+        JsonNode unfiltered = json.readTree(get("", admin, "ADMIN").body());
+
+        assertThat(snakeCase.get("total").asLong()).isEqualTo(2);
+        assertThat(legacy.get("total").asLong()).isEqualTo(2);
+        assertThat(both.get("total").asLong()).isEqualTo(2);
+        assertThat(unfiltered.get("total").asLong()).isGreaterThan(2);
+    }
+
+    @Test
     void a_non_admin_gets_403() throws Exception {
         HttpResponse<String> response = get("", professor, "PROFESSOR");
 
