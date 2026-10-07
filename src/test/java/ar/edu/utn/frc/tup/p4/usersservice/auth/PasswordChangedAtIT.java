@@ -2,11 +2,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,17 +18,20 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Issue #101 - {@code /me} exposes the instant of the last password change. */
 @Import(TestResetSpy.Config.class)
 class PasswordChangedAtIT extends AbstractIntegrationTest {
 
     private static final String SUF = "-" + UUID.randomUUID() + "@utn.edu.ar";
+    private static final String WIRE_NAME = "password_changed_at";
+    /** The service-caller legajo flag of {@code profile(...)}: irrelevant to these tests. */
+    private static final boolean NO_SERVICE_LEGAJO = false;
 
     @Autowired PasswordService passwords;
     @Autowired UserService users;
@@ -61,6 +66,20 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_forced_first_change_stamps_the_date_and_clears_the_flag() {
+        User admin = User.createAdmin("Root", "Admin", "forced" + SUF,
+                encoder.encode("validpassword1"), "v1");
+        repo.saveAndFlush(admin);
+        assertThat(admin.mustChangePassword()).isTrue();
+        Instant before = Instant.now().minusSeconds(1);
+
+        passwords.change(admin.getId(), "validpassword1", "newvalidpassword1");
+
+        assertThat(users.me(admin.getId()).passwordChangedAt()).isAfterOrEqualTo(before);
+        assertThat(users.me(admin.getId()).mustChangePassword()).isFalse();
+    }
+
+    @Test
     void a_reset_stamps_the_date() {
         User user = createUser("reset" + SUF, Role.STUDENT);
         Instant before = Instant.now().minusSeconds(1);
@@ -73,13 +92,44 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void the_wire_name_is_snake_case() throws Exception {
+    void a_reset_with_an_unknown_token_leaves_the_date_null() {
+        User user = createUser("badtoken" + SUF, Role.STUDENT);
+
+        assertThatThrownBy(() -> passwords.confirmReset("not-a-real-token", "newvalidpassword1"))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(users.me(user.getId()).passwordChangedAt()).isNull();
+    }
+
+    @Test
+    void a_reset_that_violates_the_password_policy_leaves_the_date_null() {
+        User user = createUser("policy" + SUF, Role.STUDENT);
+        passwords.requestReset("policy" + SUF);
+
+        assertThatThrownBy(() -> passwords.confirmReset(spy.lastToken(), "short"))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(users.me(user.getId()).passwordChangedAt()).isNull();
+    }
+
+    @Test
+    void a_change_with_the_wrong_current_password_leaves_the_date_null() {
+        User user = createUser("wrongcur" + SUF, Role.STUDENT);
+
+        assertThatThrownBy(() -> passwords.change(user.getId(), "not-the-password", "newvalidpassword1"))
+                .isInstanceOf(ApiException.class);
+
+        assertThat(users.me(user.getId()).passwordChangedAt()).isNull();
+    }
+
+    @Test
+    void the_wire_name_is_snake_case() {
         User user = createUser("wire" + SUF, Role.STUDENT);
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
 
-        var json = mapper.valueToTree(users.me(user.getId()));
+        JsonNode json = mapper.valueToTree(users.me(user.getId()));
 
-        assertThat(json.has("password_changed_at")).isTrue();
+        assertThat(json.has(WIRE_NAME)).isTrue();
         assertThat(json.has("passwordChangedAt")).isFalse();
     }
 
@@ -89,16 +139,21 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
         User target = createUser("target" + SUF, Role.STUDENT);
         passwords.change(target.getId(), "validpassword1", "newvalidpassword1");
 
-        var json = mapper.valueToTree(users.profile(admin.getId(), target.getId(), false));
+        JsonNode json = mapper.valueToTree(users.profile(admin.getId(), target.getId(), NO_SERVICE_LEGAJO));
 
-        assertThat(json.toString()).doesNotContain("password");
+        assertThat(json.has(WIRE_NAME)).isFalse();
+        assertThat(json.has("passwordChangedAt")).isFalse();
     }
 
     @Test
     void the_audit_snapshot_keeps_the_previous_date() {
         User user = createUser("audit" + SUF, Role.STUDENT);
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
-        Instant first = users.me(user.getId()).passwordChangedAt();
+        // Read through the same JDBC path as the snapshot below, so the
+        // comparison never depends on the session or JVM time zone.
+        LocalDateTime afterFirstChange = jdbc.queryForObject(
+                "SELECT password_changed_at FROM users WHERE id = ?",
+                LocalDateTime.class, user.getId().toString());
 
         passwords.change(user.getId(), "newvalidpassword1", "anothervalidpassword2");
 
@@ -108,6 +163,6 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
                 "SELECT password_changed_at FROM users_audit WHERE id = ? ORDER BY version",
                 LocalDateTime.class, user.getId().toString());
         assertThat(snapshots).isNotEmpty();
-        assertThat(snapshots.get(snapshots.size() - 1).toInstant(ZoneOffset.UTC)).isEqualTo(first);
+        assertThat(snapshots.get(snapshots.size() - 1)).isEqualTo(afterFirstChange);
     }
 }
