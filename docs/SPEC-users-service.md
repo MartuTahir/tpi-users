@@ -405,18 +405,28 @@ El primero es grave por una razón específica de este dominio: **`RF-USR-05e` d
 **Outbox:** el evento se **inserta en una tabla** en la misma transacción que el cambio de estado, y un poller lo publica después.
 
 - Tabla `outbox_events`: identifiers, aggregate metadata, destination topic,
-  Message Key, complete JSON envelope, status, attempts, and timestamps.
-- `@Scheduled` cada 3 s: toma los que tienen `status = PENDING` con `LIMIT` +
-  `FOR UPDATE SKIP LOCKED` (funciona en MySQL 8), publica y marca. Después de
-  cinco fallos, el estado pasa a `FAILED`.
-- Si Kafka está caído, los eventos se acumulan y salen solos cuando vuelve. **Cero pérdida.**
+  Message Key, complete JSON envelope, status, attempts, retry deadline, and claim lease.
+- Every scheduled poll claims a bounded batch with `FOR UPDATE SKIP LOCKED` in
+  a short MySQL transaction, persisting `IN_PROGRESS`, a unique `lease_token`,
+  and `lease_until`. The claim commits before Kafka publication starts.
+- Kafka acknowledgement is awaited without a MySQL transaction or row lock.
+  A separate short transaction marks an owned claim `PUBLISHED` or returns it
+  to `PENDING` with capped exponential backoff. There is no abandonment threshold.
+- Each valid claim renews its lease in a short transaction immediately before
+  Kafka send. Interruption triggers best-effort owner-safe release of unfinished
+  claims without counting a Kafka failure; lease expiry remains the cleanup fallback.
+- Expired claims and legacy `FAILED` rows are recoverable automatically.
+  Delivery is **at least once**: an acknowledged Kafka record may be sent again
+  after a crash before database finalization, with the same `event_id`.
 
 **El costo honesto:** una tabla, una migración y un poller; los eventos pasan de
 instantáneos a "≤3 s". Vale la pena porque es el espejo exacto de
 `processed_events`: ya resolvimos la idempotencia del **consumidor** y el lado
 del **productor** había quedado sin red.
 
-> `SELECT … FOR UPDATE SKIP LOCKED` es lo que permite más de una instancia sin publicar duplicados. Sin `SKIP LOCKED`, dos pollers se bloquean entre sí.
+> `FOR UPDATE SKIP LOCKED` lets workers claim disjoint rows without waiting for
+> each other's row locks. Leases fence database finalization; consumers can
+> deduplicate by the stable `event_id` because crash-window duplicates are expected.
 
 #### c) Registro por `enum` para los mails — borra seis métodos casi iguales
 
@@ -604,18 +614,54 @@ El listener escribe la fila **en la misma transacción** que el cambio de estado
 
 El espejo de `processed_events`: aquélla da idempotencia al **consumidor**, ésta da entrega garantizada al **productor**.
 
-Campos: `outbox_id` (PK), `event_id` (UUID único, el mismo `eventId` del
-sobre), `event_type`, `aggregate_type`, `aggregate_id`, `destination_topic`,
-`message_key`, `payload JSON`, `status`, `attempts`, `created_at` y
-`published_at` nullable.
+Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
+`event_type`, `aggregate_type`, `aggregate_id`, `destination_topic`,
+`message_key`, `payload JSON`, `status`, `attempts`, `next_attempt_at`,
+`lease_token`, `lease_until`, `created_at`, and nullable `published_at`.
 
 - El evento se inserta **en la misma transacción** que el cambio de estado que lo origina. Si la transacción hace rollback, el evento no existe: no se puede anunciar algo que no pasó.
-- `OutboxPoller` (`@Scheduled`, cada 3 s) toma un lote con `status = PENDING`,
-  lo publica y lo marca `PUBLISHED`.
-- Un fallo incrementa `attempts`; al quinto intento fallido pasa a `FAILED`.
-- Índice sobre `(status, created_at)` para que el poller no escanee la tabla entera.
+- `OutboxPoller` is not transactional. Its persistence collaborator commits a
+  bounded claim batch before returning immutable publication snapshots. Each
+  snapshot renews its still-valid lease under a short row lock immediately before
+  sending to Kafka. Renewal commits before network I/O; stale or expired tokens
+  cannot renew or resurrect a claim.
+- A claim is exclusive until `lease_until`; at or after expiry it can be claimed
+  with a new token. Success and failure finalization require the row id, current
+  token, `IN_PROGRESS` status, and an unexpired lease under a short row lock.
+  Stale workers cannot acknowledge or release a newer worker's lease.
+- Failures increment observable `attempts`, release the lease, and schedule
+  `next_attempt_at` using `base * 2^(attempt - 1)`, capped at the maximum delay.
+  No attempt count makes an event terminal.
+- On interruption, the publisher and poller best-effort release the current and
+  remaining unfinished batch claims in separate short transactions. Cleanup
+  requires the matching row id, token and `IN_PROGRESS` state, so published rows
+  and newer owners are protected. Released claims return immediately to `PENDING`
+  without incrementing attempts or applying backoff. Cleanup temporarily clears
+  the thread interrupt flag and always restores it. If MySQL cleanup fails,
+  the durable lease still expires and permits automatic recovery.
+- Scoped Spring properties (no shared configuration changes):
+  `users.outbox.batch-size` defaults to 100; `users.outbox.lease-duration` to
+  `PT5M`; `users.outbox.retry-base-delay` to the polling delay (`PT3S` by default);
+  `users.outbox.retry-max-delay` to `PT5M`. The maximum must cover the base.
+- Every older unpublished row of the same `message_key` blocks its successors,
+  including backoff, active leases, expired leases, and legacy failures. Ordering
+  is deterministic by `(created_at, outbox_id)`; other keys can progress independently.
+  A batch contains at most one head per key; its successor waits for a later poll.
+- Existing `(status, created_at)` and `(message_key, status, created_at)` indexes
+  are preserved; no additional index is needed for the bounded status/head lookup.
+- V90 appends `IN_PROGRESS` to the database enum, adds lease fields, and redrives
+  historical `FAILED` rows without resetting attempts or changing contracts.
+  `FAILED` remains a legacy/recoverable value; the claim query also handles rows
+  left there by an older worker. Retire old pollers before enabling leased workers:
+  old application versions do not understand `IN_PROGRESS` or its ordering barrier.
+- If Kafka succeeds but the acknowledgement transaction fails or the worker dies,
+  lease expiry redrives the unchanged event. Duplicates are expected; consumers
+  deduplicate by `event_id`. No Kafka/distributed transaction is introduced.
+  A send that exceeds its freshly renewed lease can still overlap a reclaim;
+  per-send renewal mitigates queued-batch expiry without promising exactly once.
 
-> 🔴 **El `SELECT` del poller lleva `FOR UPDATE SKIP LOCKED`.** Es lo que permite más de una instancia sin publicar duplicados: cada poller toma filas distintas en vez de bloquearse contra el otro. MySQL 8 lo soporta.
+> **The claim query uses `FOR UPDATE SKIP LOCKED`.** MySQL 8 workers lease
+> disjoint eligible heads; locks and connections are released before Kafka waiting.
 
 > **Los eventos publicados no se borran** (`RF-NFR-01`). Si la tabla molestara, se archiva por `published_at`; no es un problema a este volumen.
 
