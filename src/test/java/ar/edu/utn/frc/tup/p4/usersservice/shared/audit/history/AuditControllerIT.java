@@ -170,10 +170,11 @@ class AuditControllerIT extends AbstractIntegrationTest {
         Instant newest = Instant.parse(wholeLog.get("items").get(0).get("changed_at").asText());
         JsonNode upToNewest = json.readTree(
                 get("?entityId=" + target + "&to=" + newest, admin, "ADMIN").body());
-        assertThat(upToNewest.get("total").asLong()).isLessThan(2);
-        for (JsonNode item : upToNewest.get("items")) {
-            assertThat(Instant.parse(item.get("changed_at").asText())).isBefore(newest);
-        }
+        // `to` is exclusive, so the newest entry is dropped and only the oldest remains.
+        assertThat(upToNewest.get("total").asLong()).isEqualTo(1);
+        JsonNode remaining = upToNewest.get("items").get(0);
+        assertThat(remaining.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        assertThat(Instant.parse(remaining.get("changed_at").asText())).isBefore(newest);
     }
 
     @Test
@@ -192,8 +193,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
     void the_actor_filter_keeps_only_entries_that_user_produced() throws Exception {
         UUID producer = persistActive(Role.STUDENT);
         authenticate(new GatewayPrincipal("user", producer, null));
-        // The insert ran unauthenticated, so the first snapshot carries no actor;
-        // every snapshot after the first change was written by the producer.
+        // The listener archives the row state before each update, so each snapshot's
+        // actor is the lastUpdatedUser of the change that wrote that state. The
+        // insert ran unauthenticated (no actor), and the states written by changes
+        // 1 and 2 carry the producer: 3 total, 2 by the producer.
         changeRole(producer, Role.PROFESSOR);
         changeRole(producer, Role.STUDENT);
         changeRole(producer, Role.PROFESSOR);
