@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +22,10 @@ import java.util.UUID;
 // 8-component record: checkstyle requires one @param per component, which
 // exceeds PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
-public record AuditEntryResponse(AuditEntityType entityType, UUID entityId, Long version,
-                                 Instant changedAt, UUID actorUser, String actorService,
-                                 String traceId, Map<String, Object> snapshot) { }
+public record AuditEntryResponse(@JsonProperty("entity_type") AuditEntityType entityType,
+                                 @JsonProperty("entity_id") UUID entityId, Long version,
+                                 @JsonProperty("changed_at") Instant changedAt,
+                                 @JsonProperty("actor_user") UUID actorUser,
+                                 @JsonProperty("actor_service") String actorService,
+                                 @JsonProperty("trace_id") String traceId,
+                                 Map<String, Object> snapshot) { }

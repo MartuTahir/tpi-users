@@ -88,6 +88,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/me/access-history",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
+            "/api/users/profile/{id}/git-author",
             "/api/users",
             "/api/users/{id}",
             "/api/users/{id}/access-history",
@@ -114,6 +115,26 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(paths).isNotNull();
         RUTAS.forEach(ruta -> assertThat(paths.has(ruta))
                 .as("falta la ruta %s en el spec", ruta).isTrue());
+    }
+
+    @Test
+    void profile_documents_the_dedicated_legajo_scope_and_field_limits() throws Exception {
+        JsonNode operation = JSON.readTree(get(SPEC).body())
+                .path("paths").path("/api/users/profile/{id}").path("get");
+
+        assertThat(operation.path("description").asText()).contains("users.legajo.read");
+        assertThat(operation.path("description").asText()).contains("email");
+        assertThat(operation.path("description").asText()).contains("account_status");
+    }
+
+    @Test
+    void audit_documents_the_snake_case_entity_filter_and_legacy_alias() throws Exception {
+        JsonNode parameters = JSON.readTree(get(SPEC).body())
+                .path("paths").path("/api/users/admin/audit").path("get").path("parameters");
+
+        assertThat(parameters.toString()).contains("\"name\":\"entity_id\"")
+                .contains("\"name\":\"entityId\"")
+                .contains("entity_id takes precedence");
     }
 
     @Test
@@ -209,6 +230,20 @@ class OpenApiIT extends AbstractIntegrationTest {
         // Y donde el endpoint NO dice nada, el customizer sigue rellenando.
         String generico = paths.at("/~1api~1users~1me/get/responses/400/description").asText();
         assertThat(generico).contains("validation");
+    }
+
+    @Test
+    void git_author_route_documents_its_scope_and_response_fields() throws Exception {
+        JsonNode paths = JSON.readTree(get(SPEC).body()).get("paths");
+        JsonNode operation = paths.at("/~1api~1users~1profile~1{id}~1git-author/get");
+        JsonNode schema = JSON.readTree(get(SPEC).body())
+                .at("/components/schemas/GitAuthorResponse/properties");
+
+        assertThat(operation.isMissingNode()).isFalse();
+        assertThat(operation.toString()).contains("users.git-author.read", "GitAuthorResponse");
+        assertThat(schema.has("user_id")).isTrue();
+        assertThat(schema.has("github_username")).isTrue();
+        assertThat(schema.has("author_email")).isTrue();
     }
 
     @Test

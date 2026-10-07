@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -88,13 +89,14 @@ class GitProviderLinkServiceTest {
         when(links.findByUserIdAndDeletedAtIsNull(id()))
                 .thenReturn(List.of(GitProviderLink.create(id(), GitProvider.GITHUB, "42", "octocat")));
 
-        service(true).link(id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat"));
+        service(true).link(id(), GitProvider.GITHUB,
+                new GitProviderIdentity("42", "octocat", "author@example.test"));
 
         ArgumentCaptor<GitProviderLink> captor = ArgumentCaptor.forClass(GitProviderLink.class);
         verify(links).saveAndFlush(captor.capture());
         assertThat(captor.getValue().getExternalUserId()).isEqualTo("42");
         assertThat(captor.getValue().getUsername()).isEqualTo("octocat");
-        assertThat(captor.getValue().getAuthorEmail()).isNull();
+        assertThat(captor.getValue().getAuthorEmail()).isEqualTo("author@example.test");
         assertThat(user.getGithubUsername()).isEqualTo("octocat");
         assertThat(user.isFirstLogin()).isFalse();
         verify(users).save(user);
@@ -107,7 +109,7 @@ class GitProviderLinkServiceTest {
                 .thenReturn(Optional.of(GitProviderLink.create(id(), GitProvider.GITHUB, "1", "x")));
 
         assertThatThrownBy(() -> service(false).link(
-                id(), GitProvider.GITHUB, new GitProviderIdentity("2", "y")))
+                id(), GitProvider.GITHUB, new GitProviderIdentity("2", "y", "y@example.test")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ALREADY_LINKED));
@@ -123,7 +125,7 @@ class GitProviderLinkServiceTest {
                 .thenReturn(Optional.of(GitProviderLink.create(UUID.randomUUID(), GitProvider.GITHUB, "42", "x")));
 
         assertThatThrownBy(() -> service(false).link(
-                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat")))
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat", "author@example.test")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
@@ -241,7 +243,7 @@ class GitProviderLinkServiceTest {
                 "Duplicate entry for key 'uq_git_link_active_provider_account'"));
 
         assertThatThrownBy(() -> service(true).link(
-                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat")))
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat", "author@example.test")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
@@ -252,7 +254,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
 
         assertThatThrownBy(() -> service(false).link(
-                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "-invalid")))
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "-invalid", "author@example.test")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
@@ -271,7 +273,7 @@ class GitProviderLinkServiceTest {
                 "Duplicate entry for key 'uq_git_link_active_user_provider'"));
 
         assertThatThrownBy(() -> service(true).link(
-                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat")))
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat", "author@example.test")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ALREADY_LINKED));
@@ -298,6 +300,42 @@ class GitProviderLinkServiceTest {
         assertThat(captor.getValue().getUsername()).isEqualTo("a.b_c");
         assertThat(user.getGithubUsername()).isEqualTo("octocat");
         assertThat(user.isFirstLogin()).isFalse();
+    }
+
+    @Test
+    void github_link_requires_author_email_before_creating_any_link() {
+        stubActiveUser();
+
+        assertThatThrownBy(() -> service(false).link(
+                id(), GitProvider.GITHUB, new GitProviderIdentity("42", "octocat")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.GITHUB_EMAIL_UNAVAILABLE));
+        verify(links, never()).saveAndFlush(any());
+        assertThat(user.getGithubUsername()).isNull();
+    }
+
+    @Test
+    void git_author_reads_only_an_active_github_link() {
+        stubActiveUser();
+        when(links.findFirstByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.of(GitProviderLink.create(
+                        id(), GitProvider.GITHUB, "42", "octocat", "author@example.test")));
+
+        GitAuthorResponse response = service(false).gitAuthor(id());
+
+        assertThat(response).isEqualTo(new GitAuthorResponse(
+                id().toString(), "octocat", "author@example.test"));
+    }
+
+    @Test
+    void git_author_without_a_github_link_returns_null_author_fields() {
+        stubActiveUser();
+        when(links.findFirstByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+
+        assertThat(service(false).gitAuthor(id()))
+                .isEqualTo(new GitAuthorResponse(id().toString(), null, null));
     }
 
     @Test

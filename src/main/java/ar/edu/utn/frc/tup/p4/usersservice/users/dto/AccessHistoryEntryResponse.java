@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.Instant;
 
 /**
@@ -13,5 +15,7 @@ import java.time.Instant;
  */
 // Checkstyle requires documentation for each record component, exceeding PMD's comment length cap.
 @SuppressWarnings("PMD.CommentSize")
-public record AccessHistoryEntryResponse(Instant loggedInAt, String ipAddress, String userAgent,
+public record AccessHistoryEntryResponse(@JsonProperty("logged_in_at") Instant loggedInAt,
+                                         @JsonProperty("ip_address") String ipAddress,
+                                         @JsonProperty("user_agent") String userAgent,
                                          String country, String city) { }

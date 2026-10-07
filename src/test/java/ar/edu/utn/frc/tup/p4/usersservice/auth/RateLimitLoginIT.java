@@ -43,7 +43,7 @@ class RateLimitLoginIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> {
                     assertThat(((ApiException) e).getStatus().value()).isEqualTo(429);
-                    assertThat(((ApiException) e).getExtras()).containsKey("retryAfterSeconds");
+                    assertThat(((ApiException) e).getExtras()).containsKey("retry_after_seconds");
                     assertThat(((ApiException) e).getType().toString()).endsWith("/too-many-attempts");
                 });
     }
@@ -121,7 +121,7 @@ class RateLimitLoginIT extends AbstractIntegrationTest {
                 .satisfies(e -> {
                     ApiException apiEx = (ApiException) e;
                     assertThat(apiEx.getStatus().value()).isEqualTo(429);
-                    assertThat(apiEx.getExtras()).containsEntry("retryAfterSeconds", 1L);
+                    assertThat(apiEx.getExtras()).containsEntry("retry_after_seconds", 1L);
                 });
     }
 

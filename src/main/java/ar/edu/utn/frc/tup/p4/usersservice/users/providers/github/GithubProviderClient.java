@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -47,6 +48,9 @@ public class GithubProviderClient implements GitProviderClient {
 
     /** GitHub user-profile endpoint path. */
     private static final String USER_PATH = "/user";
+
+    /** GitHub email-list endpoint path. */
+    private static final String EMAILS_PATH = "/user/emails";
 
     // Both timeouts are required: the callback runs on a Tomcat worker, so a
     // provider that accepts the connection and then goes quiet would pin that
@@ -194,8 +198,9 @@ public class GithubProviderClient implements GitProviderClient {
             if (me == null || me.login() == null || me.login().isBlank()) {
                 throw ApiException.providerUnavailable();
             }
+            String authorEmail = primaryVerifiedEmail(token.access_token());
             // DEC-GL-01: the key is the numeric id, never the login.
-            return new GitProviderIdentity(String.valueOf(me.id()), me.login());
+            return new GitProviderIdentity(String.valueOf(me.id()), me.login(), authorEmail);
         } catch (ApiException e) {
             throw e;
         } catch (ResourceAccessException e) {
@@ -213,6 +218,31 @@ public class GithubProviderClient implements GitProviderClient {
         }
     }
 
+    private String primaryVerifiedEmail(String accessToken) {
+        EmailResponse[] emails = rest.get().uri(apiBase + EMAILS_PATH)
+                    .headers(h -> h.setBearerAuth(accessToken))
+                    .retrieve()
+                    .onStatus(s -> s.value() == HttpStatus.UNAUTHORIZED.value()
+                                    || s.value() == HttpStatus.FORBIDDEN.value(),
+                            (req, res) -> {
+                                throw ApiException.githubEmailPermissionRequired();
+                            })
+                    .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
+                            (req, res) -> {
+                                throw ApiException.providerUnavailable();
+                            })
+                    .body(EmailResponse[].class);
+        if (emails == null) {
+            throw ApiException.githubEmailUnavailable();
+        }
+        return java.util.Arrays.stream(emails)
+                .filter(email -> email != null && email.primary() && email.verified())
+                .map(EmailResponse::email)
+                .filter(email -> email != null && !email.isBlank())
+                .findFirst()
+                .orElseThrow(ApiException::githubEmailUnavailable);
+    }
+
     private record TokenResponse(String access_token, String token_type, String scope, String error) { }
 
     /**
@@ -222,4 +252,12 @@ public class GithubProviderClient implements GitProviderClient {
      * @param login current GitHub login
      */
     private record UserResponse(long id, String login) { }
+
+    /**
+     * Minimal projection of GitHub's authenticated-user email list.
+     * @param email email address
+     * @param primary whether GitHub marks the address as primary
+     * @param verified whether GitHub marks the address as verified
+     */
+    private record EmailResponse(String email, boolean primary, boolean verified) { }
 }

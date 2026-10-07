@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -135,13 +136,14 @@ public class UserService {
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
-                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion());
+                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt());
     }
 
     /**
      * Returns another user's profile. PROFESSOR and GESTOR see the public
      * fields only; ADMIN also sees {@code email}, {@code legajo} and
-     * {@code accountStatus}, the same fields the ADMIN directory exposes.
+     * {@code accountStatus}. A service caller with the dedicated scope may
+     * see only {@code legajo} in addition to the public fields.
      *
      * <p>CA2: a STUDENT never reaches this — not even for their own id, which
      * is what {@link #me} is for — so it is rejected before the target is
@@ -152,20 +154,33 @@ public class UserService {
      *
      * @param actorId the id of the caller, or {@code null} for a service caller
      * @param id      the target user id
+     * @param serviceCanReadLegajo whether the service caller has the dedicated legajo scope
      * @return the profile data, scoped to the caller's role
      */
     @Transactional(readOnly = true)
-    public ProfileResponse profile(UUID actorId, UUID id) {
+    public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo) {
         Role actorRole = actorId != null ? find(actorId).getRole() : null;
         if (actorRole == Role.STUDENT) {
             throw ApiException.accessDenied();
         }
         User u = find(id);
         boolean isAdmin = actorRole == Role.ADMIN;
+        boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
-                isAdmin ? u.getEmail() : null, isAdmin ? u.getLegajo() : null,
+                isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
                 isAdmin ? u.getAccountStatus() : null);
+    }
+
+    /**
+     * Returns the GitHub author identity for a service caller.
+     *
+     * @param id id of the account whose GitHub author identity is requested
+     * @return username and stored GitHub author email, if linked
+     */
+    @Transactional(readOnly = true)
+    public GitAuthorResponse gitAuthor(UUID id) {
+        return gitLinks.gitAuthor(id);
     }
 
     /**

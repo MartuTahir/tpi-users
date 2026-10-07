@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateUserRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OnboardingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
@@ -17,6 +18,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +44,9 @@ public class UserController {
     /** Response code shared by every successful operation in this controller. */
     private static final String OK = "200";
 
+    /** Forbidden response code documented by restricted operations. */
+    private static final String FORBIDDEN = "403";
+
     /** Use case layer this controller delegates every operation to. */
     private final UserService users;
 
@@ -64,7 +69,11 @@ public class UserController {
                         account would be a black box and the frontend could not explain the block.
 
                         Inspect `accountStatus`, `mustChangePassword`, and `firstLogin` to determine
-                        which screen to show before allowing access to the rest of the application.""")
+                        which screen to show before allowing access to the rest of the application.
+
+                        `password_changed_at` is `null` both for an account that never changed its
+                        password since sign-up AND for one that changed it before this field existed
+                        (the date cannot be reconstructed). Do not read `null` as "never changed".""")
     @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})
@@ -87,7 +96,7 @@ public class UserController {
                         `firstLogin` by itself — a successful provider link is also required
                         (DEC-GL-14). When GitHub is disabled, the tour alone is enough (DEC-GL-05).
 
-                        Body: `{ "tourOk": true }` only. Username and avatar are no longer accepted
+                        Body: `{ "tour_ok": true }` only. Username and avatar are no longer accepted
                         (DEC-GL-11, DEC-GL-21).""")
     @ApiResponse(responseCode = OK, description = "Tour recorded. The onboarding gate may still block until GitHub is linked.")
     @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
@@ -98,21 +107,23 @@ public class UserController {
     }
 
     /**
-     * Another person's profile: name, GitHub username, and avatar for every
-     * caller; email, legajo and account status added on top for an ADMIN.
-     * @param p  the authenticated caller, or a service principal
-     * @param id id of the account whose profile is requested
-     * @return the profile fields visible to the caller's role
+     * Returns another person's profile, with fields scoped to the caller.
+     * @param p the authenticated caller
+     * @param authentication the caller's authorities
+     * @param id the account whose profile is requested
+     * @return the profile fields visible to the caller
      */
     @Operation(summary = "Another person's profile, scoped to the caller's role",
                description = """
                         What any classmate can see: name, GitHub username, and avatar. An ADMIN
-                        caller additionally gets `email`, `legajo` and `accountStatus` — the same
-                        fields the ADMIN directory exposes; those three come back `null` for
-                        PROFESSOR, GESTOR, or a service caller. Use `/me` for the caller's OWN
-                        account.""")
+                        caller additionally gets `email`, `legajo` and `account_status` — the same
+                        fields the ADMIN directory exposes. A service caller with
+                        `users.legajo.read` also gets `legajo`; its `email` and `account_status`
+                        remain `null`. Without that scope, `legajo` is `null`. PROFESSOR and
+                        GESTOR continue to receive `null` for all three fields. Use `/me` for the
+                        caller's OWN account.""")
     @ApiResponse(responseCode = OK, description = "Profile, scoped to the caller's role.")
-    @ApiResponse(responseCode = "403", description = """
+    @ApiResponse(responseCode = FORBIDDEN, description = """
             `type`: `access-denied`. A service token without the `users.profile.read` scope, or a
             STUDENT caller (CA2: a STUDENT never reaches this endpoint, not even for their own id —
             `/me` is what returns their own data).""")
@@ -129,8 +140,33 @@ public class UserController {
     // a second one exists, a token issued for `cursos.*` would walk into this
     // endpoint unless somebody had added this line first.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
-    public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
-        return users.profile(p.isPerson() ? p.id() : null, id);
+    public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
+                                   Authentication authentication,
+                                   @PathVariable UUID id) {
+        boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
+        return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo);
+    }
+
+    /**
+     * Returns GitHub author metadata to a service with the dedicated scope.
+     *
+     * @param id id of the account whose author metadata is requested
+     * @return GitHub username and primary verified author email, when
+     * available
+     */
+    @Operation(summary = "GitHub author identity for a service",
+               description = "Returns only the GitHub username and captured primary verified email. "
+                       + "Older links and accounts without a GitHub link have null author fields.")
+    @ApiResponse(responseCode = OK, description = "GitHub author identity for the requested account.")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+            `type`: `access-denied`. Requires role MS and `users.git-author.read`.
+            """)
+    @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
+    @GetMapping("/profile/{id}/git-author")
+    @PreAuthorize("hasRole('MS') and hasAuthority('users.git-author.read')")
+    public GitAuthorResponse gitAuthor(@PathVariable UUID id) {
+        return users.gitAuthor(id);
     }
 
     /**

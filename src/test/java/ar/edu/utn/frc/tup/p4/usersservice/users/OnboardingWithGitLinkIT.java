@@ -62,7 +62,8 @@ class OnboardingWithGitLinkIT extends AbstractIntegrationTest {
         User u = activeUser();
         users.completeOnboarding(u.getId(), true);
         String ext = "ext-" + UUID.randomUUID();
-        gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity(ext, "octocat"));
+        gitLinks.link(u.getId(), GitProvider.GITHUB,
+                new GitProviderIdentity(ext, "octocat", "author@example.test"));
 
         var me = users.me(u.getId());
         assertThat(me.githubUsername()).isEqualTo("octocat");
@@ -75,14 +76,16 @@ class OnboardingWithGitLinkIT extends AbstractIntegrationTest {
         users.completeOnboarding(u.getId(), true);
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isZero();   // tour alone is not enough
 
-        gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
+        gitLinks.link(u.getId(), GitProvider.GITHUB,
+                new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat", "author@example.test"));
         JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "PROFILE_COMPLETED"));
         assertThat(payload.get("userId").asText()).isEqualTo(u.getId().toString());
         assertThat(Instant.parse(payload.get("completedAt").asText())).isNotNull();
 
         // Neither a re-link nor a repeated tour confirmation reopens onboarding.
         gitLinks.unlink(u.getId(), GitProvider.GITHUB);
-        gitLinks.link(u.getId(), GitProvider.GITHUB, new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
+        gitLinks.link(u.getId(), GitProvider.GITHUB,
+                new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat", "author@example.test"));
         users.completeOnboarding(u.getId(), true);
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }

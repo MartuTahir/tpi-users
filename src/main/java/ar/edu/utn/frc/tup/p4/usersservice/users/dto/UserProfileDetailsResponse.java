@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.Instant;
 
 /**
@@ -16,6 +18,9 @@ import java.time.Instant;
  */
 // One @param per record component, unavoidably over PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
-public record UserProfileDetailsResponse(String country, String city, String timeZone, String description,
-                                        boolean emailVisibleToCourse,
-                                        Instant firstAccessAt, Instant lastAccessAt) { }
+public record UserProfileDetailsResponse(String country, String city,
+                                        @JsonProperty("time_zone") String timeZone,
+                                        String description,
+                                        @JsonProperty("email_visible_to_course") boolean emailVisibleToCourse,
+                                        @JsonProperty("first_access_at") Instant firstAccessAt,
+                                        @JsonProperty("last_access_at") Instant lastAccessAt) { }

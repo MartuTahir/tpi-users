@@ -139,7 +139,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException pendingAccount(AccountStatus status) {
         return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PENDING_ACCOUNT,
                 "Account pending validation", "The account is not active.")
-                .with("accountStatus", status.name());
+                .with("account_status", status.name());
     }
 
     /** @return a 403 requiring a password change before continuing */
@@ -199,7 +199,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException tooManyAttempts(Duration retryAfter) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.TOO_MANY_ATTEMPTS,
                 "Too many attempts", "Attempt limit exceeded. Try again later.")
-                .with("retryAfterSeconds", retryAfter.toSeconds());
+                .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 400 for a git hosting provider that is not supported */
@@ -267,6 +267,18 @@ public final class ApiException extends RuntimeException {
                 "Provider invalid identity", "The git hosting provider returned an invalid username.");
     }
 
+    /** @return a 502 when GitHub has no primary verified email for author attribution */
+    public static ApiException githubEmailUnavailable() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_UNAVAILABLE,
+                "Correo de GitHub no disponible", "GitHub no devolvió un correo principal verificado.");
+    }
+
+    /** @return a 502 when the user has not granted the GitHub email permission */
+    public static ApiException githubEmailPermissionRequired() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_PERMISSION_REQUIRED,
+                "Se requiere permiso de correo de GitHub", "Autoriza el acceso al correo de GitHub y vuelve a vincular la cuenta.");
+    }
+
     /**
      * @param detail why the avatar is rejected
      * @return a 400 for an avatar with a disallowed content type or size
@@ -322,7 +334,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException assetBusy(Duration retryAfter) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.ASSET_BUSY,
                 "Asset processing is busy", "Asset processing is saturated; retry shortly.")
-                .with("retryAfterSeconds", retryAfter.toSeconds());
+                .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 507 for a write refused by an exhausted bucket quota */

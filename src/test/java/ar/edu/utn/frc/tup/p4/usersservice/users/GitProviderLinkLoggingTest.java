@@ -51,7 +51,7 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
-            return new GitProviderIdentity("ext-" + authorizationCode, "octocat");
+            return new GitProviderIdentity("ext-" + authorizationCode, "octocat", "private@example.test");
         }
 
         @Configuration
@@ -100,7 +100,7 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(start.statusCode()).isEqualTo(200);
-        String url = JSON.readTree(start.body()).get("authorizationUrl").asText();
+        String url = JSON.readTree(start.body()).get("authorization_url").asText();
         String state = url.substring(url.indexOf("state=") + "state=".length());
 
         var callback = CLIENT.send(HttpRequest.newBuilder()
@@ -116,7 +116,8 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
         assertThat(appender.list)
                 .filteredOn(e -> e.getFormattedMessage().contains(code)
-                        || e.getFormattedMessage().contains(state))
+                        || e.getFormattedMessage().contains(state)
+                        || e.getFormattedMessage().contains("private@example.test"))
                 .isEmpty();
     }
 }
