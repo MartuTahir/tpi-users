@@ -25,7 +25,7 @@ class AssetControllerIT extends AbstractIntegrationTest {
 
     private static final String UPLOAD = "/api/users/assets/upload-url";
     private static final String CONFIRM = "/api/users/assets/confirm";
-    private static final String BODY = "{\"contentType\":\"image/png\",\"size\":100}";
+    private static final String BODY = "{\"content_type\":\"image/png\",\"size\":100}";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @LocalServerPort
