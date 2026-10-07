@@ -96,7 +96,7 @@ public class WhitelistController {
             The page index is zero-based and defaults to 0. Size defaults to 10, with a minimum of 1
             and a maximum of 100. Invalid parameters and out-of-range pages intentionally return
             HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, totalElements, and totalPages.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
@@ -159,8 +159,8 @@ public class WhitelistController {
                         Pending AND resolved requests, newest first. Resolved requests deliberately
                         remain visible: without them there is no way to see what was rejected or why.""")
     @ApiResponse(responseCode = HTTP_OK, description = """
-            Each row contains `id`, `email`, `requestedBy`, `status`, `reason`, `rejectionReason`,
-            `createdAt`, and `expiresAt`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
+            Each row contains `id`, `email`, `requested_by`, `status`, `reason`, `rejection_reason`,
+            `created_at`, and `expires_at`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
@@ -177,11 +177,11 @@ public class WhitelistController {
      */
     @Operation(summary = "Approves or rejects a request (ADMIN/GESTOR)",
                description = """
-                        Approval authorizes the email as PROFESSOR. `rejectionReason` is required
+                        Approval authorizes the email as PROFESSOR. `rejection_reason` is required
                         when `approve` is `false`: a rejection without a reason is not useful.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Request resolved.")
     @ApiResponse(responseCode = "400", description = """
-             `type`: `validation`. Missing `rejectionReason` for a rejection, an already resolved
+             `type`: `validation`. Missing `rejection_reason` for a rejection, an already resolved
              request, or an email already authorized in the whitelist under another role.
              `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
              even if the expiration job has not run yet.""")

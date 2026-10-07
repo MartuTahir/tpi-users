@@ -41,6 +41,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
     private String targetLegajo;
     private UUID admin;
     private UUID professor;
+    private UUID gestor;
 
     @BeforeEach
     void seedUsers() {
@@ -48,6 +49,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
         targetLegajo = repo.findById(target).orElseThrow().getLegajo();
         admin = persistActive("Beto", "Quiroga", Role.ADMIN);
         professor = persistActive("Cami", "Diaz", Role.PROFESSOR);
+        gestor = persistActive("Dani", "Lopez", Role.GESTOR);
     }
 
     private UUID persistActive(String firstNames, String lastNames, Role role) {
@@ -82,7 +84,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
         assertThat(body.get("email").asText()).isNotBlank();
         assertThat(body.get("legajo").asText()).isEqualTo(targetLegajo);
-        assertThat(body.get("accountStatus").asText()).isEqualTo("ACTIVE");
+        assertThat(body.get("account_status").asText()).isEqualTo("ACTIVE");
     }
 
     @Test
@@ -91,7 +93,16 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("legajo").isNull()).isTrue();
-        assertThat(body.get("accountStatus").isNull()).isTrue();
+        assertThat(body.get("account_status").isNull()).isTrue();
+    }
+
+    @Test
+    void a_GESTOR_caller_does_not_see_email_legajo_or_account_status() throws Exception {
+        JsonNode body = profileAs(gestor, "GESTOR");
+
+        assertThat(body.get("email").isNull()).isTrue();
+        assertThat(body.get("legajo").isNull()).isTrue();
+        assertThat(body.get("account_status").isNull()).isTrue();
     }
 
     @Test
@@ -99,8 +110,8 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
         JsonNode asAdmin = profileAs(admin, "ADMIN");
         JsonNode asProfessor = profileAs(professor, "PROFESSOR");
 
-        assertThat(asAdmin.get("firstNames").asText()).isEqualTo(asProfessor.get("firstNames").asText());
-        assertThat(asAdmin.get("lastNames").asText()).isEqualTo(asProfessor.get("lastNames").asText());
+        assertThat(asAdmin.get("first_names").asText()).isEqualTo(asProfessor.get("first_names").asText());
+        assertThat(asAdmin.get("last_names").asText()).isEqualTo(asProfessor.get("last_names").asText());
         assertThat(asAdmin.get("id").asText()).isEqualTo(asProfessor.get("id").asText());
     }
 }

@@ -139,7 +139,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException pendingAccount(AccountStatus status) {
         return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PENDING_ACCOUNT,
                 "Account pending validation", "The account is not active.")
-                .with("accountStatus", status.name());
+                .with("account_status", status.name());
     }
 
     /** @return a 403 requiring a password change before continuing */
@@ -199,7 +199,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException tooManyAttempts(Duration retryAfter) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.TOO_MANY_ATTEMPTS,
                 "Too many attempts", "Attempt limit exceeded. Try again later.")
-                .with("retryAfterSeconds", retryAfter.toSeconds());
+                .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 400 for a git hosting provider that is not supported */
@@ -291,7 +291,44 @@ public final class ApiException extends RuntimeException {
     /** @return a 503 for an object storage that is not configured or did not respond */
     public static ApiException storageUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,
-                "Storage unavailable", "The avatar storage is not available. Try again later.");
+                "Storage unavailable", "The object storage is not available. Try again later.");
+    }
+
+    /**
+     * @param detail what is wrong with the asset
+     * @return a 400 for an asset type, size or content that is not allowed
+     */
+    public static ApiException invalidAsset(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_ASSET,
+                "Invalid asset", detail);
+    }
+
+    /** @return a 400 for an asset object that is not in the storage */
+    public static ApiException assetNotUploaded() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.ASSET_NOT_UPLOADED,
+                "Asset not uploaded", "No uploaded asset was found for that key.");
+    }
+
+    /** @return a 404 for a hash that has no asset */
+    public static ApiException assetNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.ASSET_NOT_FOUND,
+                "Asset not found", "No asset exists for that hash.");
+    }
+
+    /**
+     * @param retryAfter how long the caller should wait before retrying
+     * @return a 429 for a confirm that found every processing slot taken
+     */
+    public static ApiException assetBusy(Duration retryAfter) {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.ASSET_BUSY,
+                "Asset processing is busy", "Asset processing is saturated; retry shortly.")
+                .with("retry_after_seconds", retryAfter.toSeconds());
+    }
+
+    /** @return a 507 for a write refused by an exhausted bucket quota */
+    public static ApiException storageQuotaExceeded() {
+        return new ApiException(HttpStatus.INSUFFICIENT_STORAGE, ErrorTypes.STORAGE_QUOTA_EXCEEDED,
+                "Storage quota exceeded", "The asset storage is full.");
     }
 
     /** @return the HTTP status to report */

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -11,8 +12,9 @@ import jakarta.validation.constraints.NotBlank;
  * @param email the account email
  * @param password the initial password
  */
-public record CreateUserRequest(@NotBlank String firstNames, @NotBlank String lastNames,
-                                  @NotBlank @Email String email, @NotBlank String password) {
+public record CreateUserRequest(@NotBlank @JsonProperty("first_names") String firstNames,
+                                @NotBlank @JsonProperty("last_names") String lastNames,
+                                @NotBlank @Email String email, @NotBlank String password) {
 
     // PROFESSOR and STUDENT enter only through the whitelist plus
     // self-registration (RegistrationController): an ADMIN creating them

@@ -31,8 +31,12 @@ public class AuditQueryService {
     /** Most entries per table one request may read, i.e. {@code (page + 1) * size}. */
     public static final int MAX_WINDOW = 10_000;
 
-    /** Snapshot key of the logical-deletion instant. */
-    private static final String DELETED_AT = "deletedAt";
+    /**
+     * Snapshot key of the logical-deletion instant. Snapshot keys are HTTP
+     * wire names: the snapshot travels inside a response body, so it follows
+     * the snake_case convention like every other body field.
+     */
+    private static final String DELETED_AT = "deleted_at";
 
     /** Order of the log: newest first, the history version breaking ties. */
     private static final Comparator<AuditEntryResponse> NEWEST_FIRST =
@@ -167,14 +171,14 @@ public class AuditQueryService {
 
     private Map<String, Object> userSnapshot(UserAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("firstNames", a.getFirstNames());
-        m.put("lastNames", a.getLastNames());
+        m.put("first_names", a.getFirstNames());
+        m.put("last_names", a.getLastNames());
         m.put("legajo", a.getLegajo());
         m.put("email", a.getEmail());
         m.put("role", a.getRole());
-        m.put("accountStatus", a.getAccountStatus());
-        m.put("emailVerified", a.isEmailVerified());
-        m.put("githubUsername", a.getGithubUsername());
+        m.put("account_status", a.getAccountStatus());
+        m.put("email_verified", a.isEmailVerified());
+        m.put("github_username", a.getGithubUsername());
         m.put(DELETED_AT, a.getDeletedAt());
         return m;
     }
@@ -183,26 +187,26 @@ public class AuditQueryService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("email", a.getEmail());
         m.put("role", a.getRole());
-        m.put("addedBy", a.getAddedBy());
+        m.put("added_by", a.getAddedBy());
         m.put(DELETED_AT, a.getDeletedAt());
         return m;
     }
 
     private Map<String, Object> requestSnapshot(WhitelistRequestAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("requestedEmail", a.getRequestedEmail());
-        m.put("requestedBy", a.getRequestedBy());
+        m.put("requested_email", a.getRequestedEmail());
+        m.put("requested_by", a.getRequestedBy());
         m.put("reason", a.getReason());
         m.put("status", a.getStatus());
-        m.put("resolvedBy", a.getResolvedBy());
-        m.put("rejectionReason", a.getRejectionReason());
-        m.put("resolvedAt", a.getResolvedAt());
+        m.put("resolved_by", a.getResolvedBy());
+        m.put("rejection_reason", a.getRejectionReason());
+        m.put("resolved_at", a.getResolvedAt());
         return m;
     }
 
     private Map<String, Object> serviceClientSnapshot(ServiceClientAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("clientId", a.getClientId());
+        m.put("client_id", a.getClientId());
         m.put("description", a.getDescription());
         m.put(DELETED_AT, a.getDeletedAt());
         return m;
@@ -210,9 +214,9 @@ public class AuditQueryService {
 
     private Map<String, Object> gitLinkSnapshot(GitProviderLinkAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("userId", a.getUserId());
+        m.put("user_id", a.getUserId());
         m.put("provider", a.getProvider());
-        m.put("externalUserId", a.getExternalUserId());
+        m.put("external_user_id", a.getExternalUserId());
         m.put("username", a.getUsername());
         m.put(DELETED_AT, a.getDeletedAt());
         return m;

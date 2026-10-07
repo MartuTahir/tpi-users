@@ -58,7 +58,7 @@ class WhitelistPaginationTest {
     private final User actor = User.create("Test", "Manager", "manager@example.com", "$2a$12$h", Role.GESTOR, "v1");
     private final WhitelistService service = new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
             mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
-            mock(WhitelistRequestExpirationService.class));
+            mock(WhitelistRequestExpirationService.class), "https://app.example");
     private MockMvc mvc;
 
     @BeforeEach
@@ -92,11 +92,11 @@ class WhitelistPaginationTest {
                 .andExpect(jsonPath("$.content[0].email").value("professor-0@example.com"))
                 .andExpect(jsonPath("$.content.length()").value(10))
                 .andExpect(jsonPath("$.content[0].role").value("PROFESSOR"))
-                .andExpect(jsonPath("$.content[0].createdAt").exists())
+                .andExpect(jsonPath("$.content[0].created_at").exists())
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(10))
-                .andExpect(jsonPath("$.totalElements").value(23))
-                .andExpect(jsonPath("$.totalPages").value(3));
+                .andExpect(jsonPath("$.total_elements").value(23))
+                .andExpect(jsonPath("$.total_pages").value(3));
         ArgumentCaptor<Pageable> bounds = ArgumentCaptor.forClass(Pageable.class);
         verify(entries).findAllByDeletedAtIsNull(bounds.capture());
         assertThat(bounds.getValue().getPageNumber()).isZero();
@@ -114,8 +114,8 @@ class WhitelistPaginationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.content.length()").value(1))
                 .andExpect(jsonPath("$.size").value(size))
-                .andExpect(jsonPath("$.totalElements").value(size + 1))
-                .andExpect(jsonPath("$.totalPages").value(2));
+                .andExpect(jsonPath("$.total_elements").value(size + 1))
+                .andExpect(jsonPath("$.total_pages").value(2));
         verify(entries).findAllByDeletedAtIsNull(PageRequest.of(1, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
     }
 
@@ -157,7 +157,7 @@ class WhitelistPaginationTest {
         mvc.perform(get("/api/users/whitelist"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())
                 .andExpect(jsonPath("$.page").value(0)).andExpect(jsonPath("$.size").value(10))
-                .andExpect(jsonPath("$.totalElements").value(0)).andExpect(jsonPath("$.totalPages").value(0));
+                .andExpect(jsonPath("$.total_elements").value(0)).andExpect(jsonPath("$.total_pages").value(0));
     }
 
     @ParameterizedTest

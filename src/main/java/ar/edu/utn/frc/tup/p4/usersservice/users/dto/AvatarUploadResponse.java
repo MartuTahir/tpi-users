@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.Instant;
 
 /**
@@ -9,4 +11,5 @@ import java.time.Instant;
  * @param key the object key to send back when confirming
  * @param expiresAt when the URL stops working
  */
-public record AvatarUploadResponse(String url, String key, Instant expiresAt) { }
+public record AvatarUploadResponse(String url, String key,
+                                   @JsonProperty("expires_at") Instant expiresAt) { }

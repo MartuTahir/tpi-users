@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -17,9 +18,9 @@ import jakarta.validation.constraints.Size;
 @SuppressWarnings("PMD.CommentSize")
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record UpdateUserProfileDetailsRequest(String country, @Size(max = RAW_TEXT_MAX_LENGTH) String city,
-                                             String timeZone,
+                                             @JsonProperty("time_zone") String timeZone,
                                              @Size(max = RAW_TEXT_MAX_LENGTH) String description,
-                                             Boolean emailVisibleToCourse) {
+                                             @JsonProperty("email_visible_to_course") Boolean emailVisibleToCourse) {
 
     /**
      * Payload guard on the raw text only. The real limits (100 / 250) are checked

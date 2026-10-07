@@ -296,29 +296,49 @@ Example:
 ## Domain: Notifications
 
 - Topic: `notifications.events`
-- Message Key: `userId`
-- Justification: notification requests for the same user must preserve their relative
-  order, while notifications for different users can be processed in parallel.
+- Message Key: aggregate identifier (`userId` for account notifications;
+  `whitelistEntryId` for pre-registration whitelist invitations).
+- Justification: notification requests for the same aggregate must preserve their
+  relative order, while notifications for different aggregates can be processed in parallel.
 - The Message Key is outside the JSON value and is not the `eventId`.
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service
 
-All email events use version `1` and this payload:
+### Shared mail-request schema
 
-- `to`: string, required. Destination email address.
-- `variables`: object, required. Values used by the Notifications service to
-  render the selected template.
+Every event in this domain uses version `1` and the standard platform envelope:
 
-Registered event types:
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `eventId` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
+| `eventType` | string | yes | Selects the Notifications template; values are inventoried below. |
+| `eventVersion` | integer | yes | `1` for every event currently published. |
+| `timestamp` | string ISO-8601 UTC | yes | Time at which the outbox event was created. |
+| `producer` | string | yes | Always `tema-01-users-service`. |
+| `payload.to` | string email | yes | Destination email address. |
+| `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
 
-- `EMAIL_2FA`: a two-factor authentication code.
-- `EMAIL_ACCOUNT_ACTIVATION`: an account activation request.
-- `EMAIL_RESET_PASSWORD`: a password-reset request.
-- `EMAIL_WHITELIST_REQUEST_PENDING`: a pending-request notification.
-- `EMAIL_WHITELIST_REQUEST_RESOLVED`: an account-enabling result.
-- `EMAIL_BREAKGLASS_ALERT`: an administrative recovery alert.
-- `EMAIL_WHITELIST_SUBMISSION`: a whitelist submission notification.
-- `EMAIL_WHITELIST_DECISION`: a whitelist decision notification.
+The topic is `notifications.events` for every row. Unless a row says otherwise,
+the Kafka key and outbox aggregate id are the recipient's `userId`, and the
+aggregate type is `user`.
+
+### Mail event inventory
+
+| Event Type | Trigger | Version | Kafka key / aggregate | `payload.variables` schema |
+|---|---|---:|---|---|
+| `EMAIL_2FA` | A login challenge is generated. | 1 | `userId` / `user` | `firstNames`: string; `code`: string |
+| `EMAIL_ACCOUNT_ACTIVATION` | A new account receives its single-use activation link. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/activate?token=...` |
+| `EMAIL_RESET_PASSWORD` | A password-reset token is issued for an existing account. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/reset?token=...` |
+| `EMAIL_WHITELIST_REQUEST_PENDING` | A student is activated without a confirmed course-roster match. | 1 | `userId` / `user` | `firstNames`: string; `accountStatus`: string, currently `PENDING_COURSE` |
+| `EMAIL_WHITELIST_REQUEST_RESOLVED` | A pending student is confirmed by Courses and becomes active. | 1 | `userId` / `user` | `firstNames`: string |
+| `EMAIL_BREAKGLASS_ALERT` | Break-glass recovery creates an administrator; every other active administrator is alerted. | 1 | recipient `userId` / `user` | `adminId`: string UUID of the recovered administrator |
+| `EMAIL_WHITELIST_SUBMISSION` | A professor requests that an email be added to the whitelist; every active ADMIN and GESTOR is notified. | 1 | recipient `userId` / `user` | `emailSolicitado`: string email; `reason`: string |
+| `EMAIL_WHITELIST_DECISION` | An ADMIN or GESTOR approves or rejects a professor's whitelist request. | 1 | requester `userId` / `user` | `firstNames`: string; `emailSolicitado`: string email; `resultado`: `APPROVED` or `REJECTED`; `reason`: string, empty when absent |
+| `EMAIL_WHITELIST_REGISTRATION_INVITATION` | An email is authorized directly as PROFESSOR/GESTOR or a professor request is approved, unless a non-deleted account already exists. | 1 | `whitelistEntryId` / `whitelist` | `role`: `PROFESSOR` or `GESTOR`; `enlace`: string URL to `/register` |
+
+All listed variable fields are required in the producer payload. Adding,
+removing, or renaming one is a contract change and must be coordinated with the
+Notifications template catalog.
 
 Example:
 

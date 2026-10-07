@@ -195,7 +195,7 @@ class OutboxIT extends AbstractIntegrationTest {
     }
 
     private List<UUID> claimedIn(Set<UUID> ids) {
-        return outbox.takeByStatus(OutboxStatus.PENDING, Instant.now(), Limit.of(1000)).stream()
+        return outbox.takeEligible(Instant.now(), Limit.of(1000)).stream()
                 .map(OutboxEvent::getEventId).filter(ids::contains).toList();
     }
 
@@ -211,7 +211,7 @@ class OutboxIT extends AbstractIntegrationTest {
 
     private List<UUID> claimable() {
         return tx.execute(status -> outbox
-                .takeByStatus(OutboxStatus.PENDING, Instant.now(), Limit.of(1000)).stream()
+                .takeEligible(Instant.now(), Limit.of(1000)).stream()
                 .map(OutboxEvent::getEventId).toList());
     }
 
