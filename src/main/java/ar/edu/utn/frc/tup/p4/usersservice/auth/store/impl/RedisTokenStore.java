@@ -4,9 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LockoutProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -106,9 +104,6 @@ public class RedisTokenStore implements TokenStore {
 
     /** Milliseconds in a second, used to ceil a lock's remaining time. */
     private static final long MILLIS_PER_SECOND = 1000L;
-
-    /** Number of keys requested per SCAN round when cleaning a user's sessions. */
-    private static final long SESSION_SCAN_COUNT = 100L;
 
     /**
      * Checks the lock, then counts this attempt, striking and re-locking
@@ -324,7 +319,7 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Deletes the session associated with the specified user id.
+     * Deletes all indexed sessions for the user; unindexed keys expire naturally.
      * Subclasses may override this method to customize session removal.
      *
      * @param userId user identifier
@@ -335,10 +330,6 @@ public class RedisTokenStore implements TokenStore {
         Set<String> indexed = redis.opsForZSet().range(sessionIndexKey(userId), 0, -1);
         if (indexed != null) {
             indexed.forEach(sid -> keys.add(sessionKey(userId, sid)));
-        }
-        try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
-                .match(sessionKeyPattern(userId)).count(SESSION_SCAN_COUNT).build())) {
-            cursor.forEachRemaining(keys::add);
         }
         keys.add(sessionIndexKey(userId));
         keys.add(legacySessionKey(userId));
@@ -479,10 +470,6 @@ public class RedisTokenStore implements TokenStore {
 
     private String legacySessionKey(UUID userId) {
         return SESSION_PREFIX + userId;
-    }
-
-    private String sessionKeyPattern(UUID userId) {
-        return sessionKey(userId, "*");
     }
 
     private String sessionIndexKey(UUID userId) {

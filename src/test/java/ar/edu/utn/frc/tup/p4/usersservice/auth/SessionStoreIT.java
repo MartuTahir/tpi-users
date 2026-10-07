@@ -69,10 +69,11 @@ class SessionStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void bulk_deletion_also_removes_dangling_per_session_keys() {
+    void bulk_deletion_removes_all_indexed_per_session_keys() {
         UUID userId = UUID.randomUUID();
         String key = "session:" + userId + ":orphan";
         redis.opsForValue().set(key, "not-indexed");
+        redis.opsForZSet().add("sessions:" + userId, "orphan", Instant.now().toEpochMilli());
 
         store.deleteSession(userId);
 

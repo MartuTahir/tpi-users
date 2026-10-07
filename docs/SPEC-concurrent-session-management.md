@@ -164,7 +164,9 @@ account deactivation.
 
 These routes are under the private prefix and require a human principal with a
 valid session. The service trusts the identity headers injected by the Gateway;
-it does not parse or validate the JWT itself.
+it does not parse or validate the JWT itself. As with every users-service HTTP
+DTO, multi-word JSON fields use the `snake_case` wire contract; the Java record
+components remain camelCase internally.
 
 ### `GET /api/users/auth/sessions`
 
@@ -179,11 +181,11 @@ Example response:
     "id": "9eefdffb-436f-4f37-9610-acdd125ce00d",
     "device": "Windows",
     "browser": "Chrome",
-    "ipAddress": "192.168.16.5",
+    "ip_address": "192.168.16.5",
     "country": null,
     "city": null,
-    "startedAt": "2026-10-06T20:11:26.072480591Z",
-    "lastUsedAt": "2026-10-06T20:11:26.072480591Z",
+    "started_at": "2026-10-06T20:11:26.072480591Z",
+    "last_used_at": "2026-10-06T20:11:26.072480591Z",
     "current": true
   }
 ]

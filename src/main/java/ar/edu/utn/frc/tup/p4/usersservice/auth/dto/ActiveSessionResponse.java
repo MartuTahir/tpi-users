@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.time.Instant;
 
 /**
@@ -15,7 +17,10 @@ import java.time.Instant;
  * @param current whether this session made the request
  */
 @SuppressWarnings("PMD.CommentSize")
-public record ActiveSessionResponse(String id, String device, String browser, String ipAddress,
-                                    String country, String city, Instant startedAt,
-                                    Instant lastUsedAt, boolean current) {
+public record ActiveSessionResponse(String id, String device, String browser,
+                                    @JsonProperty("ip_address") String ipAddress,
+                                    String country, String city,
+                                    @JsonProperty("started_at") Instant startedAt,
+                                    @JsonProperty("last_used_at") Instant lastUsedAt,
+                                    boolean current) {
 }
