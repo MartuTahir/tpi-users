@@ -144,6 +144,22 @@ public class CredentialServiceImpl implements CredentialService {
         }
     }
 
+    /**
+     * HU #4076 - asks the history service whether this login is from a device
+     * or a place the account never used, and lets it publish the event. Like
+     * {@link #recordLoginHistory}, best-effort: by now the second factor is
+     * already consumed, so a failure here must not fail the login. The outbox
+     * row is written inside the caller's transaction.
+     */
+    @Override
+    public void publishNewDeviceLoginIfNew(UUID userId, ClientContext client) {
+        try {
+            loginHistory.publishNewDeviceLoginIfNew(userId, client);
+        } catch (RuntimeException failure) {
+            LOG.warn("NEW_DEVICE_LOGIN_NOT_PUBLISHED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+
     private void retryRecordLogin(UUID userId) {
         try {
             profileDetails.recordAccess(userId);

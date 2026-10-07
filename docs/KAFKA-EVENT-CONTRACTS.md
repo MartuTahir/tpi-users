@@ -189,6 +189,46 @@ Example:
 }
 ```
 
+### NEW_DEVICE_LOGIN
+
+- Description: published after a login completes its second factor, when the
+  device (the `User-Agent`) or the place (country + city derived from the IP)
+  was never seen for the account. It is written in the same transaction as the
+  login, so it can never describe a login that rolled back. A login with no
+  known IP publishes nothing, and an unknown place (no location data) falls back
+  to the device alone.
+- Event Type: `NEW_DEVICE_LOGIN`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: Notifications service (`tema-11`)
+- Payload fields:
+  - `userId`: string UUID, required. The account that logged in.
+  - `loginAt`: string ISO-8601 UTC, required. When the login completed.
+  - `userAgent`: string, optional. The raw `User-Agent`, cut to 512 characters.
+  - `country`: string, optional. ISO-3166-1 alpha-2 country derived from the IP.
+  - `city`: string, optional. City derived from the IP.
+- The payload never carries the IP address, the password, or any credential
+  material.
+
+Example:
+
+```json
+{
+  "eventId": "3f2a1b0c-9d8e-4c7b-8a6f-5e4d3c2b1a09",
+  "eventType": "NEW_DEVICE_LOGIN",
+  "eventVersion": 1,
+  "timestamp": "2026-10-06T18:20:11.456Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "loginAt": "2026-10-06T18:20:11.440Z",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0",
+    "country": "AR",
+    "city": "Córdoba"
+  }
+}
+```
+
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`

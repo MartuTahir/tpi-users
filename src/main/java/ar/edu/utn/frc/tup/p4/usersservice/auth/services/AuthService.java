@@ -188,6 +188,10 @@ public class AuthService {
         credentials.recordLogin(userId);
         // HU #4068 - queued, written after this transaction commits.
         credentials.recordLoginHistory(userId, client);
+        // HU #4076 - reads the PREVIOUS logins (the current row is not written
+        // yet) and, when the device or place is new, writes NEW_DEVICE_LOGIN to
+        // the outbox inside THIS transaction. Best-effort: never throws.
+        credentials.publishNewDeviceLoginIfNew(userId, client);
 
         return issueTokenPair(userId);
     }

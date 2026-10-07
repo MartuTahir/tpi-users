@@ -111,4 +111,15 @@ public interface CredentialService {
      * @param client where the request came from; no IP means nothing is recorded
      */
     void recordLoginHistory(UUID userId, ClientContext client);
+
+    /**
+     * HU #4076 - publishes {@code NEW_DEVICE_LOGIN} when the login comes from a
+     * device or a place never seen for the account. Runs inside the caller's
+     * transaction, so the outbox row is atomic with the login, and never throws:
+     * a security notification is secondary to the login it describes.
+     *
+     * @param userId the user who just completed a login
+     * @param client where the request came from; no IP means nothing is judged
+     */
+    void publishNewDeviceLoginIfNew(UUID userId, ClientContext client);
 }

@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryExecutorConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.NewDeviceLoginPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryEntryResponse;
@@ -23,6 +26,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -55,19 +59,30 @@ public class LoginHistoryService {
     /** Resolves a user, so an unknown id is rejected instead of read as "no logins". */
     private final UserRepository users;
 
+    /** Writes the {@code NEW_DEVICE_LOGIN} event to the transactional outbox. */
+    private final AccountEventPublisher events;
+
+    /** Topic catalogue: tells which topic the login events go to. */
+    private final KafkaTopicsProperties topics;
+
     /**
      * @param historyRepository login history repository
      * @param geoLocator IP-to-place lookup
      * @param historyExecutor pool the history writes run on
      * @param userRepository user lookup, used to resolve the ADMIN query target
+     * @param eventPublisher writes the new-device event to the outbox (HU #4076)
+     * @param kafkaTopicsProperties the topic catalogue
      */
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
                                @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor,
-                               UserRepository userRepository) {
+                               UserRepository userRepository, AccountEventPublisher eventPublisher,
+                               KafkaTopicsProperties kafkaTopicsProperties) {
         this.history = historyRepository;
         this.geo = geoLocator;
         this.executor = historyExecutor;
         this.users = userRepository;
+        this.events = eventPublisher;
+        this.topics = kafkaTopicsProperties;
     }
 
     /**
@@ -115,6 +130,82 @@ public class LoginHistoryService {
             // The IP is sensitive: only the exception type is logged.
             LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * HU #4076 - publishes {@code NEW_DEVICE_LOGIN} when this login comes from a
+     * device or a place the account never used before. Must run inside the
+     * login's transaction: the outbox row is written atomically with the login,
+     * so an event can never describe a login that rolled back.
+     *
+     * <p>Two facts decide it - the device (the raw {@code User-Agent}) and the
+     * place (country + city derived from the IP). It publishes when EITHER is
+     * unseen. A missing IP, a missing agent or an unknown place is not a signal
+     * of "new": with no location data (no geo database loaded) judging on the
+     * place alone would alert on every single login, so the decision falls back
+     * to the device.
+     *
+     * <p>The current login is naturally excluded: its history row is written
+     * after commit ({@link #recordAsync}), so it is not visible here yet.
+     *
+     * @param userId the user who just completed a login
+     * @param client where the request came from; no IP means nothing is judged
+     */
+    public void publishNewDeviceLoginIfNew(UUID userId, ClientContext client) {
+        if (client == null || client.ipAddress() == null) {
+            return;
+        }
+        GeoLocation place = geo.locate(client.ipAddress());
+        String agent = truncate(client.userAgent());
+        List<LoginHistory> previous = history.findByUserIdAndDeletedAtIsNull(userId);
+        if (!isNewDevice(previous, agent) && !isNewLocation(previous, place)) {
+            return;
+        }
+        events.publish(topics.usersEvents(), userId.toString(), "NEW_DEVICE_LOGIN", 1,
+                "user", userId,
+                new NewDeviceLoginPayload(userId.toString(), Instant.now().toString(),
+                        agent, place.country(), place.city()));
+    }
+
+    /**
+     * A device is new when the agent is present and no active row carries it.
+     * A client that sent no agent is not evidence of a new device.
+     *
+     * @param previous the user's active login rows
+     * @param userAgent the agent of this login, already truncated
+     * @return {@code true} when the agent was never seen
+     */
+    private static boolean isNewDevice(List<LoginHistory> previous, String userAgent) {
+        return userAgent != null && previous.stream().noneMatch(row -> userAgent.equals(row.getUserAgent()));
+    }
+
+    /**
+     * A place is new when country and city are known and no active row matches
+     * both. An unknown country means "cannot tell", never "new": otherwise a
+     * deployment without the geo database would publish on every login.
+     *
+     * @param previous the user's active login rows
+     * @param place the place derived for this login
+     * @return {@code true} when the place was never seen
+     */
+    private static boolean isNewLocation(List<LoginHistory> previous, GeoLocation place) {
+        return place.country() != null && previous.stream().noneMatch(row ->
+                place.country().equals(row.getCountry()) && Objects.equals(place.city(), row.getCity()));
+    }
+
+    /**
+     * Cuts the agent to the stored column size, so a login that stored a cut
+     * value is compared against that same cut value and does not read as a new
+     * device on every following login.
+     *
+     * @param userAgent the raw agent, or {@code null}
+     * @return the agent cut to {@link LoginHistory#USER_AGENT_MAX_LENGTH}, or {@code null}
+     */
+    private static String truncate(String userAgent) {
+        if (userAgent == null || userAgent.length() <= LoginHistory.USER_AGENT_MAX_LENGTH) {
+            return userAgent;
+        }
+        return userAgent.substring(0, LoginHistory.USER_AGENT_MAX_LENGTH);
     }
 
     /**

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
@@ -31,9 +33,12 @@ class LoginHistoryServiceReadTest {
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
+    AccountEventPublisher events = mock(AccountEventPublisher.class);
+    KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
+            "identity-audit-events", "courses-events");
     /** Runs the write inline so the read test does not need a real pool. */
     Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, events, topics);
 
     @Test
     void an_empty_history_returns_an_empty_page() {

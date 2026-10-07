@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
@@ -30,9 +32,12 @@ class LoginHistoryServiceTest {
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
+    AccountEventPublisher events = mock(AccountEventPublisher.class);
+    KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
+            "identity-audit-events", "courses-events");
     /** Runs the write inline so the test can assert on it. */
     Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, events, topics);
 
     @Test
     void a_login_is_saved_with_the_ip_user_agent_and_derived_place() {
@@ -83,7 +88,7 @@ class LoginHistoryServiceTest {
         Executor full = task -> {
             throw new RejectedExecutionException("queue full");
         };
-        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full, users);
+        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full, users, events, topics);
 
         assertThatCode(() -> saturated.recordAsync(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
                 .doesNotThrowAnyException();
