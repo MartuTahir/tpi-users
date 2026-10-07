@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.keys.SigningKeyProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.AssessmentRevocationStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.RequestLogFilter;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -21,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -32,6 +35,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "users.scopes.catalog=users.assessment.issue:users-service,"
@@ -54,6 +60,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     @Autowired ServiceClientRepository clients;
     @Autowired PasswordEncoder passwords;
     @Autowired SigningKeyProvider keys;
+    @Autowired StringRedisTemplate redis;
+    @MockitoSpyBean AssessmentRevocationStore revocations;
 
     @BeforeEach
     void captureRequestLogs() {
@@ -70,6 +78,7 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
 
     @BeforeEach
     void provisionTestClients() {
+        redis.delete(AssessmentRevocationStore.key(ATTEMPT_ID));
         clients.findByClientIdAndDeletedAtIsNull(AUTHORIZED_CLIENT).orElseGet(() ->
                 clients.saveAndFlush(ServiceClient.create(AUTHORIZED_CLIENT, passwords.encode("hash"),
                         "Assessment issuer", Set.of("assessment.ingest", "assessment.git", "assessment.ai",
@@ -85,6 +94,10 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         Instant expiresAt = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         String requestBody = body(expiresAt, "[\"assessment.ingest\",\"assessment.git\"]");
         HttpResponse<String> first = request(AUTHORIZED_CLIENT, "users.assessment.issue", requestBody);
+        assertThat(redis.opsForValue().get(AssessmentRevocationStore.key(ATTEMPT_ID)))
+                .isEqualTo(Long.toString(expiresAt.getEpochSecond()));
+        assertThat(redis.getExpire(AssessmentRevocationStore.key(ATTEMPT_ID)))
+                .isBetween(3598L, 3600L);
         HttpResponse<String> second = request(AUTHORIZED_CLIENT, "users.assessment.issue", requestBody);
 
         assertThat(first.statusCode()).isEqualTo(200);
@@ -116,6 +129,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(response.get("token_type").asText()).isEqualTo("Bearer");
         assertThat(jwt.getJWTID()).isEqualTo(response.get("jti").asText());
         assertThat(jwt.getJWTID()).isNotEqualTo(secondResponse.get("jti").asText());
+        assertThat(redis.opsForValue().get(AssessmentRevocationStore.key(ATTEMPT_ID)))
+                .isEqualTo(Long.toString(expiresAt.getEpochSecond()));
         assertThat(jwt.getClaim("roles")).isNull();
         assertThat(jwt.getClaim("sid")).isNull();
         assertThat(jwt.getClaim("est")).isNull();
@@ -130,6 +145,80 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(requestLogs).hasSize(2).allSatisfy(message ->
                 assertThat(message).doesNotContain(compact, AUTHORIZATION_MARKER, requestBody,
                         STUDENT_ID.toString(), ATTEMPT_ID.toString()));
+    }
+
+    @Test
+    void markerExpiryExtendsToLaterIssueAndNeverShortensForEarlierIssue() throws Exception {
+        Instant initialExpiry = Instant.now().plusSeconds(900).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(initialExpiry)).statusCode())
+                .isEqualTo(200);
+        String key = AssessmentRevocationStore.key(ATTEMPT_ID);
+        assertThat(redis.opsForValue().get(key)).isEqualTo(Long.toString(initialExpiry.getEpochSecond()));
+
+        Instant earlierExpiry = initialExpiry.minusSeconds(300);
+        assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(earlierExpiry)).statusCode())
+                .isEqualTo(200);
+        assertThat(redis.opsForValue().get(key)).isEqualTo(Long.toString(initialExpiry.getEpochSecond()));
+
+        Instant laterExpiry = initialExpiry.plusSeconds(600);
+        assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(laterExpiry)).statusCode())
+                .isEqualTo(200);
+        assertThat(redis.opsForValue().get(key)).isEqualTo(Long.toString(laterExpiry.getEpochSecond()));
+        assertThat(redis.getExpire(key)).isBetween(1498L, 1500L);
+    }
+
+    @Test
+    void failedRedisWriteReturnsProblemWithoutMintingOrLeavingAMarker() throws Exception {
+        UUID failedAttemptId = UUID.randomUUID();
+        Instant expiresAt = Instant.now().plusSeconds(300).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        doThrow(new IllegalStateException("redis unavailable")).when(revocations)
+                .authorize(eq(failedAttemptId), eq(expiresAt.getEpochSecond()), anyLong());
+
+        HttpResponse<String> response = request(AUTHORIZED_CLIENT, "users.assessment.issue",
+                body(expiresAt).replace(ATTEMPT_ID.toString(), failedAttemptId.toString()));
+
+        assertProblem(response, 503, "storage-unavailable");
+        JsonNode problem = json.readTree(response.body());
+        assertThat(problem.has("access_token")).isFalse();
+        assertThat(response.body()).doesNotContain("opaque-signed-token");
+        assertThat(redis.hasKey(AssessmentRevocationStore.key(failedAttemptId))).isFalse();
+    }
+
+    @Test
+    void revokeIsIdempotentAndUsesTheIssuanceAuthorization() throws Exception {
+        Instant expiresAt = Instant.now().plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(expiresAt)).statusCode())
+                .isEqualTo(200);
+        String key = AssessmentRevocationStore.key(ATTEMPT_ID);
+        assertThat(redis.hasKey(key)).isTrue();
+
+        assertThat(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", ATTEMPT_ID.toString()).statusCode())
+                .isEqualTo(204);
+        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", ATTEMPT_ID.toString()).statusCode())
+                .isEqualTo(204);
+
+        assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(expiresAt)).statusCode())
+                .isEqualTo(200);
+        assertThat(redis.hasKey(key)).isTrue();
+        assertProblem(revoke(UNAUTHORIZED_CLIENT, "users.assessment.issue", ATTEMPT_ID.toString()),
+                403, "access-denied");
+        assertThat(redis.hasKey(key)).isTrue();
+        assertProblem(revoke(AUTHORIZED_CLIENT, "", ATTEMPT_ID.toString()), 403, "access-denied");
+        assertThat(redis.hasKey(key)).isTrue();
+        assertProblem(revoke("person", "users.assessment.issue", ATTEMPT_ID.toString()), 403, "access-denied");
+        assertThat(redis.hasKey(key)).isTrue();
+        assertProblem(revoke(null, "", ATTEMPT_ID.toString()), 401, "not-authenticated");
+        assertThat(redis.hasKey(key)).isTrue();
+        assertProblem(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", "not-a-uuid"), 400, "validation");
+        assertThat(redis.hasKey(key)).isTrue();
+        List<String> deleteLogs = appender.list.stream()
+                .filter(event -> RequestLogFilter.class.getName().equals(event.getLoggerName()))
+                .map(ILoggingEvent::getFormattedMessage)
+                .filter(message -> message.contains("DELETE /api/users/auth/assessment-tokens/"))
+                .toList();
+        assertThat(deleteLogs).isNotEmpty().allSatisfy(message ->
+                assertThat(message).doesNotContain(AUTHORIZATION_MARKER, "assessment:"));
     }
 
     @Test
@@ -227,6 +316,26 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
                 .header("Content-Type", "application/json")
                 .header("Authorization", "Bearer " + AUTHORIZATION_MARKER)
                 .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (serviceId != null) {
+            if ("person".equals(serviceId)) {
+                request.header("X-Principal-Type", "user")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Roles", "STUDENT");
+            } else {
+                request.header("X-Principal-Type", "service").header("X-Service-Id", serviceId);
+                if (!scopes.isBlank()) {
+                    request.header("X-Service-Scopes", scopes);
+                }
+            }
+        }
+        return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> revoke(String serviceId, String scopes, String attemptId) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/users/auth/assessment-tokens/" + attemptId))
+                .header("Authorization", "Bearer " + AUTHORIZATION_MARKER)
+                .DELETE();
         if (serviceId != null) {
             if ("person".equals(serviceId)) {
                 request.header("X-Principal-Type", "user")

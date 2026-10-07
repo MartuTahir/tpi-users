@@ -78,6 +78,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/auth/logout",
             "/api/users/auth/password/change",
             "/api/users/auth/assessment-tokens",
+            "/api/users/auth/assessment-tokens/{attempt_id}",
             "/api/users/me",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
@@ -214,6 +215,14 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(assessment.get("403").get("description").asText()).contains("access-denied");
         assertThat(assessment.get("400").path("content").has("application/problem+json")).isTrue();
         assertThat(assessment.get("403").path("content").has("application/problem+json")).isTrue();
+
+        JsonNode revoke = paths.at("/~1api~1users~1auth~1assessment-tokens~1{attempt_id}/delete/responses");
+        assertThat(revoke.has("204")).isTrue();
+        assertThat(revoke.has("400")).isTrue();
+        assertThat(revoke.has("403")).isTrue();
+        assertThat(revoke.has("503")).isTrue();
+        assertThat(revoke.get("400").get("description").asText()).contains("validation");
+        assertThat(revoke.get("503").get("description").asText()).contains("storage-unavailable");
     }
 
     @Test

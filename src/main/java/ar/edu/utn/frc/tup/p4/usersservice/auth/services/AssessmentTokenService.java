@@ -2,12 +2,12 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.AssessmentRevocationStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Qualifier;
 
 import java.time.Clock;
@@ -36,6 +36,8 @@ public class AssessmentTokenService {
     private final ScopeCatalog catalog;
     /** JWT issuer and assessment lifetime configuration. */
     private final JwtProperties jwt;
+    /** Per-attempt liveness markers read by the gateway. */
+    private final AssessmentRevocationStore revocations;
     /** Clock used for validation and the signed issue time. */
     private final Clock clock;
 
@@ -46,15 +48,18 @@ public class AssessmentTokenService {
      * @param tokenService RS256 token issuer
      * @param scopeCatalog approved scopes and audiences
      * @param properties issuer and lifetime configuration
+     * @param assessmentRevocations Redis store for attempt liveness
      * @param systemClock UTC clock
      */
     public AssessmentTokenService(ServiceClientRepository clientRepository, TokenService tokenService,
                                   ScopeCatalog scopeCatalog, JwtProperties properties,
+                                  AssessmentRevocationStore assessmentRevocations,
                                   @Qualifier("auditClock") Clock systemClock) {
         this.repository = clientRepository;
         this.tokens = tokenService;
         this.catalog = scopeCatalog;
         this.jwt = properties;
+        this.revocations = assessmentRevocations;
         this.clock = systemClock;
     }
 
@@ -69,13 +74,10 @@ public class AssessmentTokenService {
      * @param requestedScopes requested assessment scopes
      * @return the signed token and its response metadata
      */
-    @Transactional(readOnly = true)
+    @SuppressWarnings("PMD.PreserveStackTrace")
     public IssuedAssessmentToken issue(String clientId, UUID studentId, UUID attemptId,
                                        Instant expiresAt, String audience, Set<String> requestedScopes) {
-        ServiceClient client = repository.findByClientIdAndDeletedAtIsNull(clientId).orElse(null);
-        if (client == null || !client.getAllowedTokenTypes().contains(ASSESSMENT_TYPE)) {
-            throw ApiException.accessDenied();
-        }
+        ServiceClient client = requireAssessmentGrant(clientId);
         if (studentId == null || attemptId == null || expiresAt == null
                 || audience == null || audience.isBlank() || requestedScopes == null
                 || requestedScopes.isEmpty()) {
@@ -101,10 +103,40 @@ public class AssessmentTokenService {
                 || Duration.between(now, expiresAt).compareTo(jwt.assessmentMaxTtl()) > 0) {
             throw ApiException.validation("expiresAt must be a whole-second instant within the allowed lifetime.");
         }
+        long ttlSeconds = Duration.between(now, expiresAt).getSeconds();
+        try {
+            revocations.authorize(attemptId, expiresAt.getEpochSecond(), ttlSeconds);
+        } catch (RuntimeException exception) {
+            throw ApiException.storageUnavailable();
+        }
         TokenClaims claims = TokenClaims.forAssessment(studentId, attemptId, audience,
                 requestedScopes, now, expiresAt).build();
         String token = tokens.signAssessmentToken(claims);
         return new IssuedAssessmentToken(token, expiresAt, claims.jti());
+    }
+
+    /**
+     * Revokes an attempt's assessment tokens after checking the persisted grant.
+     *
+     * @param clientId authenticated service identity
+     * @param attemptId attempt identifier
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    public void revoke(String clientId, UUID attemptId) {
+        requireAssessmentGrant(clientId);
+        try {
+            revocations.revoke(attemptId);
+        } catch (RuntimeException exception) {
+            throw ApiException.storageUnavailable();
+        }
+    }
+
+    private ServiceClient requireAssessmentGrant(String clientId) {
+        ServiceClient client = repository.findByClientIdAndDeletedAtIsNull(clientId).orElse(null);
+        if (client == null || !client.getAllowedTokenTypes().contains(ASSESSMENT_TYPE)) {
+            throw ApiException.accessDenied();
+        }
+        return client;
     }
 
     /**
