@@ -47,7 +47,7 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
         u.clearFirstLogin();
         repo.saveAndFlush(u);
         gitLinks.link(u.getId(), GitProvider.GITHUB,
-                new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat"));
+                new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat", "author@example.test"));
 
         gitLinks.unlink(u.getId(), GitProvider.GITHUB);
 
@@ -61,7 +61,8 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
     void deactivating_a_user_frees_their_github_for_another_user() {
         String externalId = "shared-ext-" + UUID.randomUUID();
         User first = active("first-" + UUID.randomUUID() + "@utn.edu.ar");
-        gitLinks.link(first.getId(), GitProvider.GITHUB, new GitProviderIdentity(externalId, "shared"));
+        gitLinks.link(first.getId(), GitProvider.GITHUB,
+                new GitProviderIdentity(externalId, "shared", "author@example.test"));
 
         User actor = User.createAdmin("Ad", "Min", "admin-unlink-" + UUID.randomUUID() + "@utn.edu.ar",
                 encoder.encode("validpassword1"), "v1");
@@ -77,7 +78,8 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
                 .extracting(User::getGithubUsername).isNull();
 
         User second = active("second-" + UUID.randomUUID() + "@utn.edu.ar");
-        gitLinks.link(second.getId(), GitProvider.GITHUB, new GitProviderIdentity(externalId, "shared"));
+        gitLinks.link(second.getId(), GitProvider.GITHUB,
+                new GitProviderIdentity(externalId, "shared", "author@example.test"));
         assertThat(users.me(second.getId()).githubUsername()).isEqualTo("shared");
     }
 }

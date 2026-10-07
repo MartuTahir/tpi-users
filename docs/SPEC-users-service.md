@@ -642,7 +642,9 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 - Scoped Spring properties (no shared configuration changes):
   `users.outbox.batch-size` defaults to 100; `users.outbox.lease-duration` to
   `PT5M`; `users.outbox.retry-base-delay` to the polling delay (`PT3S` by default);
-  `users.outbox.retry-max-delay` to `PT5M`. The maximum must cover the base.
+  `users.outbox.retry-max-delay` to `PT5M`; `users.outbox.send-timeout` to
+  `PT2M`. The send timeout must be positive and shorter than the lease, and the
+  maximum retry delay must cover the base.
 - Every older unpublished row of the same `message_key` blocks its successors,
   including backoff, active leases, expired leases, and legacy failures. Ordering
   is deterministic by `(created_at, outbox_id)`; other keys can progress independently.
@@ -2205,6 +2207,28 @@ usan `RegistrationService.activate()` (token + índice de activación;
 `readInvitationCode` ya no consume en-tx, usa `find`) y
 `PasswordService.confirmReset()` (token de reset). Los ITs que fijan el
 comportamiento están en `ActivationLinkIT` y `PasswordResetIT`.
+
+### 18.3 GitHub commit-author email · `DEC-51`
+
+The GitHub link flow requests `GET /user/emails` with the same one-time OAuth
+access token used for `GET /user`. It stores only the address whose `primary`
+and `verified` flags are both true. If GitHub denies email permission, returns
+no eligible address, or returns an unreadable response, the link fails with a
+named Problem Details type; it never stores a fabricated or null GitHub author.
+Provider failures remain `provider-unavailable` unless GitHub specifically
+denies the email permission.
+
+The OAuth App authorization scope is configured operationally as
+`GITHUB_SCOPE=user:email`. GitHub will show the email permission on the consent
+screen; students must authorize it to complete linking. Existing links cannot
+be backfilled because access tokens are discarded after exchange. Existing
+students must unlink and link GitHub again; their old records keep a null
+`author_email` until they do.
+
+The email is private author metadata. It is not logged, published in events, or
+added to the general profile projection. `GET /api/users/profile/{id}/git-author`
+exposes only `user_id`, `github_username`, and `author_email` to a service holding
+`users.git-author.read` and role `MS`; an absent link returns null author fields.
 
 ## 19. Definition of Done
 

@@ -3,6 +3,12 @@
 This document registers the Kafka contracts owned or consumed by
 `tema-01-users-service`. It follows the platform Kafka contract.
 
+## Delivery guarantees
+
+Outbox delivery is at least once. A committed event can be delivered more than
+once after a send succeeds but its acknowledgement is not recorded, so
+consumers must deduplicate by the stable `eventId` carried by the event.
+
 ## Domain: Users
 
 - Topic: `users.events`
