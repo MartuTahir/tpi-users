@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidTransitionException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidUserDataException;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +20,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.RecordComponent;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Collectors;
 
 /** One single place. Never try/catch scattered across the controllers. */
@@ -105,10 +110,72 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail validation(MethodArgumentNotValidException ex, HttpServletRequest req) {
         String detail = ex.getBindingResult().getFieldErrors().stream()
-                .map(f -> f.getField() + ": " + f.getDefaultMessage())
+                .map(f -> wireFieldPath(ex.getBindingResult().getTarget(), f.getField())
+                        + ": " + f.getDefaultMessage())
                 .collect(Collectors.joining("; "));
         return base(HTTP_BAD_REQUEST, ErrorTypes.VALIDATION, TITLE_INVALID_REQUEST, detail, req);
     }
+
+    private String wireFieldPath(Object target, String fieldPath) {
+        if (target == null) {
+            return fieldPath;
+        }
+        String[] segments = fieldPath.split("\\.");
+        List<String> wireSegments = new ArrayList<>(segments.length);
+        Class<?> currentType = target.getClass();
+        for (String segment : segments) {
+            ResolvedField resolved = resolveField(currentType, segment);
+            wireSegments.add(resolved.wireName());
+            if (resolved.nestedType() != null) {
+                currentType = resolved.nestedType();
+            }
+        }
+        return String.join(".", wireSegments);
+    }
+
+    private ResolvedField resolveField(Class<?> type, String segment) {
+        int indexStart = segment.indexOf('[');
+        String propertyName = indexStart < 0 ? segment : segment.substring(0, indexStart);
+        String suffix = indexStart < 0 ? "" : segment.substring(indexStart);
+        Field field = findField(type, propertyName);
+        RecordComponent component = findRecordComponent(type, propertyName);
+        JsonProperty annotation = field == null ? null : field.getAnnotation(JsonProperty.class);
+        if (annotation == null && component != null) {
+            annotation = component.getAnnotation(JsonProperty.class);
+        }
+        Class<?> nestedType = field == null ? null : field.getType();
+        if (component != null) {
+            nestedType = component.getType();
+        }
+        String wireName = annotation == null || annotation.value().isBlank()
+                ? propertyName : annotation.value();
+        return new ResolvedField(wireName + suffix, nestedType);
+    }
+
+    private RecordComponent findRecordComponent(Class<?> type, String propertyName) {
+        if (!type.isRecord()) {
+            return null;
+        }
+        for (RecordComponent component : type.getRecordComponents()) {
+            if (component.getName().equals(propertyName)) {
+                return component;
+            }
+        }
+        return null;
+    }
+
+    private Field findField(Class<?> type, String name) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try {
+                return current.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                // Continue through the class hierarchy for inherited request properties.
+            }
+        }
+        return null;
+    }
+
+    private record ResolvedField(String wireName, Class<?> nestedType) { }
 
     /**
      * Maps missing routes to 404 (not 401 via /error).
