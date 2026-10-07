@@ -83,7 +83,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.get("event_version").asInt()).isEqualTo(1);
         JsonNode payload = envelope.get("payload");
         assertThat(payload.get("to").asText()).isEqualTo(email);
         assertThat(payload.at("/variables/role").asText()).isEqualTo(Role.GESTOR.name());

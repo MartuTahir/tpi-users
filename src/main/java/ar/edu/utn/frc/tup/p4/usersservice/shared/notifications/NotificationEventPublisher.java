@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.notifications;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -15,6 +16,8 @@ import java.util.UUID;
  * Requests outgoing mail by writing mail-request events to the outbox. This
  * service does not render e-mails: the notifications service owns the
  * templates and renders the HTML from the {@code variables} handed off here.
+ * The events travel in the snake_case wire tpi-notifications reads (its
+ * application configures Jackson {@code SNAKE_CASE}), never camelCase.
  */
 @Component
 @SuppressWarnings("PMD.CommentSize")
@@ -24,6 +27,8 @@ public class NotificationEventPublisher {
     private final AccountEventPublisher outbox;
     /** Kafka topic names used when publishing mail-request events. */
     private final KafkaTopicsProperties topics;
+    /** Snake_case serializer of the {@code notifications.events} contract. */
+    private final NotificationEventWire wire;
 
     /**
      * A mail request handed off to the notifications service. Field names
@@ -53,12 +58,15 @@ public class NotificationEventPublisher {
     /**
      * @param accountEventPublisher writes mail-request events to the outbox
      * @param kafkaTopicsProperties Kafka topic names for mail-request events
+     * @param notificationEventWire serializer of the notifications.events wire
      */
     public NotificationEventPublisher(
             AccountEventPublisher accountEventPublisher,
-            KafkaTopicsProperties kafkaTopicsProperties) {
+            KafkaTopicsProperties kafkaTopicsProperties,
+            NotificationEventWire notificationEventWire) {
         this.outbox = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
+        this.wire = notificationEventWire;
     }
 
     /**
@@ -107,13 +115,14 @@ public class NotificationEventPublisher {
     @Transactional(propagation = Propagation.MANDATORY)
     public void send(EmailType type, String aggregateType, UUID aggregateId, String correlationId,
                      String to, Map<String, Object> variables) {
-        outbox.publish(
+        EventEnvelope<MailRequestedPayload> envelope = EventEnvelope.create(type.eventType(), 1,
+                new MailRequestedPayload(to, variables, correlationId));
+        outbox.publishSerialized(
                 topics.notificationsEvents(),
                 aggregateId.toString(),
-                type.eventType(),
-                1,
+                envelope,
                 aggregateType,
                 aggregateId,
-                new MailRequestedPayload(to, variables, correlationId));
+                wire.serialize(envelope));
     }
 }

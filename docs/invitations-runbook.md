@@ -21,6 +21,26 @@ The plaintext token only exists in the mail that Notifications sends and in the
 link the student clicks. Redis stores its SHA-256, the audit events store no
 token at all, and no log line may contain a token, an e-mail or a link.
 
+## Mail requests on the wire
+
+`notifications.events` travels **snake_case** (`event_id`, `event_type`,
+`payload.correlation_id`): tpi-notifications reads the topic with Jackson
+`SNAKE_CASE` and dead-letters an envelope whose `event_id` does not bind. The
+mail requests are serialized by a dedicated mapper in
+`NotificationEventPublisher`; the Cursos events on `users.events` (E2/E3) stay
+camelCase. If mails stop arriving, look at `mail.events.dlt` for an envelope
+with camelCase keys: that is the signature of a producer that bypassed this
+publisher.
+
+## Frontend base of the links
+
+The `enlace` of E4 and the activation/reset links are built from
+`users.front-url`. The property reads **`USERS_FRONT_URL`** first, falls back to
+the legacy `FRONT_URL` and finally to `https://app.tpi.utn.frc`.
+`tpi-system-compose` injects `USERS_FRONT_URL` (`config/users-service.env`,
+`.env.example`), not `FRONT_URL`: a link that points at the wrong host means
+checking that variable in the deployment before touching any code.
+
 ## Revoke a leaked or wrong link
 
 `DELETE /api/users/invitations` (ADMIN session required), idempotent, always 204:

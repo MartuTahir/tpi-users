@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.InvitationRedeemService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxDeliveryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxPoller;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -28,8 +29,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -72,7 +71,7 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
     @Autowired CohortInvitationListener listener;
     @Autowired InvitationRedeemService redeemService;
     @Autowired OutboxRepository outbox;
-    @Autowired PlatformTransactionManager transactions;
+    @Autowired OutboxDeliveryStore deliveryStore;
     @Autowired UserRepository repo;
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
@@ -124,7 +123,7 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
         JsonNode newMail = envelope(outbound, newEntry.toString(), "EMAIL_COURSE_INVITATION_NEW")
                 .get("payload");
         assertThat(newMail.get("to").asText()).isEqualTo(newEmail);
-        assertThat(newMail.get("correlationId").asText()).isEqualTo(newEntry.toString());
+        assertThat(newMail.get("correlation_id").asText()).isEqualTo(newEntry.toString());
         JsonNode existingMail = envelope(outbound, existingEntry.toString(),
                 "EMAIL_COURSE_INVITATION_EXISTING").get("payload");
         assertThat(existingMail.get("to").asText()).isEqualTo(existingEmail);
@@ -167,10 +166,9 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
 
     private void publishPendingEvents() {
         OutboxPoller poller = new OutboxPoller(
-                new OutboxEventPublisher(outbox, template(), Duration.ofSeconds(3)));
-        TransactionTemplate transaction = new TransactionTemplate(transactions);
+                deliveryStore, new OutboxEventPublisher(deliveryStore, template()), 10);
         for (int attempt = 0; attempt < 20; attempt++) {
-            transaction.executeWithoutResult(status -> poller.publishPending());
+            poller.publishPending();
         }
     }
 
@@ -211,12 +209,22 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
     private ConsumerRecord<String, String> find(List<ConsumerRecord<String, String>> records,
                                                 String key, String eventType) throws Exception {
         for (ConsumerRecord<String, String> record : records) {
-            if (key.equals(record.key())
-                    && eventType.equals(mapper.readTree(record.value()).path("eventType").asText())) {
+            if (key.equals(record.key()) && eventType.equals(eventTypeOf(record))) {
                 return record;
             }
         }
         return null;
+    }
+
+    /**
+     * Reads the event type of either wire: Cursos' events (E2/E3) stay
+     * camelCase and the mail requests (E4) travel snake_case.
+     */
+    private String eventTypeOf(ConsumerRecord<String, String> record) throws Exception {
+        JsonNode envelope = mapper.readTree(record.value());
+        return envelope.has("eventType")
+                ? envelope.path("eventType").asText()
+                : envelope.path("event_type").asText();
     }
 
     private JsonNode envelope(List<ConsumerRecord<String, String>> records, String key,

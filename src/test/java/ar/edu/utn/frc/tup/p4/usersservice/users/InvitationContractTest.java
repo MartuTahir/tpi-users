@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationProgressPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsClassifiedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
@@ -18,10 +20,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Golden fixtures shared with Cursos. They pin the camelCase payload shape of
- * E1/E2/E3 and the E4 mail request, so a rename on our side fails here instead
- * of in the other team's consumer. The last test documents the known
- * Notificaciones casing mismatch (issue #96): it is NOT fixed here.
+ * Golden fixtures shared with the other teams. E1/E2/E3 pin the camelCase
+ * payload shape Cursos reads; the E4 mail request pins the snake_case wire
+ * tpi-notifications reads with its global Jackson {@code SNAKE_CASE} strategy.
  */
 class InvitationContractTest {
 
@@ -29,6 +30,16 @@ class InvitationContractTest {
             .addModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
+
+    /** Mirrors the Boot mapper of tpi-notifications for notifications.events. */
+    private static final ObjectMapper NOTIFICATIONS = JsonMapper.builder()
+            .addModule(new JavaTimeModule())
+            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
+
+    private static final TypeReference<EventEnvelope<NotificationEventPublisher.MailRequestedPayload>>
+            MAIL_ENVELOPE = new TypeReference<>() { };
 
     private JsonNode fixture(String name) throws Exception {
         try (InputStream in = getClass().getResourceAsStream("/contracts/" + name)) {
@@ -81,50 +92,48 @@ class InvitationContractTest {
     }
 
     @Test
-    void the_E4_fixture_binds_to_our_mail_request_record() throws Exception {
-        JsonNode payload = fixture("cohort-invitation-mail-requested.json").get("payload");
+    void the_E4_fixture_is_read_by_the_snake_case_mapper_tpi_notifications_uses() throws Exception {
+        // This is MailEventConsumer.read: a camelCase envelope would bind a null
+        // eventId and the mail would be dead-lettered without being sent.
+        JsonNode root = fixture("cohort-invitation-mail-requested.json");
 
-        NotificationEventPublisher.MailRequestedPayload mail =
-                CAMEL.treeToValue(payload, NotificationEventPublisher.MailRequestedPayload.class);
+        EventEnvelope<NotificationEventPublisher.MailRequestedPayload> envelope =
+                NOTIFICATIONS.readValue(root.toString(), MAIL_ENVELOPE);
 
-        assertThat(mail.to()).isEqualTo("bruno@utn.edu.ar");
-        assertThat(mail.correlationId())
+        assertThat(envelope.eventId()).isEqualTo(UUID.fromString("d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70"));
+        assertThat(envelope.eventType()).isEqualTo("EMAIL_COURSE_INVITATION_NEW");
+        assertThat(envelope.eventVersion()).isEqualTo(1);
+        assertThat(envelope.producer()).isEqualTo("tema-01-users-service");
+        assertThat(envelope.payload().to()).isEqualTo("bruno@utn.edu.ar");
+        assertThat(envelope.payload().correlationId())
                 .isEqualTo("66666666-7777-8888-9999-000000000000");
-        assertThat(mail.variables()).containsEntry("materia", "Programacion IV");
+        assertThat(envelope.payload().variables()).containsEntry("materia", "Programacion IV");
     }
 
     @Test
-    void our_payloads_never_leak_snake_case_names() throws Exception {
+    void the_E4_fixture_uses_exactly_the_snake_case_keys() throws Exception {
+        JsonNode root = fixture("cohort-invitation-mail-requested.json");
+
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        root.fieldNames().forEachRemaining(keys::add);
+        java.util.List<String> payloadKeys = new java.util.ArrayList<>();
+        root.get("payload").fieldNames().forEachRemaining(payloadKeys::add);
+
+        assertThat(keys).containsExactlyInAnyOrder(
+                "event_id", "event_type", "event_version", "timestamp", "producer", "payload");
+        assertThat(payloadKeys).containsExactlyInAnyOrder("to", "variables", "correlation_id");
+        assertThat(root.toString())
+                .doesNotContain("eventId", "eventType", "eventVersion", "correlationId");
+    }
+
+    @Test
+    void the_Cursos_payloads_stay_camel_case() throws Exception {
         JsonNode classified = CAMEL.readTree(CAMEL.writeValueAsString(
                 CAMEL.treeToValue(fixture("cohort-invitations-classified.json").get("payload"),
                         CohortInvitationsClassifiedPayload.class)));
-        JsonNode mail = CAMEL.readTree(CAMEL.writeValueAsString(
-                CAMEL.treeToValue(fixture("cohort-invitation-mail-requested.json").get("payload"),
-                        NotificationEventPublisher.MailRequestedPayload.class)));
 
         assertThat(classified.toString())
                 .contains("rosterEntryId").contains("expiresAt")
                 .doesNotContain("roster_entry_id").doesNotContain("expires_at");
-        assertThat(mail.toString()).contains("correlationId").doesNotContain("correlation_id");
-    }
-
-    @Test
-    void with_a_snake_case_mapper_the_correlation_id_does_not_bind_documenting_issue_96() throws Exception {
-        // tpi-notifications configures SNAKE_CASE globally (issue #96). This
-        // pins the known mismatch as data; the fix belongs to Notifications,
-        // not to Usuarios: our payloads stay camelCase like Cursos'.
-        ObjectMapper snake = JsonMapper.builder()
-                .addModule(new JavaTimeModule())
-                .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .disable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
-                .build();
-        JsonNode payload = fixture("cohort-invitation-mail-requested.json").get("payload");
-
-        NotificationEventPublisher.MailRequestedPayload mail =
-                snake.treeToValue(payload, NotificationEventPublisher.MailRequestedPayload.class);
-
-        assertThat(mail.to()).isEqualTo("bruno@utn.edu.ar");
-        assertThat(mail.correlationId()).isNull();
     }
 }

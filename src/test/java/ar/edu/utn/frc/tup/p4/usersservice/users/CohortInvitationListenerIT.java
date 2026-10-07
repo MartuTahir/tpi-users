@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventWire;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -48,8 +49,9 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired ProcessedEventRepository processedEvents;
     @Autowired InvitationTokenService tokens;
-    /** Spy that lets one test break the outbox write mid-transaction. */
-    @MockitoSpyBean ObjectMapper mapper;
+    @Autowired ObjectMapper mapper;
+    /** Spy that lets one test break the mail serialization mid-transaction. */
+    @MockitoSpyBean NotificationEventWire mailWire;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -161,7 +163,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
         assertThat(newMails).hasSize(1);
         assertThat(mailsFor(adminEntry, EmailType.COURSE_INVITATION_NEW)).isEmpty();
         assertThat(existingMails.get(0).path("to").asText()).isEqualTo(existingEmail);
-        assertThat(existingMails.get(0).path("correlationId").asText()).isEqualTo(existingEntry.toString());
+        assertThat(existingMails.get(0).path("correlation_id").asText()).isEqualTo(existingEntry.toString());
         assertThat(existingMails.get(0).path("variables").path("materia").asText())
                 .isEqualTo("Programacion IV");
         assertThat(existingMails.get(0).path("variables").path("enlace").asText())
@@ -240,15 +242,14 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
         // Serializing the E4 fails after the token was issued: MySQL and the
         // outbox roll back, and Redis must not keep a link without its mail.
         doAnswer(invocation -> {
-            Object value = invocation.getArgument(0);
-            if (value instanceof EventEnvelope<?> envelope
-                    && envelope.payload() instanceof NotificationEventPublisher.MailRequestedPayload mail
+            EventEnvelope<?> envelope = invocation.getArgument(0);
+            if (envelope.payload() instanceof NotificationEventPublisher.MailRequestedPayload mail
                     && failedMails.isEmpty()) {
                 failedMails.add(mail);
                 throw new IllegalStateException("mail outbox down");
             }
             return invocation.callRealMethod();
-        }).when(mapper).writeValueAsString(any());
+        }).when(mailWire).serialize(any());
 
         assertThatThrownBy(() -> listener.consume(event)).isInstanceOf(IllegalStateException.class);
 

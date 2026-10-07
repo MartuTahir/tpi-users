@@ -399,21 +399,29 @@ Example:
 - The Message Key is outside the JSON value and is not the `eventId`.
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service
+- **Wire: snake_case.** tpi-notifications deserializes every message of this
+  topic with a Jackson `SNAKE_CASE` mapper (`spring.jackson.property-naming-strategy`
+  in its `application.yml`) and dead-letters an envelope whose `event_id` does not
+  bind. Mail requests are serialized with a dedicated snake_case mapper
+  (`NotificationEventPublisher`); a service-wide naming strategy is still
+  forbidden because it would also rename the Cursos (E2/E3) and audit contracts,
+  whose consumers read camelCase.
 
 ### Shared mail-request schema
 
-Every event in this domain uses version `1` and the standard platform envelope:
+Every event in this domain uses version `1` and the standard platform envelope,
+serialized snake_case:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `eventId` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
-| `eventType` | string | yes | Selects the Notifications template; values are inventoried below. |
-| `eventVersion` | integer | yes | `1` for every event currently published. |
+| `event_id` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
+| `event_type` | string | yes | Selects the Notifications template; values are inventoried below. |
+| `event_version` | integer | yes | `1` for every event currently published. |
 | `timestamp` | string ISO-8601 UTC | yes | Time at which the outbox event was created. |
 | `producer` | string | yes | Always `tema-01-users-service`. |
 | `payload.to` | string email | yes | Destination email address. |
 | `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
-| `payload.correlationId` | string UUID | no | Quoted back by the delivery result. E4 uses the `rosterEntryId`; omitted when null. |
+| `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `rosterEntryId`; omitted when null. |
 
 The topic is `notifications.events` for every row. Unless a row says otherwise,
 the Kafka key and outbox aggregate id are the recipient's `userId`, and the
@@ -444,9 +452,9 @@ Example:
 
 ```json
 {
-  "eventId": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
-  "eventType": "EMAIL_ACCOUNT_ACTIVATION",
-  "eventVersion": 1,
+  "event_id": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
+  "event_type": "EMAIL_ACCOUNT_ACTIVATION",
+  "event_version": 1,
   "timestamp": "2026-09-11T17:32:10.456Z",
   "producer": "tema-01-users-service",
   "payload": {
