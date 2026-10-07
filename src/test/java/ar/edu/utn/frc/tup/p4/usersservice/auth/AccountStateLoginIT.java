@@ -115,7 +115,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
                     assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     // The state travels in the body so the frontend can say WHICH
                     // thing is missing, without a second round trip.
-                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                    assertThat(error.getExtras()).containsEntry("account_status", "PENDING_EMAIL");
                 });
 
         // "No tokens" is not merely "login threw": nothing may be left behind
@@ -143,8 +143,8 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         // failure states WHICH contract broke instead of just "these two differ".
         assertThat(onDeactivated.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(onDeactivated.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
-        // No accountStatus extra: naming DEACTIVATED here is the oracle.
-        assertThat(onDeactivated.getExtras()).doesNotContainKey("accountStatus");
+        // No account_status extra: naming DEACTIVATED here is the oracle.
+        assertThat(onDeactivated.getExtras()).doesNotContainKey("account_status");
 
         assertThat(onDeactivated.getStatus()).isEqualTo(onUnknownEmail.getStatus());
         assertThat(onDeactivated.getType()).isEqualTo(onUnknownEmail.getType());
@@ -194,7 +194,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
                     // logged in", which nobody did.
                     assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(error.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
-                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                    assertThat(error.getExtras()).containsEntry("account_status", "PENDING_EMAIL");
                 });
     }
 
@@ -216,7 +216,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
                     ApiException error = (ApiException) e;
                     assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(error.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
-                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                    assertThat(error.getExtras()).containsEntry("account_status", "PENDING_EMAIL");
                 });
     }
 
@@ -241,7 +241,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
                     ApiException error = (ApiException) e;
                     assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
                     assertThat(error.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
-                    assertThat(error.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                    assertThat(error.getExtras()).containsEntry("account_status", "PENDING_EMAIL");
                 });
 
         // The order assertion: no session was written. A guard that throws
@@ -305,8 +305,8 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         ApiException error = capture(() -> auth.refresh(tokens.refreshToken()));
         assertThat(error.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(error.getType()).isEqualTo(ErrorTypes.SESSION_CLOSED);
-        // No accountStatus extra: naming PENDING_EMAIL here is the oracle.
-        assertThat(error.getExtras()).doesNotContainKey("accountStatus");
+        // No account_status extra: naming PENDING_EMAIL here is the oracle.
+        assertThat(error.getExtras()).doesNotContainKey("account_status");
 
         // The token was not consumed and the family stays revoked: a second
         // presentation answers the SAME sessionClosed, not a rotated-marker
@@ -331,7 +331,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         ApiException first = capture(() -> auth.refresh(tokens.refreshToken()));
         assertThat(first.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(first.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
-        assertThat(first.getExtras()).doesNotContainKey("accountStatus");
+        assertThat(first.getExtras()).doesNotContainKey("account_status");
 
         // The order assertion: the same token, presented again, throws the
         // SAME way. If rotateRefresh had run, the second call would land on

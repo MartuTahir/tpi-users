@@ -18,4 +18,13 @@ public record GatewayPrincipal(String principalType, UUID id, String serviceId, 
     public boolean isPerson() {
         return "user".equals(principalType);
     }
+
+    /**
+     * Reports whether this principal is a microservice client.
+     *
+     * @return {@code true} when the gateway marked this principal as a service
+     */
+    public boolean isService() {
+        return "service".equals(principalType);
+    }
 }

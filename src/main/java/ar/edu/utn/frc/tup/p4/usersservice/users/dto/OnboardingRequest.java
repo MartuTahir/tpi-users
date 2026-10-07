@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.AssertTrue;
 
 /**
@@ -9,4 +10,4 @@ import jakarta.validation.constraints.AssertTrue;
  * @param tourOk the tour confirmation flag.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record OnboardingRequest(@AssertTrue boolean tourOk) { }
+public record OnboardingRequest(@AssertTrue @JsonProperty("tour_ok") boolean tourOk) { }

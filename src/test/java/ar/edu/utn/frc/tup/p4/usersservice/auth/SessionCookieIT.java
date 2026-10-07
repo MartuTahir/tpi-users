@@ -93,14 +93,15 @@ class SessionCookieIT extends AbstractIntegrationTest {
 
         var loginResponse = post("/api/users/public/auth/login",
                 "{\"email\":\"cookie1" + SUF + "\",\"password\":\"validpassword1\"}");
-        String challengeId = JSON.readTree(loginResponse.body()).get("challengeId").asText();
+        String challengeId = JSON.readTree(loginResponse.body()).get("challenge_id").asText();
 
         var verificationResponse = post("/api/users/public/auth/2fa/verify",
-                "{\"challengeId\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
+                "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
 
         assertThat(verificationResponse.statusCode()).isEqualTo(200);
-        // The body NO longer contains tokens (SessionResponse), only expiresIn.
-        assertThat(verificationResponse.body()).doesNotContain("accessToken").doesNotContain("refreshToken");
+        // The body NO longer contains tokens (SessionResponse), only expires_in.
+        assertThat(verificationResponse.body()).doesNotContain("access_token")
+                .doesNotContain("refresh_token").contains("expires_in");
 
         List<String> setCookies = verificationResponse.headers().allValues("set-cookie");
         assertThat(setCookies).hasSize(2);
@@ -120,9 +121,9 @@ class SessionCookieIT extends AbstractIntegrationTest {
 
         var loginResponse = post("/api/users/public/auth/login",
                 "{\"email\":\"cookie2" + SUF + "\",\"password\":\"validpassword1\"}");
-        String challengeId = JSON.readTree(loginResponse.body()).get("challengeId").asText();
+        String challengeId = JSON.readTree(loginResponse.body()).get("challenge_id").asText();
         var verificationResponse = post("/api/users/public/auth/2fa/verify",
-                "{\"challengeId\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
+                "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
         String refreshCookieValue = extractValue(
                 cookieFrom(verificationResponse, SessionCookieService.REFRESH_COOKIE));
 

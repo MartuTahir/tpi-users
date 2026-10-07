@@ -87,6 +87,16 @@ public final class ErrorTypes {
     public static final URI AVATAR_CONFLICT          = URI.create(BASE + "avatar-conflict");
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
+    /** The asset type or size is not allowed, or its bytes do not match. */
+    public static final URI INVALID_ASSET            = URI.create(BASE + "invalid-asset");
+    /** The asset object was never uploaded (or the URL expired). */
+    public static final URI ASSET_NOT_UPLOADED       = URI.create(BASE + "asset-not-uploaded");
+    /** No asset exists for the requested hash. */
+    public static final URI ASSET_NOT_FOUND          = URI.create(BASE + "asset-not-found");
+    /** Every confirm slot of this instance is taken; retry shortly. */
+    public static final URI ASSET_BUSY               = URI.create(BASE + "asset-busy");
+    /** The asset bucket quota is exhausted. */
+    public static final URI STORAGE_QUOTA_EXCEEDED   = URI.create(BASE + "storage-quota-exceeded");
 
     private ErrorTypes() { }
 }
