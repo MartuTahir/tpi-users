@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,33 +31,40 @@ public class OutboxDeliveryStore {
     private final Duration retryBaseDelay;
     /** Upper bound on exponential retry delays. */
     private final Duration retryMaxDelay;
-    /** Maximum recorded Kafka failures before an event is parked. */
-    private final int maxAttempts;
+    /** Time a retryable failure may persist before an event is parked. */
+    private final Duration retryWindow;
+    /** Counts events parked after a terminal failure or an exhausted retry window. */
+    private final Counter parkedEvents;
 
     /**
      * @param repository outbox persistence
      * @param lease positive lease duration
      * @param base positive initial retry delay
      * @param maximum maximum retry delay, at least the base delay
-     * @param attemptLimit maximum Kafka failures before parking
+     * @param window positive time a retryable failure may persist before parking
+     * @param registry meter registry for the parked-events counter
      */
     public OutboxDeliveryStore(OutboxRepository repository,
             @Value("${users.outbox.lease-duration:PT5M}") Duration lease,
             @Value("${users.outbox.retry-base-delay:${users.outbox.polling-delay:PT3S}}") Duration base,
             @Value("${users.outbox.retry-max-delay:PT5M}") Duration maximum,
-            @Value("${users.outbox.max-attempts:20}") int attemptLimit) {
+            @Value("${users.outbox.retry-window:PT24H}") Duration window,
+            MeterRegistry registry) {
         if (lease == null || lease.isNegative() || lease.isZero()
                 || base == null || base.isNegative() || base.isZero()
                 || maximum == null || maximum.compareTo(base) < 0
-                || attemptLimit <= 0) {
+                || window == null || window.isNegative() || window.isZero()) {
             throw new IllegalArgumentException(
-                    "Outbox lease and retry delays must be positive, maximum must cover base, and max attempts must be positive");
+                    "Outbox lease and retry delays must be positive, maximum must cover base, and retry window must be positive");
         }
         this.outbox = repository;
         this.leaseDuration = lease;
         this.retryBaseDelay = base;
         this.retryMaxDelay = maximum;
-        this.maxAttempts = attemptLimit;
+        this.retryWindow = window;
+        this.parkedEvents = Counter.builder("users.outbox.events.parked")
+                .description("Outbox events parked after a terminal failure or an exhausted retry window")
+                .register(registry);
     }
 
     /**
@@ -127,22 +137,39 @@ public class OutboxDeliveryStore {
     }
 
     /**
-     * Records an owned Kafka failure and retries or parks at the configured limit.
+     * Records an owned Kafka failure and applies the parking policy: terminal failures
+     * park immediately, retryable ones once the retry window since the first failure
+     * has elapsed. Everything else defers with capped exponential backoff.
      *
      * @param claim snapshot whose Kafka publication failed
+     * @param cause failure observed while waiting for Kafka
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void scheduleRetry(OutboxClaim claim) {
-        outbox.lockOwned(claim.outboxId(), claim.leaseToken(), Instant.now()).ifPresent(event -> {
-            event.recordFailedAttempt();
-            if (event.getAttempts() >= maxAttempts) {
-                event.park();
-                LOG.error("OUTBOX_EVENT_PARKED eventId={} topic={} attempts={}",
-                        event.getEventId(), event.getDestinationTopic(), event.getAttempts());
+    public void recordFailure(OutboxClaim claim, Throwable cause) {
+        Instant now = Instant.now();
+        outbox.lockOwned(claim.outboxId(), claim.leaseToken(), now).ifPresent(event -> {
+            event.recordFailedAttempt(now);
+            if (OutboxFailureClassifier.isTerminal(cause)) {
+                park(event, "terminal-failure");
+            } else if (retryWindowExhausted(event, now)) {
+                park(event, "retry-window-exhausted");
             } else {
-                event.deferUntil(Instant.now().plus(retryDelay(event.getAttempts())));
+                event.deferUntil(now.plus(retryDelay(event.getAttempts())));
             }
         });
+    }
+
+    private boolean retryWindowExhausted(OutboxEvent event, Instant now) {
+        Instant firstFailure = event.getFirstFailedAt();
+        return firstFailure != null && !now.isBefore(firstFailure.plus(retryWindow));
+    }
+
+    private void park(OutboxEvent event, String reason) {
+        event.park();
+        parkedEvents.increment();
+        LOG.error("OUTBOX_EVENT_PARKED eventId={} topic={} attempts={} firstFailedAt={} reason={}",
+                event.getEventId(), event.getDestinationTopic(), event.getAttempts(),
+                event.getFirstFailedAt(), reason);
     }
 
     private Duration retryDelay(int attempts) {

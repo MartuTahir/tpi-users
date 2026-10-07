@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,6 +57,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -175,7 +179,7 @@ class OutboxDeliveryIT {
         assertThat(store.renewLease(first)).isFalse();
         assertThat(store.renewLease(second)).isTrue();
         store.markPublished(first);
-        store.scheduleRetry(first);
+        store.recordFailure(first, new IllegalStateException("broker unavailable"));
         store.releaseClaim(first);
         OutboxEvent current = row(event);
         assertThat(current.getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
@@ -202,50 +206,80 @@ class OutboxDeliveryIT {
     }
 
     @Test
-    void exhaustedEventIsParkedAndReleasesItsKeyForLaterEvents() {
+    void moreThanTwentyFailuresRemainRecoverableWithCappedExponentialBackoff() {
         OutboxEvent event = save("key");
-        OutboxEvent later = save("key");
-        jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
-                utc(event.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
         when(kafka.send(anyString(), anyString(), anyString()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
-        for (int attempt = 1; attempt <= 20; attempt++) {
+        for (int attempt = 1; attempt <= 25; attempt++) {
             OutboxClaim claim = store.claimBatch(1).getFirst();
-            assertThat(claim.eventId()).isEqualTo(event.getEventId());
             Instant before = Instant.now();
             publisher.publish(claim);
             Instant after = Instant.now();
             Duration expected = Duration.ofSeconds(Math.min(300, 3L << Math.min(attempt - 1, 10)));
             OutboxEvent failed = row(event);
             assertThat(failed.getAttempts()).isEqualTo(attempt);
-            if (attempt < 20) {
-                assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
-                assertThat(failed.getNextAttemptAt()).isBetween(before.plus(expected).minusMillis(1), after.plus(expected));
-            } else {
-                assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PARKED);
-                assertThat(failed.getNextAttemptAt()).isNull();
-            }
-            if (attempt < 20) {
-                assertThat(store.claimBatch(1)).isEmpty();
-                makeRetryDue(event);
-            }
+            assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
+            assertThat(failed.getNextAttemptAt()).isBetween(before.plus(expected).minusMillis(1), after.plus(expected));
+            assertThat(store.claimBatch(1)).isEmpty();
+            makeRetryDue(event);
         }
-        assertThat(store.claimBatch(1)).extracting(OutboxClaim::eventId).containsExactly(later.getEventId());
-        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PARKED);
-        assertThat(row(event).getAttempts()).isEqualTo(20);
-        verify(kafka, org.mockito.Mockito.times(20)).send(anyString(), anyString(), anyString());
+        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        publisher.publish(store.claimBatch(1).getFirst());
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(row(event).getAttempts()).isEqualTo(25);
     }
 
     @Test
-    void hugeLegacyAttemptCountCannotOverflowAndIsParked() {
+    void terminalFailureParksImmediatelyAndReleasesItsKeyForLaterEvents() {
+        OutboxEvent event = save("key");
+        OutboxEvent later = save("key");
+        jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
+                utc(event.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
+        when(kafka.send(anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.failedFuture(new TopicAuthorizationException("produce denied")));
+
+        OutboxClaim claim = store.claimBatch(1).getFirst();
+        assertThat(claim.eventId()).isEqualTo(event.getEventId());
+        publisher.publish(claim);
+
+        OutboxEvent parked = row(event);
+        assertThat(parked.getStatus()).isEqualTo(OutboxStatus.PARKED);
+        assertThat(parked.getAttempts()).isEqualTo(1);
+        assertThat(parked.getNextAttemptAt()).isNull();
+        assertThat(parked.getLeaseToken()).isNull();
+        assertThat(parked.getLeaseUntil()).isNull();
+        assertThat(store.claimBatch(1)).extracting(OutboxClaim::eventId).containsExactly(later.getEventId());
+        verify(kafka, times(1)).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void retryWindowExhaustionParksARetryableFailureAndReleasesItsKey() {
+        OutboxEvent event = save("key");
+        OutboxEvent later = save("key");
+        jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
+                utc(event.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
+        jdbc.update("UPDATE outbox_events SET first_failed_at = ?, attempts = 5 WHERE outbox_id = ?",
+                utc(Instant.now().minus(Duration.ofHours(25))), event.getOutboxId().toString());
+        when(kafka.send(anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
+
+        publisher.publish(store.claimBatch(1).getFirst());
+
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PARKED);
+        assertThat(row(event).getAttempts()).isEqualTo(6);
+        assertThat(store.claimBatch(1)).extracting(OutboxClaim::eventId).containsExactly(later.getEventId());
+    }
+
+    @Test
+    void hugeLegacyAttemptCountCannotOverflowOrAbandonTheEvent() {
         OutboxEvent event = save("key");
         jdbc.update("UPDATE outbox_events SET attempts = ? WHERE outbox_id = ?",
                 Integer.MAX_VALUE, event.getOutboxId().toString());
         OutboxClaim claim = store.claimBatch(1).getFirst();
-        store.scheduleRetry(claim);
+        store.recordFailure(claim, new IllegalStateException("broker unavailable"));
         assertThat(row(event).getAttempts()).isEqualTo(Integer.MAX_VALUE);
-        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PARKED);
-        assertThat(row(event).getNextAttemptAt()).isNull();
+        assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(row(event).getNextAttemptAt()).isAfter(Instant.now().plusSeconds(299));
     }
 
     @Test
@@ -368,7 +402,7 @@ class OutboxDeliveryIT {
         assertThat(store.renewLease(delayed)).isFalse();
         publisher.publish(delayed);
         store.markPublished(delayed);
-        store.scheduleRetry(delayed);
+        store.recordFailure(delayed, new IllegalStateException("broker unavailable"));
         verify(kafka, never()).send(anyString(), anyString(), anyString());
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
         assertThat(row(event).getAttempts()).isZero();
@@ -639,6 +673,11 @@ class OutboxDeliveryIT {
         @Bean
         JdbcTemplate jdbcTemplate(DataSource dataSource) {
             return new JdbcTemplate(dataSource);
+        }
+
+        @Bean
+        MeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
         }
 
         @Bean
