@@ -83,7 +83,7 @@ class AccountGateInterceptorTest {
                 new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint")))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getExtras())
-                        .containsEntry("accountStatus", "PENDING_COURSE"));
+                        .containsEntry("account_status", "PENDING_COURSE"));
     }
 
     @Test
@@ -137,7 +137,7 @@ class AccountGateInterceptorTest {
                 .satisfies(e -> {
                     ApiException api = (ApiException) e;
                     assertThat(api.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
-                    assertThat(api.getExtras()).containsEntry("accountStatus", "PENDING_COURSE");
+                    assertThat(api.getExtras()).containsEntry("account_status", "PENDING_COURSE");
                 });
     }
 
@@ -165,7 +165,7 @@ class AccountGateInterceptorTest {
                 .satisfies(e -> {
                     ApiException api = (ApiException) e;
                     assertThat(api.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
-                    assertThat(api.getExtras()).containsEntry("accountStatus", "PENDING_EMAIL");
+                    assertThat(api.getExtras()).containsEntry("account_status", "PENDING_EMAIL");
                 });
     }
 }

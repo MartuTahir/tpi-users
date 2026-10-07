@@ -100,7 +100,7 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertThat(start.statusCode()).isEqualTo(200);
-        String url = JSON.readTree(start.body()).get("authorizationUrl").asText();
+        String url = JSON.readTree(start.body()).get("authorization_url").asText();
         String state = url.substring(url.indexOf("state=") + "state=".length());
 
         var callback = CLIENT.send(HttpRequest.newBuilder()

@@ -139,7 +139,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException pendingAccount(AccountStatus status) {
         return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PENDING_ACCOUNT,
                 "Account pending validation", "The account is not active.")
-                .with("accountStatus", status.name());
+                .with("account_status", status.name());
     }
 
     /** @return a 403 requiring a password change before continuing */
@@ -199,7 +199,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException tooManyAttempts(Duration retryAfter) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.TOO_MANY_ATTEMPTS,
                 "Too many attempts", "Attempt limit exceeded. Try again later.")
-                .with("retryAfterSeconds", retryAfter.toSeconds());
+                .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 400 for a git hosting provider that is not supported */
@@ -334,7 +334,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException assetBusy(Duration retryAfter) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.ASSET_BUSY,
                 "Asset processing is busy", "Asset processing is saturated; retry shortly.")
-                .with("retryAfterSeconds", retryAfter.toSeconds());
+                .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 507 for a write refused by an exhausted bucket quota */
