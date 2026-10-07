@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
 
@@ -19,6 +20,9 @@ import java.time.Instant;
 // 8-component record: checkstyle requires one @param per component, which
 // unavoidably exceeds PMD's 6-line CommentSize cap for a record this wide.
 @SuppressWarnings("PMD.CommentSize")
-public record UserListItemResponse(String id, String firstNames, String lastNames, String legajo,
-                                   String email, Role role, AccountStatus accountStatus,
-                                   Instant createdAt) { }
+public record UserListItemResponse(String id,
+                                   @JsonProperty("first_names") String firstNames,
+                                   @JsonProperty("last_names") String lastNames,
+                                   String legajo, String email, Role role,
+                                   @JsonProperty("account_status") AccountStatus accountStatus,
+                                   @JsonProperty("created_at") Instant createdAt) { }

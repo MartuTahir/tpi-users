@@ -1,166 +1,96 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher.PublishOutcome;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.domain.Limit;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.lang.reflect.Modifier;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OutboxEventPublisherTest {
 
-    private static final int MAX_ATTEMPTS = 3;
-    private static final Duration RETRY_DELAY = Duration.ofSeconds(3);
+    private final OutboxDeliveryStore store = mock(OutboxDeliveryStore.class);
+    @SuppressWarnings("unchecked")
+    private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    private final OutboxEventPublisher publisher = new OutboxEventPublisher(store, kafka);
+    private final OutboxClaim claim = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
+            "user-events", "user-123", "{}", UUID.randomUUID());
 
     @Test
-    void publishNextIsPublicSoTheTransactionProxyApplies() throws NoSuchMethodException {
-        // Spring ignores @Transactional on non-public methods. A package-private
-        // publishNext() claims the row inside the repository's short transaction
-        // and then mutates a detached entity, so markPublished() and
-        // recordFailedAttempt() are never flushed.
-        var method = OutboxEventPublisher.class.getDeclaredMethod("publishNext", int.class);
+    void sendsStoredSnapshotWithoutAnActiveTransaction() {
+        when(store.renewLease(claim)).thenReturn(true);
+        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenAnswer(invocation -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return CompletableFuture.completedFuture(null);
+        });
 
-        assertThat(Modifier.isPublic(method.getModifiers())).isTrue();
-        assertThat(method.isAnnotationPresent(Transactional.class)).isTrue();
+        publisher.publish(claim);
+
+        var order = inOrder(store, kafka);
+        order.verify(store).renewLease(claim);
+        order.verify(kafka).send(claim.topic(), claim.messageKey(), claim.payload());
+        order.verify(store).markPublished(claim);
+        verify(store, never()).scheduleRetry(claim);
     }
 
     @Test
-    void publishesWithTheStoredMessageKeyAndMarksTheEventAsPublished() {
-        OutboxRepository repository = mock(OutboxRepository.class);
-        @SuppressWarnings("unchecked")
-        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-        UUID userId = UUID.randomUUID();
-        OutboxEvent event = pendingEvent(userId);
+    void brokerFailureSchedulesRetry() {
+        when(store.renewLease(claim)).thenReturn(true);
+        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload()))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
 
-        when(repository.takeByStatus(eq(OutboxStatus.PENDING), any(), eq(Limit.of(1))))
-                .thenReturn(List.of(event));
-        when(kafka.send("user-events", userId.toString(), event.getPayload()))
-                .thenReturn(CompletableFuture.completedFuture(null));
+        publisher.publish(claim);
 
-        PublishOutcome outcome = new OutboxEventPublisher(repository, kafka, RETRY_DELAY).publishNext(MAX_ATTEMPTS);
-
-        assertThat(outcome).isEqualTo(PublishOutcome.PUBLISHED);
-        verify(kafka).send("user-events", userId.toString(), event.getPayload());
-        assertThat(event.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        assertThat(event.getPublishedAt()).isNotNull();
+        verify(store).scheduleRetry(claim);
+        verify(store, never()).markPublished(claim);
     }
 
     @Test
-    void reportsNothingPendingWhenTheQueueIsEmpty() {
-        OutboxRepository repository = mock(OutboxRepository.class);
-        @SuppressWarnings("unchecked")
-        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-        when(repository.takeByStatus(eq(OutboxStatus.PENDING), any(), eq(Limit.of(1)))).thenReturn(List.of());
+    void expiredOrReclaimedSnapshotIsNotSent() {
+        publisher.publish(claim);
 
-        PublishOutcome outcome = new OutboxEventPublisher(repository, kafka, RETRY_DELAY).publishNext(MAX_ATTEMPTS);
-
-        assertThat(outcome).isEqualTo(PublishOutcome.NOTHING_PENDING);
+        verify(kafka, never()).send(claim.topic(), claim.messageKey(), claim.payload());
+        verify(store, never()).markPublished(claim);
     }
 
     @Test
-    void marksTheEventAsFailedOnceMaxAttemptsIsReached() {
-        OutboxRepository repository = mock(OutboxRepository.class);
-        @SuppressWarnings("unchecked")
-        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-        UUID userId = UUID.randomUUID();
-        OutboxEvent event = pendingEvent(userId);
-
-        when(repository.takeByStatus(eq(OutboxStatus.PENDING), any(), eq(Limit.of(1))))
-                .thenReturn(List.of(event));
-        when(kafka.send("user-events", userId.toString(), event.getPayload()))
-                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker unavailable")));
-
-        OutboxEventPublisher publisher = new OutboxEventPublisher(repository, kafka, RETRY_DELAY);
-        PublishOutcome last = null;
-        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            last = publisher.publishNext(MAX_ATTEMPTS);
-        }
-
-        // The last allowed attempt abandons the row, so later claims no longer see it.
-        assertThat(last).isEqualTo(PublishOutcome.ABANDONED);
-        assertThat(event.getAttempts()).isEqualTo(MAX_ATTEMPTS);
-        assertThat(event.getStatus()).isEqualTo(OutboxStatus.FAILED);
-        assertThat(event.getPublishedAt()).isNull();
-    }
-
-    @Test
-    void keepsTheEventPendingBeforeMaxAttemptsIsReached() {
-        // DEC-45b: a transient failure must not be abandoned after a single
-        // poll cycle - it should stay PENDING and retry on the next one,
-        // right up until maxAttempts is actually reached.
-        OutboxRepository repository = mock(OutboxRepository.class);
-        @SuppressWarnings("unchecked")
-        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-        UUID userId = UUID.randomUUID();
-        OutboxEvent event = pendingEvent(userId);
-
-        when(repository.takeByStatus(eq(OutboxStatus.PENDING), any(), eq(Limit.of(1))))
-                .thenReturn(List.of(event));
-        when(kafka.send("user-events", userId.toString(), event.getPayload()))
-                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("broker unavailable")));
-
-        OutboxEventPublisher publisher = new OutboxEventPublisher(repository, kafka, RETRY_DELAY);
-        PublishOutcome outcome = null;
-        for (int attempt = 0; attempt < MAX_ATTEMPTS - 1; attempt++) {
-            outcome = publisher.publishNext(MAX_ATTEMPTS);
-        }
-
-        // Each call is a new poll. The row stays PENDING and is not due again yet.
-        assertThat(outcome).isEqualTo(PublishOutcome.RETRY_LATER);
-        assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(event.getNextAttemptAt()).isAfter(Instant.now());
-    }
-
-    @Test
-    void reSetsTheInterruptFlagWithoutRecordingAFailedAttempt() {
-        OutboxRepository repository = mock(OutboxRepository.class);
-        @SuppressWarnings("unchecked")
-        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-        UUID userId = UUID.randomUUID();
-        OutboxEvent event = pendingEvent(userId);
-        CompletableFuture<org.springframework.kafka.support.SendResult<String, String>> neverCompletes =
-                new CompletableFuture<>();
-
-        when(repository.takeByStatus(eq(OutboxStatus.PENDING), any(), eq(Limit.of(1))))
-                .thenReturn(List.of(event));
-        when(kafka.send("user-events", userId.toString(), event.getPayload()))
-                .thenReturn(neverCompletes);
-
+    void interruptedWaitPreservesFlagAndReleasesClaim() {
+        when(store.renewLease(claim)).thenReturn(true);
+        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenReturn(new CompletableFuture<>());
         Thread.currentThread().interrupt();
-        PublishOutcome outcome;
         try {
-            outcome = new OutboxEventPublisher(repository, kafka, RETRY_DELAY).publishNext(MAX_ATTEMPTS);
+            publisher.publish(claim);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            verify(store).releaseClaim(claim);
+            verify(store, never()).markPublished(claim);
+            verify(store, never()).scheduleRetry(claim);
         } finally {
-            assertThat(Thread.interrupted()).isTrue();
+            Thread.interrupted();
         }
-        assertThat(outcome).isEqualTo(PublishOutcome.RETRY_LATER);
-        assertThat(event.getAttempts()).isZero();
-        assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
     }
 
-    private OutboxEvent pendingEvent(UUID userId) {
-        return OutboxEvent.pending(
-                UUID.randomUUID(),
-                "STUDENT-REGISTERED",
-                "user",
-                userId,
-                "user-events",
-                userId.toString(),
-                "{}");
+    @Test
+    void releaseFailurePreservesInterruptionAndDoesNotScheduleRetry() {
+        when(store.renewLease(claim)).thenReturn(true);
+        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenReturn(new CompletableFuture<>());
+        doThrow(new IllegalStateException("database unavailable")).when(store).releaseClaim(claim);
+        Thread.currentThread().interrupt();
+        try {
+            publisher.publish(claim);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            verify(store).releaseClaim(claim);
+            verify(store, never()).markPublished(claim);
+            verify(store, never()).scheduleRetry(claim);
+        } finally {
+            Thread.interrupted();
+        }
     }
 }
