@@ -49,7 +49,7 @@ class AssetsDisabledIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "roadmap-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"contentType\":\"image/png\",\"size\":1}"))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"content_type\":\"image/png\",\"size\":1}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertThat(read.statusCode()).isEqualTo(404);
         assertThat(write.statusCode()).isEqualTo(404);

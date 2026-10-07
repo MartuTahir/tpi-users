@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
@@ -11,6 +12,7 @@ import jakarta.validation.constraints.NotBlank;
  * @param password the initial password
  * @param termsVersion the accepted terms version
  */
-public record StaffRegistrationRequest(@NotBlank String firstNames, @NotBlank String lastNames,
+public record StaffRegistrationRequest(@NotBlank @JsonProperty("first_names") String firstNames,
+                                      @NotBlank @JsonProperty("last_names") String lastNames,
                                       @NotBlank @Email String email, @NotBlank String password,
-                                      @NotBlank String termsVersion) { }
+                                      @NotBlank @JsonProperty("terms_version") String termsVersion) { }

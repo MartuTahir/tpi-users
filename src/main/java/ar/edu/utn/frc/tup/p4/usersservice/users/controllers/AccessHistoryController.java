@@ -54,10 +54,10 @@ public class AccessHistoryController {
     @Operation(summary = "My login history",
                description = """
                         Returns the caller's own successful logins, newest first. Each entry
-                        contains `loggedInAt`, `ipAddress`, `userAgent`, `country` and `city`.
+                        contains `logged_in_at`, `ip_address`, `user_agent`, `country` and `city`.
                         Only the caller's own rows are ever returned.""")
     @ApiResponse(responseCode = "200", description = """
-            Page with `content`, `page`, `size`, `totalElements` and `totalPages`.""")
+            Page with `content`, `page`, `size`, `total_elements` and `total_pages`.""")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid paging parameters.")
     @GetMapping("/me/access-history")
     @PreAuthorize("principal.isPerson()")
@@ -81,7 +81,7 @@ public class AccessHistoryController {
                         Returns the login history of the given user, newest first. Only an ADMIN
                         can read someone else's history; a person is limited to `/me/access-history`.""")
     @ApiResponse(responseCode = "200", description = """
-            Page with `content`, `page`, `size`, `totalElements` and `totalPages`.""")
+            Page with `content`, `page`, `size`, `total_elements` and `total_pages`.""")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid paging parameters.")
     @ApiResponse(responseCode = "403", description = """
             `type`: `access-denied`. The caller is not ADMIN, or the target user does not exist.""")

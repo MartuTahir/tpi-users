@@ -173,7 +173,7 @@ class AssetStorageIT extends AbstractIntegrationTest {
 
     private JsonNode requestUpload(String serviceId, String contentType, int size) throws Exception {
         HttpResponse<String> response = post("/api/users/assets/upload-url",
-                "{\"contentType\":\"" + contentType + "\",\"size\":" + size + "}", serviceId);
+                "{\"content_type\":\"" + contentType + "\",\"size\":" + size + "}", serviceId);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return JSON.readTree(response.body());
     }

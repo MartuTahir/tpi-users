@@ -133,8 +133,8 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(size))
                 .andExpect(jsonPath("$.content.length()").value(Math.min(size, 12)))
-                .andExpect(jsonPath("$.totalElements").value(12))
-                .andExpect(jsonPath("$.totalPages").value((12 + size - 1) / size));
+                .andExpect(jsonPath("$.total_elements").value(12))
+                .andExpect(jsonPath("$.total_pages").value((12 + size - 1) / size));
         for (int index = 0; index < Math.min(size, 12); index++) {
             response.andExpect(jsonPath("$.content[" + index + "].id").value(expected.get(index)));
         }
@@ -150,8 +150,8 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.content").isEmpty())
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(10))
-                .andExpect(jsonPath("$.totalElements").value(0))
-                .andExpect(jsonPath("$.totalPages").value(0));
+                .andExpect(jsonPath("$.total_elements").value(0))
+                .andExpect(jsonPath("$.total_pages").value(0));
     }
 
     @Test
