@@ -322,7 +322,7 @@ public final class ApiException extends RuntimeException {
     public static ApiException assetBusy(Duration retryAfter) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.ASSET_BUSY,
                 "Asset processing is busy", "Asset processing is saturated; retry shortly.")
-                .with("retryAfterSeconds", retryAfter.toSeconds());
+                .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 507 for a write refused by an exhausted bucket quota */
