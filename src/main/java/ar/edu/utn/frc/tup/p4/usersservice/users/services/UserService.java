@@ -132,7 +132,8 @@ public class UserService {
         User u = find(id);
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
-                u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
+                u.mustChangePassword(), u.getPasswordChangedAt(), u.isFirstLogin(),
+                u.isGuidedTourCompleted(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion());
