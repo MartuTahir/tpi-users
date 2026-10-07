@@ -23,12 +23,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * DEC-22 - the intuition that "if the refresh does not rotate the sid, an old
- * old one revives the session" is INVERTED: rotating is what allows reviving it.
- * Of the four combinations (new/same sid x writes/does not write Redis) only
- * one works: same sid + does not write.
- */
+/** Refresh-token rotation keeps each independently active session on its sid. */
 class SingleSessionRefreshIT extends AbstractIntegrationTest {
 
     /**
@@ -111,7 +106,7 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     }
 
     /**
-     * session:{userId} used to be written with no expiry at all, which left one
+     * Session keys used to be written with no expiry at all, which left one
      * immortal key per person who ever logged in and never logged out — and the
      * AOF carried them across restarts.
      *
@@ -138,8 +133,8 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
      * that is still good, and step 3 of refresh would answer session-closed to
      * someone who never stopped using the app.
      *
-     * EXPIRE only: the assertion on the sid is what proves DEC-22 still holds,
-     * since login stays the only operation that WRITES a session id.
+     * EXPIRE only: the assertion on the sid proves refresh extends the same
+     * session instead of creating a second one.
      */
     @Test
     void refreshing_slides_the_expiry_without_rewriting_the_sid() throws Exception {

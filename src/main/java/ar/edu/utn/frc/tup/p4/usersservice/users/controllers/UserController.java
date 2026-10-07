@@ -204,8 +204,8 @@ public class UserController {
                         the PROFESSOR/GESTOR scope (neither ADMIN nor STUDENT). An ADMIN also cannot
                         deactivate their own account.
 
-                        On success the target's session is closed (`session:{userId}` is deleted,
-                        DEC-22) and an `ACCOUNT_DEACTIVATED` event goes out on `users.events`.""")
+                        On success all sessions owned by the target are closed and an
+                        `ACCOUNT_DEACTIVATED` event goes out on `users.events`.""")
     @ApiResponse(responseCode = OK, description = "Account deactivated.")
     @ApiResponse(responseCode = "400", description = """
             `type`: `invalid-code`. The 2FA code is wrong or expired. Ask for a new one; five
@@ -237,9 +237,9 @@ public class UserController {
                         it cannot modify an ADMIN account or grant ADMIN, and it cannot modify or
                         create STUDENT accounts this way.
 
-                        On success the target's session is closed (`session:{userId}` is deleted,
-                        same as deactivation) so a token issued under the previous role stops being
-                        accepted and the next login carries the new one.""")
+                        On success all sessions owned by the target are closed, so a token issued
+                        under the previous role stops being accepted and the next login carries
+                        the new one.""")
     @ApiResponse(responseCode = OK, description = "Role changed.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. A GESTOR attempted to exceed the PROFESSOR/GESTOR scope.")
     @ApiResponse(responseCode = "409", description = "`type`: `last-admin`.")

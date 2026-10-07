@@ -71,6 +71,19 @@ public interface TokenStore {
     void touchSession(UUID userId, String sid, Duration ttl);
 
     /**
+     * Extends a session and supplies its refresh family when a legacy session
+     * is migrated to the per-session layout.
+     *
+     * @param userId the id of the session owner
+     * @param sid the session whose expiry is extended
+     * @param familyId refresh-token family currently being used
+     * @param ttl the new session expiry
+     */
+    default void touchSession(UUID userId, String sid, String familyId, Duration ttl) {
+        touchSession(userId, sid, ttl);
+    }
+
+    /**
      * Finds one session owned by the supplied user.
      * @param userId session owner
      * @param sid session identifier
@@ -93,10 +106,11 @@ public interface TokenStore {
     void deleteSession(UUID userId, String sid);
 
     /**
-     * Returns the current session id of a user, if one exists.
+     * Returns the most recently active session id of a user, for compatibility
+     * with callers that predate the concurrent-session list.
      *
      * @param userId the id of the session owner
-     * @return the session id, or empty when the user has no session
+     * @return the newest session id, or empty when the user has no session
      */
     Optional<String> findSessionId(UUID userId);
 

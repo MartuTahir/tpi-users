@@ -17,7 +17,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** DEC-02: logout deletes session:{userId}, cutting off access immediately. */
+/** DEC-02: logout deletes the caller's session, cutting off access immediately. */
 class LogoutIT extends AbstractIntegrationTest {
 
     /**

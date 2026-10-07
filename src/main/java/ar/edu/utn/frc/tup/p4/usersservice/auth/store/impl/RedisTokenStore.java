@@ -4,15 +4,19 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LockoutProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -43,6 +47,51 @@ public class RedisTokenStore implements TokenStore {
     /** Redis key prefix for the markers left by rotated refresh tokens. */
     private static final String ROTATED_PREFIX = "rotado:refresh:";
 
+    /** Atomically writes a session record and its per-user index entry. */
+    private static final DefaultRedisScript<Long> SAVE_SESSION = new DefaultRedisScript<>(
+            """
+            redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
+            redis.call('ZADD', KEYS[2], tonumber(ARGV[3]), ARGV[4])
+            redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[2]))
+            return 1
+            """,
+            Long.class);
+
+    /** Touches a session without recreating it after a concurrent deletion. */
+    private static final DefaultRedisScript<Long> TOUCH_SESSION = new DefaultRedisScript<>(
+            """
+            local current = redis.call('EXISTS', KEYS[1])
+            if current == 1 then
+              redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
+              redis.call('ZADD', KEYS[3], tonumber(ARGV[3]), ARGV[4])
+              redis.call('PEXPIRE', KEYS[3], tonumber(ARGV[2]))
+              return 1
+            end
+            local legacy = redis.call('GET', KEYS[2])
+            if legacy and legacy == ARGV[4] then
+              redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
+              redis.call('ZADD', KEYS[3], tonumber(ARGV[3]), ARGV[4])
+              redis.call('PEXPIRE', KEYS[3], tonumber(ARGV[2]))
+              redis.call('DEL', KEYS[2])
+              return 1
+            end
+            return 0
+            """,
+            Long.class);
+
+    /** Deletes a session, its legacy equivalent and its index member atomically. */
+    private static final DefaultRedisScript<Long> DELETE_SESSION = new DefaultRedisScript<>(
+            """
+            redis.call('DEL', KEYS[1])
+            local legacy = redis.call('GET', KEYS[2])
+            if legacy and legacy == ARGV[1] then
+              redis.call('DEL', KEYS[2])
+            end
+            redis.call('ZREM', KEYS[3], ARGV[1])
+            return 1
+            """,
+            Long.class);
+
     /** Script reply prefix: the token was consumed by this call. */
     private static final char ROTATED_REPLY = 'R';
 
@@ -57,6 +106,9 @@ public class RedisTokenStore implements TokenStore {
 
     /** Milliseconds in a second, used to ceil a lock's remaining time. */
     private static final long MILLIS_PER_SECOND = 1000L;
+
+    /** Number of keys requested per SCAN round when cleaning a user's sessions. */
+    private static final long SESSION_SCAN_COUNT = 100L;
 
     /**
      * Checks the lock, then counts this attempt, striking and re-locking
@@ -165,9 +217,10 @@ public class RedisTokenStore implements TokenStore {
     /** {@inheritDoc} */
     @Override
     public void saveSession(UUID userId, SessionData session, Duration ttl) {
-        redis.opsForValue().set(sessionKey(userId, session.sid()), write(session), ttl);
-        redis.opsForZSet().add(sessionIndexKey(userId), session.sid(), expiresAt(ttl));
-        redis.expire(sessionIndexKey(userId), ttl);
+        redis.execute(SAVE_SESSION,
+                List.of(sessionKey(userId, session.sid()), sessionIndexKey(userId)),
+                write(session), String.valueOf(ttl.toMillis()),
+                String.valueOf(expiresAt(ttl)), session.sid());
     }
 
     /**
@@ -179,21 +232,41 @@ public class RedisTokenStore implements TokenStore {
      */
     @Override
     public void touchSession(UUID userId, String sid, Duration ttl) {
+        touchSession(userId, sid, null, ttl);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void touchSession(UUID userId, String sid, String familyId, Duration ttl) {
+        if (sid == null || sid.isBlank()) {
+            return;
+        }
         findSession(userId, sid).ifPresent(session -> {
-            SessionData touched = new SessionData(session.sid(), session.familyId(),
+            String effectiveFamily = familyId == null ? session.familyId() : familyId;
+            SessionData touched = new SessionData(session.sid(), effectiveFamily,
                     session.userAgent(), session.ipAddress(), session.country(), session.city(),
                     session.startedAt(), Instant.now());
-            redis.opsForValue().set(sessionKey(userId, sid), write(touched), ttl);
-            redis.opsForZSet().add(sessionIndexKey(userId), sid, expiresAt(ttl));
-            redis.expire(sessionIndexKey(userId), ttl);
+            redis.execute(TOUCH_SESSION,
+                    List.of(sessionKey(userId, sid), legacySessionKey(userId), sessionIndexKey(userId)),
+                    write(touched), String.valueOf(ttl.toMillis()),
+                    String.valueOf(expiresAt(ttl)), sid);
         });
     }
 
     /** {@inheritDoc} */
     @Override
     public Optional<SessionData> findSession(UUID userId, String sid) {
-        return Optional.ofNullable(redis.opsForValue().get(sessionKey(userId, sid)))
-                .map(this::readSession);
+        if (sid == null || sid.isBlank()) {
+            return Optional.empty();
+        }
+        String current = redis.opsForValue().get(sessionKey(userId, sid));
+        if (current != null) {
+            return Optional.of(readSession(current));
+        }
+        String legacy = redis.opsForValue().get(legacySessionKey(userId));
+        return sid != null && sid.equals(legacy)
+                ? Optional.of(legacySession(sid))
+                : Optional.empty();
     }
 
     /** {@inheritDoc} */
@@ -202,23 +275,25 @@ public class RedisTokenStore implements TokenStore {
         String index = sessionIndexKey(userId);
         redis.opsForZSet().removeRangeByScore(index, 0, Instant.now().toEpochMilli());
         var ids = redis.opsForZSet().range(index, 0, -1);
-        if (ids == null || ids.isEmpty()) {
-            return List.of();
-        }
-        List<String> sessionIds = new ArrayList<>(ids);
-        List<String> keys = sessionIds.stream().map(sid -> sessionKey(userId, sid)).toList();
-        List<String> values = redis.opsForValue().multiGet(keys);
-        if (values == null) {
-            return List.of();
-        }
         List<SessionData> sessions = new ArrayList<>();
-        for (int i = 0; i < values.size(); i++) {
-            String value = values.get(i);
-            if (value == null) {
-                redis.opsForZSet().remove(index, sessionIds.get(i));
-            } else {
-                sessions.add(readSession(value));
+        if (ids != null && !ids.isEmpty()) {
+            List<String> sessionIds = new ArrayList<>(ids);
+            List<String> keys = sessionIds.stream().map(sid -> sessionKey(userId, sid)).toList();
+            List<String> values = redis.opsForValue().multiGet(keys);
+            if (values != null) {
+                for (int i = 0; i < values.size(); i++) {
+                    String value = values.get(i);
+                    if (value == null) {
+                        redis.opsForZSet().remove(index, sessionIds.get(i));
+                    } else {
+                        sessions.add(readSession(value));
+                    }
+                }
             }
+        }
+        String legacySid = redis.opsForValue().get(legacySessionKey(userId));
+        if (legacySid != null && sessions.stream().noneMatch(s -> s.sid().equals(legacySid))) {
+            sessions.add(legacySession(legacySid));
         }
         return sessions.stream()
                 .sorted(Comparator.comparing(SessionData::lastUsedAt).reversed())
@@ -226,7 +301,7 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Retrieves the current session id for a user, if present.
+     * Retrieves the most recently active session id for a user, if present.
      * Subclasses may override this method to customize session lookup.
      *
      * @param userId user identifier
@@ -240,8 +315,12 @@ public class RedisTokenStore implements TokenStore {
     /** {@inheritDoc} */
     @Override
     public void deleteSession(UUID userId, String sid) {
-        redis.delete(sessionKey(userId, sid));
-        redis.opsForZSet().remove(sessionIndexKey(userId), sid);
+        if (sid == null || sid.isBlank()) {
+            return;
+        }
+        redis.execute(DELETE_SESSION,
+                List.of(sessionKey(userId, sid), legacySessionKey(userId), sessionIndexKey(userId)),
+                sid);
     }
 
     /**
@@ -252,13 +331,18 @@ public class RedisTokenStore implements TokenStore {
      */
     @Override
     public void deleteSession(UUID userId) {
-        List<String> keys = findSessions(userId).stream()
-                .map(session -> sessionKey(userId, session.sid()))
-                .toList();
-        if (!keys.isEmpty()) {
-            redis.delete(keys);
+        Set<String> keys = new LinkedHashSet<>();
+        Set<String> indexed = redis.opsForZSet().range(sessionIndexKey(userId), 0, -1);
+        if (indexed != null) {
+            indexed.forEach(sid -> keys.add(sessionKey(userId, sid)));
         }
-        redis.delete(List.of(sessionIndexKey(userId), SESSION_PREFIX + userId));
+        try (Cursor<String> cursor = redis.scan(ScanOptions.scanOptions()
+                .match(sessionKeyPattern(userId)).count(SESSION_SCAN_COUNT).build())) {
+            cursor.forEachRemaining(keys::add);
+        }
+        keys.add(sessionIndexKey(userId));
+        keys.add(legacySessionKey(userId));
+        redis.delete(keys);
     }
 
     /**
@@ -393,12 +477,25 @@ public class RedisTokenStore implements TokenStore {
         return SESSION_PREFIX + userId + ":" + sid;
     }
 
+    private String legacySessionKey(UUID userId) {
+        return SESSION_PREFIX + userId;
+    }
+
+    private String sessionKeyPattern(UUID userId) {
+        return sessionKey(userId, "*");
+    }
+
     private String sessionIndexKey(UUID userId) {
         return SESSION_INDEX_PREFIX + userId;
     }
 
     private double expiresAt(Duration ttl) {
         return Instant.now().plus(ttl).toEpochMilli();
+    }
+
+    private SessionData legacySession(String sid) {
+        Instant unknown = Instant.EPOCH;
+        return new SessionData(sid, null, null, null, null, null, unknown, unknown);
     }
 
     /**

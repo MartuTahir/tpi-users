@@ -212,9 +212,9 @@ public class AuthService {
      * {@code @Transactional} does not roll back. A guard that throws after
      * the write leaves the account with a session pointing at a sid that
      * never received a token: the wire says 403 and Redis says "this user
-     * has a session". A subsequent refresh then sees a different current
-     * sid and answers sessionSuperseded, which is a working oracle for
-     * "something changed under me" and a denial of service for the user.
+     * has a session". A subsequent refresh could then operate on a session
+     * that never received credentials, which is both a denial of service and
+     * an inconsistent Redis state.
      *
      * <p>The second {@code tokenData()} call inside {@code issueWithSessionId}
      * is free: it joins this same persistence context, so JPA first-level
@@ -308,9 +308,9 @@ public class AuthService {
         // store takes that as a theft signal and revokes the whole family.
         //
         // It also has to fire AFTER the family and session checks: a token
-        // whose family is revoked, or whose session was superseded, must answer
-        // sessionClosed/sessionSuperseded -- telling the holder of a stale or
-        // stolen token that the account is PENDING_EMAIL would be an oracle.
+        // whose family is revoked or whose session was closed must answer
+        // sessionClosed -- telling the holder of a stale or stolen token that
+        // the account is PENDING_EMAIL would be an oracle.
         //
         // store.refresh() is a GET, not a consume: it lets us run the family
         // and session checks and the precheck on the SAME data the rotation
@@ -340,8 +340,8 @@ public class AuthService {
         // Step 3 is the one this spec adds over the flow manifest section 10
         // ("checking here or letting it fail at the gateway are equivalent").
         // They are NOT: the refresh lives 7 DAYS. Without the check, a
-        // superseded device retains a long-lived, stealable credential tied to
-        // a session that no longer exists.
+        // closed device retains a long-lived, stealable credential tied to a
+        // session that no longer exists.
         //
         // Reuse detection: a rotated token coming back is a theft signal. The
         // whole family dies with it. Consuming the token is ONE atomic store
@@ -376,7 +376,7 @@ public class AuthService {
         // The session is alive and being used: slide its window so it does not
         // expire underneath a refresh chain that is still going. The metadata
         // changes, but the sid and refresh family remain stable.
-        store.touchSession(data.userId(), data.sid(), jwt.refreshTtl());
+        store.touchSession(data.userId(), data.sid(), data.familyId(), jwt.refreshTtl());
 
         // 4. Rotate the REFRESH (not the sid): the old token was already consumed
         // above, and the marker it left flags the family for the refresh life.
@@ -384,8 +384,8 @@ public class AuthService {
     }
 
     /**
-     * Revoked family or superseded session means a previous theft signal or a
-     * newer login: both exit with a SESSION type, never PENDING_ACCOUNT, so a
+     * Revoked family or missing session means a previous theft signal or a
+     * remote close: both exit with a SESSION type, never PENDING_ACCOUNT, so a
      * stale or stolen token never learns the account state.
      *
      * @param data the refresh token metadata

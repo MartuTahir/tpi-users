@@ -7,6 +7,13 @@
 **Documento par:** `spec/SPEC-api-gateway.md` — comparten la numeración de `DEC-xx` e `INC-xx`
 **Estado:** listo para generación de código. Decisiones del equipo en §18.0 (`DEC-01`…`DEC-28`); lo abierto, en §18.
 
+> **Concurrent sessions addendum:** the implementation now allows independent
+> sessions per user and exposes the session-management endpoints. The
+> single-session wording in the historical sections below is superseded by
+> [`SPEC-concurrent-session-management.md`](SPEC-concurrent-session-management.md),
+> which is the current contract for Redis keys, refresh behavior, Gateway
+> validation and remote closure.
+
 > **Instrucción para el agente de generación de código.**
 > Este documento es autocontenido: no hace falta volver a abrir los manifiestos HTML ni los PDF.
 > Todo lo afirmado acá es decisión tomada, no sugerencia. Donde dice *"X NUNCA hace Y"*, no lo implementes aunque sea técnicamente posible.

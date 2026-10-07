@@ -153,7 +153,8 @@ class SessionCookieIT extends AbstractIntegrationTest {
         var logoutResponse = post("/api/users/auth/logout", "",
                 IdentityHeaders.PRINCIPAL_TYPE, "user",
                 IdentityHeaders.USER_ID, user.getId().toString(),
-                IdentityHeaders.USER_ROLES, Role.STUDENT.name());
+                IdentityHeaders.USER_ROLES, Role.STUDENT.name(),
+                IdentityHeaders.SESSION_ID, "test-session");
 
         assertThat(logoutResponse.statusCode()).isEqualTo(200);
 
@@ -164,6 +165,18 @@ class SessionCookieIT extends AbstractIntegrationTest {
         String refreshClear = cookieFrom(logoutResponse, SessionCookieService.REFRESH_COOKIE);
         assertCommonAttributes(refreshClear);
         assertThat(refreshClear).contains("Path=/api/users/;").contains("Max-Age=0");
+    }
+
+    @Test
+    void logoutWithoutGatewaySessionIdentityIsForbidden() throws Exception {
+        User user = createActiveUser("cookie4" + SUF, "validpassword1");
+
+        var logoutResponse = post("/api/users/auth/logout", "",
+                IdentityHeaders.PRINCIPAL_TYPE, "user",
+                IdentityHeaders.USER_ID, user.getId().toString(),
+                IdentityHeaders.USER_ROLES, Role.STUDENT.name());
+
+        assertThat(logoutResponse.statusCode()).isEqualTo(403);
     }
 
     private String extractValue(String setCookieHeader) {

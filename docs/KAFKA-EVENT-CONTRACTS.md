@@ -215,6 +215,41 @@ Example:
   - `newRole`: string, required. Role after the change.
   - `changedBy`: string UUID, required. The operator who performed it.
 
+### SESSIONS_REMOTELY_CLOSED
+
+- Description: published when a person closes one or more of their other
+  active sessions from the session-management screen. It is emitted only when
+  at least one session was actually present and closed; repeating the request
+  for an already closed session is idempotent and emits nothing.
+- Event Type: `SESSIONS_REMOTELY_CLOSED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet. The event is retained as the security audit trail
+  for remote session termination.
+- Payload fields:
+  - `userId`: string UUID, required. The owner of the sessions.
+  - `currentSessionId`: string UUID, required. The session that performed the
+    operation.
+  - `closedSessionIds`: array of string UUIDs, required and non-empty. The
+    sessions that were revoked by the operation.
+
+Example:
+
+```json
+{
+  "eventId": "3a5b7c9d-1e2f-4a6b-8c0d-2e4f6a8b0c1d",
+  "eventType": "SESSIONS_REMOTELY_CLOSED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-07T14:05:02.881Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "currentSessionId": "9eefdffb-436f-4f37-9613-2ab7afb89ced",
+    "closedSessionIds": ["a194bad9-483d-4ce5-9613-2ab7afb89ced"]
+  }
+}
+```
+
 ### ACCOUNT_CREATED_BY_ADMIN
 
 - Description: published when an ADMIN manually creates another ADMIN account

@@ -93,13 +93,15 @@ public class AuthPrivateController {
                         be accepted during that window. Wait about 4 seconds before concluding
                         that logout did not work.""")
     @ApiResponse(responseCode = "200", description = "Session closed.")
+    @ApiResponse(responseCode = "403", description =
+            "The Gateway did not provide a current session identity.")
     @PostMapping("/logout")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})
     public void logout(@AuthenticationPrincipal GatewayPrincipal p,
                        @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,
                        HttpServletResponse response) {
-        requirePerson(p);
+        requirePersonWithSession(p);
         auth.logout(p.id(), p.sessionId(), refreshJti);
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());

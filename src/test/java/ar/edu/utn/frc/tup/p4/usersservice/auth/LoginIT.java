@@ -20,8 +20,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * DoD criteria #3 (complete end-to-end login) and #4 (a second login
- * overwrites the session).
+ * DoD criteria #3 (complete end-to-end login) and concurrent-session coverage.
  */
 @Import(TestOtpSpy.Config.class)   // Step 5's spy, only for this test
 class LoginIT extends AbstractIntegrationTest {
@@ -91,7 +90,7 @@ class LoginIT extends AbstractIntegrationTest {
         var claims = SignedJWT.parse(tokens.accessToken()).getJWTClaimsSet();
         assertThat(claims.getIssuer()).isEqualTo("users-service");
         assertThat(claims.getStringClaim("est")).isEqualTo("ACTIVE");
-        // DEC-22: the post-2FA login is the ONLY operation that writes the session.
+        // The post-2FA login creates the independently revocable session.
         assertThat(store.findSessionId(user.getId())).contains(claims.getStringClaim("sid"));
     }
 

@@ -315,7 +315,7 @@ public class UserService {
         target.deactivate();
         repo.save(target);
 
-        // DEC-22: deactivation is one of the two deletions of session:{userId}
+        // Deactivation closes every active session owned by the account
         // — the gateway's RedisSessionRepository says so in its own javadoc, and
         // it was the half that was missing. Without it the person keeps working
         // with the access token they already hold for up to a full access-ttl
@@ -376,7 +376,7 @@ public class UserService {
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without
-        // closing session:{userId} a demoted ADMIN keeps ROLE_ADMIN on every
+        // closing every session a demoted ADMIN keeps ROLE_ADMIN on every
         // request for up to a full access-ttl (10 min) after the demotion is
         // already committed here. This also forces a fresh login, so the next
         // token issued carries newRole instead of the stale one.
@@ -389,7 +389,7 @@ public class UserService {
     }
 
     /**
-     * Deletes {@code session:{userId}} once the enclosing transaction commits,
+     * Deletes all sessions once the enclosing transaction commits,
      * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
      * change the row that {@code AccountStateGuard} would otherwise still read
      * as authoritative if a login raced in before the commit; running the
