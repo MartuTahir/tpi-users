@@ -108,9 +108,9 @@ public class UserController {
     @Operation(summary = "Another person's profile, scoped to the caller's role",
                description = """
                         What any classmate can see: name, GitHub username, and avatar. An ADMIN
-                        caller additionally gets `email`, `legajo` and `accountStatus` — the same
+                        caller additionally gets `email`, `legajo` and `account_status` — the same
                         fields the ADMIN directory exposes. A service caller with
-                        `users.legajo.read` also gets `legajo`; its `email` and `accountStatus`
+                        `users.legajo.read` also gets `legajo`; its `email` and `account_status`
                         remain `null`. Without that scope, `legajo` is `null`. PROFESSOR and
                         GESTOR continue to receive `null` for all three fields. Use `/me` for the
                         caller's OWN account.""")

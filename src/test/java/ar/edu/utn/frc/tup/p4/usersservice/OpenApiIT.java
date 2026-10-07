@@ -114,7 +114,7 @@ class OpenApiIT extends AbstractIntegrationTest {
 
         assertThat(operation.path("description").asText()).contains("users.legajo.read");
         assertThat(operation.path("description").asText()).contains("email");
-        assertThat(operation.path("description").asText()).contains("accountStatus");
+        assertThat(operation.path("description").asText()).contains("account_status");
     }
 
     @Test

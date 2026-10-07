@@ -1409,7 +1409,7 @@ public class AuthController { … }
 `GET /api/users/profile/{id}`. The additional `users.legajo.read` authority
 controls only the `legajo` field in that profile: without it, the field is
 `null`; with it, a service caller receives `legajo`, while `email` and
-`accountStatus` remain `null`. ADMIN keeps the existing three-field projection;
+`account_status` remain `null`. ADMIN keeps the existing three-field projection;
 PROFESSOR and GESTOR still receive none of those fields. The new scope must be
 registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
