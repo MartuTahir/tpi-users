@@ -80,6 +80,10 @@ public class UserAudit extends AuditRecord {
     @Column(name = "terms_accepted_at")
     private Instant termsAcceptedAt;
 
+    /** Instant of the last password change. */
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
     /** Instant the user was logically deleted, if it was. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -215,6 +219,15 @@ public class UserAudit extends AuditRecord {
      */
     public Instant getTermsAcceptedAt() {
         return termsAcceptedAt;
+    }
+
+    /**
+     * Returns when the password was last changed.
+     *
+     * @return the instant, or {@code null} if it was never changed
+     */
+    public Instant getPasswordChangedAt() {
+        return passwordChangedAt;
     }
 
     /**

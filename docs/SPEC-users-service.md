@@ -1791,7 +1791,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-49** | `GET /api/users` acepta `PROFESSOR` con el mismo recorte que `GESTOR`: solo cuentas activas `PROFESSOR` y `GESTOR`. `ADMIN` sigue viendo el directorio completo. Cualquier otro rol lo niega el servicio | §14.2, §15.2 |
 | **DEC-50** | **`legajo` único en toda la historia**: `uq_users_legajo` directo sobre la columna (los `NULL` de PROFESSOR/GESTOR/ADMIN no compiten) y error propio `duplicate-legajo`. Es una excepción deliberada a la unicidad entre activas: a diferencia del email (`DEC-21`), el legajo no se reutiliza tras una baja | §6.1. Migración `V88`; `LegajoUniquenessIT` |
 | **DEC-51** | **Content-addressed asset store.** The service computes the sha256 at confirm time (it reads the object into a bounded temp file, hashes it and publishes those same bytes under `assets/<hash>`); the content type comes from the bytes (magic numbers), never from the client; there is no ticket table (the key `pending/<serviceId>/<uuid>` identifies the owner); `assets/<hash>` is immutable; abandoned `pending/` objects are removed by the service's own sweep; public reads go through the service. **Ships disabled** (`users.assets.enabled=false`) until the gateway isolates the asset routes (own rate limit, concurrency lane and circuit breaker) | Issue #90. Spec `docs/plans/2026-10-05-users-assets-spec.md`; `AssetStorageIT`, `AssetControllerIT` |
-| **DEC-52** | Assessment tokens are issued only through a private service-principal endpoint to clients with `users.assessment.issue` and an explicit persisted `assessment` token-type grant. Users signs with its existing RS256 key and does not validate attempt eligibility or store attempt state | §18.3; `AssessmentTokenIssuanceIT` |
+| **DEC-52** | Assessment tokens are issued only through a private service-principal endpoint to clients with `users.assessment.issue` and an explicit persisted `assessment` token-type grant. Users signs with its existing RS256 key and does not validate attempt eligibility or store attempt state | §18.4; `AssessmentTokenIssuanceIT` |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2207,7 +2207,29 @@ usan `RegistrationService.activate()` (token + índice de activación;
 `PasswordService.confirmReset()` (token de reset). Los ITs que fijan el
 comportamiento están en `ActivationLinkIT` y `PasswordResetIT`.
 
-### 18.3 Assessment token issuance · `DEC-52`
+### 18.3 GitHub commit-author email · `DEC-51`
+
+The GitHub link flow requests `GET /user/emails` with the same one-time OAuth
+access token used for `GET /user`. It stores only the address whose `primary`
+and `verified` flags are both true. If GitHub denies email permission, returns
+no eligible address, or returns an unreadable response, the link fails with a
+named Problem Details type; it never stores a fabricated or null GitHub author.
+Provider failures remain `provider-unavailable` unless GitHub specifically
+denies the email permission.
+
+The OAuth App authorization scope is configured operationally as
+`GITHUB_SCOPE=user:email`. GitHub will show the email permission on the consent
+screen; students must authorize it to complete linking. Existing links cannot
+be backfilled because access tokens are discarded after exchange. Existing
+students must unlink and link GitHub again; their old records keep a null
+`author_email` until they do.
+
+The email is private author metadata. It is not logged, published in events, or
+added to the general profile projection. `GET /api/users/profile/{id}/git-author`
+exposes only `user_id`, `github_username`, and `author_email` to a service holding
+`users.git-author.read` and role `MS`; an absent link returns null author fields.
+
+### 18.4 Assessment token issuance · `DEC-52`
 
 `POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body. `users.assessment.issue` is an ordinary service scope and can also be issued by `/api/users/public/auth/token` when it is in the client's allowlist and the scope catalog.
 

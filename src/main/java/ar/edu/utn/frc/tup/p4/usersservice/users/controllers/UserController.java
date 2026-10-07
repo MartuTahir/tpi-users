@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateUserRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OnboardingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
@@ -43,6 +44,9 @@ public class UserController {
     /** Response code shared by every successful operation in this controller. */
     private static final String OK = "200";
 
+    /** Forbidden response code documented by restricted operations. */
+    private static final String FORBIDDEN = "403";
+
     /** Use case layer this controller delegates every operation to. */
     private final UserService users;
 
@@ -65,7 +69,11 @@ public class UserController {
                         account would be a black box and the frontend could not explain the block.
 
                         Inspect `accountStatus`, `mustChangePassword`, and `firstLogin` to determine
-                        which screen to show before allowing access to the rest of the application.""")
+                        which screen to show before allowing access to the rest of the application.
+
+                        `password_changed_at` is `null` both for an account that never changed its
+                        password since sign-up AND for one that changed it before this field existed
+                        (the date cannot be reconstructed). Do not read `null` as "never changed".""")
     @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})
@@ -115,7 +123,7 @@ public class UserController {
                         GESTOR continue to receive `null` for all three fields. Use `/me` for the
                         caller's OWN account.""")
     @ApiResponse(responseCode = OK, description = "Profile, scoped to the caller's role.")
-    @ApiResponse(responseCode = "403", description = """
+    @ApiResponse(responseCode = FORBIDDEN, description = """
             `type`: `access-denied`. A service token without the `users.profile.read` scope, or a
             STUDENT caller (CA2: a STUDENT never reaches this endpoint, not even for their own id —
             `/me` is what returns their own data).""")
@@ -138,6 +146,27 @@ public class UserController {
         boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
                 .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
         return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo);
+    }
+
+    /**
+     * Returns GitHub author metadata to a service with the dedicated scope.
+     *
+     * @param id id of the account whose author metadata is requested
+     * @return GitHub username and primary verified author email, when
+     * available
+     */
+    @Operation(summary = "GitHub author identity for a service",
+               description = "Returns only the GitHub username and captured primary verified email. "
+                       + "Older links and accounts without a GitHub link have null author fields.")
+    @ApiResponse(responseCode = OK, description = "GitHub author identity for the requested account.")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+            `type`: `access-denied`. Requires role MS and `users.git-author.read`.
+            """)
+    @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
+    @GetMapping("/profile/{id}/git-author")
+    @PreAuthorize("hasRole('MS') and hasAuthority('users.git-author.read')")
+    public GitAuthorResponse gitAuthor(@PathVariable UUID id) {
+        return users.gitAuthor(id);
     }
 
     /**

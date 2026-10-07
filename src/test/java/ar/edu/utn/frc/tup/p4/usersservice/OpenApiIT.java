@@ -81,6 +81,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/me",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
+            "/api/users/profile/{id}/git-author",
             "/api/users",
             "/api/users/{id}",
             "/api/users/{id}/role",
@@ -265,6 +266,20 @@ class OpenApiIT extends AbstractIntegrationTest {
         String description = response.path("description").asText();
         assertThat(description).contains("Assessment scopes");
         assertThat(response.path("content").has("application/problem+json")).isTrue();
+    }
+
+    @Test
+    void git_author_route_documents_its_scope_and_response_fields() throws Exception {
+        JsonNode paths = JSON.readTree(get(SPEC).body()).get("paths");
+        JsonNode operation = paths.at("/~1api~1users~1profile~1{id}~1git-author/get");
+        JsonNode schema = JSON.readTree(get(SPEC).body())
+                .at("/components/schemas/GitAuthorResponse/properties");
+
+        assertThat(operation.isMissingNode()).isFalse();
+        assertThat(operation.toString()).contains("users.git-author.read", "GitAuthorResponse");
+        assertThat(schema.has("user_id")).isTrue();
+        assertThat(schema.has("github_username")).isTrue();
+        assertThat(schema.has("author_email")).isTrue();
     }
 
     @Test

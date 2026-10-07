@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProfileCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitProviderLinkView;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -90,12 +91,15 @@ public class GitProviderLinkService {
     public void link(UUID userId, GitProvider provider, GitProviderIdentity identity) {
         User user = requireActiveUser(userId);
 
-        // GitHub usernames follow GitHub's own rules. A Bitbucket nickname does
-        // not (DEC-BB-02), but it still needs a uuid, a display name and a
-        // confirmed email or the commit cannot be attributed (DEC-BB-13).
+        // GitHub usernames follow GitHub's own rules and require captured
+        // primary verified email. Bitbucket nicknames do not (DEC-BB-02), but
+        // still need a uuid, display name and confirmed email (DEC-BB-13).
         if (provider == GitProvider.GITHUB) {
             if (!User.isValidGithubUsername(identity.username())) {
                 throw ApiException.providerInvalidIdentity();
+            }
+            if (isBlank(identity.authorEmail())) {
+                throw ApiException.githubEmailUnavailable();
             }
         } else if (isBlank(identity.externalUserId()) || isBlank(identity.username())
                 || !GitProviderLink.usernameFits(identity.username())
@@ -113,9 +117,8 @@ public class GitProviderLinkService {
         }
 
         try {
-            String authorEmail = provider == GitProvider.BITBUCKET ? identity.authorEmail() : null;
             links.saveAndFlush(GitProviderLink.create(
-                    userId, provider, identity.externalUserId(), identity.username(), authorEmail));
+                    userId, provider, identity.externalUserId(), identity.username(), identity.authorEmail()));
         } catch (DataIntegrityViolationException e) {
             // A concurrent callback slipped in between the checks above and
             // this insert. The UNIQUE keys caught it, but the generic handler
@@ -193,6 +196,20 @@ public class GitProviderLinkService {
         return links.findByUserIdAndDeletedAtIsNull(userId).stream()
                 .map(l -> new GitProviderLinkView(l.getProvider(), l.getUsername(), l.getCreatedAt()))
                 .toList();
+    }
+
+    /**
+     * Returns only the active GitHub author identity for an active account.
+     *
+     * @param userId owner of the requested GitHub author identity
+     * @return author projection; fields are null when no active GitHub link exists
+     */
+    @Transactional(readOnly = true)
+    public GitAuthorResponse gitAuthor(UUID userId) {
+        requireActiveUser(userId);
+        return links.findFirstByUserIdAndProviderAndDeletedAtIsNull(userId, GitProvider.GITHUB)
+                .map(link -> new GitAuthorResponse(userId.toString(), link.getUsername(), link.getAuthorEmail()))
+                .orElseGet(() -> new GitAuthorResponse(userId.toString(), null, null));
     }
 
     /**
