@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.List;
 
 /**
@@ -14,4 +16,5 @@ import java.util.List;
 // Checkstyle requires documentation for each record component, exceeding PMD's comment length cap.
 @SuppressWarnings("PMD.CommentSize")
 public record AccessHistoryPageResponse(List<AccessHistoryEntryResponse> content, int page, int size,
-                                        long totalElements, int totalPages) { }
+                                        @JsonProperty("total_elements") long totalElements,
+                                        @JsonProperty("total_pages") int totalPages) { }
