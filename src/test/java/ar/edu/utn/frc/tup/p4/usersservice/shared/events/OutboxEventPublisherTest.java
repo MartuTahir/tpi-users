@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
@@ -20,7 +21,7 @@ class OutboxEventPublisherTest {
     private final OutboxDeliveryStore store = mock(OutboxDeliveryStore.class);
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
-    private final OutboxEventPublisher publisher = new OutboxEventPublisher(store, kafka);
+    private final OutboxEventPublisher publisher = publisher(Duration.ofMinutes(2), Duration.ofMinutes(5));
     private final OutboxClaim claim = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
             "user-events", "user-123", "{}", UUID.randomUUID());
 
@@ -51,6 +52,24 @@ class OutboxEventPublisherTest {
 
         verify(store).scheduleRetry(claim);
         verify(store, never()).markPublished(claim);
+    }
+
+    @Test
+    void sendTimeoutSchedulesRetryWithoutMarkingPublished() {
+        when(store.renewLease(claim)).thenReturn(true);
+        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenReturn(new CompletableFuture<>());
+        OutboxEventPublisher shortTimeoutPublisher = publisher(Duration.ofMillis(25), Duration.ofSeconds(1));
+
+        shortTimeoutPublisher.publish(claim);
+
+        verify(store).scheduleRetry(claim);
+        verify(store, never()).markPublished(claim);
+    }
+
+    @Test
+    void sendTimeoutMustBeShorterThanLease() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> publisher(Duration.ofSeconds(5), Duration.ofSeconds(5)));
     }
 
     @Test
@@ -92,5 +111,9 @@ class OutboxEventPublisherTest {
         } finally {
             Thread.interrupted();
         }
+    }
+
+    private OutboxEventPublisher publisher(Duration timeout, Duration lease) {
+        return new OutboxEventPublisher(store, kafka, timeout, lease);
     }
 }
