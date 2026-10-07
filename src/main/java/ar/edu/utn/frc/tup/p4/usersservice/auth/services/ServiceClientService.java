@@ -82,6 +82,10 @@ public class ServiceClientService {
         }
 
         for (String requestedScope : requestedScopes) {
+            if (AssessmentTokenService.ASSESSMENT_SCOPES.contains(requestedScope)) {
+                throw ApiException.validation(
+                        "Scope '" + requestedScope + "' is not allowed for this client.");
+            }
             if (!client.getAllowedScopes().contains(requestedScope)) {
                 throw ApiException.validation(
                         "Scope '" + requestedScope + "' is not allowed for this client.");

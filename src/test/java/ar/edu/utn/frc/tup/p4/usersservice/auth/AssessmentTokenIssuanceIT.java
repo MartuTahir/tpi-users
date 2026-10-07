@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.keys.SigningKeyProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.RequestLogFilter;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -34,7 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "users.scopes.catalog=users.assessment.issue:users-service,"
-                + "assessment.ingest:ingest-service,assessment.git:ingest-service")
+                + "users.profile.read:users-service,assessment.ingest:ingest-service,assessment.git:ingest-service,"
+                + "assessment.ai:ingest-service,assessment.submit:ingest-service")
 class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
 
     private static final String AUTHORIZED_CLIENT = "practical-challenge-service";
@@ -70,7 +72,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     void provisionTestClients() {
         clients.findByClientIdAndDeletedAtIsNull(AUTHORIZED_CLIENT).orElseGet(() ->
                 clients.saveAndFlush(ServiceClient.create(AUTHORIZED_CLIENT, passwords.encode("hash"),
-                        "Assessment issuer", Set.of("assessment.ingest", "assessment.git"),
+                        "Assessment issuer", Set.of("assessment.ingest", "assessment.git", "assessment.ai",
+                                "assessment.submit", "users.profile.read", "users.assessment.issue"),
                         Set.of("assessment"))));
         clients.findByClientIdAndDeletedAtIsNull(UNAUTHORIZED_CLIENT).orElseGet(() ->
                 clients.saveAndFlush(ServiceClient.create(UNAUTHORIZED_CLIENT, passwords.encode("hash"),
@@ -87,7 +90,14 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(first.statusCode()).isEqualTo(200);
         JsonNode response = json.readTree(first.body());
         JsonNode secondResponse = json.readTree(second.body());
-        String compact = response.get("accessToken").asText();
+        assertThat(response.has("access_token")).isTrue();
+        assertThat(response.has("token_type")).isTrue();
+        assertThat(response.has("expires_at")).isTrue();
+        assertThat(response.has("jti")).isTrue();
+        assertThat(response.has("accessToken")).isFalse();
+        assertThat(response.has("tokenType")).isFalse();
+        assertThat(response.has("expiresAt")).isFalse();
+        String compact = response.get("access_token").asText();
         SignedJWT token = SignedJWT.parse(compact);
         var jwt = token.getJWTClaimsSet();
         assertThat(token.getHeader().getAlgorithm().getName()).isEqualTo("RS256");
@@ -102,8 +112,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(jwt.getAudience()).containsExactly("ingest-service");
         assertThat(token.getPayload().toJSONObject().get("aud")).isEqualTo("ingest-service");
         assertThat(jwt.getExpirationTime().toInstant()).isEqualTo(expiresAt);
-        assertThat(response.get("expiresAt").asText()).isEqualTo(expiresAt.toString());
-        assertThat(response.get("tokenType").asText()).isEqualTo("Bearer");
+        assertThat(response.get("expires_at").asText()).isEqualTo(expiresAt.toString());
+        assertThat(response.get("token_type").asText()).isEqualTo("Bearer");
         assertThat(jwt.getJWTID()).isEqualTo(response.get("jti").asText());
         assertThat(jwt.getJWTID()).isNotEqualTo(secondResponse.get("jti").asText());
         assertThat(jwt.getClaim("roles")).isNull();
@@ -152,28 +162,63 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
                         Set.of("assessment.ingest"), Set.of("assessment"))));
         assertProblem(request(narrowClient, "users.assessment.issue",
                 body(expiresAt, "[\"assessment.git\"]")), 400, "validation");
-        String unconfiguredClient = "unconfigured-assessment-client";
-        clients.findByClientIdAndDeletedAtIsNull(unconfiguredClient).orElseGet(() -> clients.saveAndFlush(
-                ServiceClient.create(unconfiguredClient, passwords.encode("hash"), "Unconfigured scope",
-                        Set.of("assessment.submit"), Set.of("assessment"))));
-        assertProblem(request(unconfiguredClient, "users.assessment.issue",
-                body(expiresAt, "[\"assessment.submit\"]", "submit-service")), 400, "validation");
+        String invalidScopeClient = "invalid-assessment-scope-client";
+        clients.findByClientIdAndDeletedAtIsNull(invalidScopeClient).orElseGet(() -> clients.saveAndFlush(
+                ServiceClient.create(invalidScopeClient, passwords.encode("hash"), "Invalid assessment scope",
+                        Set.of("assessment.unconfigured"), Set.of("assessment"))));
+        assertProblem(request(invalidScopeClient, "users.assessment.issue",
+                body(expiresAt, "[\"assessment.unconfigured\"]", "submit-service")), 400, "validation");
         assertProblem(request(AUTHORIZED_CLIENT, "users.assessment.issue", "{}"), 400, "validation");
+        JsonNode missingFields = json.readTree(request(AUTHORIZED_CLIENT, "users.assessment.issue", "{}").body());
+        assertThat(missingFields.get("detail").asText())
+                .contains("student_id", "attempt_id", "expires_at")
+                .doesNotContain("studentId", "attemptId", "expiresAt");
     }
 
     @Test
-    void clientCredentialsEndpointRemainsServiceOnly() throws Exception {
-        HttpResponse<String> response = CLIENT.send(HttpRequest.newBuilder()
+    void clientCredentialsRejectsAssessmentScopesAndKeepsTheDedicatedAssessmentPath() throws Exception {
+        for (String assessmentScope : AssessmentTokenService.ASSESSMENT_SCOPES) {
+            HttpResponse<String> rejected = clientCredentials(assessmentScope, "ingest-service");
+            assertProblem(rejected, 400, "validation");
+            JsonNode problem = json.readTree(rejected.body());
+            assertThat(problem.get("detail").asText()).doesNotContain("Issuable scopes");
+            assertThat(problem.has("access_token")).isFalse();
+        }
+        assertProblem(clientCredentials("assessment.git users.profile.read", "ingest-service"), 400, "validation");
+
+        HttpResponse<String> serviceResponse = clientCredentials("users.profile.read", "users-service");
+        assertThat(serviceResponse.statusCode()).isEqualTo(200);
+        JsonNode serviceBody = json.readTree(serviceResponse.body());
+        assertThat(serviceBody.has("access_token")).isTrue();
+        assertThat(serviceBody.has("accessToken")).isFalse();
+        assertThat(serviceBody.has("token_type")).isTrue();
+        assertThat(serviceBody.has("expires_in")).isTrue();
+        SignedJWT serviceToken = SignedJWT.parse(serviceBody.get("access_token").asText());
+        assertThat(serviceToken.getJWTClaimsSet().getStringClaim("type")).isEqualTo("service");
+
+        HttpResponse<String> issuanceScopeResponse = clientCredentials("users.assessment.issue", "users-service");
+        assertThat(issuanceScopeResponse.statusCode()).isEqualTo(200);
+        SignedJWT issuanceScopeToken = SignedJWT.parse(
+                json.readTree(issuanceScopeResponse.body()).get("access_token").asText());
+        assertThat(issuanceScopeToken.getJWTClaimsSet().getStringClaim("type")).isEqualTo("service");
+
+        Instant expiresAt = Instant.now().plusSeconds(1800).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        HttpResponse<String> assessmentResponse = request(AUTHORIZED_CLIENT,
+                "users.assessment.issue", body(expiresAt, "[\"assessment.git\"]"));
+        assertThat(assessmentResponse.statusCode()).isEqualTo(200);
+        String compact = json.readTree(assessmentResponse.body()).get("access_token").asText();
+        assertThat(SignedJWT.parse(compact).getJWTClaimsSet().getStringClaim("type")).isEqualTo("assessment");
+    }
+
+    private HttpResponse<String> clientCredentials(String scope, String audience) throws Exception {
+        String requestBody = "{\"client_id\":\"" + AUTHORIZED_CLIENT
+                + "\",\"client_secret\":\"hash\",\"grant_type\":\"client_credentials\","
+                + "\"scope\":\"" + scope + "\",\"audience\":\"" + audience + "\"}";
+        return CLIENT.send(HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/api/users/public/auth/token"))
                 .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"clientId\":\"" + AUTHORIZED_CLIENT
-                        + "\",\"clientSecret\":\"hash\",\"grantType\":\"client_credentials\","
-                        + "\"scope\":\"assessment.ingest\",\"audience\":\"ingest-service\"}"))
+                .POST(HttpRequest.BodyPublishers.ofString(requestBody))
                 .build(), HttpResponse.BodyHandlers.ofString());
-
-        assertThat(response.statusCode()).isEqualTo(200);
-        String compact = json.readTree(response.body()).get("accessToken").asText();
-        assertThat(SignedJWT.parse(compact).getJWTClaimsSet().getStringClaim("type")).isEqualTo("service");
     }
 
     private HttpResponse<String> request(String serviceId, String scopes, String body) throws Exception {
@@ -206,8 +251,8 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     private String body(Instant expiresAt, String scopes, String audience) {
-        return "{\"studentId\":\"" + STUDENT_ID + "\",\"attemptId\":\"" + ATTEMPT_ID
-                + "\",\"expiresAt\":\"" + expiresAt + "\",\"audience\":\"" + audience
+        return "{\"student_id\":\"" + STUDENT_ID + "\",\"attempt_id\":\"" + ATTEMPT_ID
+                + "\",\"expires_at\":\"" + expiresAt + "\",\"audience\":\"" + audience
                 + "\",\"scopes\":" + scopes + "}";
     }
 

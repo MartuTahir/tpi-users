@@ -25,7 +25,7 @@ public class AssessmentTokenService {
     /** Persisted type grant required for assessment issuance. */
     private static final String ASSESSMENT_TYPE = "assessment";
     /** Closed set of assessment scopes accepted by this issuer. */
-    private static final Set<String> ASSESSMENT_SCOPES = Set.of(
+    public static final Set<String> ASSESSMENT_SCOPES = Set.of(
             "assessment.ingest", "assessment.git", "assessment.ai", "assessment.submit");
 
     /** Registered service clients. */

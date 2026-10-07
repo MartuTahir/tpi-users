@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -52,8 +54,12 @@ public class AssessmentTokenController {
     @Operation(summary = "Issues a student assessment token",
             description = "Requires an authenticated service principal with users.assessment.issue and an explicit assessment token grant.")
     @ApiResponse(responseCode = "200", description = "Assessment bearer token issued.")
-    @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.")
-    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.")
+    @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
+    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
     @PostMapping("/assessment-tokens")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
             SkipAccountGate.Gate.ONBOARDING})

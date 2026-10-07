@@ -2209,11 +2209,34 @@ comportamiento están en `ActivationLinkIT` y `PasswordResetIT`.
 
 ### 18.3 Assessment token issuance · `DEC-52`
 
-`POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body.
+`POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body. `users.assessment.issue` is an ordinary service scope and can also be issued by `/api/users/public/auth/token` when it is in the client's allowlist and the scope catalog.
 
-An assessment token is signed with the existing RS256 key and contains `iss`, student `sub`, `type=assessment`, `aid`, sorted space-separated `scope`, one string `aud`, a fresh `jti`, `iat`, and the requested `exp`. It has no `roles`, person session/account claims, or `on_behalf_of`. The requested scopes must be from the closed lowercase set `assessment.ingest`, `assessment.git`, `assessment.ai`, `assessment.submit`, be allowed for the requesting client, and be configured in `users.scopes.catalog`; all must resolve to the requested single audience. `expiresAt` must be a whole-second instant after the injected clock and no more than `users.jwt.assessment-max-ttl` (eight hours by default). The response expiration equals the signed expiration.
+The request and response use the HTTP `snake_case` convention from §17.6. The practical-challenge adapter must send these field names and read the response names exactly as shown:
 
-Users does not check whether the student exists or whether the attempt is eligible, and it does not read or write `assessment:{aid}` in Redis or persist attempt state. `practical-challenge-service` owns eligibility and attempt lifecycle; the gateway and challenge service own attempt revocation. Operations must register `users.assessment.issue:users-service` and each approved `assessment.*:<real audience>` catalog entry, and provision the assessment grant only for `practical-challenge-service`. Audience identifiers are deployment configuration because their owners have not finalized them. Gateway support and service-client provisioning/seed changes are coordinated follow-ups outside this repository change.
+```json
+{
+  "student_id": "d2d9f329-8de8-4d21-b49d-d9c3138880b6",
+  "attempt_id": "6de50c20-a894-401a-8fa6-22c4fe881aca",
+  "expires_at": "2026-10-07T12:00:00Z",
+  "audience": "<configured destination service>",
+  "scopes": ["assessment.ingest"]
+}
+```
+
+The response has `access_token`, `token_type`, `expires_at`, and `jti`:
+
+```json
+{
+  "access_token": "<signed JWT>",
+  "token_type": "Bearer",
+  "expires_at": "2026-10-07T12:00:00Z",
+  "jti": "<token identifier>"
+}
+```
+
+An assessment token is signed with the existing RS256 key and contains `iss`, student `sub`, `type=assessment`, `aid`, sorted space-separated `scope`, one string `aud`, a fresh `jti`, `iat`, and the requested `exp`. It has no `roles`, person session/account claims, or `on_behalf_of`. The requested scopes must be from the closed lowercase set `assessment.ingest`, `assessment.git`, `assessment.ai`, `assessment.submit`, be allowed for the requesting client, and be configured in `users.scopes.catalog`; all must resolve to the requested single audience. `expires_at` must be a whole-second instant after the injected clock and no more than `users.jwt.assessment-max-ttl` (eight hours by default). The response expiration equals the signed expiration.
+
+Users does not check whether the student exists or whether the attempt is eligible, and it does not read or write `assessment:{aid}` in Redis or persist attempt state. `practical-challenge-service` owns eligibility and attempt lifecycle; the gateway and challenge service own attempt revocation. Until the gateway implements fail-closed revocation through `assessment:{aid}`, protection of a minted token relies on its `exp` (no more than `PT8H`) and on who holds the `assessment` token-type grant. Operations must register `users.assessment.issue:users-service` and each approved `assessment.*:<real audience>` catalog entry, and provision the assessment grant only for `practical-challenge-service`. The `/auth/token` client-credentials issuer rejects the closed assessment scope set; assessment scopes are issued only by this dedicated endpoint. Audience identifiers are deployment configuration because their owners have not finalized them. Gateway support and service-client provisioning/seed changes are coordinated follow-ups outside this repository change.
 
 ## 19. Definition of Done
 
