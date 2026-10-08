@@ -156,9 +156,13 @@ credentials.
 
 Session deletion and touching are serialized with Redis scripts. A touch uses
 the equivalent of `SET XX`: if a remote close wins the race first, the touch
-does not recreate the key. Bulk deletion also scans the per-session namespace
-so a dangling key from an older deployment cannot survive a password change or
-account deactivation.
+does not recreate the key. Bulk deletion removes the keys listed in the
+`sessions:{userId}` index plus the legacy `session:{userId}` key. It does not scan
+the keyspace, because a SCAN walks every key in Redis inside the request.
+
+A session that predates the deployment has no metadata, so it is listed with
+`started_at` and `last_used_at` set to `null` (after the sessions with a known
+last use) rather than with a placeholder date.
 
 ## 4. Private HTTP contract
 
