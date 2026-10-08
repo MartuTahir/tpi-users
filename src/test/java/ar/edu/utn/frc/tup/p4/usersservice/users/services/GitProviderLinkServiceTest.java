@@ -64,20 +64,27 @@ class GitProviderLinkServiceTest {
     private static final KafkaTopicsProperties TOPICS =
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
 
-    private GitProviderLinkService service(boolean githubEnabled) {
-        return service(githubEnabled, false);
+    /** Enabled adapter, DEC-52 e-mail rule off: the pre-DEC-52 behaviour. */
+    private GitProviderLinkService service() {
+        return service(false);
     }
 
-    private GitProviderLinkService service(boolean githubEnabled, boolean requireEmailMatch) {
+    /** Enabled adapter with the DEC-52 e-mail rule as asked. */
+    private GitProviderLinkService serviceWithEmailMatch() {
+        return service(true);
+    }
+
+    private GitProviderLinkService service(boolean requireEmailMatch) {
         return new GitProviderLinkService(links, users,
                 new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), events, TOPICS,
-                githubEnabled, false, requireEmailMatch);
+                new GitProviderLinkProperties(requireEmailMatch));
     }
 
-    /** Enabled but with nothing registered: the requirement cannot be met, so it does not apply. */
+    /** Nothing registered: no provider can produce a link, so the tour alone closes onboarding. */
     private GitProviderLinkService serviceWithoutAdapter() {
         return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of()), events, TOPICS, true, true, false);
+                new GitProviderClientRegistry(List.of()), events, TOPICS,
+                new GitProviderLinkProperties(true));
     }
 
     private void stubActiveUser() {

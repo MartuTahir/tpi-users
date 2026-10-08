@@ -46,6 +46,8 @@ import java.util.UUID;
  * so the onboarding screen can show the current link and correct it. Errors
  * are never 401: a bad callback is not a dead session (non-negotiable 3).
  */
+// The flow description (SPEC-git-provider-linking) exceeds the 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 @Tag(name = "Git provider links", description = "Links the account to a git hosting provider (OAuth).")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController

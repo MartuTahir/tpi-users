@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.BitbucketProviderProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.GitProviderProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.GitProviderLinkProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProfileCompletedPayload;
@@ -12,19 +11,16 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClientRegistry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.GitProviderLinkRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -45,8 +41,8 @@ public class GitProviderLinkService {
     private final UserRepository users;
     /** Whether onboarding requires at least one active provider link. */
     private final boolean providerLinkRequired;
-    /** DEC-52: whether a STUDENT's GitHub e-mail must match the account e-mail. */
-    private final boolean requireEmailMatch;
+    /** DEC-52 rule: a STUDENT's GitHub e-mail must match the account e-mail. */
+    private final GitLinkEmailPolicy emailPolicy;
     /** Writes domain events to the transactional outbox. */
     private final AccountEventPublisher events;
     /** Kafka topic names. */
@@ -60,31 +56,25 @@ public class GitProviderLinkService {
      * @param registry available provider-client registry
      * @param accountEventPublisher writes domain events to the outbox
      * @param kafkaTopicsProperties Kafka topic names
-     * @param githubEnabled configured GitHub feature flag
-     * @param bitbucketEnabled configured Bitbucket feature flag
-     * @param requireEmailMatch whether the GitHub e-mail must match the account e-mail
+     * @param linkProperties git-link policy, including the DEC-52 e-mail match
      */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
                                   GitProviderClientRegistry registry,
                                   AccountEventPublisher accountEventPublisher,
                                   KafkaTopicsProperties kafkaTopicsProperties,
-                                  @Value("#{" + GitProviderProperties.ACTIVE_CONDITION + "}")
-                                  boolean githubEnabled,
-                                  @Value("#{" + BitbucketProviderProperties.ACTIVE_CONDITION + "}")
-                                  boolean bitbucketEnabled,
-                                  @Value("${users.git-providers.require-email-match:true}")
-                                  boolean requireEmailMatch) {
+                                  GitProviderLinkProperties linkProperties) {
         this.links = linkRepository;
         this.users = userRepository;
         this.events = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
-        this.requireEmailMatch = requireEmailMatch;
+        this.emailPolicy = new GitLinkEmailPolicy(linkProperties.requireEmailMatch());
         // DEC-BB-12: a link is required only while some provider can actually
-        // produce one. With both off, the tour alone closes onboarding.
-        boolean githubLive = githubEnabled && registry.supports(GitProvider.GITHUB);
-        boolean bitbucketLive = bitbucketEnabled && registry.supports(GitProvider.BITBUCKET);
-        this.providerLinkRequired = githubLive || bitbucketLive;
+        // produce one. The adapters register under the same enabled + client-id
+        // condition the old constructor flags evaluated, so the registry is the
+        // source of truth. With both off, the tour alone closes onboarding.
+        this.providerLinkRequired = registry.supports(GitProvider.GITHUB)
+                || registry.supports(GitProvider.BITBUCKET);
     }
 
     /**
@@ -127,7 +117,7 @@ public class GitProviderLinkService {
             // belongs to someone else, "fix your GitHub e-mail" would mislead.
             throw ApiException.providerAccountTaken(provider);
         }
-        assertEmailMatches(user, provider, identity);
+        emailPolicy.assertMatches(user, provider, identity);
 
         try {
             links.saveAndFlush(GitProviderLink.create(
@@ -246,33 +236,6 @@ public class GitProviderLinkService {
         events.publish(topics.usersEvents(), user.getId().toString(), "PROFILE_COMPLETED", 1,
                 "user", user.getId(),
                 new ProfileCompletedPayload(user.getId().toString(), Instant.now().toString()));
-    }
-
-    /**
-     * DEC-52: a STUDENT's GitHub account must prove it belongs to the person
-     * who is linking it, by carrying the platform account e-mail as its
-     * primary verified address. Trim and case are normalized before the
-     * comparison; anything else (aliases, dots, plus tags) stays literal.
-     * Non-STUDENT accounts and existing links are out of scope, and the rule
-     * is disabled with {@code users.git-providers.require-email-match=false}.
-     *
-     * @param user account performing the link
-     * @param provider provider being linked
-     * @param identity provider identity with its verified e-mail
-     */
-    private void assertEmailMatches(User user, GitProvider provider, GitProviderIdentity identity) {
-        if (provider != GitProvider.GITHUB || !requireEmailMatch
-                || user.getRole() != Role.STUDENT) {
-            return;
-        }
-        if (!normalizeEmail(user.getEmail()).equals(normalizeEmail(identity.authorEmail()))) {
-            throw ApiException.emailMismatch(provider, identity.username(),
-                    identity.authorEmail(), user.getEmail());
-        }
-    }
-
-    private static String normalizeEmail(String email) {
-        return email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
     }
 
     /**

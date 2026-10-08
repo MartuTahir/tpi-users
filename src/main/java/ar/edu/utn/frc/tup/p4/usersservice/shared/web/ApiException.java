@@ -22,6 +22,8 @@ import java.util.Map;
  * {@link #emailMismatch}) carry Spanish copy because the owner asked for those
  * cases to be readable without a front release.
  */
+// One factory per error plus its rationale exceeds the 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 public final class ApiException extends RuntimeException {
 
     // `title` and `detail` are in English on purpose. They are the
