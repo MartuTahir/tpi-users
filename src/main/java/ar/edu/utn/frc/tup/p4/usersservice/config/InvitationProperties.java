@@ -29,6 +29,9 @@ public record InvitationProperties(
         @Name("attempts-ttl") @DefaultValue("P30D") Duration attemptsTtl,
         Rate rate) {
 
+    /** ISO-8601 default for the public budgets measured in minutes. */
+    private static final String FIFTEEN_MINUTE_RATE_WINDOW = "PT15M";
+
     /** Smallest link TTL Usuarios accepts, whatever Cursos asks for. */
     private static final Duration MIN_LINK_TTL = Duration.ofHours(1);
 
@@ -90,13 +93,13 @@ public record InvitationProperties(
             @Name("avatar-max") @DefaultValue("10") int avatarMax,
             @Name("avatar-window") @DefaultValue("PT1H") Duration avatarWindow,
             @Name("resend-otp-max") @DefaultValue("3") int resendOtpMax,
-            @Name("resend-otp-window") @DefaultValue("PT15M") Duration resendOtpWindow,
+            @Name("resend-otp-window") @DefaultValue(FIFTEEN_MINUTE_RATE_WINDOW) Duration resendOtpWindow,
             @Name("verify-otp-max") @DefaultValue("10") int verifyOtpMax,
-            @Name("verify-otp-window") @DefaultValue("PT15M") Duration verifyOtpWindow,
+            @Name("verify-otp-window") @DefaultValue(FIFTEEN_MINUTE_RATE_WINDOW) Duration verifyOtpWindow,
             @Name("peek-max") @DefaultValue("120") int peekMax,
-            @Name("peek-window") @DefaultValue("PT15M") Duration peekWindow,
+            @Name("peek-window") @DefaultValue(FIFTEEN_MINUTE_RATE_WINDOW) Duration peekWindow,
             @Name("redeem-max") @DefaultValue("30") int redeemMax,
-            @Name("redeem-window") @DefaultValue("PT15M") Duration redeemWindow) {
+            @Name("redeem-window") @DefaultValue(FIFTEEN_MINUTE_RATE_WINDOW) Duration redeemWindow) {
 
         /** Validates that no budget is zero or negative, naming the property. */
         public Rate {

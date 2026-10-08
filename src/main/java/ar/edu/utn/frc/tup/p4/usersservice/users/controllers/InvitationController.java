@@ -36,8 +36,14 @@ public class InvitationController {
     /** HTTP 404 status code used in @ApiResponse annotations. */
     private static final String HTTP_NOT_FOUND = "404";
 
+    /** HTTP 429 status code used in @ApiResponse annotations. */
+    private static final String HTTP_TOO_MANY_REQUESTS = "429";
+
     /** Repeated description of the generic unusable-link response. */
     private static final String INVALID_INVITATION_DESC = "`type`: `invalid-invitation`.";
+
+    /** Standard rate-limit response for public invitation endpoints. */
+    private static final String TOO_MANY_ATTEMPTS_DESC = "`type`: `too-many-attempts` (per token).";
 
     /** Peek, register, avatar and OTP orchestration. */
     private final InvitationFlowService flow;
@@ -86,7 +92,7 @@ public class InvitationController {
     @ApiResponse(responseCode = "403", description = "`type`: `email-not-whitelisted` (foreign domain).")
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-legajo`.")
-    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts` (per token).")
+    @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @PostMapping("/register")
     public InvitationRegisterResponse register(@Valid @RequestBody InvitationRegisterRequest req) {
         return flow.register(req);
@@ -107,7 +113,7 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_OK, description = "`status`: `READY_FOR_CODE`.")
     @ApiResponse(responseCode = "400", description = "`type`: `invalid-code` or `validation`.")
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
-    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts` (per token).")
+    @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @PostMapping("/verify-otp")
     public InvitationRegisterResponse verifyOtp(@Valid @RequestBody InvitationVerifyOtpRequest req) {
         return flow.verifyOtp(req);
@@ -126,7 +132,7 @@ public class InvitationController {
                        extended by asking for a new one.""")
     @ApiResponse(responseCode = HTTP_OK, description = "`status`: `OTP_SENT`.")
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
-    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts` (per token).")
+    @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @PostMapping("/resend-otp")
     public InvitationRegisterResponse resendOtp(@Valid @RequestBody InvitationResendOtpRequest req) {
         return flow.resendOtp(req);
@@ -147,7 +153,7 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_OK, description = "The upload URL, the object key and its expiry.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation` or `invalid-avatar`.")
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
-    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts` (per token).")
+    @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`.")
     @PostMapping("/avatar-upload")
     public InvitationAvatarUploadResponse avatarUpload(@Valid @RequestBody InvitationAvatarUploadRequest req) {
