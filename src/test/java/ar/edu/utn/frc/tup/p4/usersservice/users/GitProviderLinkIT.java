@@ -82,7 +82,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         return users.saveAndFlush(u);
     }
 
-    /** Fully inside: passes all three gates (DELETE/GET are exempt since DEC-52, but this still covers the inside path). */
+    /** Fully inside: passes all three gates (DELETE/GET are exempt since DEC-53, but this still covers the inside path). */
     private User insideUser(String tag) {
         User u = activeUser(tag);
         u.changePassword("$2a$12$h");
@@ -143,7 +143,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> callback(UUID userId, String code, String state) throws Exception {
-        // The default rule (DEC-52) compares the GitHub e-mail with the
+        // The default rule (DEC-53) compares the GitHub e-mail with the
         // account e-mail; the fake answers with the account's own address so
         // these plumbing tests exercise the production default.
         fake.authorEmail.set(users.findById(userId).orElseThrow().getEmail());

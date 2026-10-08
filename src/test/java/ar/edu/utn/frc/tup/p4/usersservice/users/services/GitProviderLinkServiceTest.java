@@ -64,12 +64,12 @@ class GitProviderLinkServiceTest {
     private static final KafkaTopicsProperties TOPICS =
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
 
-    /** Enabled adapter, DEC-52 e-mail rule off: the pre-DEC-52 behaviour. */
+    /** Enabled adapter, DEC-53 e-mail rule off: the pre-DEC-53 behaviour. */
     private GitProviderLinkService service() {
         return service(false);
     }
 
-    /** Enabled adapter with the DEC-52 e-mail rule as asked. */
+    /** Enabled adapter with the DEC-53 e-mail rule as asked. */
     private GitProviderLinkService serviceWithEmailMatch() {
         return service(true);
     }

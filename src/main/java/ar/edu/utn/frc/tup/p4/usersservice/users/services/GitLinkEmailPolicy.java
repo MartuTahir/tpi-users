@@ -9,7 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import java.util.Locale;
 
 /**
- * DEC-52: a STUDENT's GitHub account must prove it belongs to the person who
+ * DEC-53: a STUDENT's GitHub account must prove it belongs to the person who
  * is linking it, by carrying the platform account e-mail as its primary
  * verified address. Trim and case are normalized before the comparison;
  * anything else (aliases, dots, plus tags) stays literal. Non-STUDENT accounts

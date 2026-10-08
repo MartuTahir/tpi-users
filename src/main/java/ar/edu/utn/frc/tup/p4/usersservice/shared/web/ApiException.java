@@ -17,7 +17,7 @@ import java.util.Map;
  * developer-facing half of RFC 9457. The frontend maps {@code type} to its
  * own Spanish copy, so a Spanish-speaking user never depends on this text.
  *
- * <p>Exception: the provider-link errors of DEC-52
+ * <p>Exception: the provider-link errors of DEC-53
  * ({@link #providerAlreadyLinked}, {@link #providerAccountTaken},
  * {@link #emailMismatch}) carry Spanish copy because the owner asked for those
  * cases to be readable without a front release.
@@ -32,7 +32,7 @@ public final class ApiException extends RuntimeException {
     // this one - the frontend maps `type` to its own Spanish copy, so the
     // wording can change without touching the backend and a Spanish-speaking
     // user never depends on an English string leaking through.
-    // DEC-52 is the documented exception: the three provider-link errors above
+    // DEC-53 is the documented exception: the three provider-link errors above
     // ship Spanish copy at the owner's request.
 
     private static final long serialVersionUID = 1L;
@@ -241,7 +241,7 @@ public final class ApiException extends RuntimeException {
     /**
      * DEC-GL-06: distinct from provider-account-taken. The message is in
      * Spanish on purpose: the owner asked for the link-conflict messages to be
-     * readable without waiting for a front release (DEC-52).
+     * readable without waiting for a front release (DEC-53).
      *
      * @param provider provider that already has an active link for this user
      * @return a 409 for a provider that is already linked to this user
@@ -268,7 +268,7 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
-     * DEC-52: the verified provider e-mail does not match the account e-mail,
+     * DEC-53: the verified provider e-mail does not match the account e-mail,
      * so the link is refused. The raw addresses never leave the service: the
      * body carries masked values so the frontend can point at the right
      * mailbox without echoing the full address into its logs.

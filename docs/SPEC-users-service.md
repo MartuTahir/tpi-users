@@ -624,8 +624,9 @@ El espejo de `processed_events`: aquélla da idempotencia al **consumidor**, és
 
 Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 `event_type`, `aggregate_type`, `aggregate_id`, `destination_topic`,
-`message_key`, `payload JSON`, `status`, `attempts`, `next_attempt_at`,
-`lease_token`, `lease_until`, `created_at`, and nullable `published_at`.
+`message_key`, `payload JSON`, `status`, `attempts`, `first_failed_at`,
+`next_attempt_at`, `lease_token`, `lease_until`, `created_at`, and nullable
+`published_at`.
 
 - El evento se inserta **en la misma transacción** que el cambio de estado que lo origina. Si la transacción hace rollback, el evento no existe: no se puede anunciar algo que no pasó.
 - `OutboxPoller` is not transactional. Its persistence collaborator commits a
@@ -637,9 +638,14 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
   with a new token. Success and failure finalization require the row id, current
   token, `IN_PROGRESS` status, and an unexpired lease under a short row lock.
   Stale workers cannot acknowledge or release a newer worker's lease.
-- Failures increment observable `attempts`, release the lease, and schedule
-  `next_attempt_at` using `base * 2^(attempt - 1)`, capped at the maximum delay.
-  No attempt count makes an event terminal.
+- Failures increment observable `attempts` and release the lease. A failure that
+  cannot succeed on retry (serialization, record too large, unknown topic, or
+  authorization) parks the event immediately. Connectivity and timeout failures
+  schedule `next_attempt_at` using `base * 2^(attempt - 1)`, capped at the maximum
+  delay, and park the event once `users.outbox.retry-window` has elapsed since
+  `first_failed_at`. An outage shorter than the window recovers on its own;
+  parking emits an `ERROR` log with `eventId`, topic, attempts, `firstFailedAt`
+  and the reason, and increments the `users.outbox.events.parked` counter.
 - On interruption, the publisher and poller best-effort release the current and
   remaining unfinished batch claims in separate short transactions. Cleanup
   requires the matching row id, token and `IN_PROGRESS` state, so published rows
@@ -650,9 +656,13 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 - Scoped Spring properties (no shared configuration changes):
   `users.outbox.batch-size` defaults to 100; `users.outbox.lease-duration` to
   `PT5M`; `users.outbox.retry-base-delay` to the polling delay (`PT3S` by default);
-  `users.outbox.retry-max-delay` to `PT5M`. The maximum must cover the base.
+  `users.outbox.retry-max-delay` to `PT5M`; `users.outbox.send-timeout` to
+  `PT2M`; `users.outbox.retry-window` to `PT24H`. The send timeout must be
+  positive and shorter than the lease, and the maximum retry delay must cover
+  the base.
 - Every older unpublished row of the same `message_key` blocks its successors,
-  including backoff, active leases, expired leases, and legacy failures. Ordering
+  including backoff, active leases, expired leases, and legacy failures, except
+  `PARKED` rows, which are neither claimable nor an ordering barrier. Ordering
   is deterministic by `(created_at, outbox_id)`; other keys can progress independently.
   A batch contains at most one head per key; its successor waits for a later poll.
 - Existing `(status, created_at)` and `(message_key, status, created_at)` indexes
@@ -662,6 +672,9 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
   `FAILED` remains a legacy/recoverable value; the claim query also handles rows
   left there by an older worker. Retire old pollers before enabling leased workers:
   old application versions do not understand `IN_PROGRESS` or its ordering barrier.
+- V92 appends `PARKED` to the database enum and adds `first_failed_at`. The
+  runbook `docs/runbooks/outbox-parked-events.md` covers inspection, the
+  out-of-order caveat for redriven rows, and the ordered bulk redrive.
 - If Kafka succeeds but the acknowledgement transaction fails or the worker dies,
   lease expiry redrives the unchanged event. Duplicates are expected; consumers
   deduplicate by `event_id`. No Kafka/distributed transaction is introduced.
@@ -1799,6 +1812,8 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-49** | `GET /api/users` acepta `PROFESSOR` con el mismo recorte que `GESTOR`: solo cuentas activas `PROFESSOR` y `GESTOR`. `ADMIN` sigue viendo el directorio completo. Cualquier otro rol lo niega el servicio | §14.2, §15.2 |
 | **DEC-50** | **`legajo` único en toda la historia**: `uq_users_legajo` directo sobre la columna (los `NULL` de PROFESSOR/GESTOR/ADMIN no compiten) y error propio `duplicate-legajo`. Es una excepción deliberada a la unicidad entre activas: a diferencia del email (`DEC-21`), el legajo no se reutiliza tras una baja | §6.1. Migración `V88`; `LegajoUniquenessIT` |
 | **DEC-51** | **Content-addressed asset store.** The service computes the sha256 at confirm time (it reads the object into a bounded temp file, hashes it and publishes those same bytes under `assets/<hash>`); the content type comes from the bytes (magic numbers), never from the client; there is no ticket table (the key `pending/<serviceId>/<uuid>` identifies the owner); `assets/<hash>` is immutable; abandoned `pending/` objects are removed by the service's own sweep; public reads go through the service. **Ships disabled** (`users.assets.enabled=false`) until the gateway isolates the asset routes (own rate limit, concurrency lane and circuit breaker) | Issue #90. Spec `docs/plans/2026-10-05-users-assets-spec.md`; `AssetStorageIT`, `AssetControllerIT` |
+| **DEC-52** | Assessment tokens are issued only through a private service-principal endpoint to clients with `users.assessment.issue` and an explicit persisted `assessment` token-type grant. Users signs with its existing RS256 key and owns `assessment:{aid}` in Redis: presence means alive; the gateway fails closed on Redis failure; early close uses `DELETE`, with token-expiry TTL as the backstop; `{aid}` is the canonical lowercase attempt UUID and the value is expiry epoch seconds. Users does not validate attempt eligibility | §18.4; `AssessmentTokenIssuanceIT` |
+| **DEC-53** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2236,7 +2251,42 @@ added to the general profile projection. `GET /api/users/profile/{id}/git-author
 exposes only `user_id`, `github_username`, and `author_email` to a service holding
 `users.git-author.read` and role `MS`; an absent link returns null author fields.
 
-### 18.4 Git-link e-mail match · `DEC-52`
+### 18.4 Assessment token issuance · `DEC-52`
+
+`POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body. `users.assessment.issue` is an ordinary service scope and can also be issued by `/api/users/public/auth/token` when it is in the client's allowlist and the scope catalog. `DELETE /api/users/auth/assessment-tokens/{attempt_id}` uses the same service principal, authority, and persisted token-type grant and returns `204` whether the marker existed or not.
+
+The request and response use the HTTP `snake_case` convention from §17.6. The practical-challenge adapter must send these field names and read the response names exactly as shown:
+
+```json
+{
+  "student_id": "d2d9f329-8de8-4d21-b49d-d9c3138880b6",
+  "attempt_id": "6de50c20-a894-401a-8fa6-22c4fe881aca",
+  "expires_at": "2026-10-07T12:00:00Z",
+  "audience": "<configured destination service>",
+  "scopes": ["assessment.ingest"]
+}
+```
+
+The response has `access_token`, `token_type`, `expires_at`, and `jti`:
+
+```json
+{
+  "access_token": "<signed JWT>",
+  "token_type": "Bearer",
+  "expires_at": "2026-10-07T12:00:00Z",
+  "jti": "<token identifier>"
+}
+```
+
+An assessment token is signed with the existing RS256 key and contains `iss`, student `sub`, `type=assessment`, `aid`, sorted space-separated `scope`, one string `aud`, a fresh `jti`, `iat`, and the requested `exp`. It has no `roles`, person session/account claims, or `on_behalf_of`. The requested scopes must be from the closed lowercase set `assessment.ingest`, `assessment.git`, `assessment.ai`, `assessment.submit`, be allowed for the requesting client, and be configured in `users.scopes.catalog`; all must resolve to the requested single audience. `expires_at` must be a whole-second instant after the injected clock and no more than `users.jwt.assessment-max-ttl` (eight hours by default). The response expiration equals the signed expiration.
+
+Users does not check whether the student exists or whether the attempt is eligible (SES-013); the caller owns those checks. After all request and grant validation and before signing, Users writes the Redis liveness key `assessment:{aid}`. The `{aid}` component is the canonical lowercase UUID string from the JWT `aid` claim, and the value is the latest authorized expiration as epoch seconds. The TTL is `expiresAt - now` in whole seconds. A Redis Lua script compares and conditionally replaces the value and expiry atomically: a later authorized expiry extends the key, while an earlier issuance never shortens it. Redis 7 is the supported/tested implementation. If this write fails, issuance returns `503 application/problem+json` with `type=storage-unavailable` and no token is returned.
+
+The gateway contract is: **key present means the attempt is alive and an assessment token may be used; key absent means revoked or never issued.** The gateway reads this key and fails closed with `503` when Redis is unreachable. The gateway does not write it. On early close, cancellation, or annulment, `practical-challenge-service` calls the private `DELETE /api/users/auth/assessment-tokens/{attempt_id}` endpoint; Users deletes the marker. If the caller crashes or cannot signal an abnormal close, the key TTL at the authorized exam end is the backstop. Delete is idempotent, and a Redis deletion failure returns `503` so the caller can retry.
+
+Users does not verify that an attempt exists or is eligible, consistent with SES-013. A caller that holds the issuance grant can recreate a key for a revoked attempt by issuing another token, so `practical-challenge-service` is responsible for preventing reissuance after close or annulment. Operations must register `users.assessment.issue:users-service` and each approved `assessment.*:<real audience>` catalog entry, and provision the assessment grant only for `practical-challenge-service`. The `/auth/token` client-credentials issuer rejects the closed assessment scope set; assessment scopes are issued only by this dedicated endpoint. Audience identifiers are deployment configuration because their owners have not finalized them. Enabling issuance requires users-service write access to the `assessment:*` keys in the Redis read by the gateway, and the gateway read path must be deployed before issuance is enabled. Service-client provisioning/seed changes are coordinated follow-ups outside this repository change.
+
+### 18.5 Git-link e-mail match · `DEC-53`
 
 The `callback` of the GitHub linking flow compares the primary verified e-mail
 returned by GitHub (`identity.authorEmail`, DEC-51) with the account e-mail,
@@ -2277,7 +2327,7 @@ raw). The full body also carries `instance` and `request_id`:
 **Viability.** GitHub only returns the primary verified address with the
 `user:email` OAuth scope. `GITHUB_SCOPE` is empty by default and the compose
 examples set `GITHUB_SCOPE=user:email`; without it GitHub answers `404` on
-`/user/emails` and the link fails before any comparison. Since DEC-52 the
+`/user/emails` and the link fails before any comparison. Since DEC-53 the
 client maps that `404` to `github-email-permission-required` (it used to read
 as `provider-unavailable`), so the student is told to authorize the e-mail
 permission instead of "GitHub did not respond". The match therefore adds no

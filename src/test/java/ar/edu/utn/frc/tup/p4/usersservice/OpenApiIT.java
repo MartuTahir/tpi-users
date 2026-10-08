@@ -84,6 +84,8 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/auth/logout",
             "/api/users/auth/password/change",
             "/api/users/invitations",
+            "/api/users/auth/assessment-tokens",
+            "/api/users/auth/assessment-tokens/{attempt_id}",
             "/api/users/me",
             "/api/users/me/access-history",
             "/api/users/me/git-links",
@@ -218,6 +220,22 @@ class OpenApiIT extends AbstractIntegrationTest {
         JsonNode privada = paths.at("/~1api~1users~1me/get/responses");
         assertThat(privada.has("401")).isTrue();
         assertThat(privada.has("403")).isTrue();
+
+        JsonNode assessment = paths.at("/~1api~1users~1auth~1assessment-tokens/post/responses");
+        assertThat(assessment.has("400")).isTrue();
+        assertThat(assessment.has("403")).isTrue();
+        assertThat(assessment.get("400").get("description").asText()).contains("validation");
+        assertThat(assessment.get("403").get("description").asText()).contains("access-denied");
+        assertThat(assessment.get("400").path("content").has("application/problem+json")).isTrue();
+        assertThat(assessment.get("403").path("content").has("application/problem+json")).isTrue();
+
+        JsonNode revoke = paths.at("/~1api~1users~1auth~1assessment-tokens~1{attempt_id}/delete/responses");
+        assertThat(revoke.has("204")).isTrue();
+        assertThat(revoke.has("400")).isTrue();
+        assertThat(revoke.has("403")).isTrue();
+        assertThat(revoke.has("503")).isTrue();
+        assertThat(revoke.get("400").get("description").asText()).contains("validation");
+        assertThat(revoke.get("503").get("description").asText()).contains("storage-unavailable");
     }
 
     @Test
@@ -234,6 +252,42 @@ class OpenApiIT extends AbstractIntegrationTest {
         // Y donde el endpoint NO dice nada, el customizer sigue rellenando.
         String generico = paths.at("/~1api~1users~1me/get/responses/400/description").asText();
         assertThat(generico).contains("validation");
+    }
+
+    @Test
+    void assessment_token_documents_snake_case_fields_and_authority() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode operation = spec.path("paths").path("/api/users/auth/assessment-tokens").path("post");
+        JsonNode requestSchema = operation.path("requestBody").path("content")
+                .path("application/json").path("schema");
+        JsonNode request = spec.at(requestSchema.path("$ref").asText().replace("#", ""));
+        JsonNode responseSchema = operation.path("responses").path("200").path("content")
+                .path("*/*").path("schema");
+        JsonNode response = spec.at(responseSchema.path("$ref").asText().replace("#", ""));
+
+        JsonNode requestProperties = request.path("properties");
+        assertThat(requestProperties.has("student_id")).isTrue();
+        assertThat(requestProperties.has("attempt_id")).isTrue();
+        assertThat(requestProperties.has("expires_at")).isTrue();
+        assertThat(requestProperties.has("audience")).isTrue();
+        assertThat(requestProperties.has("scopes")).isTrue();
+        assertThat(requestProperties.has("studentId")).isFalse();
+        JsonNode responseProperties = response.path("properties");
+        assertThat(responseProperties.has("access_token")).isTrue();
+        assertThat(responseProperties.has("token_type")).isTrue();
+        assertThat(responseProperties.has("expires_at")).isTrue();
+        assertThat(responseProperties.has("jti")).isTrue();
+        assertThat(responseProperties.has("accessToken")).isFalse();
+        assertThat(operation.path("description").asText()).contains("users.assessment.issue");
+    }
+
+    @Test
+    void client_credentials_documents_assessment_scope_rejection() throws Exception {
+        JsonNode response = JSON.readTree(get(SPEC).body()).at(
+                "/paths/~1api~1users~1public~1auth~1token/post/responses/400");
+        String description = response.path("description").asText();
+        assertThat(description).contains("Assessment scopes");
+        assertThat(response.path("content").has("application/problem+json")).isTrue();
     }
 
     @Test

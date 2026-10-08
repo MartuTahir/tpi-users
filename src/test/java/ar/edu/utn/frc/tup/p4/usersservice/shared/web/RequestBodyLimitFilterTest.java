@@ -1,0 +1,187 @@
+package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class RequestBodyLimitFilterTest {
+
+    private static final int MAX_BYTES = 262_144;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final RequestBodyLimitFilter filter = new RequestBodyLimitFilter(MAX_BYTES);
+
+    @Test
+    void body_of_exactly_262144_bytes_passes_through_and_is_fully_readable() throws Exception {
+        byte[] payload = new byte[MAX_BYTES];
+        Arrays.fill(payload, (byte) 'a');
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/users/by-emails");
+        request.setContent(payload);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<byte[]> readBytes = new AtomicReference<>();
+
+        FilterChain chain = (req, res) -> readBytes.set(req.getInputStream().readAllBytes());
+        filter.doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(readBytes.get()).hasSize(MAX_BYTES);
+    }
+
+    @Test
+    void content_length_of_262145_bytes_is_rejected_before_reaching_the_chain() throws Exception {
+        byte[] payload = new byte[MAX_BYTES + 1];
+        Arrays.fill(payload, (byte) 'b');
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/users/by-emails");
+        request.addHeader("X-Request-Id", "req-limit-400");
+        request.setContent(payload);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean chainCalled = new AtomicBoolean(false);
+
+        FilterChain chain = (req, res) -> chainCalled.set(true);
+        filter.doFilter(request, response, chain);
+
+        assertThat(chainCalled.get()).isFalse();
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getContentType()).startsWith("application/problem+json");
+        JsonNode json = objectMapper.readTree(response.getContentAsString());
+        assertThat(json.get("type").asText()).isEqualTo("https://tpi.utn.frc/errors/validation");
+        assertThat(json.get("status").asInt()).isEqualTo(400);
+        assertThat(json.get("instance").asText()).isEqualTo("/api/users/by-emails");
+        assertThat(json.get("request_id").asText()).isEqualTo("req-limit-400");
+    }
+
+    @Test
+    void chunked_body_without_content_length_up_to_262144_bytes_passes() throws Exception {
+        byte[] payload = new byte[MAX_BYTES];
+        Arrays.fill(payload, (byte) 'c');
+        HttpServletRequest chunkedRequest = chunkedRequest(payload, null);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<byte[]> readBytes = new AtomicReference<>();
+
+        FilterChain chain = (req, res) -> readBytes.set(req.getInputStream().readAllBytes());
+        filter.doFilter(chunkedRequest, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(readBytes.get()).hasSize(MAX_BYTES);
+    }
+
+    @Test
+    void chunked_body_exceeding_262144_bytes_cannot_be_read_past_cap_and_returns_400_validation() throws Exception {
+        String secretTail = "secret@utn.edu.ar";
+        byte[] payload = new byte[MAX_BYTES + secretTail.length()];
+        Arrays.fill(payload, 0, MAX_BYTES, (byte) 'x');
+        System.arraycopy(secretTail.getBytes(StandardCharsets.UTF_8), 0, payload, MAX_BYTES, secretTail.length());
+
+        Logger rootLogger = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        rootLogger.addAppender(appender);
+
+        try {
+            HttpServletRequest chunkedRequest = chunkedRequest(payload, "req-chunked-400");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            AtomicInteger bytesReadBeforeFailure = new AtomicInteger(0);
+
+            FilterChain chain = (req, res) -> {
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                InputStream in = req.getInputStream();
+                byte[] chunk = new byte[4096];
+                try {
+                    int n;
+                    while ((n = in.read(chunk)) != -1) {
+                        buffer.write(chunk, 0, n);
+                    }
+                } catch (IOException ex) {
+                    bytesReadBeforeFailure.set(buffer.size());
+                    throw ex;
+                }
+            };
+
+            filter.doFilter(chunkedRequest, response, chain);
+
+            assertThat(bytesReadBeforeFailure.get()).isEqualTo(MAX_BYTES);
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(response.getContentType()).startsWith("application/problem+json");
+            JsonNode json = objectMapper.readTree(response.getContentAsString());
+            assertThat(json.get("type").asText()).isEqualTo("https://tpi.utn.frc/errors/validation");
+            assertThat(json.get("status").asInt()).isEqualTo(400);
+            assertThat(json.get("request_id").asText()).isEqualTo("req-chunked-400");
+
+            for (ILoggingEvent event : appender.list) {
+                assertThat(event.getFormattedMessage()).doesNotContain(secretTail);
+            }
+        } finally {
+            rootLogger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void single_byte_read_cannot_exceed_the_cap() throws Exception {
+        byte[] payload = new byte[10];
+        Arrays.fill(payload, (byte) 'z');
+        RequestBodyLimitFilter smallFilter = new RequestBodyLimitFilter(4);
+        HttpServletRequest chunkedRequest = chunkedRequest(payload, null);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicInteger count = new AtomicInteger(0);
+
+        FilterChain chain = (req, res) -> {
+            InputStream in = req.getInputStream();
+            while (in.read() != -1) {
+                count.incrementAndGet();
+            }
+        };
+
+        smallFilter.doFilter(chunkedRequest, response, chain);
+
+        assertThat(count.get()).isEqualTo(4);
+        assertThat(response.getStatus()).isEqualTo(400);
+        JsonNode json = objectMapper.readTree(response.getContentAsString());
+        assertThat(json.get("type").asText()).isEqualTo("https://tpi.utn.frc/errors/validation");
+    }
+
+    private static HttpServletRequest chunkedRequest(byte[] payload, String requestId) {
+        MockHttpServletRequest raw = new MockHttpServletRequest("POST", "/api/users/by-emails");
+        raw.setContent(payload);
+        if (requestId != null) {
+            raw.addHeader("X-Request-Id", requestId);
+        }
+        return new HttpServletRequestWrapper(raw) {
+            @Override
+            public int getContentLength() {
+                return -1;
+            }
+
+            @Override
+            public long getContentLengthLong() {
+                return -1L;
+            }
+
+            @Override
+            public String getHeader(String name) {
+                if ("Content-Length".equalsIgnoreCase(name)) {
+                    return null;
+                }
+                return super.getHeader(name);
+            }
+        };
+    }
+}

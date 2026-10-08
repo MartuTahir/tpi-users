@@ -66,7 +66,7 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** This suite pins logging, not the DEC-52 e-mail rule. */
+    /** This suite pins logging, not the DEC-53 e-mail rule. */
     @DynamicPropertySource
     static void withoutEmailMatch(DynamicPropertyRegistry registry) {
         registry.add("users.git-providers.require-email-match", () -> "false");

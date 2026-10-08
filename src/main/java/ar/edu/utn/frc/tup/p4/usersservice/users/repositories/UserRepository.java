@@ -35,6 +35,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findByEmailIn(Collection<String> emails);
 
     /**
+     * Batch lookup of active accounts through the indexed generated column.
+     *
+     * @param emails non-empty collection of normalized emails
+     * @return active accounts matching any of the supplied emails
+     */
+    @Query(value = "select * from users where active_email in (:emails)", nativeQuery = true)
+    List<User> findByActiveEmailIn(@Param("emails") Collection<String> emails);
+
+    /**
      * Duplicate-legajo check for registration (DEC-50). The key is unique
      * across the whole history, not only active rows: uq_users_legajo is the
      * guard when two registrations race.

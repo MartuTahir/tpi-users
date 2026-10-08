@@ -52,7 +52,7 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     /**
      * Confirmed provider e-mail, used as the commit author and, for a student
      * GitHub link, as proof that the account belongs to the platform account
-     * (DEC-52). Never returned by the link API.
+     * (DEC-53). Never returned by the link API.
      */
     @Column(name = "author_email", length = AUTHOR_EMAIL_COLUMN_LENGTH)
     private String authorEmail;
