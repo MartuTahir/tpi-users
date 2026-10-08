@@ -131,7 +131,11 @@ public class OpenApiConfig {
             openApi.getPaths().forEach((path, item) -> item.readOperations().forEach(op -> {
                 // Even a GET without a body can return 400: an {id} that cannot
                 // be converted to UUID goes through the same @RestControllerAdvice.
-                addIfMissing(op, "400", "Validation failed. `type`: `validation`.");
+                // Asset hashes are strings and invalid formats deliberately map
+                // to asset-not-found, so this path must not get the generic 400.
+                if (!path.equals(publicPath + "/assets/{hash}")) {
+                    addIfMissing(op, "400", "Validation failed. `type`: `validation`.");
+                }
 
                 if (isPrivate(path, publicPath)) {
                     addIfMissing(op, "401", "No valid identity. `type`: `not-authenticated`.");
