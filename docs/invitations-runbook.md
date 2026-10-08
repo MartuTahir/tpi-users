@@ -17,9 +17,10 @@ lives in `docs/KAFKA-EVENT-CONTRACTS.md`; the endpoints are public under
 | Accounts | MySQL `users` | forever (logical deletion only) |
 | Events | MySQL `outbox_events` → Kafka | poller marks `PUBLISHED`; `FAILED` after 20 attempts |
 
-The plaintext token only exists in the mail that Notifications sends and in the
-link the student clicks. Redis stores its SHA-256, the audit events store no
-token at all, and no log line may contain a token, an e-mail or a link.
+The plaintext token is embedded in the E4 mail request: it remains in
+`outbox_events` until purge and is copied to `notifications.events`, retry
+topics and the DLT. Redis stores only its SHA-256, audit events store no token,
+and no log line may contain a token, an e-mail or a link.
 
 ## Mail requests on the wire
 
@@ -123,10 +124,21 @@ gateway/Courses path (`users.courses.*`), not to Usuarios.
 
 ## TTL review
 
-Cursos decides the link lifetime per cohort (default there: 72 h) and Usuarios
-only clamps it to `[1 h, users.invitations.max-link-ttl]`. If invitations are
-being clicked after they expire, raise the cohort setting in the panel; if the
-window is too wide for a leaked roster, lower it and revoke.
+Cursos decides the link lifetime per cohort. The shared contract sets a default
+of 168 h, while the dependent Courses change was reported with a 72 h default;
+verify the deployed value before enabling invitations. Usuarios only clamps it
+to `[1 h, users.invitations.max-link-ttl]`. If invitations are being clicked
+after they expire, raise the cohort setting in the panel; if the window is too
+wide for a leaked roster, lower it and revoke.
+
+## Existing-account login risk
+
+For an `ACTIVE` student, redeeming an `EXISTING` invitation link opens a session
+without asking for the account password or 2FA. The link is a single-use
+mailbox credential for this flow, so access to the mailbox is the proof of
+identity during its TTL. Each issued session is recorded in the identity audit
+outbox and triggers `EMAIL_LOGIN_NOTICE`; revoke a link immediately if it may
+have escaped the mailbox.
 
 ## Secret retention
 
@@ -137,14 +149,14 @@ the dispatched outbox rows and short retry/DLT retention are the mitigations
 agreed in the shared contract (rule 5). Treat `mail.events.dlt` as secret
 material.
 
-**Follow-up (not implemented in this change).** Usuarios does not purge
+**Production readiness follow-up (not implemented in this change).** Usuarios does not purge
 `PUBLISHED` rows of `outbox_events` yet, and the bounded retention of
 `notifications.events`, its retry lanes and `mail.events.dlt` is not configured
-here either: the outbox is shared infrastructure and the open PR #100 is
-changing it, so a purge added now would collide with that work. Until both are
-agreed with the outbox owner, treat any `outbox_events.payload` row and any
-copy of `mail.events.dlt` as live secret material: a link stops working only
-when its token expires (at most `max-link-ttl`, 30 days).
+here either. The outbox is shared infrastructure, so retention needs agreement
+with its owner and the Notifications team. Configure bounded retention before
+production enablement; until then, treat any `outbox_events.payload` row and any
+copy of `mail.events.dlt` as live secret material. A link stops working only
+when revoked or expired (at most `max-link-ttl`, 30 days).
 
 ## Useful Redis keys (read-only, never paste values into tickets)
 
