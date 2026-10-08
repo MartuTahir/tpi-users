@@ -149,10 +149,11 @@ public class SecondaryEmailService {
     }
 
     /**
-     * Confirms the institutional code and stores the address. A wrong code
-     * writes nothing. A mismatched address does not consume the code. When the
-     * request said that Google is unlinked, a correct code unlinks it and the
-     * address is stored unverified. Google's own address is stored verified.
+     * Confirms the institutional code and stores the address. A missing intent
+     * answers invalid-code. A wrong code writes nothing. A mismatched address
+     * answers pending-mismatch and does not consume the code. When the request
+     * said that Google is unlinked, a correct code unlinks it and the address
+     * is stored unverified. Google's own address is stored verified.
      *
      * @param userId the signed-in account
      * @param rawEmail the address that was requested
@@ -162,7 +163,10 @@ public class SecondaryEmailService {
     public void confirm(UUID userId, String rawEmail, String code) {
         String email = normalize(rawEmail);
         Intent intent = readIntent(userId);
-        if (intent == null || !intent.email().equals(email)) {
+        if (intent == null) {
+            throw ApiException.invalidCode();
+        }
+        if (!intent.email().equals(email)) {
             throw ApiException.pendingMismatch();
         }
         User user = load(userId);

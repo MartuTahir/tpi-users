@@ -74,6 +74,14 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aConfirmWithoutAPendingIntentAnswersInvalidCode() {
+        User user = active("no-intent-" + SUF + "@utn.edu.ar");
+
+        assertType(() -> secondary.confirm(user.getId(), personal(), "000000"), ErrorTypes.INVALID_CODE);
+        assertThat(fresh(user.getId()).getSecondaryEmail()).isNull();
+    }
+
+    @Test
     void aWrongCodeDoesNotStoreTheAddress() {
         User user = active("wrong-" + SUF + "@utn.edu.ar");
         String personal = personal();
