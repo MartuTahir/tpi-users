@@ -291,7 +291,8 @@ public class RedisTokenStore implements TokenStore {
             sessions.add(legacySession(legacySid));
         }
         return sessions.stream()
-                .sorted(Comparator.comparing(SessionData::lastUsedAt).reversed())
+                .sorted(Comparator.comparing(SessionData::lastUsedAt,
+                        Comparator.nullsFirst(Comparator.<Instant>naturalOrder())).reversed())
                 .toList();
     }
 
@@ -481,8 +482,9 @@ public class RedisTokenStore implements TokenStore {
     }
 
     private SessionData legacySession(String sid) {
-        Instant unknown = Instant.EPOCH;
-        return new SessionData(sid, null, null, null, null, null, unknown, unknown);
+        // A session created before the per-session layout carries no metadata: its
+        // timestamps are unknown, and null says so (the UI shows "no data").
+        return new SessionData(sid, null, null, null, null, null, null, null);
     }
 
     /**

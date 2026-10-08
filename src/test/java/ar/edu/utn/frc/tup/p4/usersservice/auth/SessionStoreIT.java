@@ -56,6 +56,22 @@ class SessionStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_legacy_session_is_listed_with_unknown_timestamps_after_the_known_ones() {
+        UUID userId = UUID.randomUUID();
+        String legacySid = UUID.randomUUID().toString();
+        String currentSid = UUID.randomUUID().toString();
+        redis.opsForValue().set("session:" + userId, legacySid);
+        store.saveSession(userId, session(currentSid, "family"), TTL);
+
+        var listed = store.findSessions(userId);
+
+        assertThat(listed).extracting(TokenStore.SessionData::sid).containsExactly(currentSid, legacySid);
+        TokenStore.SessionData legacy = listed.get(1);
+        assertThat(legacy.startedAt()).isNull();
+        assertThat(legacy.lastUsedAt()).isNull();
+    }
+
+    @Test
     void touching_a_deleted_session_does_not_recreate_it() {
         UUID userId = UUID.randomUUID();
         String sid = UUID.randomUUID().toString();
