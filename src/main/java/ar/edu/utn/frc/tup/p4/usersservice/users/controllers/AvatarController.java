@@ -103,6 +103,8 @@ public class AvatarController {
     @Operation(summary = "Removes the avatar",
             description = "Idempotent: 204 whether or not there was an avatar.")
     @ApiResponse(responseCode = "204", description = "No avatar is set any more.")
+    @ApiResponse(responseCode = "409", description = "`type`: `avatar-conflict` - the profile was changed "
+            + "concurrently, so the avatar was kept; retry.")
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@AuthenticationPrincipal GatewayPrincipal p) {
