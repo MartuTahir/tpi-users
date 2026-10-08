@@ -41,7 +41,8 @@ class CohortInvitationListenerTest {
         InvitationProperties properties = new InvitationProperties(5, 500, MAX_ENTRIES,
                 Duration.ofDays(30), Duration.ofDays(30),
                 new InvitationProperties.Rate(10, Duration.ofHours(1), 10, Duration.ofHours(1),
-                        3, Duration.ofMinutes(15), 120, Duration.ofMinutes(15),
+                        3, Duration.ofMinutes(15), 10, Duration.ofMinutes(15),
+                        120, Duration.ofMinutes(15),
                         30, Duration.ofMinutes(15)));
         listener = new CohortInvitationListener(mapper, contract, batches, properties);
     }

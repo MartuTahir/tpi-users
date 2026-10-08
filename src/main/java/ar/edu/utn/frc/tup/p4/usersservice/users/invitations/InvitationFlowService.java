@@ -230,6 +230,8 @@ public class InvitationFlowService {
      */
     @Transactional
     public InvitationRegisterResponse verifyOtp(InvitationVerifyOtpRequest request) {
+        rateLimit("invitation-verify-otp", request.token(),
+                properties.rate().verifyOtpWindow(), properties.rate().verifyOtpMax());
         InvitationTokenState state = tokens.peek(request.token())
                 .orElseThrow(ApiException::invalidInvitation);
         User account = newestAccount(state.email());

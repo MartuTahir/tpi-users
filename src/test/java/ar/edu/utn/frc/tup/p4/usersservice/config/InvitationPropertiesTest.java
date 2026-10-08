@@ -56,6 +56,8 @@ class InvitationPropertiesTest {
             assertThat(properties.maxLinkTtl()).isEqualTo(Duration.ofDays(30));
             assertThat(properties.attemptsTtl()).isEqualTo(Duration.ofDays(30));
             assertThat(properties.maxEntriesPerEvent()).isEqualTo(500);
+            assertThat(properties.rate().verifyOtpMax()).isEqualTo(10);
+            assertThat(properties.rate().verifyOtpWindow()).isEqualTo(Duration.ofMinutes(15));
         });
     }
 

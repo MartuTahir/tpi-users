@@ -75,12 +75,15 @@ public record InvitationProperties(
      * @param avatarWindow window of {@code avatarMax}
      * @param resendOtpMax OTP resends allowed per token and window
      * @param resendOtpWindow window of {@code resendOtpMax}
+     * @param verifyOtpMax OTP verifications allowed per token and window
+     * @param verifyOtpWindow window of {@code verifyOtpMax}
      * @param peekMax peeks allowed per token and window
      * @param peekWindow window of {@code peekMax}
      * @param redeemMax redeems allowed per token and window
      * @param redeemWindow window of {@code redeemMax}
      */
-    @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
+    @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveParameterList"})
+    // Flat configuration binding keeps each endpoint budget independently configurable.
     public record Rate(
             @Name("register-max") @DefaultValue("10") int registerMax,
             @Name("register-window") @DefaultValue("PT1H") Duration registerWindow,
@@ -88,6 +91,8 @@ public record InvitationProperties(
             @Name("avatar-window") @DefaultValue("PT1H") Duration avatarWindow,
             @Name("resend-otp-max") @DefaultValue("3") int resendOtpMax,
             @Name("resend-otp-window") @DefaultValue("PT15M") Duration resendOtpWindow,
+            @Name("verify-otp-max") @DefaultValue("10") int verifyOtpMax,
+            @Name("verify-otp-window") @DefaultValue("PT15M") Duration verifyOtpWindow,
             @Name("peek-max") @DefaultValue("120") int peekMax,
             @Name("peek-window") @DefaultValue("PT15M") Duration peekWindow,
             @Name("redeem-max") @DefaultValue("30") int redeemMax,
@@ -103,6 +108,9 @@ public record InvitationProperties(
             }
             if (resendOtpMax < MIN_POSITIVE) {
                 throw new IllegalArgumentException("users.invitations.rate.resend-otp-max must be positive");
+            }
+            if (verifyOtpMax < MIN_POSITIVE) {
+                throw new IllegalArgumentException("users.invitations.rate.verify-otp-max must be positive");
             }
             if (peekMax < MIN_POSITIVE) {
                 throw new IllegalArgumentException("users.invitations.rate.peek-max must be positive");

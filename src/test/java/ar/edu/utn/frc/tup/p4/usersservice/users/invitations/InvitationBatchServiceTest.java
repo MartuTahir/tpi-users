@@ -66,7 +66,8 @@ class InvitationBatchServiceTest {
         InvitationProperties properties = new InvitationProperties(5, 2, 500,
                 Duration.ofDays(30), Duration.ofDays(30),
                 new InvitationProperties.Rate(10, Duration.ofHours(1), 10, Duration.ofHours(1),
-                        3, Duration.ofMinutes(15), 120, Duration.ofMinutes(15),
+                        3, Duration.ofMinutes(15), 10, Duration.ofMinutes(15),
+                        120, Duration.ofMinutes(15),
                         30, Duration.ofMinutes(15)));
         service = new InvitationBatchService(repo, processed, classifier, tokens, events, mails,
                 topics, properties, "https://front.test");

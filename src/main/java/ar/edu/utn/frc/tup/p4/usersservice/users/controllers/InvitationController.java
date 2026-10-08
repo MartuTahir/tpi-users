@@ -107,6 +107,7 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_OK, description = "`status`: `READY_FOR_CODE`.")
     @ApiResponse(responseCode = "400", description = "`type`: `invalid-code` or `validation`.")
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
+    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts` (per token).")
     @PostMapping("/verify-otp")
     public InvitationRegisterResponse verifyOtp(@Valid @RequestBody InvitationVerifyOtpRequest req) {
         return flow.verifyOtp(req);

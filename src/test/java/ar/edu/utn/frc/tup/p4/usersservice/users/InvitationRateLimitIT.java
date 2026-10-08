@@ -37,6 +37,8 @@ import static org.mockito.Mockito.when;
 @TestPropertySource(properties = {
         "users.invitations.rate.peek-max=2",
         "users.invitations.rate.peek-window=PT1H",
+        "users.invitations.rate.verify-otp-max=2",
+        "users.invitations.rate.verify-otp-window=PT1H",
         "users.invitations.rate.redeem-max=2",
         "users.invitations.rate.redeem-window=PT1H"})
 class InvitationRateLimitIT extends AbstractIntegrationTest {
@@ -93,6 +95,22 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
         assertThat(tokens.peek(token)).isPresent();
 
         HttpResponse<String> limited = post(BASE + "/redeem", body);
+
+        assertThat(limited.statusCode()).isEqualTo(429);
+        assertThat(limited.body()).contains("/errors/too-many-attempts");
+        assertThat(limited.headers().firstValue("Retry-After")).isPresent();
+    }
+
+    @Test
+    void the_third_otp_verification_of_one_token_is_429_with_retry_after() throws Exception {
+        String token = tokens.issueOrReuse(UUID.randomUUID(), uniqueEmail("rate-verify-otp"), UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String body = "{\"token\":\"" + token + "\",\"code\":\"000000\"}";
+
+        assertThat(post(BASE + "/verify-otp", body).statusCode()).isEqualTo(404);
+        assertThat(post(BASE + "/verify-otp", body).statusCode()).isEqualTo(404);
+
+        HttpResponse<String> limited = post(BASE + "/verify-otp", body);
 
         assertThat(limited.statusCode()).isEqualTo(429);
         assertThat(limited.body()).contains("/errors/too-many-attempts");
