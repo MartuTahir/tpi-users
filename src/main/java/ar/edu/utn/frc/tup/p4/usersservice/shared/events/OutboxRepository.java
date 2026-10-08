@@ -32,10 +32,11 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
             where ((e.status in (PENDING, FAILED)
                 and (e.nextAttemptAt is null or e.nextAttemptAt <= :now))
               or (e.status = IN_PROGRESS and e.leaseUntil <= :now))
+              and e.status <> PARKED
               and not exists (
                 select 1 from OutboxEvent older
                 where older.messageKey = e.messageKey
-                  and older.status <> PUBLISHED
+                  and older.status not in (PUBLISHED, PARKED)
                   and (older.createdAt < e.createdAt
                     or (older.createdAt = e.createdAt and older.outboxId < e.outboxId)))
             order by e.createdAt asc, e.outboxId asc

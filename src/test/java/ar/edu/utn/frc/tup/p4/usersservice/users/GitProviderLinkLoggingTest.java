@@ -51,7 +51,7 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
-            return new GitProviderIdentity("ext-" + authorizationCode, "octocat");
+            return new GitProviderIdentity("ext-" + authorizationCode, "octocat", "private@example.test");
         }
 
         @Configuration
@@ -116,7 +116,8 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
         assertThat(appender.list)
                 .filteredOn(e -> e.getFormattedMessage().contains(code)
-                        || e.getFormattedMessage().contains(state))
+                        || e.getFormattedMessage().contains(state)
+                        || e.getFormattedMessage().contains("private@example.test"))
                 .isEmpty();
     }
 }

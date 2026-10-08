@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -135,7 +136,7 @@ public class UserService {
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
-                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion());
+                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt());
     }
 
     /**
@@ -169,6 +170,17 @@ public class UserService {
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
                 isAdmin ? u.getAccountStatus() : null);
+    }
+
+    /**
+     * Returns the GitHub author identity for a service caller.
+     *
+     * @param id id of the account whose GitHub author identity is requested
+     * @return username and stored GitHub author email, if linked
+     */
+    @Transactional(readOnly = true)
+    public GitAuthorResponse gitAuthor(UUID id) {
+        return gitLinks.gitAuthor(id);
     }
 
     /**

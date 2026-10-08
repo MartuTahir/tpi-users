@@ -24,6 +24,9 @@ public final class TokenClaims {
     /** Claim {@code type} value for service tokens. */
     private static final String TYPE_SERVICE = "service";
 
+    /** Claim {@code type} value for assessment tokens. */
+    private static final String TYPE_ASSESSMENT = "assessment";
+
     /** Token type: {@code user} or {@code service}. */
     private final String type;
 
@@ -54,6 +57,15 @@ public final class TokenClaims {
     /** Optional acting user id for service tokens ({@code on_behalf_of}). */
     private final String onBehalfOf;
 
+    /** Attempt identifier for assessment tokens. */
+    private final String attemptId;
+
+    /** Explicit expiry for assessment tokens. */
+    private final Instant expiresAt;
+
+    /** Explicit issue time for assessment tokens. */
+    private final Instant issuedAt;
+
     /** JWT id ({@code jti}). */
     private final String jwtId;
 
@@ -68,6 +80,9 @@ public final class TokenClaims {
         this.audience = builder.audience;
         this.scope = builder.scope;
         this.onBehalfOf = builder.onBehalfOf;
+        this.attemptId = builder.attemptId;
+        this.expiresAt = builder.expiresAt;
+        this.issuedAt = builder.issuedAt;
         this.jwtId = builder.jwtId;
     }
 
@@ -117,6 +132,32 @@ public final class TokenClaims {
     }
 
     /**
+     * Starts a builder for an assessment token with an explicit expiry.
+     *
+     * @param studentId the student subject
+     * @param attemptId the active attempt identifier
+     * @param audience the destination service
+     * @param scopes the requested assessment scopes
+     * @param issuedAt the issue time
+     * @param expiresAt the exact token expiration
+     * @return the pre-filled assessment token builder
+     */
+    public static Builder forAssessment(UUID studentId, UUID attemptId, String audience,
+                                        Set<String> scopes, Instant issuedAt, Instant expiresAt) {
+        Builder builder = new Builder(TYPE_ASSESSMENT,
+                Objects.requireNonNull(studentId, "studentId").toString());
+        builder.attemptId = Objects.requireNonNull(attemptId, "attemptId").toString();
+        builder.audience = Objects.requireNonNull(audience, "audience");
+        builder.scope = String.join(" ", new TreeSet<>(Objects.requireNonNull(scopes, "scopes")));
+        if (builder.scope.isBlank()) {
+            throw new IllegalArgumentException("An assessment token requires at least one scope");
+        }
+        builder.issuedAt = Objects.requireNonNull(issuedAt, "issuedAt");
+        builder.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
+        return builder;
+    }
+
+    /**
      * Materializes the claim set ready for signing.
      *
      * @param issuer the token issuer
@@ -124,26 +165,29 @@ public final class TokenClaims {
      * @return the JWT claims set
      */
     public JWTClaimsSet toClaimsSet(String issuer, Duration lifetime) {
-        Instant issuedAt = Instant.now();
+        Instant now = TYPE_ASSESSMENT.equals(type) ? issuedAt : Instant.now();
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
                 .issuer(Objects.requireNonNull(issuer, "issuer"))
                 .subject(subject)
-                .claim("roles", roles)
                 .claim("type", type)
                 .jwtID(jwtId)
-                .issueTime(Date.from(issuedAt))
-                .expirationTime(Date.from(issuedAt.plus(Objects.requireNonNull(lifetime, "lifetime"))));
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(TYPE_ASSESSMENT.equals(type)
+                        ? expiresAt : now.plus(Objects.requireNonNull(lifetime, "lifetime"))));
 
         if (TYPE_USER.equals(type)) {
-            claims.claim("sid", sessionId)
+            claims.claim("roles", roles)
+                    .claim("sid", sessionId)
                     .claim("est", accountStatus)
                     .claim("pwd", passwordChangeRequired)
                     .claim("onb", onboardingPending);
-        } else {
-            claims.audience(audience).claim("scope", scope);
+        } else if (TYPE_SERVICE.equals(type)) {
+            claims.claim("roles", roles).audience(audience).claim("scope", scope);
             if (onBehalfOf != null) {
                 claims.claim("on_behalf_of", onBehalfOf);
             }
+        } else {
+            claims.claim("aud", audience).claim("scope", scope).claim("aid", attemptId);
         }
 
         return claims.build();
@@ -156,6 +200,60 @@ public final class TokenClaims {
      */
     public String jti() {
         return jwtId;
+    }
+
+    /**
+     * Returns the token type.
+     *
+     * @return the type claim
+     */
+    public String tokenType() {
+        return type;
+    }
+
+    /**
+     * Returns the subject.
+     *
+     * @return the subject claim
+     */
+    public String tokenSubject() {
+        return subject;
+    }
+
+    /**
+     * Returns the attempt identifier, if this is an assessment token.
+     *
+     * @return the attempt identifier or {@code null}
+     */
+    public String tokenAttemptId() {
+        return attemptId;
+    }
+
+    /**
+     * Returns the audience.
+     *
+     * @return the destination audience
+     */
+    public String tokenAudience() {
+        return audience;
+    }
+
+    /**
+     * Returns the serialized scope.
+     *
+     * @return the space-separated scopes
+     */
+    public String serializedScope() {
+        return scope;
+    }
+
+    /**
+     * Returns the exact assessment expiry.
+     *
+     * @return the requested expiration or {@code null}
+     */
+    public Instant assessmentExpiry() {
+        return expiresAt;
     }
 
     /** Fluent builder for {@link TokenClaims}. */
@@ -190,6 +288,15 @@ public final class TokenClaims {
 
         /** Optional acting user id for service tokens ({@code on_behalf_of}). */
         private String onBehalfOf;
+
+        /** Attempt identifier for assessment tokens. */
+        private String attemptId;
+
+        /** Explicit expiry for assessment tokens. */
+        private Instant expiresAt;
+
+        /** Explicit issue time for assessment tokens. */
+        private Instant issuedAt;
 
         /** JWT id ({@code jti}). */
         private String jwtId = UUID.randomUUID().toString();

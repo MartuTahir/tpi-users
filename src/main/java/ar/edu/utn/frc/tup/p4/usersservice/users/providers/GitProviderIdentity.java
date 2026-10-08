@@ -1,16 +1,16 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.providers;
 
 /**
- * External identity. Email is the Bitbucket author; GitHub leaves it null.
+ * External identity with a provider-verified author email.
  *
- * @param externalUserId stable id of the account at the provider
- * @param username display name of the account at the provider
- * @param authorEmail confirmed email, or null for GitHub
+ * @param externalUserId provider account id
+ * @param username provider username
+ * @param authorEmail verified email, or null
  */
 public record GitProviderIdentity(String externalUserId, String username, String authorEmail) {
 
     /**
-     * Identity without an author email. Used by GitHub.
+     * Identity without an author email. Retained for old GitHub links and tests.
      *
      * @param providerUserId stable id of the account at the provider
      * @param displayName display name of the account at the provider

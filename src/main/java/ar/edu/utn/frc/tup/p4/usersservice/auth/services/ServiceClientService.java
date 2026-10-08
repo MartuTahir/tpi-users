@@ -82,15 +82,7 @@ public class ServiceClientService {
         }
 
         for (String requestedScope : requestedScopes) {
-            if (!client.getAllowedScopes().contains(requestedScope)) {
-                throw ApiException.validation(
-                        "Scope '" + requestedScope + "' is not allowed for this client.");
-            }
-            if (!scopeCatalog.isIssuable(requestedScope)) {
-                throw ApiException.validation(
-                        "Scope '" + requestedScope + "' cannot be issued with client_credentials. Issuable scopes: "
-                                + scopeCatalog.issuableScopes());
-            }
+            validateRequestedScope(client.getAllowedScopes(), requestedScope);
         }
 
         Set<String> destinations = requestedScopes.stream()
@@ -111,5 +103,18 @@ public class ServiceClientService {
 
         return tokens.signServiceToken(
                 TokenClaims.forService(clientId, audience, requestedScopes).build());
+    }
+
+    private void validateRequestedScope(Set<String> allowedScopes, String requestedScope) {
+        if (AssessmentTokenService.ASSESSMENT_SCOPES.contains(requestedScope)
+                || !allowedScopes.contains(requestedScope)) {
+            throw ApiException.validation(
+                    "Scope '" + requestedScope + "' is not allowed for this client.");
+        }
+        if (!scopeCatalog.isIssuable(requestedScope)) {
+            throw ApiException.validation(
+                    "Scope '" + requestedScope + "' cannot be issued with client_credentials. Issuable scopes: "
+                            + scopeCatalog.issuableScopes());
+        }
     }
 }
