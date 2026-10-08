@@ -2,9 +2,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
-import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -61,4 +65,13 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      * @return the page and totals, excluding soft-deleted rows
      */
     Page<EmailWhitelist> findAllByDeletedAtIsNull(Pageable pageable);
+
+    /**
+     * Batch lookup of active whitelisted emails through the generated column.
+     *
+     * @param emails non-empty collection of normalized emails
+     * @return active whitelisted emails matching any of the supplied emails
+     */
+    @Query(value = "select active_email from email_whitelist where active_email in (:emails)", nativeQuery = true)
+    List<String> findActiveEmailsIn(@Param("emails") Collection<String> emails);
 }
