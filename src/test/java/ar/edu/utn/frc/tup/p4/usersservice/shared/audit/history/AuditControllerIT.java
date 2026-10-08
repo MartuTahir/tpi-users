@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -160,16 +161,16 @@ class AuditControllerIT extends AbstractIntegrationTest {
         Instant future = Instant.now().plusSeconds(3600);
 
         JsonNode beforeAnyEntry = json.readTree(
-                get("?entityId=" + target + "&to=" + past, admin, "ADMIN").body());
+                get("?entity_id=" + target + "&to=" + past, admin, "ADMIN").body());
         assertThat(beforeAnyEntry.get("total").asLong()).isZero();
 
-        String window = "?entityId=" + target + "&from=" + past + "&to=" + future;
+        String window = "?entity_id=" + target + "&from=" + past + "&to=" + future;
         JsonNode wholeLog = json.readTree(get(window, admin, "ADMIN").body());
         assertThat(wholeLog.get("total").asLong()).isEqualTo(2);
 
         Instant newest = Instant.parse(wholeLog.get("items").get(0).get("changed_at").asText());
         JsonNode upToNewest = json.readTree(
-                get("?entityId=" + target + "&to=" + newest, admin, "ADMIN").body());
+                get("?entity_id=" + target + "&to=" + newest, admin, "ADMIN").body());
         // `to` is exclusive, so the newest entry is dropped and only the oldest remains.
         assertThat(upToNewest.get("total").asLong()).isEqualTo(1);
         JsonNode remaining = upToNewest.get("items").get(0);
@@ -185,7 +186,13 @@ class AuditControllerIT extends AbstractIntegrationTest {
             HttpResponse<String> response = get(query, admin, "ADMIN");
 
             assertThat(response.statusCode()).as(query).isEqualTo(400);
-            assertThat(response.body()).contains("validation");
+            assertThat(response.headers().firstValue("Content-Type").orElse(""))
+                    .as(query)
+                    .startsWith("application/problem+json");
+            JsonNode problem = json.readTree(response.body());
+            assertThat(problem.get("type").asText())
+                    .as(query)
+                    .isEqualTo(ErrorTypes.VALIDATION.toString());
         }
     }
 
@@ -201,18 +208,18 @@ class AuditControllerIT extends AbstractIntegrationTest {
         changeRole(producer, Role.STUDENT);
         changeRole(producer, Role.PROFESSOR);
 
-        JsonNode all = json.readTree(get("?entityId=" + producer, admin, "ADMIN").body());
+        JsonNode all = json.readTree(get("?entity_id=" + producer, admin, "ADMIN").body());
         assertThat(all.get("total").asLong()).isEqualTo(3);
 
         JsonNode produced = json.readTree(
-                get("?entityId=" + producer + "&actor=" + producer, admin, "ADMIN").body());
+                get("?entity_id=" + producer + "&actor=" + producer, admin, "ADMIN").body());
         assertThat(produced.get("total").asLong()).isEqualTo(2);
         for (JsonNode item : produced.get("items")) {
             assertThat(item.get("actor_user").asText()).isEqualTo(producer.toString());
         }
 
         JsonNode notProduced = json.readTree(
-                get("?entityId=" + producer + "&actor=" + professor, admin, "ADMIN").body());
+                get("?entity_id=" + producer + "&actor=" + professor, admin, "ADMIN").body());
         assertThat(notProduced.get("total").asLong()).isZero();
     }
 
@@ -222,13 +229,13 @@ class AuditControllerIT extends AbstractIntegrationTest {
         changeRole(other, Role.PROFESSOR);
         changeRole(other, Role.STUDENT);
 
-        JsonNode body = json.readTree(get("?entityId=" + target, admin, "ADMIN").body());
+        JsonNode body = json.readTree(get("?entity_id=" + target, admin, "ADMIN").body());
         assertThat(body.get("total").asLong()).isEqualTo(2);
         for (JsonNode item : body.get("items")) {
             assertThat(item.get("entity_id").asText()).isEqualTo(target.toString());
         }
 
-        JsonNode otherBody = json.readTree(get("?entityId=" + other, admin, "ADMIN").body());
+        JsonNode otherBody = json.readTree(get("?entity_id=" + other, admin, "ADMIN").body());
         assertThat(otherBody.get("total").asLong()).isEqualTo(2);
     }
 
