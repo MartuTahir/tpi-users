@@ -48,6 +48,8 @@ public class AvatarService {
     /** Allowed content types and the extension each one is stored under. */
     private static final Map<String, String> EXT_BY_TYPE =
             Map.of("image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
+    /** Bytes read from the start of an upload; AssetSniffer needs 12 for images. */
+    private static final int SIGNATURE_BYTES = 12;
     /** Logger; never receives keys, URLs or credentials. */
     private static final Logger LOG = LoggerFactory.getLogger(AvatarService.class);
 
@@ -142,6 +144,9 @@ public class AvatarService {
         // avatar (if the save below wins the race) is past the lifecycle rule's reach.
         String key = "avatars/" + pendingKey.substring("pending/".length());
         promote(pendingKey, key);
+        requireSignature(pendingKey, key, ext, length);
+        // Only now: until the bytes check out, pending/ is what a retried confirm needs.
+        deleteQuietly(pendingKey);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
         try {
@@ -157,9 +162,9 @@ public class AvatarService {
     }
 
     /**
-     * Copies a validated upload to its final key and removes the pending object.
-     * A failed copy leaves only the pending object, which the lifecycle rule
-     * still expires.
+     * Copies a validated upload to its final key. The pending object is left for
+     * the caller to remove once the bytes check out; a failed copy leaves only
+     * the pending object, which the lifecycle rule still expires.
      *
      * @param pendingKey validated object under {@code pending/}
      * @param key final object key under {@code avatars/}
@@ -173,7 +178,28 @@ public class AvatarService {
         } catch (SdkException e) {
             throw unavailable("promote", e);
         }
-        deleteQuietly(pendingKey);
+    }
+
+    // Checks the bytes, not the client-declared type and length. It reads the PROMOTED
+    // copy: the presigned PUT can still rewrite pending/ for a minute, never avatars/.
+    // Signature only: a valid header followed by garbage still passes.
+    private void requireSignature(String pendingKey, String key, String ext, long length) {
+        byte[] first;
+        try {
+            first = s3.getObjectAsBytes(GetObjectRequest.builder().bucket(props.bucket()).key(key)
+                    .range("bytes=0-" + (SIGNATURE_BYTES - 1)).build()).asByteArray();
+        } catch (SdkException e) {
+            // Transient: keep pending/ so the user can retry confirm without re-uploading.
+            deleteQuietly(key);
+            throw unavailable("read", e);
+        }
+        String sniffed = AssetSniffer.sniff(first, length);
+        // Map.of rejects a null lookup, so an unrecognized file is caught before it.
+        if (sniffed == null || !ext.equals(EXT_BY_TYPE.get(sniffed))) {
+            deleteQuietly(key);
+            deleteQuietly(pendingKey);
+            throw ApiException.invalidAvatar("The uploaded file is not an allowed image type.");
+        }
     }
 
     /**
