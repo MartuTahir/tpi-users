@@ -4,12 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.LockModeType;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -83,13 +84,25 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<UUID> lockActive(@Param("role") Role role);
 
     /**
-     * One page of active accounts with the role and status, oldest first. Used
-     * by the PENDING_COURSE reconciler.
+     * The next batch of active accounts with the role and status, oldest first, after a
+     * position given by (creation time, id) of the last account already seen. Used by the
+     * PENDING_COURSE reconciler. It is keyed on that position and not on an offset, so
+     * accounts that leave the set while a scan is running (they get activated) do not
+     * shift the following batches and make the scan skip anyone.
      * @param role the role to include
      * @param status the account status to include
-     * @param page the page to load
-     * @return the matching accounts, oldest first
+     * @param afterCreatedAt creation time of the last account seen, or null to start
+     * @param afterId id of the last account seen, or null to start
+     * @param limit maximum number of accounts to return
+     * @return the matching accounts after that position, oldest first
      */
-    List<User> findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-            Role role, AccountStatus status, Pageable page);
+    @Query("""
+            select u from User u
+            where u.role = :role and u.accountStatus = :status and u.deletedAt is null
+              and (:afterId is null or u.createdAt > :afterCreatedAt
+                   or (u.createdAt = :afterCreatedAt and u.id > :afterId))
+            order by u.createdAt, u.id
+            """)
+    List<User> findActiveByRoleAndStatusAfter(Role role, AccountStatus status,
+            Instant afterCreatedAt, UUID afterId, Limit limit);
 }
