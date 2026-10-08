@@ -37,9 +37,8 @@ public class WhitelistRequestExpirationJob {
     private final Clock clock;
 
     /**
-     * Last attempted request, by (expiration time, id). Rows that expire later sort after
-     * it whatever their id, so the cursor never delays them; a restart safely begins at
-     * the first due row.
+     * Last attempted request, by (expiration time, id). Rows that expire later
+     * sort after it whatever their id; a restart begins at the first due row.
      */
     private Optional<DueRequest> cursor = Optional.empty();
 

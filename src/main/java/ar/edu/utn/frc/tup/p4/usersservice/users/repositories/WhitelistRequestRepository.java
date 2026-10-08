@@ -18,6 +18,9 @@ import java.util.UUID;
 /**
  * Persistence access for whitelist join requests.
  */
+// The cursor query documents one @param per cursor argument, which takes more
+// than the six comment lines PMD allows.
+@SuppressWarnings("PMD.CommentSize")
 public interface WhitelistRequestRepository extends JpaRepository<WhitelistRequest, UUID> {
 
     /**
@@ -57,13 +60,11 @@ public interface WhitelistRequestRepository extends JpaRepository<WhitelistReque
     Optional<String> findPendingIdByEmail(@Param("email") String email);
 
     /**
-     * Lists a bounded set of due requests after a fairness cursor, oldest expiration first.
-     * The cursor is the pair (expiration time, identifier) of the last attempted row: a
-     * request that falls due later has a later expiration time, so it always sorts after
-     * the cursor whatever its identifier is. Identifiers only break ties.
+     * Due requests after a fairness cursor, ordered by (expiration time, id):
+     * a row that falls due later sorts after the cursor whatever its id.
      * @param now expiration cutoff
-     * @param afterExpiresAt expiration time of the last attempted row, or null to start
-     * @param afterId identifier of the last attempted row, or null to start
+     * @param afterExpiresAt expiration of the last attempted row, or null to start
+     * @param afterId id of the last attempted row, or null to start
      * @param limit maximum number of candidates
      * @return due candidates; eligibility is rechecked under lock
      */

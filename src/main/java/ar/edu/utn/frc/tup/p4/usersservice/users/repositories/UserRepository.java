@@ -17,6 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Persistence for {@link User} accounts, active rows only unless noted. */
+// The cursor query documents one @param per filter and cursor argument, which
+// takes more than the six comment lines PMD allows.
+@SuppressWarnings("PMD.CommentSize")
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
@@ -84,15 +87,12 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<UUID> lockActive(@Param("role") Role role);
 
     /**
-     * The next batch of active accounts with the role and status, oldest first, after a
-     * position given by (creation time, id) of the last account already seen. Used by the
-     * PENDING_COURSE reconciler. It is keyed on that position and not on an offset, so
-     * accounts that leave the set while a scan is running (they get activated) do not
-     * shift the following batches and make the scan skip anyone.
+     * Next batch of active accounts after a (creation time, id) cursor, oldest
+     * first: a cursor, not an offset, so rows leaving the set do not shift it.
      * @param role the role to include
      * @param status the account status to include
-     * @param afterCreatedAt creation time of the last account seen, or null to start
-     * @param afterId id of the last account seen, or null to start
+     * @param afterCreatedAt creation time of the last one seen, or null to start
+     * @param afterId id of the last one seen, or null to start
      * @param limit maximum number of accounts to return
      * @return the matching accounts after that position, oldest first
      */

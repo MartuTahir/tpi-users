@@ -75,7 +75,7 @@ public class WhitelistRequestExpirationService {
     /**
      * Returns bounded candidates without holding row locks across a whole cycle.
      * @param now expiration cutoff
-     * @param after last attempted request, or null on the first cycle and on wraparound
+     * @param after last attempted request, or null at the start and on wraparound
      * @param batchSize maximum number of candidates
      * @return candidates, rechecked inside each expiration transaction
      */
