@@ -168,7 +168,7 @@ class GithubProviderClientTest {
     }
 
     @Test
-    void email_endpoint_auth_and_not_found_errors_are_problem_exceptions() {
+    void email_endpoint_auth_and_missing_scope_errors_are_permission_problems() {
         emailsStatus.set(401);
         assertThatThrownBy(() -> client.exchange("code-1"))
                 .isInstanceOf(ApiException.class)
@@ -178,13 +178,16 @@ class GithubProviderClientTest {
                     assertThat(api.getType().toString()).endsWith("github-email-permission-required");
                 });
 
+        // GitHub documents 404, not 403, for a token without the user:email
+        // scope; the student gets the actionable error instead of "GitHub did
+        // not respond".
         emailsStatus.set(404);
         assertThatThrownBy(() -> client.exchange("code-1"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> {
                     ApiException api = (ApiException) e;
                     assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
-                    assertThat(api.getType().toString()).endsWith("provider-unavailable");
+                    assertThat(api.getType().toString()).endsWith("github-email-permission-required");
                 });
     }
 
