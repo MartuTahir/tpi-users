@@ -2236,6 +2236,65 @@ added to the general profile projection. `GET /api/users/profile/{id}/git-author
 exposes only `user_id`, `github_username`, and `author_email` to a service holding
 `users.git-author.read` and role `MS`; an absent link returns null author fields.
 
+### 18.4 Git-link e-mail match · `DEC-52`
+
+The `callback` of the GitHub linking flow compares the primary verified e-mail
+returned by GitHub (`identity.authorEmail`, DEC-51) with the account e-mail,
+both trimmed and lowercased. A mismatch refuses the link with `409` and Problem
+type `github-email-mismatch`; the row is not created, and because the one-time
+OAuth state was already consumed, the person retries with a fresh `start`
+(nothing is locked or blocked).
+
+Scope of the rule, sealed by `GitProviderEmailMatchIT` and
+`GitProviderLinkServiceTest`:
+
+- Only `GITHUB`. Bitbucket keeps its current behaviour; it also returns a
+  primary confirmed e-mail (`/2.0/user/emails`, DEC-BB-13), so extending the
+  rule to it later is a condition change, not new data. The owner asked for
+  the GitHub case; decide Bitbucket separately.
+- Only accounts with role `STUDENT`. PROFESSOR, GESTOR and ADMIN can link a
+  GitHub account with any verified address.
+- Only new links. Existing rows are not validated, rewritten or unlinked.
+- `users.git-providers.require-email-match` (`GIT_REQUIRE_EMAIL_MATCH:true`)
+  turns the check off without touching code.
+
+Problem body for a mismatch (wire snake_case; addresses are masked, never
+raw). The full body also carries `instance` and `request_id`:
+
+```json
+{
+  "type": "https://tpi.utn.frc/errors/github-email-mismatch",
+  "title": "Correo de GitHub no coincide",
+  "status": 409,
+  "detail": "El correo verificado de GitHub no coincide con el de tu cuenta. Corregilo en GitHub y volvé a intentar.",
+  "provider": "GITHUB",
+  "provider_username": "octocat",
+  "provider_email": "r***@frc.utn.edu.ar",
+  "account_email": "a***@utn.edu.ar"
+}
+```
+
+**Viability.** GitHub only returns the primary verified address with the
+`user:email` OAuth scope. `GITHUB_SCOPE` is empty by default and the compose
+examples set `GITHUB_SCOPE=user:email`; without it GitHub answers `404` on
+`/user/emails` and the link fails before any comparison. Since DEC-52 the
+client maps that `404` to `github-email-permission-required` (it used to read
+as `provider-unavailable`), so the student is told to authorize the e-mail
+permission instead of "GitHub did not respond". The match therefore adds no
+new configuration: the flow already requires DEC-51's scope.
+
+**Gates.** `GET /me/git-links` and `DELETE /me/git-links/{provider}` are exempt
+from PASSWORD and ONBOARDING too (`start` and `callback` already were), so the
+onboarding screen can render the current link and remove a wrong or legacy one
+while `first_login` is pending. Neither route advances onboarding, the list
+returns only the caller's own links, and unlink only soft-deletes a row: they
+cannot bypass a gate. A non-exempt route keeps answering `403`
+`onboarding-pending`.
+
+**Taken account.** The `provider-account-taken` 409 explains in Spanish that
+the provider account is already linked to another account, without naming it;
+`provider-already-linked` says the caller already linked that provider.
+
 ## 19. Definition of Done
 
 Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
