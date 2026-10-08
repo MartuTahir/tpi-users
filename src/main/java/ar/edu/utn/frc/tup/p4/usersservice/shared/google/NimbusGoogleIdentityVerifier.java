@@ -6,9 +6,11 @@ import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.RateLimitReachedException;
 import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.JWT;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.JWTParser;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
@@ -83,19 +85,40 @@ public final class NimbusGoogleIdentityVerifier implements GoogleIdentityVerifie
         }
     }
 
+    // The rate-limit branch answers like a rejected token, but must be caught
+    // before KeySourceException, its superclass, which means "Google is down".
+    @SuppressWarnings("PMD.IdenticalCatchBranches")
     private JWTClaimsSet verifiedClaims(String credential) {
+        // A token that cannot even be read never reaches the network.
+        JWT parsed;
+        try {
+            parsed = JWTParser.parse(credential);
+        } catch (ParseException malformed) {
+            throw invalid(malformed);
+        }
         DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
-        processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, keys.get()));
+        processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, signingKeys()));
         // The expiry, issuer and audience are checked below against our own clock.
         processor.setJWTClaimsSetVerifier((claims, context) -> { });
         try {
-            return processor.process(JWTParser.parse(credential), null);
+            return processor.process(parsed, null);
+        } catch (RateLimitReachedException tooFast) {
+            // An unknown key id asks for fresh keys at most once in a while and
+            // Nimbus refuses the rest. That is not an outage: a 503 would let a
+            // forged token trip the gateway's circuit breaker.
+            throw invalid(tooFast);
         } catch (KeySourceException unreachable) {
-            ApiException unavailable = ApiException.googleUnavailable();
-            unavailable.initCause(unreachable);
-            throw unavailable;
-        } catch (ParseException | BadJOSEException | JOSEException rejected) {
+            throw unavailable(unreachable);
+        } catch (BadJOSEException | JOSEException rejected) {
             throw invalid(rejected);
+        }
+    }
+
+    private JWKSource<SecurityContext> signingKeys() {
+        try {
+            return keys.get();
+        } catch (IllegalStateException discoveryFailed) {
+            throw unavailable(discoveryFailed);
         }
     }
 
@@ -122,6 +145,12 @@ public final class NimbusGoogleIdentityVerifier implements GoogleIdentityVerifie
             return value;
         }
         return flag instanceof String text && "true".equalsIgnoreCase(text);
+    }
+
+    private static ApiException unavailable(Exception cause) {
+        ApiException error = ApiException.googleUnavailable();
+        error.initCause(cause);
+        return error;
     }
 
     private static ApiException invalid(Exception cause) {

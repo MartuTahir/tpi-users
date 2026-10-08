@@ -13,6 +13,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.RateLimitReachedException;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
@@ -25,6 +26,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Date;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -151,6 +153,46 @@ class NimbusGoogleIdentityVerifierTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(error -> ((ApiException) error).getType())
                 .isEqualTo(ErrorTypes.GOOGLE_UNAVAILABLE);
+    }
+
+    @Test
+    void aKeyIdGoogleDoesNotKnowIsAnInvalidTokenNotAnOutage() throws Exception {
+        JWKSource<SecurityContext> limited = (selector, context) -> {
+            throw new RateLimitReachedException();
+        };
+        NimbusGoogleIdentityVerifier limitedVerifier =
+                new NimbusGoogleIdentityVerifier(CLIENT_ID, () -> limited, CLOCK);
+
+        assertThatThrownBy(() -> limitedVerifier.verify(token(claims())))
+                .isInstanceOf(ApiException.class)
+                .extracting(error -> ((ApiException) error).getType())
+                .isEqualTo((URI) ErrorTypes.INVALID_GOOGLE_CREDENTIAL);
+    }
+
+    @Test
+    void whenGoogleDiscoveryCannotBeReadTheAnswerIsUnavailableNotAServerError() throws Exception {
+        Supplier<JWKSource<SecurityContext>> failing = () -> {
+            throw new IllegalStateException("Could not read Google discovery");
+        };
+        NimbusGoogleIdentityVerifier offline = new NimbusGoogleIdentityVerifier(CLIENT_ID, failing, CLOCK);
+
+        assertThatThrownBy(() -> offline.verify(token(claims())))
+                .isInstanceOf(ApiException.class)
+                .extracting(error -> ((ApiException) error).getType())
+                .isEqualTo(ErrorTypes.GOOGLE_UNAVAILABLE);
+    }
+
+    @Test
+    void aTokenThatCannotBeReadNeverReachesTheNetwork() {
+        AtomicInteger lookups = new AtomicInteger();
+        Supplier<JWKSource<SecurityContext>> counting = () -> {
+            lookups.incrementAndGet();
+            return new ImmutableJWKSet<>(new JWKSet(signing.toPublicJWK()));
+        };
+        NimbusGoogleIdentityVerifier counted = new NimbusGoogleIdentityVerifier(CLIENT_ID, counting, CLOCK);
+
+        assertThatThrownBy(() -> counted.verify("not.a.jwt")).isInstanceOf(ApiException.class);
+        assertThat(lookups).hasValue(0);
     }
 
     // ---- helpers ---------------------------------------------------------------------------
