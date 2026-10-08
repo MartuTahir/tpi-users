@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -14,9 +15,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService.CourseCheck;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -26,6 +29,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 /**
@@ -43,6 +48,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean CourseRosterClient roster;
+    @MockitoSpyBean ObjectMapper mapper;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -104,6 +110,35 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         })).isInstanceOf(IllegalStateException.class);
 
         assertThat(tokens.peek(token)).isPresent();
+    }
+
+    @Test
+    void a_rolled_back_lock_outbox_write_restores_the_token() throws Exception {
+        String email = uniqueEmail("svc-lock-rollback");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        for (int attempt = 0; attempt < 4; attempt++) {
+            tokens.recordCodeAttempt(cohort, email);
+        }
+        when(roster.check(CODE, email)).thenReturn(RosterMembership.NOT_MEMBER);
+        doAnswer(invocation -> {
+            Object value = invocation.getArgument(0);
+            if (value instanceof EventEnvelope<?> envelope
+                    && "COHORT_INVITATION_PROGRESS".equals(envelope.eventType())) {
+                throw new IllegalStateException("forced outbox failure");
+            }
+            return invocation.callRealMethod();
+        }).when(mapper).writeValueAsString(any());
+
+        assertThatThrownBy(() -> redemption.verifyCourseCode(token, CODE))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(5);
+        assertThat(outbox.findAll()).noneMatch(event -> cohort.equals(event.getAggregateId())
+                && "COHORT_INVITATION_PROGRESS".equals(event.getEventType()));
     }
 
     @Test

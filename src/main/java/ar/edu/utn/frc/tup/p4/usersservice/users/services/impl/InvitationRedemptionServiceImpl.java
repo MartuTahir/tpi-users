@@ -147,7 +147,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         return switch (membership) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
-            case NOT_MEMBER -> spendAttempt(state, account.get());
+            case NOT_MEMBER -> spendAttempt(token, state, account.get());
         };
     }
 
@@ -202,11 +202,10 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 .filter(u -> u.getRole() == Role.STUDENT);
     }
 
-    private CourseCheck spendAttempt(InvitationTokenState state, User account) {
+    private CourseCheck spendAttempt(String token, InvitationTokenState state, User account) {
         int attempts = tokens.recordCodeAttempt(state.courseCohortId(), state.email());
         if (attempts >= properties.maxCodeAttempts()) {
-            tokens.revoke(state.courseCohortId(), state.email());
-            lockInTransaction(state, account, attempts);
+            lockInTransaction(token, state, account, attempts);
             LOG.info("INVITATION_TOKEN_LOCKED courseCohortId={} attempts={}",
                     state.courseCohortId(), attempts);
             return CourseCheck.LOCKED;
@@ -214,8 +213,12 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         return CourseCheck.NOT_MEMBER;
     }
 
-    private void lockInTransaction(InvitationTokenState state, User account, int attempts) {
+    private void lockInTransaction(String token, InvitationTokenState state, User account, int attempts) {
         tx.executeWithoutResult(status -> {
+            // Redis cannot roll back with MySQL; restore the link if either
+            // revocation or the outbox writes fail in this transaction.
+            OnRollback.run(() -> tokens.restore(token, state));
+            tokens.revoke(state.courseCohortId(), state.email());
             Instant now = Instant.now();
             events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
                     EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
