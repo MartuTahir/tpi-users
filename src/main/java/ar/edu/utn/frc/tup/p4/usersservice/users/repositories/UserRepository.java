@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +24,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return the matching active account, if any
      */
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
+
+    /**
+     * Batch lookup of active accounts through the indexed generated column.
+     *
+     * @param emails non-empty collection of normalized emails
+     * @return active accounts matching any of the supplied emails
+     */
+    @Query(value = "select * from users where active_email in (:emails)", nativeQuery = true)
+    List<User> findByActiveEmailIn(@Param("emails") Collection<String> emails);
 
     /**
      * Duplicate-legajo check for registration (DEC-50). The key is unique
