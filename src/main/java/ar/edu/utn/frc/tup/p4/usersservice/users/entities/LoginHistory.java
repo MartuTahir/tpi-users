@@ -86,14 +86,15 @@ public class LoginHistory extends BaseSoftDeletableEntity {
     public static LoginHistory create(UUID userId, Instant loggedInAt, String ipAddress,
                                       String userAgent, String country, String city) {
         String cutAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
-        return create(userId, loggedInAt, ipAddress, cutAgent, country, city,
+        return buildRow(userId, loggedInAt, ipAddress, cutAgent, country, city,
                 UserAgentNormalizer.getBrowserFamily(cutAgent),
                 UserAgentNormalizer.getOsFamily(cutAgent));
     }
 
     /**
-     * Builds the record of a login that just happened. Free text is cut to the
-     * column size so an oversized header can never fail the insert.
+     * Builds a login record without deriving browser/OS families, for use in
+     * test fixtures that simulate pre-HU-4076 rows that were persisted before
+     * the {@code browser_family} and {@code os_family} columns existed.
      *
      * @param userId the user who logged in
      * @param loggedInAt when the login completed
@@ -101,15 +102,19 @@ public class LoginHistory extends BaseSoftDeletableEntity {
      * @param userAgent the raw user agent, or {@code null}
      * @param country ISO-3166-1 alpha-2 country, or {@code null}
      * @param city the city, or {@code null}
-     * @param browserFamily parsed browser family
-     * @param osFamily parsed os family
-     * @return the new row, not yet persisted
+     * @return the new row with {@code null} browser and OS families, not yet persisted
      */
-    // The factory takes the facts of a login; a parameter object would only rename them.
+    public static LoginHistory createWithoutFamilies(UUID userId, Instant loggedInAt,
+                                                     String ipAddress, String userAgent,
+                                                     String country, String city) {
+        return buildRow(userId, loggedInAt, ipAddress, userAgent, country, city, null, null);
+    }
+
+    // Internal builder shared by both public factories.
     @SuppressWarnings("PMD.ExcessiveParameterList")
-    public static LoginHistory create(UUID userId, Instant loggedInAt, String ipAddress,
-                                      String userAgent, String country, String city,
-                                      String browserFamily, String osFamily) {
+    private static LoginHistory buildRow(UUID userId, Instant loggedInAt, String ipAddress,
+                                         String userAgent, String country, String city,
+                                         String browserFamily, String osFamily) {
         LoginHistory row = new LoginHistory();
         Instant now = Instant.now();
         row.setId(UUID.randomUUID());

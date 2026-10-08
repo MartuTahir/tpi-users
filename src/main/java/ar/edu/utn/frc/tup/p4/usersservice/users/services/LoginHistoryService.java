@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryExecutorConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.NewDeviceLoginPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -15,28 +14,28 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
- * HU #4068 - the access history of a user: every successful login, written
- * off the login thread. IP and location are sensitive, so nothing here logs
+ * HU #4068 &amp; HU #4076 - records each successful login and publishes
+ * {@code NEW_DEVICE_LOGIN} when a user with prior history signs in from an
+ * unseen device or place. IP and location are sensitive, so nothing here logs
  * them.
  */
-// recordAsync() explains the after-commit hand-off; that exceeds PMD's CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class LoginHistoryService {
@@ -53,9 +52,6 @@ public class LoginHistoryService {
     /** Derives an approximate place from the IP. */
     private final GeoLocator geo;
 
-    /** Runs the writes away from the login thread. */
-    private final Executor executor;
-
     /** Resolves a user, so an unknown id is rejected instead of read as "no logins". */
     private final UserRepository users;
 
@@ -65,64 +61,139 @@ public class LoginHistoryService {
     /** Topic catalogue: tells which topic the login events go to. */
     private final KafkaTopicsProperties topics;
 
+    /** Runs post-commit history and outbox writes in isolated transactions. */
+    private final TransactionTemplate requiresNewTx;
+
     /**
+     * Creates the service wired with a transaction manager for post-commit writes.
+     *
      * @param historyRepository login history repository
      * @param geoLocator IP-to-place lookup
-     * @param historyExecutor pool the history writes run on
      * @param userRepository user lookup, used to resolve the ADMIN query target
      * @param eventPublisher writes the new-device event to the outbox (HU #4076)
      * @param kafkaTopicsProperties the topic catalogue
+     * @param transactionManager opens isolated transactions after the login commits
      */
+    @Autowired
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
-                               @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor,
                                UserRepository userRepository, AccountEventPublisher eventPublisher,
-                               KafkaTopicsProperties kafkaTopicsProperties) {
+                               KafkaTopicsProperties kafkaTopicsProperties,
+                               PlatformTransactionManager transactionManager) {
         this.history = historyRepository;
         this.geo = geoLocator;
-        this.executor = historyExecutor;
         this.users = userRepository;
         this.events = eventPublisher;
         this.topics = kafkaTopicsProperties;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = template;
+        } else {
+            this.requiresNewTx = null;
+        }
     }
 
     /**
-     * Records a successful login synchronously in a separate transaction and evaluates
-     * if the login comes from a new device or location. If so, publishes NEW_DEVICE_LOGIN.
-     * Uses REQUIRES_NEW so failures here do not roll back the main login transaction.
+     * Package-private constructor for unit tests without a transaction manager.
+     *
+     * @param historyRepository login history repository
+     * @param geoLocator IP-to-place lookup
+     * @param userRepository user lookup
+     * @param eventPublisher outbox publisher
+     * @param kafkaTopicsProperties the topic catalogue
+     */
+    LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
+                        UserRepository userRepository, AccountEventPublisher eventPublisher,
+                        KafkaTopicsProperties kafkaTopicsProperties) {
+        this(historyRepository, geoLocator, userRepository, eventPublisher,
+                kafkaTopicsProperties, null);
+    }
+
+    /**
+     * Schedules the new-device check and history insert to run synchronously on
+     * the calling thread right after the login transaction commits. If the login
+     * rolls back (for instance when session persistence fails), nothing is
+     * written or published. When called outside a transaction (unit tests),
+     * executes immediately.
      *
      * @param userId the user who logged in
      * @param client where the request came from
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void recordAndPublishIfNew(UUID userId, ClientContext client) {
         if (client == null || client.ipAddress() == null) {
             return;
         }
-        try {
-            GeoLocation place = geo.locate(client.ipAddress());
-            String country = place != null && place.country() != null ? place.country() : "Unknown";
-            String city = place != null && place.city() != null ? place.city() : "Unknown";
-
-            String agent = truncate(client.userAgent());
-            String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
-            String osFamily = UserAgentNormalizer.getOsFamily(agent);
-
-            boolean hasHistory = history.existsByUserIdAndDeletedAtIsNull(userId);
-            boolean isNewDevice = hasHistory && agent != null && !history.existsByUserIdAndBrowserFamilyAndOsFamilyAndDeletedAtIsNull(userId, browserFamily, osFamily);
-            boolean isNewLocation = hasHistory && place != null && place.country() != null && !history.existsByUserIdAndCountryAndCityAndDeletedAtIsNull(userId, country, city);
-
-            LoginHistory row = LoginHistory.create(userId, Instant.now(), client.ipAddress(), agent, country, city, browserFamily, osFamily);
-            history.save(row);
-
-            if (hasHistory && (isNewDevice || isNewLocation)) {
-                events.publish(topics.usersEvents(), userId.toString(), "NEW_DEVICE_LOGIN", 1,
-                        "user", userId,
-                        new NewDeviceLoginPayload(userId.toString(), Instant.now().toString(),
-                                agent, country, city));
-            }
-        } catch (RuntimeException failure) {
-            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    recordAndPublishAfterCommit(userId, client);
+                }
+            });
+            return;
         }
+        recordAndPublishAfterCommit(userId, client);
+    }
+
+    private void recordAndPublishAfterCommit(UUID userId, ClientContext client) {
+        GeoLocation place = locateSafely(client.ipAddress());
+        String country = place.country();
+        String city = place.city();
+        String agent = truncate(client.userAgent());
+        String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
+        String osFamily = UserAgentNormalizer.getOsFamily(agent);
+
+        try {
+            runInNewTransaction(() -> publishIfNew(
+                    userId, agent, browserFamily, osFamily, country, city));
+        } catch (RuntimeException failure) {
+            LOG.warn("NEW_DEVICE_LOGIN_NOT_PUBLISHED userId={} cause={}",
+                    userId, failure.getClass().getSimpleName());
+        }
+
+        try {
+            LoginHistory row = LoginHistory.create(
+                    userId, Instant.now(), client.ipAddress(), agent, country, city);
+            runInNewTransaction(() -> history.save(row));
+        } catch (RuntimeException failure) {
+            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}",
+                    userId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private void publishIfNew(UUID userId, String agent, String browserFamily,
+                              String osFamily, String country, String city) {
+        if (!history.existsByUserIdAndDeletedAtIsNull(userId)) {
+            return;
+        }
+        boolean isNewDevice = agent != null
+                && !history.existsByUserIdAndDevice(userId, browserFamily, osFamily, agent);
+        boolean isNewLocation = country != null
+                && !history.existsByUserIdAndPlace(userId, country, city);
+        if (isNewDevice || isNewLocation) {
+            events.publish(topics.usersEvents(), userId.toString(), "NEW_DEVICE_LOGIN", 1,
+                    "user", userId,
+                    new NewDeviceLoginPayload(userId.toString(), Instant.now().toString(),
+                            agent, country, city));
+        }
+    }
+
+    private GeoLocation locateSafely(String ipAddress) {
+        try {
+            GeoLocation located = geo.locate(ipAddress);
+            return located != null ? located : GeoLocation.UNKNOWN;
+        } catch (RuntimeException failure) {
+            LOG.warn("GEO_LOOKUP_FAILED cause={}", failure.getClass().getSimpleName());
+            return GeoLocation.UNKNOWN;
+        }
+    }
+
+    private void runInNewTransaction(Runnable action) {
+        if (requiresNewTx == null) {
+            action.run();
+            return;
+        }
+        requiresNewTx.executeWithoutResult(status -> action.run());
     }
 
     /**

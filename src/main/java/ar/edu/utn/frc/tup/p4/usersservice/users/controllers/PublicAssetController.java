@@ -33,6 +33,7 @@ import java.io.InputStream;
 @RestController
 @ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
 @RequestMapping("${app.api.public-path}/assets")
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public class PublicAssetController {
 
     /** Logger for aborted streams; it never receives a storage key. */

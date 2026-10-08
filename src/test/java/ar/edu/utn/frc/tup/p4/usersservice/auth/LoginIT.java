@@ -4,26 +4,30 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import java.time.Instant;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 
 /**
  * DoD criteria #3 (complete end-to-end login) and concurrent-session coverage.
@@ -42,11 +46,12 @@ class LoginIT extends AbstractIntegrationTest {
 
     @Autowired AuthService auth;
     @Autowired UserRepository repo;
+    @Autowired LoginHistoryRepository history;
+    @Autowired UserProfileDetailsRepository profileDetails;
     @Autowired PasswordEncoder encoder;
     @Autowired TokenStore store;
-    @Autowired OutboxRepository outbox;      // DoD #3: the email must be sent
+    @MockitoSpyBean OutboxRepository outbox;      // DoD #3: the email must be sent
     @Autowired TestOtpSpy otpSpy;   // captures the generated code; see Step 5
-    @MockitoSpyBean AccountEventPublisher eventPublisher;
 
     private User createActiveUser(String email, String password) {
         User user = User.create("Ana", "Perez", email, encoder.encode(password), Role.STUDENT, "v1");
@@ -154,28 +159,38 @@ class LoginIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void loginSucceedsEvenIfHistoryEventPublishingFails() throws Exception {
+    void loginSucceedsEvenIfHistoryEventPublishingFails() {
         User user = createActiveUser("poison" + SUF, "validpassword1");
-        
-        // Ensure there is history so it detects a NEW device instead of FIRST login
-        // Actually, first login doesn't publish anything anymore due to my changes.
-        // So we must have a prior login history.
-        // We can just log in once normally.
+
         var challenge1 = auth.login("poison" + SUF, "validpassword1");
-        auth.verifyTwoFactor(challenge1.challengeId(), otpSpy.lastCode());
-        
-        // Now force the publisher to fail for the next login
-        doThrow(new org.springframework.transaction.UnexpectedRollbackException("poisoned"))
-                .when(eventPublisher).publish(any(), any(), eq("NEW_DEVICE_LOGIN"), anyInt(), any(), any(), any());
-                
-        // Login again with a different context to trigger NEW_DEVICE_LOGIN
+        auth.verifyTwoFactor(challenge1.challengeId(), otpSpy.lastCode(),
+                new ClientContext("203.0.113.7", "Mozilla/5.0 (Windows NT 10.0) Firefox/130.0"));
+        Instant firstAccess = profileDetails.findByUserIdAndDeletedAtIsNull(user.getId())
+                .orElseThrow().getLastAccessAt();
+        assertThat(history.findByUserIdAndDeletedAtIsNull(user.getId())).hasSize(1);
+
+        // Phase 1: second login — publishes the 2FA email to the outbox; must succeed.
         var challenge2 = auth.login("poison" + SUF, "validpassword1");
-            
-        // Must succeed despite the UnexpectedRollbackException in the inner REQUIRES_NEW transaction
-        var tokens = auth.verifyTwoFactor(challenge2.challengeId(), otpSpy.lastCode(), 
-            new ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext("1.1.1.1", "NewDeviceAgent"));
-            
-        assertThat(tokens.accessToken()).isNotNull();
+
+        // Block outbox saves from this point; the NEW_DEVICE_LOGIN event is written
+        // post-commit inside verifyTwoFactor, so this simulates its outbox write failing.
+        doThrow(new IllegalStateException("simulated outbox failure"))
+                .when(outbox).save(any(OutboxEvent.class));
+
+        try {
+            var tokens = auth.verifyTwoFactor(challenge2.challengeId(), otpSpy.lastCode(),
+                    new ClientContext("203.0.113.7", "Mozilla/5.0 (Windows NT 10.0) Chrome/140.0"));
+
+            assertThat(tokens.accessToken()).isNotBlank();
+            assertThat(tokens.refreshToken()).isNotBlank();
+            Instant secondAccess = profileDetails.findByUserIdAndDeletedAtIsNull(user.getId())
+                    .orElseThrow().getLastAccessAt();
+            assertThat(secondAccess).isAfterOrEqualTo(firstAccess);
+            assertThat(history.findByUserIdAndDeletedAtIsNull(user.getId())).hasSize(2);
+            assertThat(countOutboxEvents(user.getId(), "NEW_DEVICE_LOGIN")).isZero();
+        } finally {
+            Mockito.reset(outbox);
+        }
     }
 
     private String capture(Runnable action) {

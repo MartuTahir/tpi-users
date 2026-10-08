@@ -197,12 +197,15 @@ Example:
 
 ### NEW_DEVICE_LOGIN
 
-- Description: published after a login completes its second factor, when the
-  device (the `User-Agent`) or the place (country + city derived from the IP)
-  was never seen for the account. It is written in the same transaction as the
-  login, so it can never describe a login that rolled back. A login with no
-  known IP publishes nothing, and an unknown place (no location data) falls back
-  to the device alone.
+- Description: published after a login completes its second factor and commits,
+  when the account already has login history and the device (normalized browser
+  and OS family from the `User-Agent`, falling back to the raw `User-Agent` for
+  legacy rows) or the place (country + city derived from the IP) was never seen
+  for the account. Because it runs in an `afterCommit` callback, it can never
+  describe a login that rolled back. The very first recorded login of an account
+  and any login without a known IP publish nothing; an unknown place (no
+  location data) keeps `country` and `city` as `null` and falls back to the
+  device alone.
 - Event Type: `NEW_DEVICE_LOGIN`
 - Event Version: `1`
 - Producer: `tema-01-users-service`

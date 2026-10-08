@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** Persistence for {@link LoginHistory}. */
+@SuppressWarnings("PMD.CommentSize")
 public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID> {
 
     /**
@@ -41,26 +42,51 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     boolean existsByUserIdAndDeletedAtIsNull(UUID userId);
 
     /**
-     * Checks whether the user has logged in with the given browser and OS family.
+     * Checks whether the user has previously logged in from the same device:
+     * matches by normalized browser and OS family, falling back to exact
+     * {@code userAgent} match for legacy rows written before families were stored.
      *
      * @param userId the user identifier
      * @param browserFamily parsed browser family
      * @param osFamily parsed OS family
+     * @param userAgent raw user agent truncated to column length
      * @return {@code true} when a matching active row exists
      */
-    boolean existsByUserIdAndBrowserFamilyAndOsFamilyAndDeletedAtIsNull(
-            UUID userId, String browserFamily, String osFamily);
+    @Query("""
+            select count(l) > 0
+            from LoginHistory l
+            where l.userId = :userId
+              and l.deletedAt is null
+              and ((l.browserFamily = :browserFamily and l.osFamily = :osFamily)
+                   or (l.browserFamily is null and l.userAgent = :userAgent))
+            """)
+    boolean existsByUserIdAndDevice(
+            @Param("userId") UUID userId,
+            @Param("browserFamily") String browserFamily,
+            @Param("osFamily") String osFamily,
+            @Param("userAgent") String userAgent);
 
     /**
-     * Checks whether the user has logged in from the given country and city.
+     * Checks whether the user has previously logged in from the given country
+     * and (possibly {@code null}) city.
      *
      * @param userId the user identifier
      * @param country ISO-3166-1 alpha-2 country
      * @param city the city, or {@code null}
      * @return {@code true} when a matching active row exists
      */
-    boolean existsByUserIdAndCountryAndCityAndDeletedAtIsNull(
-            UUID userId, String country, String city);
+    @Query("""
+            select count(l) > 0
+            from LoginHistory l
+            where l.userId = :userId
+              and l.deletedAt is null
+              and l.country = :country
+              and ((:city is null and l.city is null) or l.city = :city)
+            """)
+    boolean existsByUserIdAndPlace(
+            @Param("userId") UUID userId,
+            @Param("country") String country,
+            @Param("city") String city);
 
     /**
      * Latest recorded non-deleted login instant grouped by user id.

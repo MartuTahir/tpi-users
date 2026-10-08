@@ -19,7 +19,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -36,9 +35,7 @@ class LoginHistoryServiceReadTest {
     AccountEventPublisher events = mock(AccountEventPublisher.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
             "identity-audit-events", "courses-events");
-    /** Runs the write inline so the read test does not need a real pool. */
-    Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, events, topics);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics);
 
     @Test
     void an_empty_history_returns_an_empty_page() {
@@ -57,7 +54,7 @@ class LoginHistoryServiceReadTest {
     void entity_fields_are_mapped_to_the_dto() {
         UUID userId = UUID.randomUUID();
         Instant at = Instant.parse("2026-01-01T10:15:30Z");
-        LoginHistory row = LoginHistory.create(userId, at, "203.0.113.7", "Firefox", "AR", "Córdoba", "Firefox", "Windows");
+        LoginHistory row = LoginHistory.create(userId, at, "203.0.113.7", "Firefox", "AR", "Córdoba");
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(row), PageRequest.of(0, 10), 1));
 

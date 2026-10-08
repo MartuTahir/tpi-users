@@ -194,8 +194,8 @@ public class AuthService {
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
         credentials.recordLogin(userId);
-        // HU #4068 & #4076 - records history synchronously (but in REQUIRES_NEW
-        // to isolate failures) and publishes NEW_DEVICE_LOGIN if needed.
+        // HU #4068 & #4076 - written and published synchronously after this
+        // transaction commits, so a rolled-back login leaves no trace.
         credentials.recordLoginHistoryAndPublish(userId, client);
 
         return issueTokenPair(userId, client);

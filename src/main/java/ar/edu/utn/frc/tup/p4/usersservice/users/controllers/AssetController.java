@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
 @RequestMapping("${app.api.private-path}/assets")
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public class AssetController {
 
     /** Application service for asset writes. */

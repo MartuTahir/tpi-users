@@ -12,12 +12,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.UUID;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -35,9 +35,7 @@ class LoginHistoryServiceTest {
     AccountEventPublisher events = mock(AccountEventPublisher.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
             "identity-audit-events", "courses-events");
-    /** Runs the write inline so the test can assert on it. */
-    Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, events, topics);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics);
 
     @Test
     void a_login_is_saved_with_the_ip_user_agent_and_derived_place() {
@@ -83,4 +81,18 @@ class LoginHistoryServiceTest {
                 .doesNotThrowAnyException();
     }
 
+    @Test
+    void a_failing_event_publish_still_saves_the_history_row() {
+        UUID userId = UUID.randomUUID();
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        when(repo.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
+        doThrow(new IllegalStateException("outbox down"))
+                .when(events).publish(anyString(), anyString(), anyString(), anyInt(),
+                        anyString(), any(UUID.class), any());
+
+        assertThatCode(() -> service.recordAndPublishIfNew(userId, new ClientContext(IP, "Firefox")))
+                .doesNotThrowAnyException();
+
+        verify(repo).save(any(LoginHistory.class));
+    }
 }
