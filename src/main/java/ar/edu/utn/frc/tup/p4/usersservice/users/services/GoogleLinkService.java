@@ -228,8 +228,15 @@ public class GoogleLinkService {
                 });
     }
 
+    /** True when another active account already uses the address, as its login or its backup. */
     private boolean takenBySomeoneElse(String email, UUID userId) {
-        return users.findBySecondaryEmailAndDeletedAtIsNull(email)
+        boolean backup = users.findBySecondaryEmailAndDeletedAtIsNull(email)
+                .filter(other -> !other.getId().equals(userId))
+                .isPresent();
+        if (backup) {
+            return true;
+        }
+        return users.findByEmailAndDeletedAtIsNull(email)
                 .filter(other -> !other.getId().equals(userId))
                 .isPresent();
     }

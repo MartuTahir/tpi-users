@@ -442,7 +442,8 @@ public class UserService {
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
+                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
 
