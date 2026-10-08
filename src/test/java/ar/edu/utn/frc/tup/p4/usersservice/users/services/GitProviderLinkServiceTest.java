@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.GitProviderLinkProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -64,27 +65,20 @@ class GitProviderLinkServiceTest {
     private static final KafkaTopicsProperties TOPICS =
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
 
-    /** Enabled adapter, DEC-53 e-mail rule off: the pre-DEC-53 behaviour. */
-    private GitProviderLinkService service() {
-        return service(false);
+    private GitProviderLinkService service(boolean githubEnabled) {
+        return service(githubEnabled, false);
     }
 
-    /** Enabled adapter with the DEC-53 e-mail rule as asked. */
-    private GitProviderLinkService serviceWithEmailMatch() {
-        return service(true);
-    }
-
-    private GitProviderLinkService service(boolean requireEmailMatch) {
-        return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), events, TOPICS,
-                new GitProviderLinkProperties(requireEmailMatch));
+    /** An enabled provider registers its adapter; a disabled one leaves the registry empty. */
+    private GitProviderLinkService service(boolean githubEnabled, boolean requireEmailMatch) {
+        List<GitProviderClient> adapters = githubEnabled ? List.of(GITHUB_ADAPTER) : List.of();
+        return new GitProviderLinkService(links, users, new GitProviderClientRegistry(adapters),
+                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch));
     }
 
     /** Nothing registered: no provider can produce a link, so the tour alone closes onboarding. */
     private GitProviderLinkService serviceWithoutAdapter() {
-        return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of()), events, TOPICS,
-                new GitProviderLinkProperties(true));
+        return service(false);
     }
 
     private void stubActiveUser() {
