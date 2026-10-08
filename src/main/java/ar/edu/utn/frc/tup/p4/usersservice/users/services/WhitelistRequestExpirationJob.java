@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.locks.WhitelistRequestExpirationLock;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.DueRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -35,8 +36,12 @@ public class WhitelistRequestExpirationJob {
     /** Existing UTC clock. */
     private final Clock clock;
 
-    /** Advances after failures; restarts safely begin at the first due row. */
-    private Optional<UUID> cursor = Optional.empty();
+    /**
+     * Last attempted request, by (expiration time, id). Rows that expire later sort after
+     * it whatever their id, so the cursor never delays them; a restart safely begins at
+     * the first due row.
+     */
+    private Optional<DueRequest> cursor = Optional.empty();
 
     /**
      * @param expirationLock shared scheduler lease
@@ -76,20 +81,20 @@ public class WhitelistRequestExpirationJob {
 
     private void processDueRows(String owner) {
         Instant now = clock.instant();
-        List<UUID> ids = worker.findDueIds(now, cursor.orElse(null), properties.expirationBatchSize());
-        if (ids.isEmpty() && cursor.isPresent()) {
+        List<DueRequest> due = worker.findDue(now, cursor.orElse(null), properties.expirationBatchSize());
+        if (due.isEmpty() && cursor.isPresent()) {
             cursor = Optional.empty();
-            ids = worker.findDueIds(now, null, properties.expirationBatchSize());
+            due = worker.findDue(now, null, properties.expirationBatchSize());
         }
-        for (UUID id : ids) {
+        for (DueRequest request : due) {
             if (Thread.currentThread().isInterrupted() || !lock.renew(owner)) {
                 return;
             }
-            cursor = Optional.of(id);
+            cursor = Optional.of(request);
             try {
-                worker.expire(id, now);
+                worker.expire(request.id(), now);
             } catch (RuntimeException failure) {
-                LOG.warn("WHITELIST_EXPIRATION_ROW_FAILED requestId={}", id, failure);
+                LOG.warn("WHITELIST_EXPIRATION_ROW_FAILED requestId={}", request.id(), failure);
             }
         }
     }
