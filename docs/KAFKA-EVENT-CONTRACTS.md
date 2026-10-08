@@ -3,6 +3,12 @@
 This document registers the Kafka contracts owned or consumed by
 `tema-01-users-service`. It follows the platform Kafka contract.
 
+## Delivery guarantees
+
+Outbox delivery is at least once. A committed event can be delivered more than
+once after a send succeeds but its acknowledgement is not recorded, so
+consumers must deduplicate by the stable `eventId` carried by the event.
+
 ## Domain: Users
 
 - Topic: `users.events`
@@ -448,20 +454,26 @@ Business changes and their events are persisted in the same SQL transaction in
 - `destination_topic`: domain topic.
 - `message_key`: Kafka Message Key stored outside the JSON envelope.
 - `payload`: complete serialized envelope.
-- `status`: `PENDING`, `PUBLISHED`, or `FAILED`.
+- `status`: `PENDING`, `IN_PROGRESS`, `PUBLISHED`, `PARKED`, or the legacy `FAILED`.
 - `attempts`: failed publication attempts.
+- `first_failed_at`: first recorded failure, used by the parking retry window.
 - `next_attempt_at`: earliest time a failed row may be claimed again; `NULL` means due now.
+- `lease_token` / `lease_until`: claim ownership and expiry while `IN_PROGRESS`.
 - `created_at`: event creation time.
 - `published_at`: broker-confirmed publication time, when available.
 
-The poller publishes only `PENDING` rows. It marks a row `PUBLISHED` after the
-broker acknowledges it. A failed publication stays `PENDING`, is deferred by one
-polling delay through `next_attempt_at`, and becomes `FAILED` for manual review
-after the 20th failed attempt.
+The poller claims only due `PENDING` (and legacy `FAILED`) rows or expired
+`IN_PROGRESS` rows. It marks a row `PUBLISHED` after the broker acknowledges it.
+A retryable failure returns the row to `PENDING`, deferred through
+`next_attempt_at` with capped exponential backoff, and parks it after
+`users.outbox.retry-window` (default `PT24H`) since `first_failed_at`. A failure
+that cannot succeed on retry (serialization, record too large, unknown topic,
+authorization) is parked immediately. Parking is terminal until an operator
+redrives the row (`docs/runbooks/outbox-parked-events.md`).
 
-Order is kept per `message_key`: only the oldest `PENDING` row of each key can be
-claimed, so a row waiting for a retry holds back the newer rows of its own key.
+Order is kept per `message_key`: only the oldest unpublished row of each key can
+be claimed, so a row waiting for a retry holds back the newer rows of its own key.
 "Oldest" means the lowest `(created_at, outbox_id)` pair: rows sharing a `created_at`
 are ordered by `outbox_id`, so a tie is always broken the same way.
-Rows of other keys are not held back. A row that becomes `FAILED` stops holding
-its key back.
+Rows of other keys are not held back. A row that is `PUBLISHED` or `PARKED` stops
+holding its key back; a legacy `FAILED` row does not, because it is recoverable.

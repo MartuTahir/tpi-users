@@ -18,7 +18,8 @@ class SchemaIT extends AbstractIntegrationTest {
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()",
                 String.class);
         assertThat(tablas).contains("users", "email_whitelist", "service_clients",
-                "service_client_scopes", "processed_events", "whitelist_requests", "outbox_events",
+                "service_client_scopes", "service_client_token_types", "processed_events",
+                "whitelist_requests", "outbox_events",
                 "user_git_provider_links",
                 "users_audit", "email_whitelist_audit", "service_clients_audit",
                 "whitelist_requests_audit", "user_git_provider_links_audit");

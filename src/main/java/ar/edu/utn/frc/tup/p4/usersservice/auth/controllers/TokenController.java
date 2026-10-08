@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.ServiceClientService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -59,16 +61,22 @@ public class TokenController {
 
                         `grant_type` accepts only `client_credentials`. Any other value produces
                         400, not 501: the request is outside this endpoint's contract, rather
-                        than an unimplemented feature.""")
+                        than an unimplemented feature. Assessment scopes are issued only through
+                        `/auth/assessment-tokens` and are rejected here.""")
     @ApiResponse(responseCode = "200", description = """
              Token issued. The body contains `access_token`, `token_type` (`Bearer`), and
              `expires_in` in seconds.""")
     @ApiResponse(responseCode = "400", description = """
              `type`: `validation`. Unsupported `grant_type`, empty `scope`, or a `scope` or
-             `audience` that is not enabled for the client.""")
+             `audience` that is not enabled for the client. Assessment scopes are not available
+             through `client_credentials`.""",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
     @ApiResponse(responseCode = "401", description = """
              `type`: `invalid-credentials`. Incorrect `client_id` or `client_secret`. The same
-             response is returned for an unknown client and an incorrect secret.""")
+             response is returned for an unknown client and an incorrect secret.""",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
     @PostMapping("/token")
     public Map<String, Object> token(@Valid @RequestBody ClientCredentialsRequest request) {
         if (!"client_credentials".equals(request.grantType())) {
