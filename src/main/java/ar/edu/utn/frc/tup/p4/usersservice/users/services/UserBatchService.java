@@ -5,7 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.BatchEmailStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
@@ -41,8 +41,8 @@ public class UserBatchService {
     /** Repository for active whitelist entries. */
     private final EmailWhitelistRepository whitelist;
 
-    /** Repository for login history records. */
-    private final LoginHistoryRepository loginHistory;
+    /** Source of each user's last login (login_history is purged on a retention window). */
+    private final UserProfileDetailsRepository profileDetails;
 
     /** Bean Validator used for programmatic per-element email validation. */
     private final Validator validator;
@@ -52,17 +52,17 @@ public class UserBatchService {
      *
      * @param userRepo repository for user accounts
      * @param whitelistRepo repository for email whitelist rows
-     * @param loginHistoryRepo repository for login history
+     * @param profileDetailsRepo source of each user's last login
      * @param beanValidator Jakarta Bean Validator instance
      */
     public UserBatchService(
             UserRepository userRepo,
             EmailWhitelistRepository whitelistRepo,
-            LoginHistoryRepository loginHistoryRepo,
+            UserProfileDetailsRepository profileDetailsRepo,
             Validator beanValidator) {
         this.users = userRepo;
         this.whitelist = whitelistRepo;
-        this.loginHistory = loginHistoryRepo;
+        this.profileDetails = profileDetailsRepo;
         this.validator = beanValidator;
     }
 
@@ -142,7 +142,7 @@ public class UserBatchService {
         for (User user : usersByEmail.values()) {
             userIds.add(user.getId());
         }
-        List<LastLoginProjection> rows = loginHistory.findLastLoginByUserIds(userIds);
+        List<LastLoginProjection> rows = profileDetails.findLastLoginByUserIds(userIds);
         Map<UUID, Instant> lastLogins = new HashMap<>(rows.size());
         for (LastLoginProjection row : rows) {
             lastLogins.put(row.getUserId(), row.getLastLoginAt());

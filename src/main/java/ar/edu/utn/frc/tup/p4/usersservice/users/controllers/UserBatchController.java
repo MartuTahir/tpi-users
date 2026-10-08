@@ -67,8 +67,9 @@ public class UserBatchController {
                         metadata.
 
                         **`last_login_at`:** UTC ISO-8601 instant (`Z`) of the latest completed 2FA
-                        login that was recorded (`null` when no login history row exists). It is not
-                        a general activity timestamp.""")
+                        login that was recorded (`null` when the user never completed one). It does
+                        not expire with the access history retention, and it is not a general
+                        activity timestamp.""")
     @ApiResponse(responseCode = "200",
                  description = "One row per unique email in first-occurrence request order.")
     @ApiResponse(responseCode = "400",
