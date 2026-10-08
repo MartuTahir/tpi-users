@@ -34,6 +34,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findBySecondaryEmailAndDeletedAtIsNull(String secondaryEmail);
 
     /**
+     * Active account that has this Google account linked.
+     *
+     * @param googleSub Google's stable id for the account
+     * @return the matching active account, if any
+     */
+    Optional<User> findByGoogleSubAndDeletedAtIsNull(String googleSub);
+
+    /**
      * Batch lookup of active accounts through the indexed generated column.
      *
      * @param emails non-empty collection of normalized emails

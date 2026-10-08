@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services.impl;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.GoogleAccountEvents;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
@@ -18,10 +20,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /** {@link CredentialService} implementation: password storage and checks. */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class CredentialServiceImpl implements CredentialService {
 
     /** Logs a failed access record, which never aborts the login. */
@@ -37,6 +41,10 @@ public class CredentialServiceImpl implements CredentialService {
     private final UserProfileDetailsService profileDetails;
     /** Appends to the user's access history (HU #4068). */
     private final LoginHistoryService loginHistory;
+    /** Rejects institutional addresses as the Google backup address. */
+    private final SecondaryEmailDomainPolicy domainPolicy;
+    /** Writes the Google link events to the outbox. */
+    private final GoogleAccountEvents googleEvents;
 
     /**
      * @param userRepository used to look up and persist accounts
@@ -44,16 +52,22 @@ public class CredentialServiceImpl implements CredentialService {
      * @param passwordVerifier verifies passwords in constant time
      * @param userProfileDetailsService records the first/last successful login
      * @param loginHistoryService appends to the access history
+     * @param secondaryDomainPolicy rejects institutional addresses as the Google backup address
+     * @param googleAccountEvents writes the Google link events to the outbox
      */
     public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
                                  UniformCostPasswordVerifier passwordVerifier,
                                  UserProfileDetailsService userProfileDetailsService,
-                                 LoginHistoryService loginHistoryService) {
+                                 LoginHistoryService loginHistoryService,
+                                 SecondaryEmailDomainPolicy secondaryDomainPolicy,
+                                 GoogleAccountEvents googleAccountEvents) {
         this.repo = userRepository;
         this.encoder = passwordEncoder;
         this.passwords = passwordVerifier;
         this.profileDetails = userProfileDetailsService;
         this.loginHistory = loginHistoryService;
+        this.domainPolicy = secondaryDomainPolicy;
+        this.googleEvents = googleAccountEvents;
     }
 
     /**
@@ -121,6 +135,59 @@ public class CredentialServiceImpl implements CredentialService {
                 .map(u -> new BackupMailbox(u.getEmail(), u.getFirstNames(),
                         u.getSecondaryEmail(), u.isSecondaryEmailVerified()))
                 .orElse(new BackupMailbox(null, null, null, false));
+    }
+
+    /** Looks the account up by Google's account id only, never by an address. */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<GoogleAccount> findByGoogleSub(String googleSub) {
+        return repo.findByGoogleSubAndDeletedAtIsNull(googleSub)
+                .map(u -> new GoogleAccount(u.getId(), u.getAccountStatus()));
+    }
+
+    /**
+     * Moves the stored Google address (and the backup address that mirrors it) to the one Google
+     * reports now, or refuses without changing anything when that address cannot be a backup.
+     */
+    @Override
+    @Transactional
+    public void followGoogleEmail(UUID userId, String googleSub, String email) {
+        User u = repo.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::invalidCredentials);
+        String previous = u.getGoogleEmail();
+        if (!googleSub.equals(u.getGoogleSub()) || email.equals(previous)) {
+            return;
+        }
+        if (unusableAsBackup(u, email)) {
+            throw ApiException.googleEmailUnusable();
+        }
+        String backup = u.getSecondaryEmail();
+        if (backup == null) {
+            u.updateGoogleEmail(email);
+        } else if (backup.equals(previous)) {
+            u.moveGoogleEmail(email);
+        } else {
+            // The database check forbids this row. If it ever exists, do not touch it.
+            throw ApiException.googleEmailUnusable();
+        }
+        try {
+            repo.saveAndFlush(u);
+        } catch (DataIntegrityViolationException conflict) {
+            ApiException unusable = ApiException.googleEmailUnusable();
+            unusable.initCause(conflict);
+            throw unusable;
+        }
+        googleEvents.emailUpdated(userId, googleSub, previous, email);
+    }
+
+    private boolean unusableAsBackup(User u, String email) {
+        try {
+            domainPolicy.reject(email, u.getEmail());
+        } catch (ApiException institutional) {
+            return true;
+        }
+        return repo.findBySecondaryEmailAndDeletedAtIsNull(email)
+                .filter(other -> !other.getId().equals(u.getId()))
+                .isPresent();
     }
 
     /**

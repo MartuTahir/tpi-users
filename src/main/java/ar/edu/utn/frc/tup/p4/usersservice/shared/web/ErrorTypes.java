@@ -117,5 +117,22 @@ public final class ErrorTypes {
     /** A login code was asked for on a backup address that is not verified. */
     public static final URI SECONDARY_NOT_VERIFIED   = URI.create(BASE + "secondary-not-verified");
 
+    /** The backup address is replaced and the request did not accept it. */
+    public static final URI REPLACEMENT_REQUIRED     = URI.create(BASE + "replacement-required");
+    /** The new address would unlink Google and the request did not accept it. */
+    public static final URI GOOGLE_UNLINK_REQUIRED   = URI.create(BASE + "google-unlink-required");
+    /** The account already has a Google account linked. */
+    public static final URI GOOGLE_ALREADY_LINKED    = URI.create(BASE + "google-already-linked");
+    /** That Google account belongs to another active account. */
+    public static final URI GOOGLE_SUBJECT_TAKEN     = URI.create(BASE + "google-subject-taken");
+    /** The Google token did not verify. */
+    public static final URI INVALID_GOOGLE_CREDENTIAL = URI.create(BASE + "invalid-google-credential");
+    /** No account has this Google account linked, or the account has none. */
+    public static final URI GOOGLE_NOT_LINKED        = URI.create(BASE + "google-not-linked");
+    /** The address Google now reports cannot be used as the backup address. */
+    public static final URI GOOGLE_EMAIL_UNUSABLE    = URI.create(BASE + "google-email-unusable");
+    /** Google sign-in is not configured. */
+    public static final URI GOOGLE_UNAVAILABLE       = URI.create(BASE + "google-unavailable");
+
     private ErrorTypes() { }
 }

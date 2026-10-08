@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.GoogleLoginRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
@@ -47,6 +48,8 @@ public class AuthController {
 
     /** HTTP 200 status code used in @ApiResponse annotations. */
     private static final String HTTP_OK = "200";
+    /** Status of a request the service refuses to process. */
+    private static final String BAD_REQUEST = "400";
     /** HTTP 429 status code used in @ApiResponse annotations. */
     private static final String TOO_MANY = "429";
 
@@ -124,7 +127,7 @@ public class AuthController {
                     answers `secondary-not-verified` and does not spend the `2fa` quota.
                     An unknown challenge answers `invalid-code`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The new code was sent to the requested mailbox.")
-    @ApiResponse(responseCode = "400", description = "`type`: `invalid-code`.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`.")
     @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/alternate")
@@ -147,7 +150,7 @@ public class AuthController {
     @Operation(summary = "Login phase 2: verifies the code and issues tokens",
                description = "The only endpoint that issues a person's access and refresh token pair.")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
-    @ApiResponse(responseCode = "400", description = """
+    @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
              The same error is returned for an incorrect code, an expired code, and an unknown
              email; different errors would create an enumeration oracle (non-negotiable 5).
@@ -158,6 +161,40 @@ public class AuthController {
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
         TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
+        setSessionCookies(response, tokens);
+        return SessionResponse.from(tokens);
+    }
+
+    /**
+     * Signs in with a Google account that is already linked. No code is sent.
+     *
+     * @param req the Google ID token.
+     * @param request the HTTP request, for the client address and user agent.
+     * @param response the HTTP response used to set the session cookies.
+     * @return the session metadata; the tokens travel in cookies.
+     */
+    @Operation(summary = "Signs in with a linked Google account",
+            description = """
+                    Finds the account by Google's account id, never by email. It does not create an
+                    account and does not link one: an unlinked Google answers `google-not-linked`
+                    and says nothing about whose address it is. No code is sent to any mailbox.
+                    The session, the cookies and the access history are the same as after a
+                    correct `/2fa/verify`.
+
+                    If Google reports another address for the same account, the stored address
+                    follows it. If that address cannot be used, the answer is `google-email-unusable`,
+                    there is no session and the link is kept.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Session issued. The tokens are set as cookies.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-google-credential`.")
+    @ApiResponse(responseCode = "401", description = "`type`: `google-not-linked`.")
+    @ApiResponse(responseCode = "403", description = "`type`: `pending-account`. No session is issued.")
+    @ApiResponse(responseCode = "409", description = "`type`: `google-email-unusable`.")
+    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`, counted per Google account.")
+    @ApiResponse(responseCode = "503", description = "`type`: `google-unavailable`. No client id is configured.")
+    @PostMapping("/google")
+    public SessionResponse google(@Valid @RequestBody GoogleLoginRequest req, HttpServletRequest request,
+                                  HttpServletResponse response) {
+        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request));
         setSessionCookies(response, tokens);
         return SessionResponse.from(tokens);
     }
@@ -255,7 +292,7 @@ public class AuthController {
                         a single `@Valid` cannot validate two DTOs, and OpenAPI cannot describe
                         two schemas for one operation.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Password changed. The session is closed.")
-    @ApiResponse(responseCode = "400", description = """
+    @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-link` (or `validation` if the body does not match the schema).
              The same error is returned for an expired, previously used, or nonexistent link.
              It is separate from `invalid-code` because the recovery action differs: a code

@@ -47,15 +47,20 @@ public class SecondaryEmailController {
             description = """
                     An institutional address or the account email answers `institutional-email`.
                     An address already stored by another active account answers `secondary-email-taken`.
-                    Both are rejected before any mail is sent.""")
+                    Both are rejected before any mail is sent.
+
+                    While a Google account is linked, an address other than Google's unlinks it.
+                    Without `accept_google_unlink: true` that answers `google-unlink-required` and
+                    sends nothing. The flag is ignored for Google's own address.""")
     @ApiResponse(responseCode = "200", description = "`result`: `unchanged`, `verification_resent` or `code_required`.")
     @ApiResponse(responseCode = "400", description = "`type`: `institutional-email`.")
-    @ApiResponse(responseCode = "409", description = "`type`: `secondary-email-taken`.")
+    @ApiResponse(responseCode = "409",
+            description = "`type`: `secondary-email-taken` or `google-unlink-required`.")
     @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`.")
     @PostMapping
     public SecondaryEmailRequestResponse request(@AuthenticationPrincipal GatewayPrincipal principal,
                                                  @Valid @RequestBody SecondaryEmailRequest body) {
-        return secondaryEmail.request(principal.id(), body.email());
+        return secondaryEmail.request(principal.id(), body.email(), body.unlinkAccepted());
     }
 
     /**
@@ -67,10 +72,15 @@ public class SecondaryEmailController {
     @Operation(summary = "Confirms the code and stores the backup email unverified",
             description = """
                     `pending-mismatch` does not consume the code. `invalid-code` writes nothing.
-                    A unique collision answers `secondary-email-taken` and the code can be used again.""")
+                    A unique collision answers `secondary-email-taken` and the code can be used again.
+
+                    If the request said that Google is unlinked, a correct code unlinks it and the new
+                    address is stored unverified. Google's own address is stored verified instead, with
+                    no proof link, because Google already proved that mailbox.""")
     @ApiResponse(responseCode = "204", description = "The address is stored and the proof link was sent.")
     @ApiResponse(responseCode = "400", description = "`type`: `pending-mismatch` or `invalid-code`.")
-    @ApiResponse(responseCode = "409", description = "`type`: `secondary-email-taken`.")
+    @ApiResponse(responseCode = "409",
+            description = "`type`: `secondary-email-taken` or `google-unlink-required`.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PostMapping("/confirm")
     public void confirm(@AuthenticationPrincipal GatewayPrincipal principal,

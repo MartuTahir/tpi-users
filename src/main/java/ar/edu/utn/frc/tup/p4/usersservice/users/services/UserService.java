@@ -137,7 +137,8 @@ public class UserService {
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
-                u.getSecondaryEmail(), u.isSecondaryEmailVerified());
+                u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
+                u.isGoogleLinked(), u.getGoogleEmail());
     }
 
     /**

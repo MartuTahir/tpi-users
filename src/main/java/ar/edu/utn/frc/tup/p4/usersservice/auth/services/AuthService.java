@@ -14,6 +14,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.google.GoogleIdentity;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.google.GoogleIdentityVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.mail.EmailMask;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
@@ -42,6 +44,9 @@ public class AuthService {
     /** Redis key prefix of an open login challenge. The value is the user id. */
     private static final String CHALLENGE_KEY = "desafio:";
 
+    /** Rate-limit bucket for Google sign-ins, keyed on Google's account id. */
+    private static final String GOOGLE_LOGIN_BUCKET = "google-login";
+
     /** The gateway to users/: credential checks and token data. */
     private final CredentialService credentials;
 
@@ -69,6 +74,9 @@ public class AuthService {
     /** Resolves the same approximate location used by access history. */
     private final GeoLocator geo;
 
+    /** Checks the token Google handed to the browser. */
+    private final GoogleIdentityVerifier googleVerifier;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -81,12 +89,14 @@ public class AuthService {
      * @param rateLimitProperties the login and 2FA rate limits
      * @param otpProperties the 2FA code settings
      * @param geoLocator IP-to-place lookup shared with access history
+     * @param googleIdentityVerifier checks the token Google handed to the browser
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
-                       OtpProperties otpProperties, GeoLocator geoLocator) {
+                       OtpProperties otpProperties, GeoLocator geoLocator,
+                       GoogleIdentityVerifier googleIdentityVerifier) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -96,6 +106,7 @@ public class AuthService {
         this.rate = rateLimitProperties;
         this.otpProps = otpProperties;
         this.geo = geoLocator;
+        this.googleVerifier = googleIdentityVerifier;
     }
 
     /**
@@ -244,6 +255,49 @@ public class AuthService {
         credentials.recordLoginHistory(userId, client);
 
         return issueTokenPair(userId, client);
+    }
+
+    /**
+     * Signs in with a Google account that is already linked to an account. It
+     * looks the account up by Google's id and never by address, never creates
+     * an account and never links one. No code is sent to any mailbox: whoever
+     * holds that Google account signs in without a password and without a code.
+     *
+     * <p>The attempts are counted per Google id, once for every valid token and
+     * before the account is looked up. Only a sign-in that issues a session
+     * clears the count, so a token that matches no account (or one whose account
+     * cannot sign in) keeps counting.
+     *
+     * <p>If Google now reports another address for the same account, the stored
+     * address follows it, unless it cannot be used; in that case there is no
+     * session and the link is kept.
+     *
+     * @param credential the ID token Google returned to the client
+     * @param client the caller's address and user agent
+     * @return the same session a correct second-factor code issues
+     */
+    @Transactional
+    public TokenResponse loginWithGoogle(String credential, ClientContext client) {
+        GoogleIdentity identity = googleVerifier.verify(credential);
+        // The token carries the id, so the budget can be keyed on it. A token that does
+        // not verify has none, and the gateway limits that case by IP.
+        store.checkRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject(), rate.loginWindow(),
+                        rate.loginMaxFailures(), true)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
+
+        var account = credentials.findByGoogleSub(identity.subject())
+                .orElseThrow(ApiException::googleNotLinked);
+        if (account.accountStatus() == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(account.accountStatus());
+        }
+        credentials.followGoogleEmail(account.userId(), identity.subject(), identity.email());
+
+        store.clearRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject());
+        credentials.recordLogin(account.userId());
+        credentials.recordLoginHistory(account.userId(), client);
+        return issueTokenPair(account.userId(), client);
     }
 
     /**

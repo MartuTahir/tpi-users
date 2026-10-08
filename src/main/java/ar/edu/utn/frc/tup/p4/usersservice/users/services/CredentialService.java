@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -95,6 +96,37 @@ public interface CredentialService {
      * @return the mailbox, empty when the account has no backup address
      */
     BackupMailbox backupMailbox(UUID userId);
+
+    /**
+     * The account that has a Google account linked.
+     *
+     * @param userId the account id
+     * @param accountStatus its lifecycle state, so the caller decides if it may sign in
+     */
+    record GoogleAccount(UUID userId, AccountStatus accountStatus) { }
+
+    /**
+     * Finds the active account that has this Google account linked. It looks
+     * only at the Google account id, never at an address.
+     *
+     * @param googleSub Google's stable id for the account
+     * @return the account, empty when no active account has it linked
+     */
+    Optional<GoogleAccount> findByGoogleSub(String googleSub);
+
+    /**
+     * Makes the stored Google address follow the one Google reports now. When a
+     * backup address mirrors it, that moves too and stays verified. Does nothing
+     * when the address did not change.
+     *
+     * @param userId the account the Google account is linked to
+     * @param googleSub Google's stable id for the account
+     * @param email the address Google reports now, already normalized
+     * @throws ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException {@code google-email-unusable}
+     *         when the address is institutional or already another account's backup address.
+     *         Nothing is changed and the link is kept.
+     */
+    void followGoogleEmail(UUID userId, String googleSub, String email);
 
     /**
      * Replaces a user's password.
