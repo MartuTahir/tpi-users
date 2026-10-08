@@ -155,10 +155,9 @@ public class AuthController {
                         as a theft signal and revokes the entire token family.""")
     @ApiResponse(responseCode = HTTP_OK, description = "New pair issued. The previous refresh token is invalidated.")
     @ApiResponse(responseCode = "401", description = """
-             Two distinct `type` values correspond to different client screens: `session-closed`
-             (the session no longer exists because of logout, password change, detected reuse,
-             or a missing cookie) and `session-superseded` (a newer login occurred on another
-             device). Never `invalid-credentials`: no password is entered in this flow.""")
+             `type`: `session-closed` when the session no longer exists because of logout,
+             password change, remote closure, detected reuse, or a missing cookie. Never
+             `invalid-credentials`: no password is entered in this flow.""")
     @PostMapping("/refresh")
     public SessionResponse refresh(
             @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,

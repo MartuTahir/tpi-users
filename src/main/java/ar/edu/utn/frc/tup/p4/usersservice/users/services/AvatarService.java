@@ -259,6 +259,8 @@ public class AvatarService {
      *
      * @param userId the caller
      */
+    // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     public void delete(UUID userId) {
         User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
         String previous = user.getAvatarRef();
@@ -266,7 +268,11 @@ public class AvatarService {
             return;
         }
         user.clearAvatar();
-        users.save(user);
+        try {
+            users.save(user);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw ApiException.avatarConflict();
+        }
         deleteQuietly(previous);
     }
 

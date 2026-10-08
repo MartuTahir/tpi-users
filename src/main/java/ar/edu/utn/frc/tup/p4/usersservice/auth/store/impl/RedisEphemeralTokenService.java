@@ -112,9 +112,9 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     }
 
     /**
-     * Deletes the single session of the given user.
+     * Deletes all sessions of the given user.
      *
-     * @param userId the user whose session is deleted
+     * @param userId the user whose sessions are deleted
      */
     @Override
     public void deleteSession(UUID userId) {

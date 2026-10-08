@@ -7,6 +7,7 @@ import org.springframework.context.annotation.ClassPathScanningCandidateComponen
 import org.springframework.core.type.filter.AssignableTypeFilter;
 
 import java.lang.reflect.RecordComponent;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -71,6 +72,30 @@ class SnakeCaseContractTest {
                 "{\"challenge_id\":\"c-1\",\"code\":\"123456\"}",
                 ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest.class);
         assertThat(request.challengeId()).isEqualTo("c-1");
+    }
+
+    @Test
+    void active_session_response_uses_snake_case_for_metadata_fields() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        var started = Instant.parse("2026-10-06T12:00:00Z");
+        var lastUsed = Instant.parse("2026-10-06T12:30:00Z");
+        var response = new ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ActiveSessionResponse(
+                "sid-1", "Windows", "Chrome", "192.0.2.10", "AR", "Rosario",
+                started, lastUsed, true);
+
+        String json = mapper.writeValueAsString(response);
+        assertThat(json).contains("\"ip_address\"")
+                .contains("\"started_at\"")
+                .contains("\"last_used_at\"")
+                .doesNotContain("\"ipAddress\"")
+                .doesNotContain("\"startedAt\"")
+                .doesNotContain("\"lastUsedAt\"");
+
+        var roundTrip = mapper.readValue(json,
+                ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ActiveSessionResponse.class);
+        assertThat(roundTrip.ipAddress()).isEqualTo("192.0.2.10");
+        assertThat(roundTrip.startedAt()).isEqualTo(started);
+        assertThat(roundTrip.lastUsedAt()).isEqualTo(lastUsed);
     }
 
     private static String toSnakeCase(String camel) {

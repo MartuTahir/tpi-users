@@ -50,11 +50,11 @@ public interface EphemeralTokenService {
     void verifySecondFactor(UUID userId, String code);
 
     /**
-     * Deletes {@code userId}'s single session — DEC-22. Deactivation and role
-     * change are two of the deletions of {@code session:{userId}}; the other is
-     * logout.
+     * Deletes all sessions owned by {@code userId}. Deactivation and role
+     * change close every active device; logout closes one session directly
+     * through {@link TokenStore}.
      *
-     * @param userId the id of the user whose session is deleted
+     * @param userId the id of the user whose sessions are deleted
      */
     void deleteSession(UUID userId);
 

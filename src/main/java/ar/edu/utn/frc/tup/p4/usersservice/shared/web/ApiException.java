@@ -105,10 +105,13 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
-     * Single session: a newer login happened and this one was displaced.
+     * Legacy error retained for clients that still understand the old
+     * single-session contract. Concurrent-session flows use {@link #sessionClosed()}:
+     * another login no longer displaces an existing session.
      *
-     * @return a 401 for a session displaced by a newer login
+     * @return a 401 for a legacy displaced-session response
      */
+    @Deprecated(forRemoval = false)
     public static ApiException sessionSuperseded() {
         return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_SUPERSEDED,
                 "Session superseded", "You signed in on another device.");

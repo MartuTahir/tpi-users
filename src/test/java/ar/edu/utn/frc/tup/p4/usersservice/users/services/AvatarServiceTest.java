@@ -574,6 +574,19 @@ class AvatarServiceTest {
     }
 
     @Test
+    void delete_that_loses_a_concurrent_update_keeps_the_object_and_answers_409() {
+        String key = avatarKeyFor(userId, "png");
+        user.changeAvatar(key);
+        userExists();
+        when(users.save(user)).thenThrow(new ObjectOptimisticLockingFailureException(User.class, userId));
+
+        assertThatThrownBy(() -> service.delete(userId))
+                .satisfies(t -> assertApi(t, 409, ErrorTypes.AVATAR_CONFLICT));
+
+        verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
     void delete_of_an_unknown_user_is_403() {
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
 
