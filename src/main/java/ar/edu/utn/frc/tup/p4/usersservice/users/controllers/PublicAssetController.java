@@ -35,6 +35,11 @@ import java.io.InputStream;
 @RequestMapping("${app.api.public-path}/assets")
 public class PublicAssetController {
 
+    /** Schema type for textual OpenAPI fields. */
+    private static final String STRING_SCHEMA = "string";
+    /** Header preventing media-type sniffing on public assets. */
+    private static final String NOSNIFF_HEADER = "X-Content-Type-Options";
+
     /** Logger for aborted streams; it never receives a storage key. */
     private static final Logger LOG = LoggerFactory.getLogger(PublicAssetController.class);
     /** Immutable cache policy for content-addressed URLs. */
@@ -60,28 +65,28 @@ public class PublicAssetController {
                     + "This endpoint exists only when `users.assets.enabled=true`.")
     @ApiResponse(responseCode = "200", description = "The asset bytes with their stored content type.",
             content = @Content(mediaType = "*/*",
-                    schema = @Schema(type = "string", format = "binary")),
+                    schema = @Schema(type = STRING_SCHEMA, format = "binary")),
             headers = {
-                    @Header(name = "Content-Type", schema = @Schema(type = "string")),
+                    @Header(name = "Content-Type", schema = @Schema(type = STRING_SCHEMA)),
                     @Header(name = "Content-Length", schema = @Schema(type = "integer", format = "int64")),
-                    @Header(name = "ETag", schema = @Schema(type = "string")),
-                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
-                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+                    @Header(name = HttpHeaders.ETAG, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = NOSNIFF_HEADER, schema = @Schema(type = STRING_SCHEMA))
             })
     @ApiResponse(responseCode = "304", description = "The caller already has this asset; ETag and "
             + "Cache-Control are returned without a body.",
             headers = {
-                    @Header(name = "ETag", schema = @Schema(type = "string")),
-                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
-                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+                    @Header(name = HttpHeaders.ETAG, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = NOSNIFF_HEADER, schema = @Schema(type = STRING_SCHEMA))
             }, content = @Content, useReturnTypeSchema = false)
     @ApiResponse(responseCode = "404", description = "`type`: `asset-not-found`. The hash format is "
             + "invalid or no asset exists for the hash.",
-            content = @Content(mediaType = "application/problem+json",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`. Storage is "
             + "unconfigured or unavailable.",
-            content = @Content(mediaType = "application/problem+json",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping("/{hash}")
     public ResponseEntity<StreamingResponseBody> get(
@@ -119,26 +124,26 @@ public class PublicAssetController {
                     + "This endpoint exists only when `users.assets.enabled=true`.")
     @ApiResponse(responseCode = "200", description = "The asset metadata.",
             headers = {
-                    @Header(name = "Content-Type", schema = @Schema(type = "string")),
+                    @Header(name = "Content-Type", schema = @Schema(type = STRING_SCHEMA)),
                     @Header(name = "Content-Length", schema = @Schema(type = "integer", format = "int64")),
-                    @Header(name = "ETag", schema = @Schema(type = "string")),
-                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
-                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+                    @Header(name = HttpHeaders.ETAG, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = NOSNIFF_HEADER, schema = @Schema(type = STRING_SCHEMA))
             })
     @ApiResponse(responseCode = "304", description = "The caller already has this asset; ETag and "
             + "Cache-Control are returned without a body.",
             headers = {
-                    @Header(name = "ETag", schema = @Schema(type = "string")),
-                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
-                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+                    @Header(name = HttpHeaders.ETAG, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = HttpHeaders.CACHE_CONTROL, schema = @Schema(type = STRING_SCHEMA)),
+                    @Header(name = NOSNIFF_HEADER, schema = @Schema(type = STRING_SCHEMA))
             })
     @ApiResponse(responseCode = "404", description = "`type`: `asset-not-found`. The hash format is "
             + "invalid or no asset exists for the hash.",
-            content = @Content(mediaType = "application/problem+json",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
     @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`. Storage is "
             + "unconfigured or unavailable.",
-            content = @Content(mediaType = "application/problem+json",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
     @RequestMapping(value = "/{hash}", method = RequestMethod.HEAD)
     public ResponseEntity<Void> head(
@@ -155,7 +160,7 @@ public class PublicAssetController {
         HttpHeaders headers = new HttpHeaders();
         headers.setETag("\"" + object.hash() + "\"");
         headers.set(HttpHeaders.CACHE_CONTROL, CACHE_CONTROL);
-        headers.add("X-Content-Type-Options", "nosniff");
+        headers.add(NOSNIFF_HEADER, "nosniff");
         if (entityHeaders) {
             headers.setContentType(MediaType.parseMediaType(object.contentType()));
             headers.setContentLength(object.size());
