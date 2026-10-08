@@ -73,7 +73,10 @@ public class UserController {
 
                         `password_changed_at` is `null` both for an account that never changed its
                         password since sign-up AND for one that changed it before this field existed
-                        (the date cannot be reconstructed). Do not read `null` as "never changed".""")
+                        (the date cannot be reconstructed). Do not read `null` as "never changed".
+
+                        `secondary_email` is the backup address, or `null` when there is none.
+                        `secondary_email_verified` is true only after that mailbox confirmed the link.""")
     @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})

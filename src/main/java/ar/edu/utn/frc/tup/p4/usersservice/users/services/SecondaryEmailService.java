@@ -1,0 +1,318 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResult;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Stores, confirms and removes a backup email. The address is not a login id.
+ * Google linking is out of scope: this service never reads or writes it.
+ */
+@Service
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
+public class SecondaryEmailService {
+
+    /** How long the mailbox-proof link stays valid. Same window as activation. */
+    private static final Duration LINK_TTL = Duration.ofHours(24);
+    /** Random bytes in a link token. */
+    private static final int TOKEN_BYTES = 32;
+    /** Source of link tokens. */
+    private static final SecureRandom RANDOM = new SecureRandom();
+    /** Rate-limit bucket. Same window and maximum as activation. */
+    private static final String QUOTA = "secondary-activation";
+
+    /** Accounts. */
+    private final UserRepository users;
+    /** Short-lived codes, intents and links. */
+    private final EphemeralTokenService tokens;
+    /** Outbox mail publisher. */
+    private final NotificationEventPublisher mails;
+    /** Rejects institutional addresses. */
+    private final SecondaryEmailDomainPolicy policy;
+    /** Activation-sized quota. */
+    private final RateLimitProperties rate;
+    /** Code lifetime. */
+    private final OtpProperties otp;
+    /** Public URL used to build the proof link. */
+    private final String frontendUrl;
+
+    /**
+     * @param userRepository accounts
+     * @param tokenService short-lived codes, intents and links
+     * @param mailPublisher outbox mail publisher
+     * @param domainPolicy rejects institutional addresses
+     * @param rateLimits activation-sized quota
+     * @param otpProperties code lifetime
+     * @param publicFrontendUrl public URL used to build the proof link
+     */
+    public SecondaryEmailService(UserRepository userRepository, EphemeralTokenService tokenService,
+                                 NotificationEventPublisher mailPublisher,
+                                 SecondaryEmailDomainPolicy domainPolicy,
+                                 RateLimitProperties rateLimits, OtpProperties otpProperties,
+                                 @Value("${users.front-url:https://app.tpi.utn.frc}") String publicFrontendUrl) {
+        this.users = userRepository;
+        this.tokens = tokenService;
+        this.mails = mailPublisher;
+        this.policy = domainPolicy;
+        this.rate = rateLimits;
+        this.otp = otpProperties;
+        this.frontendUrl = publicFrontendUrl;
+    }
+
+    /**
+     * Asks to store a backup address. The address is not written until the
+     * institutional code is confirmed, except when it is already the saved one.
+     *
+     * @param userId the signed-in account
+     * @param rawEmail the requested address
+     * @return whether nothing changed, the link was resent, or a code is required
+     */
+    @Transactional
+    public SecondaryEmailRequestResponse request(UUID userId, String rawEmail) {
+        String email = normalize(rawEmail);
+        User user = load(userId);
+        policy.reject(email, user.getEmail());
+        if (takenBySomeoneElse(email, userId)) {
+            throw ApiException.secondaryEmailTaken();
+        }
+        if (email.equals(user.getSecondaryEmail()) && user.isSecondaryEmailVerified()) {
+            return new SecondaryEmailRequestResponse(SecondaryEmailRequestResult.UNCHANGED);
+        }
+        spendQuota(userId);
+        if (email.equals(user.getSecondaryEmail())) {
+            issueVerification(user, email);
+            return new SecondaryEmailRequestResponse(SecondaryEmailRequestResult.VERIFICATION_RESENT);
+        }
+        String code = tokens.generateOneTimeCode(codeKey(userId), otp.twoFactorTtl());
+        tokens.save(intentKey(userId), email, otp.twoFactorTtl());
+        mails.send(EmailType.SECONDARY_EMAIL_CHANGE_CODE, userId, user.getEmail(), Map.of(
+                "firstNames", user.getFirstNames(),
+                "code", code,
+                "correo", email));
+        return new SecondaryEmailRequestResponse(SecondaryEmailRequestResult.CODE_REQUIRED);
+    }
+
+    /**
+     * Confirms the institutional code and stores the address unverified.
+     * A wrong code writes nothing. A mismatched address does not consume the code.
+     *
+     * @param userId the signed-in account
+     * @param rawEmail the address that was requested
+     * @param code the six-digit code
+     */
+    @Transactional
+    public void confirm(UUID userId, String rawEmail, String code) {
+        String email = normalize(rawEmail);
+        String intent = tokens.find(intentKey(userId)).orElse(null);
+        if (intent == null || !intent.equals(email)) {
+            throw ApiException.pendingMismatch();
+        }
+        policy.reject(email, load(userId).getEmail());
+        tokens.verifyOneTimeCode(codeKey(userId), code);
+        OnRollback.run(() -> tokens.save(codeKey(userId), code, otp.twoFactorTtl()));
+        User user = load(userId);
+        try {
+            user.replaceSecondaryEmail(email);
+            users.saveAndFlush(user);
+        } catch (DataIntegrityViolationException conflict) {
+            ApiException taken = ApiException.secondaryEmailTaken();
+            taken.initCause(conflict);
+            throw taken;
+        }
+        issueVerification(user, email);
+        OnRollback.run(() -> tokens.save(intentKey(userId), email, otp.twoFactorTtl()));
+        tokens.consume(intentKey(userId));
+    }
+
+    /**
+     * Removes the backup address and its proof. Does not send mail and does
+     * not reset the failed-attempt counter.
+     *
+     * @param userId the signed-in account
+     */
+    @Transactional
+    public void remove(UUID userId) {
+        User user = load(userId);
+        String code = tokens.find(codeKey(userId)).orElse(null);
+        String intent = tokens.find(intentKey(userId)).orElse(null);
+        String hash = tokens.find(indexKey(userId)).orElse(null);
+        tokens.consume(codeKey(userId));
+        tokens.consume(intentKey(userId));
+        if (hash != null) {
+            tokens.consume(verifyKey(hash));
+            tokens.consume(indexKey(userId));
+        }
+        OnRollback.run(() -> restoreRemoved(userId, code, intent, hash));
+        user.clearSecondaryEmail();
+        users.saveAndFlush(user);
+    }
+
+    /**
+     * Sends a fresh proof link for an unverified backup address.
+     *
+     * @param userId the signed-in account
+     */
+    @Transactional
+    public void resend(UUID userId) {
+        User user = load(userId);
+        if (user.getSecondaryEmail() == null) {
+            throw ApiException.secondaryNotFound();
+        }
+        if (user.isSecondaryEmailVerified()) {
+            throw ApiException.secondaryAlreadyVerified();
+        }
+        spendQuota(userId);
+        issueVerification(user, user.getSecondaryEmail());
+    }
+
+    /**
+     * Reads a proof link without spending it. Opening the page must not confirm.
+     *
+     * @param token the token from the link
+     */
+    public void previewLink(String token) {
+        if (tokens.find(verifyKey(hash(token))).isEmpty()) {
+            throw ApiException.invalidLink();
+        }
+    }
+
+    /**
+     * Marks the backup address verified. An expired, used or unknown token
+     * answers {@code invalid-link} and does not mark the address.
+     *
+     * @param token the token from the link
+     */
+    @Transactional
+    public void confirmLink(String token) {
+        String digest = hash(token);
+        UUID userId = tokens.consume(verifyKey(digest))
+                .map(UUID::fromString)
+                .orElseThrow(ApiException::invalidLink);
+        OnRollback.run(() -> tokens.save(verifyKey(digest), userId.toString(), LINK_TTL));
+        User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::invalidLink);
+        if (user.getSecondaryEmail() == null) {
+            throw ApiException.invalidLink();
+        }
+        user.markSecondaryEmailVerified();
+        try {
+            users.saveAndFlush(user);
+        } catch (DataIntegrityViolationException conflict) {
+            ApiException taken = ApiException.secondaryEmailTaken();
+            taken.initCause(conflict);
+            throw taken;
+        }
+    }
+
+    private void issueVerification(User user, String email) {
+        String previous = tokens.consume(indexKey(user.getId())).orElse(null);
+        if (previous != null) {
+            tokens.consume(verifyKey(previous));
+        }
+        byte[] bytes = new byte[TOKEN_BYTES];
+        RANDOM.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String digest = hash(token);
+        tokens.save(verifyKey(digest), user.getId().toString(), LINK_TTL);
+        tokens.save(indexKey(user.getId()), digest, LINK_TTL);
+        OnRollback.run(() -> restoreLink(user.getId(), digest, previous));
+        mails.send(EmailType.SECONDARY_EMAIL_VERIFICATION, user.getId(), email, Map.of(
+                "firstNames", user.getFirstNames(),
+                "enlace", frontendUrl + "/secondary-email?token=" + token));
+    }
+
+    private void restoreLink(UUID userId, String digest, String previous) {
+        tokens.consume(verifyKey(digest));
+        if (previous == null) {
+            tokens.consume(indexKey(userId));
+            return;
+        }
+        tokens.save(verifyKey(previous), userId.toString(), LINK_TTL);
+        tokens.save(indexKey(userId), previous, LINK_TTL);
+    }
+
+    private void restoreRemoved(UUID userId, String code, String intent, String hash) {
+        if (code != null) {
+            tokens.save(codeKey(userId), code, otp.twoFactorTtl());
+        }
+        if (intent != null) {
+            tokens.save(intentKey(userId), intent, otp.twoFactorTtl());
+        }
+        if (hash != null) {
+            tokens.save(verifyKey(hash), userId.toString(), LINK_TTL);
+            tokens.save(indexKey(userId), hash, LINK_TTL);
+        }
+    }
+
+    private void spendQuota(UUID userId) {
+        tokens.checkRateLimit(QUOTA, userId.toString(), rate.activationWindow(), rate.activationMaxRequests())
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
+    }
+
+    private boolean takenBySomeoneElse(String email, UUID userId) {
+        return users.findBySecondaryEmailAndDeletedAtIsNull(email)
+                .filter(other -> !other.getId().equals(userId))
+                .isPresent();
+    }
+
+    private User load(UUID userId) {
+        return users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
+    }
+
+    private static String normalize(String rawEmail) {
+        if (rawEmail == null || rawEmail.isBlank()) {
+            throw ApiException.validation("email is required");
+        }
+        return rawEmail.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String codeKey(UUID userId) {
+        return "secondary-change:" + userId;
+    }
+
+    private static String intentKey(UUID userId) {
+        return "secondary-intent:" + userId;
+    }
+
+    private static String verifyKey(String digest) {
+        return "secondary-verify:" + digest;
+    }
+
+    private static String indexKey(UUID userId) {
+        return "secondary-verify-user:" + userId;
+    }
+
+    private static String hash(String token) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
+        }
+    }
+}

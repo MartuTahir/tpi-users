@@ -346,6 +346,42 @@ public final class ApiException extends RuntimeException {
                 "Storage quota exceeded", "The asset storage is full.");
     }
 
+    /** @return a 409 when another active account already stores that backup address */
+    public static ApiException secondaryEmailTaken() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_EMAIL_TAKEN,
+                "Secondary email taken", "That email is already a secondary address of another account.");
+    }
+
+    /** @return a 400 when the address is institutional or is the account email */
+    public static ApiException institutionalEmail() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INSTITUTIONAL_EMAIL,
+                "Institutional email", "The address must be a personal email.");
+    }
+
+    /** @return a 409 when resend is asked and the backup is already verified */
+    public static ApiException secondaryAlreadyVerified() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_ALREADY_VERIFIED,
+                "Secondary email already verified", "That secondary email is already verified.");
+    }
+
+    /** @return a 404 when no backup address is stored */
+    public static ApiException secondaryNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.SECONDARY_NOT_FOUND,
+                "Secondary email not found", "There is no secondary email on this account.");
+    }
+
+    /** @return a 400 when the confirm address is not the one waiting for the code */
+    public static ApiException pendingMismatch() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.PENDING_MISMATCH,
+                "Pending email mismatch", "The email does not match the one that was requested.");
+    }
+
+    /** @return a 409 when the backup mailbox is not verified yet */
+    public static ApiException secondaryNotVerified() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_NOT_VERIFIED,
+                "Secondary email not verified", "There is no verified secondary email.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;

@@ -113,6 +113,16 @@ public class CredentialServiceImpl implements CredentialService {
                 .orElse(null);
     }
 
+    /** Backup mailbox, or an empty one when the account has none. */
+    @Override
+    @Transactional(readOnly = true)
+    public BackupMailbox backupMailbox(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .map(u -> new BackupMailbox(u.getEmail(), u.getFirstNames(),
+                        u.getSecondaryEmail(), u.isSecondaryEmailVerified()))
+                .orElse(new BackupMailbox(null, null, null, false));
+    }
+
     /**
      * Delegates to the extended-profile module (HU #4075). Never throws: the
      * access timestamps are secondary to the login itself, and by now the 2FA

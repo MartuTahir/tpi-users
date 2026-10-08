@@ -38,6 +38,14 @@ public class UserAudit extends AuditRecord {
     @Column(name = "email")
     private String email;
 
+    /** Backup address copied by the audit listener. */
+    @Column(name = "secondary_email")
+    private String secondaryEmail;
+
+    /** Whether the backup address was verified at the time of the snapshot. */
+    @Column(name = "secondary_email_verified")
+    private boolean secondaryEmailVerified;
+
     /** Role of the user. */
     @Enumerated(EnumType.STRING)
     @Column(name = "role")
@@ -129,6 +137,24 @@ public class UserAudit extends AuditRecord {
      */
     public String getEmail() {
         return email;
+    }
+
+    /**
+     * Returns the backup address at the time of the snapshot.
+     *
+     * @return the address, or {@code null}
+     */
+    public String getSecondaryEmail() {
+        return secondaryEmail;
+    }
+
+    /**
+     * Whether the backup address was verified at the time of the snapshot.
+     *
+     * @return {@code true} when it was verified
+     */
+    public boolean isSecondaryEmailVerified() {
+        return secondaryEmailVerified;
     }
 
     /**

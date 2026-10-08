@@ -78,6 +78,25 @@ public interface CredentialService {
     ResetData findForPasswordReset(String email);
 
     /**
+     * Backup mailbox of an active account, plus the institutional address
+     * needed to send a login code back to it.
+     *
+     * @param accountEmail the institutional address
+     * @param firstNames the greeting name
+     * @param email the backup address, or {@code null} when none is stored
+     * @param verified whether that address was confirmed
+     */
+    record BackupMailbox(String accountEmail, String firstNames, String email, boolean verified) { }
+
+    /**
+     * Reads the backup mailbox. Does not change credentials.
+     *
+     * @param userId the account
+     * @return the mailbox, empty when the account has no backup address
+     */
+    BackupMailbox backupMailbox(UUID userId);
+
+    /**
      * Replaces a user's password.
      *
      * @param userId the user whose password changes
