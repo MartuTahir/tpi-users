@@ -2302,6 +2302,14 @@ type `github-email-mismatch`; the row is not created, and because the one-time
 OAuth state was already consumed, the person retries with a fresh `start`
 (nothing is locked or blocked).
 
+This deliberately matches the same primary address DEC-51 persists as private
+`author_email` and exposes to authorized services as GitHub author metadata.
+Allowing a verified secondary address to pass while keeping the primary for
+author attribution would let the link match a different address from the one
+Users later reports for that GitHub identity; storing the secondary instead
+would change DEC-51. This is a product constraint, not a claim that GitHub
+secondary addresses are unverified.
+
 Scope of the rule, sealed by `GitProviderEmailMatchIT` and
 `GitProviderLinkServiceTest`:
 
