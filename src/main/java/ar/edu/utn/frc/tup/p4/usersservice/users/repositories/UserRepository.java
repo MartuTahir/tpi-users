@@ -34,6 +34,23 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findBySecondaryEmailAndDeletedAtIsNull(String secondaryEmail);
 
     /**
+     * Whether another active account already uses the address, as its login
+     * or its backup.
+     *
+     * @param email the normalized address
+     * @param userId the account allowed to keep that address
+     * @return true when some other active account already holds it
+     */
+    default boolean takenBySomeoneElse(String email, UUID userId) {
+        return findBySecondaryEmailAndDeletedAtIsNull(email)
+                .filter(other -> !other.getId().equals(userId))
+                .isPresent()
+                || findByEmailAndDeletedAtIsNull(email)
+                .filter(other -> !other.getId().equals(userId))
+                .isPresent();
+    }
+
+    /**
      * Active account that has this Google account linked.
      *
      * @param googleSub Google's stable id for the account

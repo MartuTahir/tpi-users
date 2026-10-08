@@ -116,7 +116,7 @@ public class GoogleLinkService {
             throw ApiException.googleSubjectTaken();
         }
         policy.reject(identity.email(), user.getEmail());
-        if (takenBySomeoneElse(identity.email(), userId)) {
+        if (users.takenBySomeoneElse(identity.email(), userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         if (replaces(user, identity.email()) && !acceptReplacement) {
@@ -195,7 +195,7 @@ public class GoogleLinkService {
             throw ApiException.googleSubjectTaken();
         }
         policy.reject(intent.email(), user.getEmail());
-        if (takenBySomeoneElse(intent.email(), user.getId())) {
+        if (users.takenBySomeoneElse(intent.email(), user.getId())) {
             throw ApiException.secondaryEmailTaken();
         }
         if (replaces(user, intent.email()) && !intent.replacementAccepted()) {
@@ -226,19 +226,6 @@ public class GoogleLinkService {
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-    }
-
-    /** True when another active account already uses the address, as its login or its backup. */
-    private boolean takenBySomeoneElse(String email, UUID userId) {
-        boolean backup = users.findBySecondaryEmailAndDeletedAtIsNull(email)
-                .filter(other -> !other.getId().equals(userId))
-                .isPresent();
-        if (backup) {
-            return true;
-        }
-        return users.findByEmailAndDeletedAtIsNull(email)
-                .filter(other -> !other.getId().equals(userId))
-                .isPresent();
     }
 
     private User load(UUID userId) {

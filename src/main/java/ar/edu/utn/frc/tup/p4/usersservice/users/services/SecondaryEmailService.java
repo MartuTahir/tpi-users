@@ -124,7 +124,7 @@ public class SecondaryEmailService {
         String email = normalize(rawEmail);
         User user = load(userId);
         policy.reject(email, user.getEmail());
-        if (takenBySomeoneElse(email, userId)) {
+        if (users.takenBySomeoneElse(email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         boolean unlinks = unlinksGoogle(user, email);
@@ -167,7 +167,7 @@ public class SecondaryEmailService {
         }
         User user = load(userId);
         policy.reject(email, user.getEmail());
-        if (takenBySomeoneElse(email, userId)) {
+        if (users.takenBySomeoneElse(email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         boolean unlinks = unlinksGoogle(user, email);
@@ -361,19 +361,6 @@ public class SecondaryEmailService {
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-    }
-
-    /** True when another active account already uses the address, as its login or its backup. */
-    private boolean takenBySomeoneElse(String email, UUID userId) {
-        boolean backup = users.findBySecondaryEmailAndDeletedAtIsNull(email)
-                .filter(other -> !other.getId().equals(userId))
-                .isPresent();
-        if (backup) {
-            return true;
-        }
-        return users.findByEmailAndDeletedAtIsNull(email)
-                .filter(other -> !other.getId().equals(userId))
-                .isPresent();
     }
 
     private User load(UUID userId) {
