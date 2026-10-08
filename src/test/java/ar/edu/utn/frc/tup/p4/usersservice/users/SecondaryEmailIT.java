@@ -17,7 +17,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
@@ -60,12 +59,15 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void requestingASecondaryEmailDoesNotCallAnyGoogleMethod() {
+    void requestingASecondaryEmailWritesNoGoogleColumnAndPublishesNoGoogleEvent() {
         User user = active("nogoogle-" + SUF + "@utn.edu.ar");
-        for (Field field : SecondaryEmailService.class.getDeclaredFields()) {
-            assertThat(field.getType().getName().toLowerCase()).doesNotContain("google");
-        }
-        secondary.request(user.getId(), personal());
+        String personal = personal();
+
+        secondary.request(user.getId(), personal);
+        secondary.confirm(user.getId(), personal, codeOf(latest(user.getId(), CHANGE)));
+
+        assertThat(fresh(user.getId()).getGoogleSub()).isNull();
+        assertThat(fresh(user.getId()).getGoogleEmail()).isNull();
         assertThat(outbox.findAll())
                 .filteredOn(event -> user.getId().equals(event.getAggregateId()))
                 .noneMatch(event -> event.getEventType().contains("GOOGLE"));

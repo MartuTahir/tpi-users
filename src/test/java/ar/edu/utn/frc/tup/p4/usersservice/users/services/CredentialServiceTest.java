@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.GoogleAccountEvents;
+import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -35,7 +37,10 @@ class CredentialServiceTest {
     UniformCostPasswordVerifier passwords = new UniformCostPasswordVerifier(encoder);
     UserProfileDetailsService profileDetails = mock(UserProfileDetailsService.class);
     LoginHistoryService loginHistory = mock(LoginHistoryService.class);
-    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords, profileDetails, loginHistory);
+    SecondaryEmailDomainPolicy domainPolicy = mock(SecondaryEmailDomainPolicy.class);
+    GoogleAccountEvents googleEvents = mock(GoogleAccountEvents.class);
+    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords, profileDetails, loginHistory,
+            domainPolicy, googleEvents);
 
     private User active(String password) {
         User u = User.create("Ana", "Perez", "ana@utn.edu.ar", encoder.encode(password), Role.STUDENT, "v1");
