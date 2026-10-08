@@ -284,6 +284,22 @@ The payload is:
 No event is emitted when a request repeats a close for a session that is
 already absent. This keeps the audit stream meaningful and makes retries safe.
 
+### 7.1 Ordering and failure mode
+
+`close` and `closeOthers` delete the sessions in Redis first and write the
+outbox event afterwards. Redis cannot take part in the database transaction, so
+one of the two has to come first, and the order is deliberate: **closing the
+session is the security action, the event is only its record.**
+
+If the outbox insert or the commit fails after the sessions were closed, the
+sessions stay closed and the audit record for that call is lost. The reverse
+order would be worse: a failed Redis deletion would leave an event that says a
+session was closed while it is still valid. The transaction holds no other
+database write, so the window is the outbox insert and the commit only. The
+caller gets an error. Repeating the request is safe, but it does not recover
+the lost record: closing an already absent session is idempotent and emits
+nothing. This is an accepted limit of the current design.
+
 ## 8. Tests and acceptance criteria
 
 The implementation is covered at both service and HTTP-contract levels:
@@ -337,3 +353,29 @@ running locally:
 
 The development stack queues email 2FA messages in `outbox_events`; no mail
 server is required for this verification.
+
+## 10. Known limits and follow-ups
+
+None of these blocks the feature; they are written down so they are decisions
+and not surprises.
+
+- **Bulk deletion is not atomic.** `deleteSession(userId)` reads the
+  `sessions:{userId}` index and then deletes. A login that completes between
+  the read and the delete keeps its session key after a password change or a
+  deactivation. A Lua script that removes the index members and their keys in
+  one step would close the window. Planned as a follow-up.
+- **No cap on concurrent sessions.** Only the login rate limit bounds how many
+  sessions a user accumulates, and `GET /auth/sessions` loads all of them.
+- **Audit record can be lost** in the narrow case described in section 7.1.
+- **Code kept on purpose.** `TokenStore.findSessionId` and
+  `ApiException.sessionSuperseded()` have no callers in this service any more.
+  They are kept so that going back to a single session per user does not
+  require writing them again. `findSessionId` returns the most recently used
+  session when there are several, so do not use it for a new caller that needs
+  a specific session.
+- **Sessions that predate the deploy** are listed with null timestamps and no
+  device data, and can be closed like any other. Their refresh family is not
+  known, so closing one removes its session key (its next refresh then fails
+  because the session no longer exists) but cannot revoke the family
+  explicitly. A refresh before the close migrates them to the new layout
+  (section 3.3).
