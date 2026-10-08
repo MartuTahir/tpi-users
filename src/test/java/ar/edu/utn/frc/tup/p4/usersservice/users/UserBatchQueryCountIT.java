@@ -3,12 +3,12 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
@@ -28,7 +28,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,7 +49,7 @@ class UserBatchQueryCountIT extends AbstractIntegrationTest {
     EmailWhitelistRepository whitelistRepository;
 
     @Autowired
-    LoginHistoryRepository loginHistoryRepository;
+    UserProfileDetailsRepository profileDetailsRepository;
 
     @Autowired
     Statistics statistics;
@@ -79,8 +78,9 @@ class UserBatchQueryCountIT extends AbstractIntegrationTest {
 
         User u1 = saveActiveUser(reg1);
         User u2 = saveActiveUser(reg2);
-        loginHistoryRepository.saveAndFlush(
-                LoginHistory.create(u1.getId(), Instant.parse("2026-10-05T12:00:00Z"), "127.0.0.1", "JUnit", null, null));
+        UserProfileDetails accessed = UserProfileDetails.create(u1.getId());
+        accessed.recordAccess();
+        profileDetailsRepository.saveAndFlush(accessed);
         whitelistRepository.saveAndFlush(EmailWhitelist.create(invited, Role.STUDENT, u2.getId()));
 
         // 1. Empty list -> 0 statements
