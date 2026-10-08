@@ -26,6 +26,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
 
     /**
+     * Active account that already stores this backup address, verified or not.
+     *
+     * @param secondaryEmail the normalized backup address
+     * @return the matching active account, if any
+     */
+    Optional<User> findBySecondaryEmailAndDeletedAtIsNull(String secondaryEmail);
+
+    /**
      * Batch lookup of active accounts through the indexed generated column.
      *
      * @param emails non-empty collection of normalized emails

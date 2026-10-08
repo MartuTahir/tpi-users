@@ -61,6 +61,14 @@ public class User extends BaseSoftDeletableEntity {
     /** Account email, stored in lowercase. */
     private String email;
 
+    /** Backup address, stored in lowercase. Null when the account has none. */
+    @Column(name = "secondary_email")
+    private String secondaryEmail;
+
+    /** Whether the backup address was confirmed from that mailbox. */
+    @Column(name = "secondary_email_verified")
+    private boolean secondaryEmailVerified;
+
     /** BCrypt hash of the account password. */
     @AuditExclude
     @Column(name = "password_hash")
@@ -416,6 +424,52 @@ public class User extends BaseSoftDeletableEntity {
      */
     public boolean isEmailVerified() {
         return emailVerified;
+    }
+
+    /**
+     * Replaces the backup address and clears its proof. The previous address
+     * is released in the same write.
+     *
+     * @param address the new backup address, already normalized
+     */
+    public void replaceSecondaryEmail(String address) {
+        this.secondaryEmail = address.toLowerCase(Locale.ROOT);
+        this.secondaryEmailVerified = false;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Marks the stored backup address as confirmed from that mailbox.
+     */
+    public void markSecondaryEmailVerified() {
+        this.secondaryEmailVerified = true;
+        setUpdatedAt(Instant.now());
+    }
+
+    /** Removes the backup address and its proof. Null is the stored empty state. */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void clearSecondaryEmail() {
+        this.secondaryEmail = null;
+        this.secondaryEmailVerified = false;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Returns the backup address.
+     *
+     * @return the address, or {@code null} when none is stored
+     */
+    public String getSecondaryEmail() {
+        return secondaryEmail;
+    }
+
+    /**
+     * Whether the backup address was confirmed.
+     *
+     * @return {@code true} when it was confirmed
+     */
+    public boolean isSecondaryEmailVerified() {
+        return secondaryEmailVerified;
     }
 
     /**

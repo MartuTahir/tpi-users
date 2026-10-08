@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
@@ -12,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.mail.EmailMask;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -35,6 +38,9 @@ import java.util.UUID;
 // trimmed: dropping the tags would only move the complaint to Checkstyle.
 @SuppressWarnings("PMD.CommentSize")
 public class AuthService {
+
+    /** Redis key prefix of an open login challenge. The value is the user id. */
+    private static final String CHALLENGE_KEY = "desafio:";
 
     /** The gateway to users/: credential checks and token data. */
     private final CredentialService credentials;
@@ -149,12 +155,51 @@ public class AuthService {
         // five-minute value, raising users.otp.two-factor-ttl to PT10M broke every
         // login between minutes 5 and 10: live code, expired challenge, invalid-code.
         // It was a configuration-only change with no compiler or test warning.
-        ephemeralTokens.save("desafio:" + challengeId, verifiedCredentials.userId().toString(),
+        ephemeralTokens.save(CHALLENGE_KEY + challengeId, verifiedCredentials.userId().toString(),
+                otpProps.twoFactorTtl());
+        ephemeralTokens.save(channelKey(challengeId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
         secondFactor.generateChallenge(verifiedCredentials.userId(), verifiedCredentials.email(),
                 verifiedCredentials.firstNames());
+        boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
+        return new LoginResponse(challengeId, "Te enviamos un code por email.",
+                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate);
+    }
 
-        return new LoginResponse(challengeId, "Te enviamos un code por email.");
+    /**
+     * Sends a fresh login code to the institutional mailbox or to the verified
+     * backup. Repeating a channel sends to that same mailbox again.
+     *
+     * @param challengeId the open challenge
+     * @param channel the mailbox that should receive the code
+     * @return where the code was sent
+     */
+    @Transactional
+    public AlternateCodeResponse sendAlternateCode(String challengeId, DeliveryChannel channel) {
+        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
+                .map(UUID::fromString)
+                .orElseThrow(ApiException::invalidCode);
+        var backup = credentials.backupMailbox(userId);
+        if (backup.accountEmail() == null) {
+            throw ApiException.invalidCode();
+        }
+        if (channel == DeliveryChannel.SECONDARY && !backup.verified()) {
+            throw ApiException.secondaryNotVerified();
+        }
+        store.checkRateLimit("2fa", backup.accountEmail(), rate.twoFactorWindow(),
+                        rate.twoFactorMaxChallenges(), false)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
+        String destination = channel == DeliveryChannel.SECONDARY ? backup.email() : backup.accountEmail();
+        ephemeralTokens.save(CHALLENGE_KEY + challengeId, userId.toString(), otpProps.twoFactorTtl());
+        ephemeralTokens.save(channelKey(challengeId), channel.name(), otpProps.twoFactorTtl());
+        secondFactor.generateChallenge(userId, destination, backup.firstNames());
+        return new AlternateCodeResponse(EmailMask.of(destination), channel, backup.verified());
+    }
+
+    private static String channelKey(String challengeId) {
+        return "desafio-canal:" + challengeId;
     }
 
     /**
@@ -184,12 +229,13 @@ public class AuthService {
      */
     @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
-        UUID userId = ephemeralTokens.find("desafio:" + challengeId)
+        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
 
         secondFactor.verify(userId, code);
-        ephemeralTokens.consume("desafio:" + challengeId);
+        ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
+        ephemeralTokens.consume(channelKey(challengeId));
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.

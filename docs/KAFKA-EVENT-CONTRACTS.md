@@ -370,6 +370,8 @@ aggregate type is `user`.
 | `EMAIL_2FA` | A login challenge is generated. | 1 | `userId` / `user` | `firstNames`: string; `code`: string |
 | `EMAIL_ACCOUNT_ACTIVATION` | A new account receives its single-use activation link. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/activate?token=...` |
 | `EMAIL_RESET_PASSWORD` | A password-reset token is issued for an existing account. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/reset?token=...` |
+| `EMAIL_SECONDARY_EMAIL_CHANGE_CODE` | Someone asks to store a backup address. The code goes to the institutional mailbox before the address is saved. | 1 | `userId` / `user` | `firstNames`: string; `code`: string; `correo`: string, the new address (not the recipient) |
+| `EMAIL_SECONDARY_EMAIL_VERIFICATION` | A backup address was stored and the new mailbox must prove it can receive mail. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/secondary-email?token=...` |
 | `EMAIL_WHITELIST_REQUEST_PENDING` | A student is activated without a confirmed course-roster match. | 1 | `userId` / `user` | `firstNames`: string; `accountStatus`: string, currently `PENDING_COURSE` |
 | `EMAIL_WHITELIST_REQUEST_RESOLVED` | A pending student is confirmed by Courses and becomes active. | 1 | `userId` / `user` | `firstNames`: string |
 | `EMAIL_BREAKGLASS_ALERT` | Break-glass recovery creates an administrator; every other active administrator is alerted. | 1 | recipient `userId` / `user` | `adminId`: string UUID of the recovered administrator |

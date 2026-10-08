@@ -136,7 +136,8 @@ public class UserService {
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
-                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt());
+                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
+                u.getSecondaryEmail(), u.isSecondaryEmailVerified());
     }
 
     /**

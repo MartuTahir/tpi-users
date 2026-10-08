@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
@@ -44,6 +47,8 @@ public class AuthController {
 
     /** HTTP 200 status code used in @ApiResponse annotations. */
     private static final String HTTP_OK = "200";
+    /** HTTP 429 status code used in @ApiResponse annotations. */
+    private static final String TOO_MANY = "429";
 
     /**
      * The jti is a UUID. Without this check, a malformed fu_rt cookie does not
@@ -98,13 +103,33 @@ public class AuthController {
                         can be read from the development inbox (`/dev/`).""")
     @ApiResponse(responseCode = HTTP_OK, description = "Credentials accepted. The code is sent by email.")
     @ApiResponse(responseCode = "401", description = "`type`: `invalid-credentials`.")
-    @ApiResponse(responseCode = "429", description = """
+    @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. Two distinct, separate budgets apply: login failures
              per email and ISSUED 2FA challenges per email. The second prevents a stolen
              password from being used to flood the account owner's inbox.""")
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest req) {
         return auth.login(req.email(), req.password());
+    }
+
+    /**
+     * Sends another login code to the institutional mailbox or the verified backup.
+     *
+     * @param req the open challenge and the mailbox
+     * @return where the new code was sent
+     */
+    @Operation(summary = "Sends the login code to another mailbox of the same challenge",
+            description = """
+                    Does not open a new challenge. `SECONDARY` without a verified backup
+                    answers `secondary-not-verified` and does not spend the `2fa` quota.
+                    An unknown challenge answers `invalid-code`.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "The new code was sent to the requested mailbox.")
+    @ApiResponse(responseCode = "400", description = "`type`: `invalid-code`.")
+    @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
+    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+    @PostMapping("/2fa/alternate")
+    public AlternateCodeResponse alternate(@Valid @RequestBody AlternateCodeRequest req) {
+        return auth.sendAlternateCode(req.challengeId(), req.channel());
     }
 
     /**
@@ -128,7 +153,7 @@ public class AuthController {
              email; different errors would create an enumeration oracle (non-negotiable 5).
              The challenge and code have the same lifetime, so an expired challenge also
              produces this response.""")
-    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`.")
+    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
@@ -194,10 +219,28 @@ public class AuthController {
                         (non-negotiable 5). Different responses would create an oracle for
                         discovering which addresses are registered.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Constant response. Does not reveal whether the email exists.")
-    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`. Request limit per email.")
+    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`. Request limit per email.")
     @PostMapping("/password/reset")
     public Map<String, String> requestReset(@Valid @RequestBody ResetRequest req) {
         return Map.of("message", passwordService.requestReset(req.email()));
+    }
+
+    /**
+     * Sends the reset link to the verified backup mailbox.
+     *
+     * @param req the institutional address
+     * @return whether a message was sent
+     */
+    @Operation(summary = "Sends the password reset link to the verified backup mailbox",
+            description = """
+                    The body is the institutional address. `sent` is false, with no mask,
+                    when the account does not exist and when it has no verified backup.
+                    Writing the backup address itself does not find the account.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "`sent` true with `masked_email`, or `sent` false with no mask.")
+    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+    @PostMapping("/password/reset/secondary")
+    public SecondaryResetResponse requestSecondaryReset(@Valid @RequestBody ResetRequest req) {
+        return passwordService.requestSecondaryReset(req.email());
     }
 
     /**

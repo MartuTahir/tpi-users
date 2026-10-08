@@ -104,5 +104,18 @@ public final class ErrorTypes {
     /** The asset bucket quota is exhausted. */
     public static final URI STORAGE_QUOTA_EXCEEDED   = URI.create(BASE + "storage-quota-exceeded");
 
+    /** That backup address belongs to another active account. */
+    public static final URI SECONDARY_EMAIL_TAKEN    = URI.create(BASE + "secondary-email-taken");
+    /** The address is institutional, a subdomain of one, or the account email. */
+    public static final URI INSTITUTIONAL_EMAIL      = URI.create(BASE + "institutional-email");
+    /** A resend was asked for a backup address that is already verified. */
+    public static final URI SECONDARY_ALREADY_VERIFIED = URI.create(BASE + "secondary-already-verified");
+    /** A resend or confirm was asked and no backup address is stored. */
+    public static final URI SECONDARY_NOT_FOUND      = URI.create(BASE + "secondary-not-found");
+    /** The confirm address is not the one waiting for the code. */
+    public static final URI PENDING_MISMATCH         = URI.create(BASE + "pending-mismatch");
+    /** A login code was asked for on a backup address that is not verified. */
+    public static final URI SECONDARY_NOT_VERIFIED   = URI.create(BASE + "secondary-not-verified");
+
     private ErrorTypes() { }
 }
