@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Service-authenticated write endpoints for the content-addressed asset store. */
-@Tag(name = "Assets", description = "Content-addressed assets: two-step write for microservices.")
+@Tag(name = "Assets", description = "Asset endpoints exist only when `users.assets.enabled=true`.")
 @SecurityRequirement(name = OpenApiConfig.SERVICE_SCHEME)
 @RestController
 @ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
@@ -48,15 +48,19 @@ public class AssetController {
      * @return presigned upload details
      */
     @Operation(summary = "Presigned URL to upload an asset",
-            description = "Requires scope `users.assets.write` and uploads raw bytes directly to storage.")
+            description = "Requires scope `users.assets.write` and uploads raw bytes directly to storage. "
+                    + "This endpoint exists only when `users.assets.enabled=true`.")
     @ApiResponse(responseCode = "200", description = "The upload URL and pending object key.")
-    @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.",
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. The requested content type "
+            + "or size is invalid.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.",
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The gateway identity is "
+            + "not an authorized service or lacks `users.assets.write`.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "503", description = "application/problem+json with type storage-unavailable.",
+    @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`. Storage is "
+            + "unconfigured or unavailable.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @PreAuthorize("hasAuthority('users.assets.write')")
@@ -73,21 +77,26 @@ public class AssetController {
      * @param body pending object key returned by upload-url
      * @return content hash and stored metadata
      */
-    @Operation(summary = "Confirms an uploaded asset")
+    @Operation(summary = "Confirms an uploaded asset",
+            description = "This endpoint exists only when `users.assets.enabled=true`.")
     @ApiResponse(responseCode = "200", description = "The hash, size and content type.")
-    @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.",
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`, `asset-not-uploaded` "
+            + "(pending object is missing), or `invalid-asset` (uploaded object violates size or content checks).",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.",
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The pending key belongs "
+            + "to another service or the gateway identity lacks `users.assets.write`.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "503", description = "application/problem+json with type storage-unavailable.",
+    @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`. Storage is "
+            + "unconfigured or unavailable.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "429", description = "application/problem+json with type asset-busy.",
+    @ApiResponse(responseCode = "429", description = "`type`: `asset-busy`. All confirmation slots are busy.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @ApiResponse(responseCode = "507", description = "application/problem+json with type storage-quota-exceeded.",
+    @ApiResponse(responseCode = "507", description = "`type`: `storage-quota-exceeded`. The storage quota "
+            + "is exhausted.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
     @PreAuthorize("hasAuthority('users.assets.write')")
