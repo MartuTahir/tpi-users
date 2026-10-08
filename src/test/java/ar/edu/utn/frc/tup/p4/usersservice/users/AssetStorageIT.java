@@ -77,11 +77,22 @@ class AssetStorageIT extends AbstractIntegrationTest {
         assertThat(hash).isEqualTo(sha256(bytes));
         assertThat(exists(firstKey)).isFalse();
 
-        JsonNode second = JSON.readTree(confirm("market-service", upload("market-service", bytes)).body());
+        String secondKey = upload("market-service", bytes);
+        JsonNode second = JSON.readTree(confirm("market-service", secondKey).body());
+        assertThat(exists(secondKey)).isFalse();
         assertThat(second.get("hash").asText()).isEqualTo(hash);
+        assertThat(second.get("size").asLong()).isEqualTo(bytes.length);
+        assertThat(second.get("content_type").asText()).isEqualTo("image/png");
+        assertThat(s3.listObjectsV2(builder -> builder.bucket(BUCKET).prefix("assets/" + hash))
+                .contents()).singleElement().satisfies(object -> {
+                    assertThat(object.key()).isEqualTo("assets/" + hash);
+                    assertThat(object.size()).isEqualTo(bytes.length);
+                });
         HttpResponse<byte[]> read = read(hash);
         assertThat(read.statusCode()).isEqualTo(200);
         assertThat(read.body()).isEqualTo(bytes);
+        assertThat(read.headers().firstValue("Content-Type")).hasValue("image/png");
+        assertThat(read.headers().firstValue("Content-Length")).hasValue(Integer.toString(bytes.length));
         assertThat(read.headers().firstValue("Cache-Control"))
                 .hasValue("public, max-age=31536000, immutable");
         assertThat(read.headers().firstValue("ETag")).hasValue('"' + hash + '"');
@@ -106,7 +117,10 @@ class AssetStorageIT extends AbstractIntegrationTest {
         JsonNode ticket = requestUpload("roadmap-service", 100);
         assertThat(put(ticket.get("url").asText(), "image/png", png(200, 4)).statusCode()).isEqualTo(403);
         String unknown = "e".repeat(64);
-        assertThat(read(unknown).statusCode()).isEqualTo(404);
+        HttpResponse<byte[]> missing = read(unknown);
+        assertThat(missing.statusCode()).isEqualTo(404);
+        assertThat(missing.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+        assertThat(JSON.readTree(missing.body()).path("type").asText()).endsWith("asset-not-found");
         assertThat(read(unknown, "If-None-Match", '"' + unknown + '"').statusCode()).isEqualTo(404);
     }
 
@@ -165,6 +179,38 @@ class AssetStorageIT extends AbstractIntegrationTest {
         String hash = JSON.readTree(confirm("roadmap-service", upload("roadmap-service", bytes)).body())
                 .get("hash").asText();
         assertThat(read(hash).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void scopedServiceCannotListTheBucketOrReuseAnUploadSignatureForListing() throws Exception {
+        JsonNode ticket = requestUpload("roadmap-service", 100);
+        URI upload = URI.create(ticket.get("url").asText());
+        URI bucket = new URI(upload.getScheme(), upload.getAuthority(), "/" + BUCKET + "/", "list-type=2", null);
+        HttpResponse<String> unsignedListing = http.send(HttpRequest.newBuilder(bucket).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(unsignedListing.statusCode()).isIn(400, 403);
+        assertThat(unsignedListing.body()).contains("<Error>").doesNotContain("<ListBucketResult");
+
+        URI signedListing = new URI(upload.getScheme(), upload.getAuthority(), "/" + BUCKET + "/",
+                upload.getQuery() + "&list-type=2", null);
+        HttpResponse<String> reusedSignature = http.send(HttpRequest.newBuilder(signedListing).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(reusedSignature.statusCode()).isIn(400, 403);
+        assertThat(reusedSignature.body()).contains("<Error>").doesNotContain("<ListBucketResult");
+
+        for (String path : new String[] {"/api/users/public/assets", "/api/users/assets",
+                "/api/users/public/assets/" + "a".repeat(64) + "/metadata"}) {
+            HttpResponse<String> serviceListing = http.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port + path))
+                    .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                    .header(IdentityHeaders.SERVICE_ID, "roadmap-service")
+                    .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write")
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(serviceListing.statusCode()).isIn(404, 405);
+            assertThat(serviceListing.headers().firstValue("Content-Type"))
+                    .hasValue("application/problem+json");
+            assertThat(JSON.readTree(serviceListing.body()).path("type").asText()).endsWith("route-not-found");
+        }
     }
 
     private JsonNode requestUpload(String serviceId, int size) throws Exception {

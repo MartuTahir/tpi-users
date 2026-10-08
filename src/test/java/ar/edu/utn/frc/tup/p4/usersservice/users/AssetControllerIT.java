@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 
 import java.net.URI;
@@ -43,7 +44,11 @@ class AssetControllerIT extends AbstractIntegrationTest {
                 IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
                 "MS,users.profile.read");
         assertThat(denied.statusCode()).isEqualTo(403);
-        assertThat(denied.body()).contains("access-denied");
+        assertProblem(denied, 403, "access-denied");
+        assertProblem(post(CONFIRM, "{\"key\":\"pending/roadmap-service/"
+                + UUID.randomUUID() + "\"}", IdentityHeaders.PRINCIPAL_TYPE, "service",
+                IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
+                "MS,users.profile.read"), 403, "access-denied");
     }
 
     @Test
@@ -78,6 +83,25 @@ class AssetControllerIT extends AbstractIntegrationTest {
                 .isMissingNode()).isFalse();
         assertThat(spec.at("/paths/~1api~1users~1public~1assets~1{hash}/head/responses/503")
                 .isMissingNode()).isFalse();
+    }
+
+    @Test
+    void invalidBodiesAndMalformedHashesReturnTypedProblems() throws Exception {
+        for (String body : new String[] {"{", "{}", "{\"content_type\":\"image/png\",\"size\":0}"}) {
+            assertProblem(post(UPLOAD, body, IdentityHeaders.PRINCIPAL_TYPE, "service",
+                    IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
+                    "MS,users.assets.write"), 400, "validation");
+        }
+        assertProblem(get("/api/users/public/assets/not-a-hash"), 404, "asset-not-found");
+        assertProblem(get("/api/users/public/assets/" + "c".repeat(64)), 503, "storage-unavailable");
+    }
+
+    private static void assertProblem(HttpResponse<String> response, int status, String type) throws Exception {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type")
+                .map(value -> MediaType.parseMediaType(value).isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)))
+                .hasValue(true);
+        assertThat(JSON.readTree(response.body()).path("type").asText()).endsWith(type);
     }
 
     private HttpResponse<String> get(String path) throws Exception {
