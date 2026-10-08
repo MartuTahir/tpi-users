@@ -167,6 +167,9 @@ public class SecondaryEmailService {
         }
         User user = load(userId);
         policy.reject(email, user.getEmail());
+        if (takenBySomeoneElse(email, userId)) {
+            throw ApiException.secondaryEmailTaken();
+        }
         boolean unlinks = unlinksGoogle(user, email);
         if (unlinks && !intent.unlinkGoogle()) {
             // Google was linked after the request: the person never accepted this.
@@ -360,8 +363,15 @@ public class SecondaryEmailService {
                 });
     }
 
+    /** True when another active account already uses the address, as its login or its backup. */
     private boolean takenBySomeoneElse(String email, UUID userId) {
-        return users.findBySecondaryEmailAndDeletedAtIsNull(email)
+        boolean backup = users.findBySecondaryEmailAndDeletedAtIsNull(email)
+                .filter(other -> !other.getId().equals(userId))
+                .isPresent();
+        if (backup) {
+            return true;
+        }
+        return users.findByEmailAndDeletedAtIsNull(email)
                 .filter(other -> !other.getId().equals(userId))
                 .isPresent();
     }

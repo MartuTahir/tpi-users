@@ -233,6 +233,7 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     void institutionalSubdomainAccountAndForeignAddressesAreRejectedBeforeMail() {
         User user = active("policy-" + SUF + "@utn.edu.ar");
         User other = storedUnverified("foreign-" + SUF + "@utn.edu.ar");
+        User professor = active("manuel-" + SUF + "@gmail.com");
         String foreign = fresh(other.getId()).getSecondaryEmail();
         long before = totalOutboxEvents();
 
@@ -242,6 +243,7 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
                 ErrorTypes.INSTITUTIONAL_EMAIL);
         assertType(() -> secondary.request(user.getId(), user.getEmail()), ErrorTypes.INSTITUTIONAL_EMAIL);
         assertType(() -> secondary.request(user.getId(), foreign), ErrorTypes.SECONDARY_EMAIL_TAKEN);
+        assertType(() -> secondary.request(user.getId(), professor.getEmail()), ErrorTypes.SECONDARY_EMAIL_TAKEN);
         assertThat(totalOutboxEvents()).isEqualTo(before);
     }
 
