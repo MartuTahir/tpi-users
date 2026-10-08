@@ -82,6 +82,12 @@ public final class ErrorTypes {
     public static final URI GITHUB_EMAIL_UNAVAILABLE = URI.create(BASE + "github-email-unavailable");
     /** GitHub email permission was not granted to the OAuth application. */
     public static final URI GITHUB_EMAIL_PERMISSION_REQUIRED = URI.create(BASE + "github-email-permission-required");
+    /**
+     * The verified GitHub email does not match the account email (DEC-52).
+     * The link is not created; the caller fixes the address at GitHub and
+     * retries with a fresh {@code start}.
+     */
+    public static final URI GITHUB_EMAIL_MISMATCH = URI.create(BASE + "github-email-mismatch");
 
     /** The avatar content type or size is not allowed. */
     public static final URI INVALID_AVATAR           = URI.create(BASE + "invalid-avatar");

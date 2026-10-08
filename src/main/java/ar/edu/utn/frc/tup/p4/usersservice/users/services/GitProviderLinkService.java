@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClientRegistry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.GitProviderLinkRepository;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -43,6 +45,8 @@ public class GitProviderLinkService {
     private final UserRepository users;
     /** Whether onboarding requires at least one active provider link. */
     private final boolean providerLinkRequired;
+    /** DEC-52: whether a STUDENT's GitHub e-mail must match the account e-mail. */
+    private final boolean requireEmailMatch;
     /** Writes domain events to the transactional outbox. */
     private final AccountEventPublisher events;
     /** Kafka topic names. */
@@ -58,6 +62,7 @@ public class GitProviderLinkService {
      * @param kafkaTopicsProperties Kafka topic names
      * @param githubEnabled configured GitHub feature flag
      * @param bitbucketEnabled configured Bitbucket feature flag
+     * @param requireEmailMatch whether the GitHub e-mail must match the account e-mail
      */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
@@ -67,11 +72,14 @@ public class GitProviderLinkService {
                                   @Value("#{" + GitProviderProperties.ACTIVE_CONDITION + "}")
                                   boolean githubEnabled,
                                   @Value("#{" + BitbucketProviderProperties.ACTIVE_CONDITION + "}")
-                                  boolean bitbucketEnabled) {
+                                  boolean bitbucketEnabled,
+                                  @Value("${users.git-providers.require-email-match:true}")
+                                  boolean requireEmailMatch) {
         this.links = linkRepository;
         this.users = userRepository;
         this.events = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
+        this.requireEmailMatch = requireEmailMatch;
         // DEC-BB-12: a link is required only while some provider can actually
         // produce one. With both off, the tour alone closes onboarding.
         boolean githubLive = githubEnabled && registry.supports(GitProvider.GITHUB);
@@ -82,6 +90,8 @@ public class GitProviderLinkService {
     /**
      * Creates an active provider link and updates onboarding state when applicable.
      * This operation is not idempotent: an existing provider link fails (DEC-GL-06).
+     * A STUDENT's GitHub account must carry the account e-mail as its verified
+     * primary address, or the link fails (DEC-52) and is not stored.
      *
      * @param userId user receiving the provider link
      * @param provider provider being linked
@@ -109,12 +119,15 @@ public class GitProviderLinkService {
 
         // DEC-20 rule 5: check-then-act under FOR UPDATE; UNIQUE keys are the second line.
         if (links.findByUserIdAndProviderAndDeletedAtIsNull(userId, provider).isPresent()) {
-            throw ApiException.providerAlreadyLinked();
+            throw ApiException.providerAlreadyLinked(provider);
         }
         if (links.findByProviderAndExternalUserIdAndDeletedAtIsNull(provider, identity.externalUserId())
                 .isPresent()) {
-            throw ApiException.providerAccountTaken();
+            // Before the e-mail check: when the provider account already
+            // belongs to someone else, "fix your GitHub e-mail" would mislead.
+            throw ApiException.providerAccountTaken(provider);
         }
+        assertEmailMatches(user, provider, identity);
 
         try {
             links.saveAndFlush(GitProviderLink.create(
@@ -123,7 +136,7 @@ public class GitProviderLinkService {
             // A concurrent callback slipped in between the checks above and
             // this insert. The UNIQUE keys caught it, but the generic handler
             // would answer `duplicate-email` on a git-link endpoint.
-            throw duplicateLink(e);
+            throw duplicateLink(e, provider);
         }
 
         // DEC-BB-05: only a GitHub link writes users.github_username.
@@ -236,16 +249,44 @@ public class GitProviderLinkService {
     }
 
     /**
+     * DEC-52: a STUDENT's GitHub account must prove it belongs to the person
+     * who is linking it, by carrying the platform account e-mail as its
+     * primary verified address. Trim and case are normalized before the
+     * comparison; anything else (aliases, dots, plus tags) stays literal.
+     * Non-STUDENT accounts and existing links are out of scope, and the rule
+     * is disabled with {@code users.git-providers.require-email-match=false}.
+     *
+     * @param user account performing the link
+     * @param provider provider being linked
+     * @param identity provider identity with its verified e-mail
+     */
+    private void assertEmailMatches(User user, GitProvider provider, GitProviderIdentity identity) {
+        if (provider != GitProvider.GITHUB || !requireEmailMatch
+                || user.getRole() != Role.STUDENT) {
+            return;
+        }
+        if (!normalizeEmail(user.getEmail()).equals(normalizeEmail(identity.authorEmail()))) {
+            throw ApiException.emailMismatch(provider, identity.username(),
+                    identity.authorEmail(), user.getEmail());
+        }
+    }
+
+    private static String normalizeEmail(String email) {
+        return email == null ? "" : email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    /**
      * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
      *
      * @param e persistence exception raised by the conflicting insert
+     * @param provider provider whose link raced
      * @return API exception identifying the violated provider-link constraint
      */
-    private ApiException duplicateLink(DataIntegrityViolationException e) {
+    private ApiException duplicateLink(DataIntegrityViolationException e, GitProvider provider) {
         String cause = e.getMostSpecificCause().getMessage();
         return cause != null && cause.contains(PROVIDER_ACCOUNT_INDEX)
-                ? ApiException.providerAccountTaken()
-                : ApiException.providerAlreadyLinked();
+                ? ApiException.providerAccountTaken(provider)
+                : ApiException.providerAlreadyLinked(provider);
     }
 
     private boolean hasActiveLink(UUID userId) {
