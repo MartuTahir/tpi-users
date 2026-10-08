@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -47,6 +48,9 @@ public class GlobalExceptionHandler {
 
     /** HTTP 409 Conflict. */
     private static final int HTTP_CONFLICT = 409;
+
+    /** HTTP 415 Unsupported Media Type. */
+    private static final int HTTP_UNSUPPORTED_MEDIA_TYPE = 415;
 
     /** Shared title for every 400 mapped to {@link ErrorTypes#VALIDATION}. */
     private static final String TITLE_INVALID_REQUEST = "Invalid request";
@@ -201,6 +205,19 @@ public class GlobalExceptionHandler {
     ProblemDetail methodNotSupported(HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
         return base(HTTP_METHOD_NOT_ALLOWED, ErrorTypes.ROUTE_NOT_FOUND, "Method not supported",
                 "Method " + ex.getMethod() + " is not supported on that route.", req);
+    }
+
+    /**
+     * Maps an unsupported request Content-Type to 415.
+     *
+     * @param ex the unsupported media-type exception
+     * @param req the current HTTP request
+     * @return a problem detail with status 415
+     */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    ProblemDetail mediaTypeNotSupported(HttpMediaTypeNotSupportedException ex, HttpServletRequest req) {
+        return base(HTTP_UNSUPPORTED_MEDIA_TYPE, ErrorTypes.UNSUPPORTED_MEDIA_TYPE,
+                "Unsupported media type", "The request Content-Type is not supported.", req);
     }
 
     /**

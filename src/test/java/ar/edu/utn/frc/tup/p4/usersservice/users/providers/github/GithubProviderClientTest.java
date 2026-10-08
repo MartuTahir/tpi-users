@@ -38,12 +38,16 @@ class GithubProviderClientTest {
     private final AtomicReference<String> tokenAccept = new AtomicReference<>();
     private final AtomicReference<String> tokenBody = new AtomicReference<>();
     private final AtomicReference<String> userAuthorization = new AtomicReference<>();
+    private final AtomicReference<String> emailsAuthorization = new AtomicReference<>();
     private final AtomicInteger tokenStatus = new AtomicInteger(200);
     private final AtomicReference<String> tokenResponse = new AtomicReference<>(
             "{\"access_token\": \"tok-1\", \"token_type\": \"bearer\", \"scope\": \"\"}");
     private final AtomicInteger userStatus = new AtomicInteger(200);
     private final AtomicReference<String> userBody = new AtomicReference<>(
             "{\"id\": 42, \"login\": \"octocat\", \"avatar_url\": \"https://avatars/x\", \"name\": \"O\"}");
+    private final AtomicInteger emailsStatus = new AtomicInteger(200);
+    private final AtomicReference<String> emailsBody = new AtomicReference<>(
+            "[{\"email\":\"public@example.test\",\"primary\":true,\"verified\":true}] ");
 
     @BeforeEach
     void startServer() throws IOException {
@@ -56,6 +60,10 @@ class GithubProviderClientTest {
         server.createContext("/user", ex -> {
             userAuthorization.set(firstHeader(ex.getRequestHeaders().get("Authorization")));
             respond(ex, userStatus.get(), userBody.get());
+        });
+        server.createContext("/user/emails", ex -> {
+            emailsAuthorization.set(firstHeader(ex.getRequestHeaders().get("Authorization")));
+            respond(ex, emailsStatus.get(), emailsBody.get());
         });
         server.start();
         base = "http://localhost:" + server.getAddress().getPort();
@@ -106,6 +114,8 @@ class GithubProviderClientTest {
         assertThat(userAuthorization.get()).isEqualTo("Bearer tok-1");
         assertThat(identity.externalUserId()).isEqualTo("42");
         assertThat(identity.username()).isEqualTo("octocat");
+        assertThat(identity.authorEmail()).isEqualTo("public@example.test");
+        assertThat(emailsAuthorization.get()).isEqualTo("Bearer tok-1");
     }
 
     /** #3: the key is the numeric id, never the login (DEC-GL-01). */
@@ -117,6 +127,80 @@ class GithubProviderClientTest {
 
         assertThat(identity.externalUserId()).isEqualTo("987654");
         assertThat(identity.username()).isEqualTo("recycled-handle");
+    }
+
+    @Test
+    void exchange_selects_only_the_primary_verified_email() {
+        emailsBody.set("[{\"email\":\"noreply@example.test\",\"primary\":false,\"verified\":true},"
+                + "{\"email\":\"unverified@example.test\",\"primary\":true,\"verified\":false},"
+                + "{\"email\":\"author@example.test\",\"primary\":true,\"verified\":true}]");
+
+        var identity = client.exchange("code-1");
+
+        assertThat(identity.authorEmail()).isEqualTo("author@example.test");
+    }
+
+    @Test
+    void exchange_fails_when_no_primary_verified_email_exists() {
+        emailsBody.set("[{\"email\":\"noreply@example.test\",\"primary\":false,\"verified\":true}]");
+
+        assertThatThrownBy(() -> client.exchange("code-1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                    assertThat(api.getType().toString()).endsWith("github-email-unavailable");
+                });
+    }
+
+    @Test
+    void denied_email_permission_has_named_problem_without_sensitive_details() {
+        emailsStatus.set(403);
+
+        assertThatThrownBy(() -> client.exchange("code-1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                    assertThat(api.getType().toString()).endsWith("github-email-permission-required");
+                    assertThat(api.getMessage()).doesNotContain(SECRET, "author@example.test");
+                });
+    }
+
+    @Test
+    void email_endpoint_auth_and_not_found_errors_are_problem_exceptions() {
+        emailsStatus.set(401);
+        assertThatThrownBy(() -> client.exchange("code-1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                    assertThat(api.getType().toString()).endsWith("github-email-permission-required");
+                });
+
+        emailsStatus.set(404);
+        assertThatThrownBy(() -> client.exchange("code-1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+                    assertThat(api.getType().toString()).endsWith("provider-unavailable");
+                });
+    }
+
+    @Test
+    void unreadable_email_response_is_provider_unavailable_without_body_data() {
+        String privateAddress = "must-not-leak@example.test";
+        emailsBody.set("[{broken " + privateAddress);
+
+        assertThatThrownBy(() -> client.exchange("code-1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getType().toString()).endsWith("provider-unavailable");
+                    assertThat(api.getMessage()).doesNotContain(privateAddress, SECRET);
+                    assertThat(api.toString()).doesNotContain(privateAddress, SECRET);
+                });
     }
 
     /** #4: provider 5xx on either call → 502 provider-unavailable, never a bare 500. */

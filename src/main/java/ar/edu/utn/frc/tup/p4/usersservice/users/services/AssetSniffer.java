@@ -66,6 +66,15 @@ final class AssetSniffer {
         try (InputStream in = Files.newInputStream(file)) {
             head = in.readNBytes(HEAD_BYTES);
         }
+        return sniff(head, size);
+    }
+
+    /**
+     * @param head the first bytes of the content; 12 are enough for the image types
+     * @param size the full content size, which a GLB must match
+     * @return the recognized content type, or {@code null}
+     */
+    static String sniff(byte[] head, long size) {
         if (startsWith(head, JPEG_MAGIC)) {
             return JPEG;
         }

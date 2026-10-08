@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.PasswordChangeRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ActiveSessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionManagementService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
@@ -15,12 +17,19 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Exposes authenticated operations on the current person's session.
@@ -38,6 +47,8 @@ public class AuthPrivateController {
     private final PasswordService passwordService;
     /** Creates the response cookies used by the session endpoints. */
     private final SessionCookieService cookies;
+    /** Lists and remotely closes active sessions. */
+    private final SessionManagementService sessionManagement;
 
     /**
      * Creates the controller with its authentication and cookie collaborators.
@@ -45,12 +56,15 @@ public class AuthPrivateController {
      * @param authService session operations
      * @param passwords password operations
      * @param sessionCookies session cookie factory
+     * @param sessionService active-session operations
      */
     public AuthPrivateController(AuthService authService, PasswordService passwords,
-                                 SessionCookieService sessionCookies) {
+                                 SessionCookieService sessionCookies,
+                                 SessionManagementService sessionService) {
         this.auth = authService;
         this.passwordService = passwords;
         this.cookies = sessionCookies;
+        this.sessionManagement = sessionService;
     }
 
     // Exempt from ALL three gates: someone with a pending account, a forced
@@ -79,14 +93,16 @@ public class AuthPrivateController {
                         be accepted during that window. Wait about 4 seconds before concluding
                         that logout did not work.""")
     @ApiResponse(responseCode = "200", description = "Session closed.")
+    @ApiResponse(responseCode = "403", description =
+            "The Gateway did not provide a current session identity.")
     @PostMapping("/logout")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})
     public void logout(@AuthenticationPrincipal GatewayPrincipal p,
                        @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,
                        HttpServletResponse response) {
-        requirePerson(p);
-        auth.logout(p.id(), refreshJti);
+        requirePersonWithSession(p);
+        auth.logout(p.id(), p.sessionId(), refreshJti);
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
     }
@@ -135,6 +151,47 @@ public class AuthPrivateController {
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
     }
 
+    /**
+     * Lists every active session owned by the authenticated person.
+     * @param p authenticated gateway principal
+     * @return active sessions owned by the caller
+     */
+    @Operation(summary = "Lists active sessions")
+    @ApiResponse(responseCode = "200", description = "Active sessions, newest activity first.")
+    @GetMapping("/sessions")
+    public List<ActiveSessionResponse> sessions(@AuthenticationPrincipal GatewayPrincipal p) {
+        requirePersonWithSession(p);
+        return sessionManagement.list(p.id(), p.sessionId());
+    }
+
+    /**
+     * Remotely closes one session; retrying an already closed session is safe.
+     * @param p authenticated gateway principal
+     * @param sessionId session to close
+     */
+    @Operation(summary = "Closes another active session")
+    @ApiResponse(responseCode = "204", description = "Session closed or already absent.")
+    @DeleteMapping("/sessions/{sessionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void closeSession(@AuthenticationPrincipal GatewayPrincipal p,
+                             @PathVariable String sessionId) {
+        requirePersonWithSession(p);
+        sessionManagement.close(p.id(), p.sessionId(), sessionId);
+    }
+
+    /**
+     * Closes all of the person's sessions except the one making this request.
+     * @param p authenticated gateway principal
+     */
+    @Operation(summary = "Closes all other active sessions")
+    @ApiResponse(responseCode = "204", description = "Every other session is closed.")
+    @DeleteMapping("/sessions")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void closeOtherSessions(@AuthenticationPrincipal GatewayPrincipal p) {
+        requirePersonWithSession(p);
+        sessionManagement.closeOthers(p.id(), p.sessionId());
+    }
+
     // These two routes operate on a PERSON'S session. A principal of type
     // "service" arrives with id() == null (GatewayIdentityFilter), and the
     // AccountGateInterceptor allows it through because the gates apply to
@@ -150,6 +207,13 @@ public class AuthPrivateController {
      */
     private void requirePerson(GatewayPrincipal p) {
         if (p == null || !p.isPerson() || p.id() == null) {
+            throw ApiException.accessDenied();
+        }
+    }
+
+    private void requirePersonWithSession(GatewayPrincipal p) {
+        requirePerson(p);
+        if (p.sessionId() == null || p.sessionId().isBlank()) {
             throw ApiException.accessDenied();
         }
     }

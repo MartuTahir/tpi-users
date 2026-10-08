@@ -11,10 +11,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -28,6 +31,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 
 import java.net.MalformedURLException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -48,6 +52,10 @@ import static org.mockito.Mockito.when;
 class AvatarServiceTest {
 
     private static final long MB = 1024L * 1024;
+    /** The first bytes of a real file of each allowed type. */
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D};
+    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10, 'J', 'F'};
+    private static final byte[] WEBP = {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'E', 'B', 'P'};
 
     S3Client s3 = mock(S3Client.class);
     S3Presigner presigner = mock(S3Presigner.class);
@@ -76,6 +84,12 @@ class AvatarServiceTest {
     private void headReturns(String contentType, Long length) {
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType(contentType).contentLength(length).build());
+    }
+
+    /** What a ranged GET of the promoted object returns. */
+    private void storedBytesAre(byte[] firstBytes) {
+        when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(
+                ResponseBytes.fromByteArray(GetObjectResponse.builder().build(), firstBytes));
     }
 
     private void userExists() {
@@ -176,6 +190,7 @@ class AvatarServiceTest {
         String expectedKey = promotedKeyOf(pending);
         userExists();
         headReturns("image/png", 1000L);
+        storedBytesAre(PNG);
 
         service.confirm(userId, pending);
 
@@ -197,6 +212,7 @@ class AvatarServiceTest {
         String pending = pendingKeyFor(userId, "webp");
         userExists();
         headReturns("image/webp", 1L);
+        storedBytesAre(WEBP);
 
         service.confirm(userId, pending);
 
@@ -212,6 +228,7 @@ class AvatarServiceTest {
         String pending = pendingKeyFor(userId, "png");
         userExists();
         headReturns("image/png", 10L);
+        storedBytesAre(PNG);
         when(s3.deleteObject(any(DeleteObjectRequest.class))).thenThrow(SdkClientException.create("down"));
 
         service.confirm(userId, pending);
@@ -227,6 +244,7 @@ class AvatarServiceTest {
         String key = promotedKeyOf(pending);
         userExists();
         headReturns("image/png", 10L);
+        storedBytesAre(PNG);
         when(users.save(user)).thenThrow(new ObjectOptimisticLockingFailureException(User.class, userId));
 
         assertThatThrownBy(() -> service.confirm(userId, pending))
@@ -368,6 +386,145 @@ class AvatarServiceTest {
         // A failed copy leaves only the pending object; it is not cleaned up here; the
         // bucket's lifecycle rule still expires it.
         verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+    }
+
+    @Test
+    void confirm_accepts_the_real_signature_of_each_allowed_type() {
+        userExists();
+        for (var c : new Object[][] {{"png", "image/png", PNG}, {"jpg", "image/jpeg", JPEG},
+            {"webp", "image/webp", WEBP}}) {
+            String pending = pendingKeyFor(userId, (String) c[0]);
+            headReturns((String) c[1], 10L);
+            storedBytesAre((byte[]) c[2]);
+
+            service.confirm(userId, pending);
+
+            assertThat(user.getAvatarRef()).isEqualTo(promotedKeyOf(pending));
+        }
+    }
+
+    @Test
+    void confirm_reads_only_the_first_bytes_of_the_promoted_object() {
+        String pending = pendingKeyFor(userId, "png");
+        userExists();
+        headReturns("image/png", 10L);
+        storedBytesAre(PNG);
+
+        service.confirm(userId, pending);
+
+        // The promoted copy, not the pending one: the presigned PUT can still rewrite
+        // pending/ for a minute, but it can never reach avatars/.
+        ArgumentCaptor<GetObjectRequest> get = ArgumentCaptor.forClass(GetObjectRequest.class);
+        verify(s3).getObjectAsBytes(get.capture());
+        assertThat(get.getValue().key()).isEqualTo(promotedKeyOf(pending));
+        assertThat(get.getValue().range()).isEqualTo("bytes=0-11");
+        InOrder order = inOrder(s3);
+        order.verify(s3).copyObject(any(CopyObjectRequest.class));
+        order.verify(s3).getObjectAsBytes(any(GetObjectRequest.class));
+    }
+
+    @Test
+    void confirm_rejects_content_that_does_not_match_the_extension_and_removes_the_copy() {
+        String previous = avatarKeyFor(userId, "jpg");
+        user.changeAvatar(previous);
+        String pending = pendingKeyFor(userId, "png");
+        userExists();
+        headReturns("image/png", 10L);
+        storedBytesAre("<html><body>".getBytes(StandardCharsets.US_ASCII));
+
+        assertThatThrownBy(() -> service.confirm(userId, pending))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+
+        assertThat(user.getAvatarRef()).isEqualTo(previous);
+        verify(users, never()).save(any(User.class));
+        ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3, times(2)).deleteObject(del.capture());
+        assertThat(del.getAllValues().stream().map(DeleteObjectRequest::key))
+                .containsExactlyInAnyOrder(pending, promotedKeyOf(pending));
+    }
+
+    @Test
+    void confirm_rejects_a_real_image_of_another_allowed_type() {
+        userExists();
+        headReturns("image/png", 10L);
+        storedBytesAre(JPEG);
+
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "png")))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+        verify(users, never()).save(any(User.class));
+    }
+
+    @Test
+    void confirm_rejects_an_object_too_short_to_hold_its_signature() {
+        userExists();
+        headReturns("image/webp", 4L);
+        storedBytesAre(new byte[] {'R', 'I', 'F', 'F'});
+
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "webp")))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+        verify(users, never()).save(any(User.class));
+    }
+
+    @Test
+    void confirm_answers_503_and_removes_the_copy_when_reading_it_fails() {
+        String pending = pendingKeyFor(userId, "png");
+        userExists();
+        headReturns("image/png", 10L);
+        when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenThrow(SdkClientException.create("down"));
+
+        assertThatThrownBy(() -> service.confirm(userId, pending))
+                .satisfies(t -> assertApi(t, 503, ErrorTypes.STORAGE_UNAVAILABLE));
+
+        verify(users, never()).save(any(User.class));
+        verify(s3).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars")
+                .key(promotedKeyOf(pending)).build());
+        // A transient read failure must not cost the user the upload: pending/ stays,
+        // so a retried confirm still finds it (and the lifecycle rule expires it if not).
+        verify(s3, never()).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars")
+                .key(pending).build());
+    }
+
+    @Test
+    void confirm_rejects_a_riff_container_that_is_not_webp() {
+        userExists();
+        headReturns("image/webp", 12L);
+        storedBytesAre(new byte[] {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E'});
+
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "webp")))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+        verify(users, never()).save(any(User.class));
+    }
+
+    @Test
+    void confirm_accepts_an_object_exactly_as_long_as_its_signature() {
+        userExists();
+        for (var c : new Object[][] {{"jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}},
+            {"png", "image/png", new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}}}) {
+            String pending = pendingKeyFor(userId, (String) c[0]);
+            byte[] exact = (byte[]) c[2];
+            headReturns((String) c[1], (long) exact.length);
+            storedBytesAre(exact);
+
+            service.confirm(userId, pending);
+
+            assertThat(user.getAvatarRef()).isEqualTo(promotedKeyOf(pending));
+        }
+    }
+
+    @Test
+    void confirm_removes_the_pending_object_only_after_the_bytes_check_out() {
+        String pending = pendingKeyFor(userId, "png");
+        userExists();
+        headReturns("image/png", 10L);
+        storedBytesAre(PNG);
+
+        service.confirm(userId, pending);
+
+        InOrder order = inOrder(s3);
+        order.verify(s3).copyObject(any(CopyObjectRequest.class));
+        order.verify(s3).getObjectAsBytes(any(GetObjectRequest.class));
+        order.verify(s3).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars")
+                .key(pending).build());
     }
 
     @Test

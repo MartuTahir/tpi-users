@@ -3,6 +3,12 @@
 This document registers the Kafka contracts owned or consumed by
 `tema-01-users-service`. It follows the platform Kafka contract.
 
+## Delivery guarantees
+
+Outbox delivery is at least once. A committed event can be delivered more than
+once after a send succeeds but its acknowledgement is not recorded, so
+consumers must deduplicate by the stable `eventId` carried by the event.
+
 ## Domain: Users
 
 - Topic: `users.events`
@@ -255,6 +261,41 @@ Example:
   - `newRole`: string, required. Role after the change.
   - `changedBy`: string UUID, required. The operator who performed it.
 
+### SESSIONS_REMOTELY_CLOSED
+
+- Description: published when a person closes one or more of their other
+  active sessions from the session-management screen. It is emitted only when
+  at least one session was actually present and closed; repeating the request
+  for an already closed session is idempotent and emits nothing.
+- Event Type: `SESSIONS_REMOTELY_CLOSED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet. The event is retained as the security audit trail
+  for remote session termination.
+- Payload fields:
+  - `userId`: string UUID, required. The owner of the sessions.
+  - `currentSessionId`: string UUID, required. The session that performed the
+    operation.
+  - `closedSessionIds`: array of string UUIDs, required and non-empty. The
+    sessions that were revoked by the operation.
+
+Example:
+
+```json
+{
+  "eventId": "3a5b7c9d-1e2f-4a6b-8c0d-2e4f6a8b0c1d",
+  "eventType": "SESSIONS_REMOTELY_CLOSED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-07T14:05:02.881Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "currentSessionId": "9eefdffb-436f-4f37-9613-2ab7afb89ced",
+    "closedSessionIds": ["a194bad9-483d-4ce5-9613-2ab7afb89ced"]
+  }
+}
+```
+
 ### ACCOUNT_CREATED_BY_ADMIN
 
 - Description: published when an ADMIN manually creates another ADMIN account
@@ -488,20 +529,26 @@ Business changes and their events are persisted in the same SQL transaction in
 - `destination_topic`: domain topic.
 - `message_key`: Kafka Message Key stored outside the JSON envelope.
 - `payload`: complete serialized envelope.
-- `status`: `PENDING`, `PUBLISHED`, or `FAILED`.
+- `status`: `PENDING`, `IN_PROGRESS`, `PUBLISHED`, `PARKED`, or the legacy `FAILED`.
 - `attempts`: failed publication attempts.
+- `first_failed_at`: first recorded failure, used by the parking retry window.
 - `next_attempt_at`: earliest time a failed row may be claimed again; `NULL` means due now.
+- `lease_token` / `lease_until`: claim ownership and expiry while `IN_PROGRESS`.
 - `created_at`: event creation time.
 - `published_at`: broker-confirmed publication time, when available.
 
-The poller publishes only `PENDING` rows. It marks a row `PUBLISHED` after the
-broker acknowledges it. A failed publication stays `PENDING`, is deferred by one
-polling delay through `next_attempt_at`, and becomes `FAILED` for manual review
-after the 20th failed attempt.
+The poller claims only due `PENDING` (and legacy `FAILED`) rows or expired
+`IN_PROGRESS` rows. It marks a row `PUBLISHED` after the broker acknowledges it.
+A retryable failure returns the row to `PENDING`, deferred through
+`next_attempt_at` with capped exponential backoff, and parks it after
+`users.outbox.retry-window` (default `PT24H`) since `first_failed_at`. A failure
+that cannot succeed on retry (serialization, record too large, unknown topic,
+authorization) is parked immediately. Parking is terminal until an operator
+redrives the row (`docs/runbooks/outbox-parked-events.md`).
 
-Order is kept per `message_key`: only the oldest `PENDING` row of each key can be
-claimed, so a row waiting for a retry holds back the newer rows of its own key.
+Order is kept per `message_key`: only the oldest unpublished row of each key can
+be claimed, so a row waiting for a retry holds back the newer rows of its own key.
 "Oldest" means the lowest `(created_at, outbox_id)` pair: rows sharing a `created_at`
 are ordered by `outbox_id`, so a tie is always broken the same way.
-Rows of other keys are not held back. A row that becomes `FAILED` stops holding
-its key back.
+Rows of other keys are not held back. A row that is `PUBLISHED` or `PARKED` stops
+holding its key back; a legacy `FAILED` row does not, because it is recoverable.

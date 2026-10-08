@@ -1,0 +1,153 @@
+package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.AssessmentRevocationStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
+import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Qualifier;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/** Validates the explicit service grant and issues assessment tokens. */
+@Service
+@SuppressWarnings("PMD.CommentSize")
+public class AssessmentTokenService {
+
+    /** Persisted type grant required for assessment issuance. */
+    private static final String ASSESSMENT_TYPE = "assessment";
+    /** Closed set of assessment scopes accepted by this issuer. */
+    public static final Set<String> ASSESSMENT_SCOPES = Set.of(
+            "assessment.ingest", "assessment.git", "assessment.ai", "assessment.submit");
+
+    /** Registered service clients. */
+    private final ServiceClientRepository repository;
+    /** RS256 token issuer. */
+    private final TokenService tokens;
+    /** Configured scope-to-audience catalogue. */
+    private final ScopeCatalog catalog;
+    /** JWT issuer and assessment lifetime configuration. */
+    private final JwtProperties jwt;
+    /** Per-attempt liveness markers read by the gateway. */
+    private final AssessmentRevocationStore revocations;
+    /** Clock used for validation and the signed issue time. */
+    private final Clock clock;
+
+    /**
+     * Creates the assessment issuer.
+     *
+     * @param clientRepository registered service clients
+     * @param tokenService RS256 token issuer
+     * @param scopeCatalog approved scopes and audiences
+     * @param properties issuer and lifetime configuration
+     * @param assessmentRevocations Redis store for attempt liveness
+     * @param systemClock UTC clock
+     */
+    public AssessmentTokenService(ServiceClientRepository clientRepository, TokenService tokenService,
+                                  ScopeCatalog scopeCatalog, JwtProperties properties,
+                                  AssessmentRevocationStore assessmentRevocations,
+                                  @Qualifier("auditClock") Clock systemClock) {
+        this.repository = clientRepository;
+        this.tokens = tokenService;
+        this.catalog = scopeCatalog;
+        this.jwt = properties;
+        this.revocations = assessmentRevocations;
+        this.clock = systemClock;
+    }
+
+    /**
+     * Validates requested identity, scope, audience and expiry before signing.
+     *
+     * @param clientId authenticated service identity
+     * @param studentId token subject
+     * @param attemptId attempt identifier
+     * @param expiresAt requested token expiration
+     * @param audience destination service
+     * @param requestedScopes requested assessment scopes
+     * @return the signed token and its response metadata
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    public IssuedAssessmentToken issue(String clientId, UUID studentId, UUID attemptId,
+                                       Instant expiresAt, String audience, Set<String> requestedScopes) {
+        ServiceClient client = requireAssessmentGrant(clientId);
+        if (studentId == null || attemptId == null || expiresAt == null
+                || audience == null || audience.isBlank() || requestedScopes == null
+                || requestedScopes.isEmpty()) {
+            throw ApiException.validation("Assessment token fields are required.");
+        }
+        if (requestedScopes.stream().anyMatch(scope -> !ASSESSMENT_SCOPES.contains(scope))) {
+            throw ApiException.validation("One or more requested scopes are not assessment scopes.");
+        }
+        for (String scope : requestedScopes) {
+            if (!client.getAllowedScopes().contains(scope)) {
+                throw ApiException.validation("A requested scope is not allowed for this client.");
+            }
+            if (!catalog.isIssuable(scope)) {
+                throw ApiException.validation("A requested scope is not configured for issuance.");
+            }
+        }
+        Set<String> audiences = requestedScopes.stream().map(catalog::audienceFor).collect(Collectors.toSet());
+        if (audiences.size() != 1 || !audiences.contains(audience)) {
+            throw ApiException.validation("All requested scopes must resolve to the requested audience.");
+        }
+        Instant now = clock.instant();
+        if (expiresAt.getNano() != 0 || !expiresAt.isAfter(now)
+                || Duration.between(now, expiresAt).compareTo(jwt.assessmentMaxTtl()) > 0) {
+            throw ApiException.validation("expiresAt must be a whole-second instant within the allowed lifetime.");
+        }
+        long ttlSeconds = Duration.between(now, expiresAt).getSeconds();
+        if (ttlSeconds <= 0) {
+            throw ApiException.validation("expiresAt must be at least one whole second in the future.");
+        }
+        try {
+            revocations.authorize(attemptId, expiresAt.getEpochSecond(), ttlSeconds);
+        } catch (RuntimeException exception) {
+            throw ApiException.storageUnavailable();
+        }
+        TokenClaims claims = TokenClaims.forAssessment(studentId, attemptId, audience,
+                requestedScopes, now, expiresAt).build();
+        String token = tokens.signAssessmentToken(claims);
+        return new IssuedAssessmentToken(token, expiresAt, claims.jti());
+    }
+
+    /**
+     * Revokes an attempt's assessment tokens after checking the persisted grant.
+     *
+     * @param clientId authenticated service identity
+     * @param attemptId attempt identifier
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    public void revoke(String clientId, UUID attemptId) {
+        requireAssessmentGrant(clientId);
+        try {
+            revocations.revoke(attemptId);
+        } catch (RuntimeException exception) {
+            throw ApiException.storageUnavailable();
+        }
+    }
+
+    private ServiceClient requireAssessmentGrant(String clientId) {
+        ServiceClient client = repository.findByClientIdAndDeletedAtIsNull(clientId).orElse(null);
+        if (client == null || !client.getAllowedTokenTypes().contains(ASSESSMENT_TYPE)) {
+            throw ApiException.accessDenied();
+        }
+        return client;
+    }
+
+    /**
+     * Result from signing, including claims needed for an exact response.
+     *
+     * @param accessToken the compact signed token
+     * @param expiresAt the exact signed expiration
+     * @param jti the unique token identifier
+     */
+    public record IssuedAssessmentToken(String accessToken, Instant expiresAt, String jti) { }
+}

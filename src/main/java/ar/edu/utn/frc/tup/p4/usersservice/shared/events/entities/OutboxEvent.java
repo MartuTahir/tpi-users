@@ -69,6 +69,10 @@ public class OutboxEvent {
     @Column(nullable = false)
     private int attempts;
 
+    /** Instant of the first recorded failure, used by the parking retry window. */
+    @Column(name = "first_failed_at")
+    private Instant firstFailedAt;
+
     /** Earliest instant a later poll may claim this still-pending row. */
     @Column(name = "next_attempt_at")
     private Instant nextAttemptAt;
@@ -151,12 +155,23 @@ public class OutboxEvent {
     }
 
     /**
-     * Records a failure and releases the claim for backoff, without terminal abandonment.
-     * Subclasses overriding this must retain recoverability.
+     * Records a failure and releases the claim for backoff; the first failure starts
+     * the parking retry window. Subclasses overriding this must preserve that instant.
+     *
+     * @param now instant of this failure, stored only when it is the first one
      */
-    public void recordFailedAttempt() {
+    public void recordFailedAttempt(Instant now) {
         this.attempts = attempts == Integer.MAX_VALUE ? attempts : attempts + 1;
+        if (this.firstFailedAt == null) {
+            this.firstFailedAt = Objects.requireNonNull(now, "failure instant is required");
+        }
         this.status = OutboxStatus.PENDING;
+        clearLease();
+    }
+
+    /** Parks an exhausted event until an operator explicitly redrives it. */
+    public void park() {
+        this.status = OutboxStatus.PARKED;
         clearLease();
     }
 
@@ -310,6 +325,15 @@ public class OutboxEvent {
      */
     public int getAttempts() {
         return attempts;
+    }
+
+    /**
+     * Returns the instant of the first recorded failure, if any.
+     *
+     * @return the first failure instant, or null when the event never failed
+     */
+    public Instant getFirstFailedAt() {
+        return firstFailedAt;
     }
 
     /**

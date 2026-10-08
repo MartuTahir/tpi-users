@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,7 +14,30 @@ import java.util.UUID;
 public interface TokenStore {
 
     /**
-     * Writes the CURRENT session id, with an expiry.
+     * Metadata kept for each independently revocable session.
+     * @param sid session identifier
+     * @param familyId refresh-token family identifier
+     * @param userAgent raw client user agent
+     * @param ipAddress client IP address
+     * @param country approximate country code
+     * @param city approximate city
+     * @param startedAt session creation time
+     * @param lastUsedAt latest known use time
+     */
+    record SessionData(String sid, String familyId, String userAgent, String ipAddress,
+                       String country, String city, Instant startedAt, Instant lastUsedAt) {
+    }
+
+    /**
+     * Stores one active session without replacing the user's other sessions.
+     * @param userId session owner
+     * @param session metadata to store
+     * @param ttl session lifetime
+     */
+    void saveSession(UUID userId, SessionData session, Duration ttl);
+
+    /**
+     * Compatibility helper that writes one session id with an expiry.
      *
      * <p>The key used to be written without one. Redis is the session registry
      * here and not a cache, so it must outlive every credential that can refer
@@ -33,24 +58,59 @@ public interface TokenStore {
     void saveSession(UUID userId, String sid, Duration ttl);
 
     /**
-     * Extends the expiry WITHOUT touching the sid — EXPIRE, never SET.
+     * Extends one session's expiry and records its latest known use.
      *
-     * <p>DEC-22 says login is the only operation that writes {@code session:},
-     * and that still holds: this does not write a session id, so the single
-     * session invariant is untouched. It only keeps an active session from
-     * expiring underneath a refresh chain that is still being used.
+     * It keeps an active session from expiring underneath a refresh chain that
+     * is still being used without changing its identifier.
      *
      * @param userId the id of the session owner
+     * @param sid the session whose expiry is extended
      * @param ttl    the new session expiry
      */
     @SuppressWarnings("PMD.CommentSize") // DEC-22 rationale exceeds PMD's 6-line cap
-    void touchSession(UUID userId, Duration ttl);
+    void touchSession(UUID userId, String sid, Duration ttl);
 
     /**
-     * Returns the current session id of a user, if one exists.
+     * Extends a session and supplies its refresh family when a legacy session
+     * is migrated to the per-session layout.
      *
      * @param userId the id of the session owner
-     * @return the session id, or empty when the user has no session
+     * @param sid the session whose expiry is extended
+     * @param familyId refresh-token family currently being used
+     * @param ttl the new session expiry
+     */
+    default void touchSession(UUID userId, String sid, String familyId, Duration ttl) {
+        touchSession(userId, sid, ttl);
+    }
+
+    /**
+     * Finds one session owned by the supplied user.
+     * @param userId session owner
+     * @param sid session identifier
+     * @return session metadata, or empty when it is not active
+     */
+    Optional<SessionData> findSession(UUID userId, String sid);
+
+    /**
+     * Lists every non-expired session owned by the supplied user.
+     * @param userId session owner
+     * @return active session metadata
+     */
+    List<SessionData> findSessions(UUID userId);
+
+    /**
+     * Removes one session owned by the supplied user.
+     * @param userId session owner
+     * @param sid session identifier
+     */
+    void deleteSession(UUID userId, String sid);
+
+    /**
+     * Returns the most recently active session id of a user, for compatibility
+     * with callers that predate the concurrent-session list.
+     *
+     * @param userId the id of the session owner
+     * @return the newest session id, or empty when the user has no session
      */
     Optional<String> findSessionId(UUID userId);
 

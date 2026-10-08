@@ -11,6 +11,9 @@ public final class IdentityHeaders {
     /** Header containing the authenticated user's roles. */
     public static final String USER_ROLES     = "X-User-Roles";
 
+    /** Header containing the validated user session identifier. */
+    public static final String SESSION_ID     = "X-Session-Id";
+
     /** Header containing the authenticated service identifier. */
     public static final String SERVICE_ID     = "X-Service-Id";
 

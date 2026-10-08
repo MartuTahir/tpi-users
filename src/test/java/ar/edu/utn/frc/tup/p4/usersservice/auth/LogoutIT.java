@@ -17,7 +17,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** DEC-02: logout deletes session:{userId}, cutting off access immediately. */
+/** DEC-02: logout deletes the caller's session, cutting off access immediately. */
 class LogoutIT extends AbstractIntegrationTest {
 
     /**
@@ -42,9 +42,9 @@ class LogoutIT extends AbstractIntegrationTest {
         UUID id = repo.saveAndFlush(user).getId();
 
         var tokens = auth.issueTokenPair(id);
-        assertThat(store.findSessionId(id)).isPresent();
+        String sid = store.findSessionId(id).orElseThrow();
 
-        auth.logout(id, tokens.refreshToken());
+        auth.logout(id, sid, tokens.refreshToken());
 
         // Without the key, the Gateway returns 401 "session closed" (DEC-01),
         // without waiting the ~10 min of exp.

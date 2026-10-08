@@ -91,10 +91,13 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
-     * Single session: a newer login happened and this one was displaced.
+     * Legacy error retained for clients that still understand the old
+     * single-session contract. Concurrent-session flows use {@link #sessionClosed()}:
+     * another login no longer displaces an existing session.
      *
-     * @return a 401 for a session displaced by a newer login
+     * @return a 401 for a legacy displaced-session response
      */
+    @Deprecated(forRemoval = false)
     public static ApiException sessionSuperseded() {
         return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_SUPERSEDED,
                 "Session superseded", "You signed in on another device.");
@@ -265,6 +268,18 @@ public final class ApiException extends RuntimeException {
     public static ApiException providerInvalidIdentity() {
         return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.PROVIDER_INVALID_IDENTITY,
                 "Provider invalid identity", "The git hosting provider returned an invalid username.");
+    }
+
+    /** @return a 502 when GitHub has no primary verified email for author attribution */
+    public static ApiException githubEmailUnavailable() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_UNAVAILABLE,
+                "Correo de GitHub no disponible", "GitHub no devolvió un correo principal verificado.");
+    }
+
+    /** @return a 502 when the user has not granted the GitHub email permission */
+    public static ApiException githubEmailPermissionRequired() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_PERMISSION_REQUIRED,
+                "Se requiere permiso de correo de GitHub", "Autoriza el acceso al correo de GitHub y vuelve a vincular la cuenta.");
     }
 
     /**

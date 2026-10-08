@@ -222,13 +222,12 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
 
     @Test
     void anIssueTokenPairForPendingEmailLeavesNoSession() {
-        // `issueTokenPair` is the only Redis-side writer of `session:{userId}`
-        // (DEC-22) and the chokepoint for the post-2FA login (HU #4075). A guard
+        // `issueTokenPair` is the Redis-side writer of the per-session record
+        // and the chokepoint for the post-2FA login (HU #4075). A guard
         // that fires AFTER saveSession answers 403 on the wire and still leaves
         // the user with a session pointing at a sid that never received a token.
         // A later refresh then sees that sid is no longer the current one and
-        // answers sessionSuperseded, which is a working oracle for "something
-        // changed under me" and a denial-of-service for the user.
+        // answers session-closed, which is a denial-of-service for the user.
         //
         // The first three lines pin the contract; the LAST one pins the order.
         // Run the test against the buggy code and that last assertion is what
@@ -246,7 +245,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
                 });
 
         // The order assertion: no session was written. A guard that throws
-        // AFTER saveSession has already populated `session:{userId}` is
+        // AFTER saveSession has already populated a per-session key is
         // correct on the wire (it answers 403) and wrong in practice: the
         // account now has a Redis row that nothing the auth service exposes
         // can ever resolve into a token.

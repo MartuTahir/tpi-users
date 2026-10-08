@@ -9,6 +9,8 @@ public final class ErrorTypes {
 
     /** Request validation failed. */
     public static final URI VALIDATION               = URI.create(BASE + "validation");
+    /** Request Content-Type is not supported by the endpoint. */
+    public static final URI UNSUPPORTED_MEDIA_TYPE   = URI.create(BASE + "unsupported-media-type");
     /** A whitelist request has passed its authoritative deadline. */
     public static final URI WHITELIST_REQUEST_EXPIRED = URI.create(BASE + "whitelist-request-expired");
     /**
@@ -78,6 +80,10 @@ public final class ErrorTypes {
     public static final URI PROVIDER_UNAVAILABLE     = URI.create(BASE + "provider-unavailable");
     /** The provider returned an identity with a username outside its own format rules. */
     public static final URI PROVIDER_INVALID_IDENTITY = URI.create(BASE + "provider-invalid-identity");
+    /** GitHub did not return an eligible primary verified author email. */
+    public static final URI GITHUB_EMAIL_UNAVAILABLE = URI.create(BASE + "github-email-unavailable");
+    /** GitHub email permission was not granted to the OAuth application. */
+    public static final URI GITHUB_EMAIL_PERMISSION_REQUIRED = URI.create(BASE + "github-email-permission-required");
 
     /** The avatar content type or size is not allowed. */
     public static final URI INVALID_AVATAR           = URI.create(BASE + "invalid-avatar");

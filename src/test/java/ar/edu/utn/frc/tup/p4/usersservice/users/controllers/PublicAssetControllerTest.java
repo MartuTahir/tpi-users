@@ -51,6 +51,24 @@ class PublicAssetControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_MODIFIED);
         assertThat(response.getBody()).isNull();
+        assertThat(response.getHeaders().getETag()).isEqualTo('"' + HASH + '"');
+        assertThat(response.getHeaders().getCacheControl())
+                .isEqualTo("public, max-age=31536000, immutable");
+        verify(assets, never()).open(anyString());
+    }
+
+    @Test
+    void matchingEtagOnHeadReturnsCacheHeadersWithoutABody() {
+        when(assets.stat(HASH)).thenReturn(new AssetObject(HASH, 3, "image/png", null));
+
+        ResponseEntity<Void> response = controller.head(HASH, '"' + HASH + '"');
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_MODIFIED);
+        assertThat(response.getBody()).isNull();
+        assertThat(response.getHeaders().getETag()).isEqualTo('"' + HASH + '"');
+        assertThat(response.getHeaders().getCacheControl())
+                .isEqualTo("public, max-age=31536000, immutable");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         verify(assets, never()).open(anyString());
     }
 

@@ -110,6 +110,10 @@ public class User extends BaseSoftDeletableEntity {
     @Column(name = "terms_accepted_at")
     private Instant termsAcceptedAt;
 
+    /** Instant of the last password change; {@code null} if never changed since sign-up. */
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
     /**
      * JPA only: entities are created through factory methods.
      */
@@ -284,15 +288,27 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Replaces the password hash and clears the must-change flag.
+     * Replaces the password hash, clears the must-change flag and stamps the
+     * change. The single entry point for both a user change and a reset.
      * Subclasses that override must clear {@code mustChangePassword}.
      *
      * @param newHash the new BCrypt password hash
      */
     public void changePassword(String newHash) {
+        Instant now = Instant.now();
         this.passwordHash = newHash;
         this.mustChangePassword = false;
-        setUpdatedAt(Instant.now());
+        this.passwordChangedAt = now;
+        setUpdatedAt(now);
+    }
+
+    /**
+     * Returns when the password was last changed.
+     *
+     * @return the instant, or {@code null} if it was never changed since sign-up
+     */
+    public Instant getPasswordChangedAt() {
+        return passwordChangedAt;
     }
 
     /**

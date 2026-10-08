@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AssetObject;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AssetService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.slf4j.Logger;
@@ -12,6 +15,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,7 +29,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /** Anonymous immutable read of an asset by its content hash. */
-@Tag(name = "Assets", description = "Content-addressed assets: anonymous read by sha256.")
+@Tag(name = "Assets", description = "Asset endpoints exist only when `users.assets.enabled=true`.")
 @RestController
 @ConditionalOnProperty(name = "users.assets.enabled", havingValue = "true")
 @RequestMapping("${app.api.public-path}/assets")
@@ -51,11 +55,34 @@ public class PublicAssetController {
      * @param ifNoneMatch optional ETag condition
      * @return asset bytes or 304
      */
-    @Operation(summary = "Reads an asset by hash")
-    @ApiResponse(responseCode = "200", description = "The asset bytes.")
-    @ApiResponse(responseCode = "304", description = "The caller already has this asset.")
-    @ApiResponse(responseCode = "404", description = "The asset does not exist.")
-    @ApiResponse(responseCode = "503", description = "The asset storage is unavailable.")
+    @Operation(summary = "Reads an asset by hash",
+            description = "Anonymous read. Content-addressed assets use immutable one-year caching. "
+                    + "This endpoint exists only when `users.assets.enabled=true`.")
+    @ApiResponse(responseCode = "200", description = "The asset bytes with their stored content type.",
+            content = @Content(mediaType = "*/*",
+                    schema = @Schema(type = "string", format = "binary")),
+            headers = {
+                    @Header(name = "Content-Type", schema = @Schema(type = "string")),
+                    @Header(name = "Content-Length", schema = @Schema(type = "integer", format = "int64")),
+                    @Header(name = "ETag", schema = @Schema(type = "string")),
+                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
+                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+            })
+    @ApiResponse(responseCode = "304", description = "The caller already has this asset; ETag and "
+            + "Cache-Control are returned without a body.",
+            headers = {
+                    @Header(name = "ETag", schema = @Schema(type = "string")),
+                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
+                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+            }, content = @Content, useReturnTypeSchema = false)
+    @ApiResponse(responseCode = "404", description = "`type`: `asset-not-found`. The hash format is "
+            + "invalid or no asset exists for the hash.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`. Storage is "
+            + "unconfigured or unavailable.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @GetMapping("/{hash}")
     public ResponseEntity<StreamingResponseBody> get(
             @PathVariable String hash,
@@ -87,11 +114,32 @@ public class PublicAssetController {
      * @param ifNoneMatch optional ETag condition
      * @return headers or 304
      */
-    @Operation(summary = "Reads an asset's headers by hash")
-    @ApiResponse(responseCode = "200", description = "The asset metadata.")
-    @ApiResponse(responseCode = "304", description = "The caller already has this asset.")
-    @ApiResponse(responseCode = "404", description = "The asset does not exist.")
-    @ApiResponse(responseCode = "503", description = "The asset storage is unavailable.")
+    @Operation(summary = "Reads an asset's headers by hash",
+            description = "Anonymous metadata read with immutable one-year caching; the response has no body. "
+                    + "This endpoint exists only when `users.assets.enabled=true`.")
+    @ApiResponse(responseCode = "200", description = "The asset metadata.",
+            headers = {
+                    @Header(name = "Content-Type", schema = @Schema(type = "string")),
+                    @Header(name = "Content-Length", schema = @Schema(type = "integer", format = "int64")),
+                    @Header(name = "ETag", schema = @Schema(type = "string")),
+                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
+                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+            })
+    @ApiResponse(responseCode = "304", description = "The caller already has this asset; ETag and "
+            + "Cache-Control are returned without a body.",
+            headers = {
+                    @Header(name = "ETag", schema = @Schema(type = "string")),
+                    @Header(name = "Cache-Control", schema = @Schema(type = "string")),
+                    @Header(name = "X-Content-Type-Options", schema = @Schema(type = "string"))
+            })
+    @ApiResponse(responseCode = "404", description = "`type`: `asset-not-found`. The hash format is "
+            + "invalid or no asset exists for the hash.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`. Storage is "
+            + "unconfigured or unavailable.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @RequestMapping(value = "/{hash}", method = RequestMethod.HEAD)
     public ResponseEntity<Void> head(
             @PathVariable String hash,

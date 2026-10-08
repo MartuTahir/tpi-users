@@ -15,10 +15,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -57,6 +60,9 @@ public class AuthService {
     /** Lifetime of the 2FA code, shared with its challenge. */
     private final OtpProperties otpProps;
 
+    /** Resolves the same approximate location used by access history. */
+    private final GeoLocator geo;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -68,12 +74,13 @@ public class AuthService {
      * @param jwtProperties the token lifetimes
      * @param rateLimitProperties the login and 2FA rate limits
      * @param otpProperties the 2FA code settings
+     * @param geoLocator IP-to-place lookup shared with access history
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
-                       OtpProperties otpProperties) {
+                       OtpProperties otpProperties, GeoLocator geoLocator) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -82,6 +89,7 @@ public class AuthService {
         this.jwt = jwtProperties;
         this.rate = rateLimitProperties;
         this.otpProps = otpProperties;
+        this.geo = geoLocator;
     }
 
     /**
@@ -190,12 +198,11 @@ public class AuthService {
         // to isolate failures) and publishes NEW_DEVICE_LOGIN if needed.
         credentials.recordLoginHistoryAndPublish(userId, client);
 
-        return issueTokenPair(userId);
+        return issueTokenPair(userId, client);
     }
 
     /**
-     * DEC-22 - the post-2FA login is the ONLY operation that writes
-     * session:{userId}. Refresh does not modify it.
+     * Creates a new independently revocable session after the second factor.
      *
      * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
      * {@link #issueWithSessionId} is the chokepoint that every path (phase two
@@ -206,9 +213,9 @@ public class AuthService {
      * {@code @Transactional} does not roll back. A guard that throws after
      * the write leaves the account with a session pointing at a sid that
      * never received a token: the wire says 403 and Redis says "this user
-     * has a session". A subsequent refresh then sees a different current
-     * sid and answers sessionSuperseded, which is a working oracle for
-     * "something changed under me" and a denial of service for the user.
+     * has a session". A subsequent refresh could then operate on a session
+     * that never received credentials, which is both a denial of service and
+     * an inconsistent Redis state.
      *
      * <p>The second {@code tokenData()} call inside {@code issueWithSessionId}
      * is free: it joins this same persistence context, so JPA first-level
@@ -220,19 +227,31 @@ public class AuthService {
      */
     @Transactional
     public TokenResponse issueTokenPair(UUID userId) {
+        return issueTokenPair(userId, ClientContext.NONE);
+    }
+
+    private TokenResponse issueTokenPair(UUID userId, ClientContext client) {
         // Order matters: this read has to happen BEFORE saveSession.
         var tokenData = credentials.tokenData(userId);
         if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
             throw ApiException.pendingAccount(tokenData.accountStatus());
         }
         String sid = UUID.randomUUID().toString();
+        String familyId = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        GeoLocation place = client == null || client.ipAddress() == null
+                ? new GeoLocation(null, null)
+                : geo.locate(client.ipAddress());
         // Bounded by the refresh lifetime: nothing outlives a refresh token,
         // so a session nobody refreshed in that long is unreachable anyway.
-        // Without a TTL the key was immortal, one per person who ever logged in
+        // Without a TTL the key was immortal, one per session that was never closed,
         // and never logged out, for as long as the instance lives, and the AOF
         // makes them survive restarts too.
-        store.saveSession(userId, sid, jwt.refreshTtl());
-        return issueWithSessionId(userId, sid, UUID.randomUUID().toString());
+        store.saveSession(userId, new TokenStore.SessionData(sid, familyId,
+                client == null ? null : client.userAgent(),
+                client == null ? null : client.ipAddress(),
+                place.country(), place.city(), now, now), jwt.refreshTtl());
+        return issueWithSessionId(userId, sid, familyId);
     }
 
     /**
@@ -290,9 +309,9 @@ public class AuthService {
         // store takes that as a theft signal and revokes the whole family.
         //
         // It also has to fire AFTER the family and session checks: a token
-        // whose family is revoked, or whose session was superseded, must answer
-        // sessionClosed/sessionSuperseded -- telling the holder of a stale or
-        // stolen token that the account is PENDING_EMAIL would be an oracle.
+        // whose family is revoked or whose session was closed must answer
+        // sessionClosed -- telling the holder of a stale or stolen token that
+        // the account is PENDING_EMAIL would be an oracle.
         //
         // store.refresh() is a GET, not a consume: it lets us run the family
         // and session checks and the precheck on the SAME data the rotation
@@ -322,8 +341,8 @@ public class AuthService {
         // Step 3 is the one this spec adds over the flow manifest section 10
         // ("checking here or letting it fail at the gateway are equivalent").
         // They are NOT: the refresh lives 7 DAYS. Without the check, a
-        // superseded device retains a long-lived, stealable credential tied to
-        // a session that no longer exists.
+        // closed device retains a long-lived, stealable credential tied to a
+        // session that no longer exists.
         //
         // Reuse detection: a rotated token coming back is a theft signal. The
         // whole family dies with it. Consuming the token is ONE atomic store
@@ -356,9 +375,9 @@ public class AuthService {
         checkFamilyAndSession(data);
 
         // The session is alive and being used: slide its window so it does not
-        // expire underneath a refresh chain that is still going. EXPIRE only —
-        // the sid is not rewritten, so DEC-22 ("login is the only writer") holds.
-        store.touchSession(data.userId(), jwt.refreshTtl());
+        // expire underneath a refresh chain that is still going. The metadata
+        // changes, but the sid and refresh family remain stable.
+        store.touchSession(data.userId(), data.sid(), data.familyId(), jwt.refreshTtl());
 
         // 4. Rotate the REFRESH (not the sid): the old token was already consumed
         // above, and the marker it left flags the family for the refresh life.
@@ -366,8 +385,8 @@ public class AuthService {
     }
 
     /**
-     * Revoked family or superseded session means a previous theft signal or a
-     * newer login: both exit with a SESSION type, never PENDING_ACCOUNT, so a
+     * Revoked family or missing session means a previous theft signal or a
+     * remote close: both exit with a SESSION type, never PENDING_ACCOUNT, so a
      * stale or stolen token never learns the account state.
      *
      * @param data the refresh token metadata
@@ -378,25 +397,23 @@ public class AuthService {
             throw ApiException.sessionClosed();
         }
 
-        // 3. Is the session still the current one? If not, there was a newer login:
-        // that case has its own type, which is the only message useful to the
-        // person ("you signed in on another device").
-        String currentSessionId = store.findSessionId(data.userId()).orElse(null);
-        if (currentSessionId == null || !currentSessionId.equals(data.sid())) {
+        // 3. This exact session must still be active. Other sessions owned by
+        // the same user are independent and do not affect this refresh chain.
+        if (store.findSession(data.userId(), data.sid()).isEmpty()) {
             store.revokeFamily(data.familyId());
-            throw currentSessionId == null ? ApiException.sessionClosed() : ApiException.sessionSuperseded();
+            throw ApiException.sessionClosed();
         }
     }
 
     /**
-     * DEC-02 + DEC-22: one of only two deletions of session:{userId}. The
-     * refresh token in the body must BELONG TO THE CALLER.
+     * Closes the current session. The refresh token must BELONG TO THE CALLER.
      *
      * @param userId the caller
+     * @param sid the caller's current session identifier
      * @param refreshJti the caller's refresh token, or {@code null}
      */
     @Transactional
-    public void logout(UUID userId, String refreshJti) {
+    public void logout(UUID userId, String sid, String refreshJti) {
         // Without the ownership filter, anyone who knows another user's jti
         // could terminate that user's entire token family from their own
         // session: an on-demand logout of another user.
@@ -408,6 +425,7 @@ public class AuthService {
                         store.revokeRefresh(refreshJti);
                     });
         }
-        store.deleteSession(userId);
+        store.deleteSession(userId, sid);
     }
+
 }

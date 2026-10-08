@@ -27,6 +27,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,7 +113,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     @Test
     void uploads_confirms_reads_back_and_replaces_the_previous_avatar() throws Exception {
         UUID id = persistUser();
-        byte[] first = bytes(1000, 1);
+        byte[] first = image("png", 1000, 1);
         String firstPending = upload(id, "image/png", first);
         avatars.confirm(id, firstPending);
 
@@ -126,7 +127,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
         assertThat(read.statusCode()).isEqualTo(200);
         assertThat(read.body()).isEqualTo(first);
 
-        String secondPending = upload(id, "image/jpeg", bytes(500, 2));
+        String secondPending = upload(id, "image/jpeg", image("jpg", 500, 2));
         avatars.confirm(id, secondPending);
         String secondKey = promotedKeyOf(secondPending);
 
@@ -142,7 +143,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     @Test
     void reusing_the_presigned_url_after_confirm_does_not_touch_the_live_avatar() throws Exception {
         UUID id = persistUser();
-        byte[] original = bytes(1000, 5);
+        byte[] original = image("png", 1000, 5);
         AvatarUploadResponse ticket = avatars.requestUpload(id, "image/png", original.length);
         assertThat(put(ticket.url(), "image/png", original).statusCode()).isEqualTo(200);
         avatars.confirm(id, ticket.key());
@@ -208,6 +209,22 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void an_upload_whose_bytes_are_not_the_declared_image_is_rejected_and_removed() throws Exception {
+        UUID id = persistUser();
+        byte[] html = "<html><script>alert(1)</script></html>".getBytes(StandardCharsets.US_ASCII);
+        // Type and size match what was signed, so Garage accepts the PUT: only the
+        // bytes give it away.
+        String pending = upload(id, "image/png", html);
+
+        assertThatThrownBy(() -> avatars.confirm(id, pending)).isInstanceOf(ApiException.class)
+                .hasMessageContaining("not an allowed image type");
+
+        assertThat(exists(pending)).isFalse();
+        assertThat(exists(promotedKeyOf(pending))).as("the promoted copy is removed too").isFalse();
+        assertThat(users.findById(id).orElseThrow().getAvatarRef()).isNull();
+    }
+
+    @Test
     void confirming_a_key_that_was_never_uploaded_is_rejected() {
         UUID id = persistUser();
 
@@ -246,6 +263,18 @@ class AvatarStorageIT extends AbstractIntegrationTest {
                 "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return users.saveAndFlush(u).getId();
+    }
+
+    /** {@link #bytes} that start with the real signature of {@code ext}, as confirm() demands. */
+    private static byte[] image(String ext, int length, int seed) {
+        byte[] magic = switch (ext) {
+            case "png" -> new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+            case "jpg" -> new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+            default -> throw new IllegalArgumentException(ext);
+        };
+        byte[] b = bytes(length, seed);
+        System.arraycopy(magic, 0, b, 0, magic.length);
+        return b;
     }
 
     private static byte[] bytes(int length, int seed) {

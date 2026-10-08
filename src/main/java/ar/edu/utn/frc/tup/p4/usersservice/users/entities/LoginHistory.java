@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseSoftDeletableEntity;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserAgentNormalizer;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -54,17 +55,40 @@ public class LoginHistory extends BaseSoftDeletableEntity {
     @Column(updatable = false, length = CITY_MAX_LENGTH)
     private String city;
 
+    /** Max length of the browser and OS family columns. */
+    public static final int FAMILY_MAX_LENGTH = 100;
+
     /** The parsed browser family, e.g. "Chrome" or "Firefox". */
-    @Column(name = "browser_family", updatable = false, length = 100)
+    @Column(name = "browser_family", updatable = false, length = FAMILY_MAX_LENGTH)
     private String browserFamily;
 
-    /** The parsed OS family, e.g. "Windows" or "Mac OS X". */
-    @Column(name = "os_family", updatable = false, length = 100)
+    /** The parsed OS family, e.g. "Windows" or "Mac OS". */
+    @Column(name = "os_family", updatable = false, length = FAMILY_MAX_LENGTH)
     private String osFamily;
 
     /** JPA only: rows are created through {@link #create}. */
     protected LoginHistory() {
         // Empty: JPA instantiates entities through this constructor.
+    }
+
+    /**
+     * Builds the record of a login that just happened, deriving the browser and
+     * OS families from the user agent.
+     *
+     * @param userId the user who logged in
+     * @param loggedInAt when the login completed
+     * @param ipAddress the client IP
+     * @param userAgent the raw user agent, or {@code null}
+     * @param country ISO-3166-1 alpha-2 country, or {@code null}
+     * @param city the city, or {@code null}
+     * @return the new row, not yet persisted
+     */
+    public static LoginHistory create(UUID userId, Instant loggedInAt, String ipAddress,
+                                      String userAgent, String country, String city) {
+        String cutAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
+        return create(userId, loggedInAt, ipAddress, cutAgent, country, city,
+                UserAgentNormalizer.getBrowserFamily(cutAgent),
+                UserAgentNormalizer.getOsFamily(cutAgent));
     }
 
     /**
@@ -95,8 +119,8 @@ public class LoginHistory extends BaseSoftDeletableEntity {
         row.userAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
         row.country = country;
         row.city = cut(city, CITY_MAX_LENGTH);
-        row.browserFamily = cut(browserFamily, 100);
-        row.osFamily = cut(osFamily, 100);
+        row.browserFamily = cut(browserFamily, FAMILY_MAX_LENGTH);
+        row.osFamily = cut(osFamily, FAMILY_MAX_LENGTH);
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
         return row;
