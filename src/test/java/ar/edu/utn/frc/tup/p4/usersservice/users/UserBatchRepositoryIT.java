@@ -14,7 +14,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
 import java.util.List;
@@ -126,9 +125,7 @@ class UserBatchRepositoryIT extends AbstractIntegrationTest {
 
     private void lastAccessAt(UUID userId, Instant at) {
         UserProfileDetails details = UserProfileDetails.create(userId);
-        ReflectionTestUtils.setField(details, "firstAccessAt", at);
-        ReflectionTestUtils.setField(details, "lastAccessAt", at);
-        ReflectionTestUtils.setField(details, "updatedAt", at);
+        details.recordAccess(at);
         profileDetails.saveAndFlush(details);
     }
 }

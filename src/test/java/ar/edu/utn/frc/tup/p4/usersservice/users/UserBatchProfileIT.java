@@ -19,7 +19,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -368,9 +367,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
 
     private void saveLastAccessAt(UUID userId, Instant at) {
         UserProfileDetails details = UserProfileDetails.create(userId);
-        ReflectionTestUtils.setField(details, "firstAccessAt", at);
-        ReflectionTestUtils.setField(details, "lastAccessAt", at);
-        ReflectionTestUtils.setField(details, "updatedAt", at);
+        details.recordAccess(at);
         profileDetailsRepository.saveAndFlush(details);
     }
 

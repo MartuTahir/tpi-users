@@ -41,7 +41,7 @@ public class UserBatchService {
     /** Repository for active whitelist entries. */
     private final EmailWhitelistRepository whitelist;
 
-    /** Source of each user's last login (login_history is purged on a retention window). */
+    /** Source of each user's last login; login_history will be purged (#131). */
     private final UserProfileDetailsRepository profileDetails;
 
     /** Bean Validator used for programmatic per-element email validation. */
