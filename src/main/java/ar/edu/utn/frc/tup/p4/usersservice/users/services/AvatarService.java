@@ -44,6 +44,8 @@ public class AvatarService {
     static final Duration READ_TTL = Duration.ofHours(1);
     /** Bytes read from the start of an upload; AssetSniffer needs 12 for images. */
     private static final int SIGNATURE_BYTES = 12;
+    /** PMD rule identifier shared by the optimistic-lock suppressions. */
+    private static final String PRESERVE_STACK_TRACE_WARNING = "PMD.PreserveStackTrace";
     /** Logger; never receives keys, URLs or credentials. */
     private static final Logger LOG = LoggerFactory.getLogger(AvatarService.class);
 
@@ -134,7 +136,7 @@ public class AvatarService {
      * @param pendingKey the key returned by {@link #requestUpload}
      */
     // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
-    @SuppressWarnings("PMD.PreserveStackTrace")
+    @SuppressWarnings(PRESERVE_STACK_TRACE_WARNING)
     public void confirm(UUID userId, String pendingKey) {
         requireConfigured();
         if (!AvatarRules.isProfileKeyFor(userId, pendingKey)) {
@@ -186,7 +188,7 @@ public class AvatarService {
      * @return the final object key under {@code avatars/{userId}/}
      */
     // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
-    @SuppressWarnings({"PMD.PreserveStackTrace", "PMD.CommentSize"})
+    @SuppressWarnings({PRESERVE_STACK_TRACE_WARNING, "PMD.CommentSize"})
     public String promoteInvitation(String tokenHash, String pendingKey, UUID userId) {
         requireConfigured();
         if (!AvatarRules.isInvitationKeyFor(tokenHash, pendingKey)) {
