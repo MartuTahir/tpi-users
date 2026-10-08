@@ -23,12 +23,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/**
- * DEC-22 - the intuition that "if the refresh does not rotate the sid, an old
- * old one revives the session" is INVERTED: rotating is what allows reviving it.
- * Of the four combinations (new/same sid x writes/does not write Redis) only
- * one works: same sid + does not write.
- */
+/** Refresh-token rotation keeps each independently active session on its sid. */
 class SingleSessionRefreshIT extends AbstractIntegrationTest {
 
     /**
@@ -67,16 +62,13 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void supersededDeviceReceives401AndItsFamilyIsRevoked() {
-        // A is logged in, B logs in, and A attempts to refresh.
+    void eachConcurrentSessionCanRefreshIndependently() {
+        // A is logged in, B logs in, and both sessions remain active.
         UUID id = createUser("ref2" + SUF);
         TokenResponse fromA = auth.issueTokenPair(id);
-        TokenResponse fromB = auth.issueTokenPair(id);   // overwrites the session
+        TokenResponse fromB = auth.issueTokenPair(id);
 
-        assertThatThrownBy(() -> auth.refresh(fromA.refreshToken()))
-                .isInstanceOf(ApiException.class);
-
-        // B's refresh token still works.
+        assertThat(auth.refresh(fromA.refreshToken()).accessToken()).isNotBlank();
         assertThat(auth.refresh(fromB.refreshToken()).accessToken()).isNotBlank();
     }
 
@@ -114,7 +106,7 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     }
 
     /**
-     * session:{userId} used to be written with no expiry at all, which left one
+     * Session keys used to be written with no expiry at all, which left one
      * immortal key per person who ever logged in and never logged out — and the
      * AOF carried them across restarts.
      *
@@ -125,9 +117,10 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     @Test
     void the_session_key_expires_with_the_refresh_lifetime() {
         UUID id = createUser("ttl1" + SUF);
-        auth.issueTokenPair(id);
+        TokenResponse tokens = auth.issueTokenPair(id);
+        String sid = store.refresh(tokens.refreshToken()).orElseThrow().sid();
 
-        Long ttl = redis.getExpire("session:" + id, TimeUnit.SECONDS);
+        Long ttl = redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS);
 
         assertThat(ttl).isNotNull().isPositive()
                 .isLessThanOrEqualTo(jwt.refreshTtl().toSeconds());
@@ -140,8 +133,8 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
      * that is still good, and step 3 of refresh would answer session-closed to
      * someone who never stopped using the app.
      *
-     * EXPIRE only: the assertion on the sid is what proves DEC-22 still holds,
-     * since login stays the only operation that WRITES a session id.
+     * EXPIRE only: the assertion on the sid proves refresh extends the same
+     * session instead of creating a second one.
      */
     @Test
     void refreshing_slides_the_expiry_without_rewriting_the_sid() throws Exception {
@@ -150,12 +143,12 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
         String sid = store.findSessionId(id).orElseThrow();
 
         // Bring the key close to death, as a week of elapsed time would.
-        redis.expire("session:" + id, Duration.ofSeconds(30));
-        assertThat(redis.getExpire("session:" + id, TimeUnit.SECONDS)).isLessThanOrEqualTo(30);
+        redis.expire("session:" + id + ":" + sid, Duration.ofSeconds(30));
+        assertThat(redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS)).isLessThanOrEqualTo(30);
 
         auth.refresh(tokens1.refreshToken());
 
-        assertThat(redis.getExpire("session:" + id, TimeUnit.SECONDS))
+        assertThat(redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS))
                 .isGreaterThan(30);
         assertThat(store.findSessionId(id)).contains(sid);   // the sid did NOT change
     }
