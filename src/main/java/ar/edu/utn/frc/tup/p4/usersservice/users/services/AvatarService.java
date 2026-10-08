@@ -25,7 +25,9 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -48,6 +50,17 @@ public class AvatarService {
     /** Allowed content types and the extension each one is stored under. */
     private static final Map<String, String> EXT_BY_TYPE =
             Map.of("image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
+    /** What a file of each extension starts with (magic bytes). */
+    private static final Map<String, byte[]> MAGIC_BY_EXT = Map.of(
+            "jpg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF},
+            "png", new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A},
+            "webp", "RIFF".getBytes(StandardCharsets.US_ASCII));
+    /** A WebP is a RIFF container whose form type, at offset 8, is "WEBP". */
+    private static final byte[] WEBP_FORM = "WEBP".getBytes(StandardCharsets.US_ASCII);
+    /** Where the WebP form type starts, right after "RIFF" and the 4-byte chunk size. */
+    private static final int WEBP_FORM_OFFSET = 8;
+    /** Bytes read from the start of an upload: enough for every signature above. */
+    private static final int SIGNATURE_BYTES = 12;
     /** Logger; never receives keys, URLs or credentials. */
     private static final Logger LOG = LoggerFactory.getLogger(AvatarService.class);
 
@@ -142,6 +155,7 @@ public class AvatarService {
         // avatar (if the save below wins the race) is past the lifecycle rule's reach.
         String key = "avatars/" + pendingKey.substring("pending/".length());
         promote(pendingKey, key);
+        requireSignature(key, ext);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
         try {
@@ -174,6 +188,34 @@ public class AvatarService {
             throw unavailable("promote", e);
         }
         deleteQuietly(pendingKey);
+    }
+
+    // Checks the bytes, not the client-declared type and length. It reads the PROMOTED
+    // copy: the presigned PUT can still rewrite pending/ for a minute, never avatars/.
+    private void requireSignature(String key, String ext) {
+        byte[] first;
+        try {
+            first = s3.getObjectAsBytes(GetObjectRequest.builder().bucket(props.bucket()).key(key)
+                    .range("bytes=0-" + (SIGNATURE_BYTES - 1)).build()).asByteArray();
+        } catch (SdkException e) {
+            deleteQuietly(key);
+            throw unavailable("read", e);
+        }
+        if (!hasSignature(first, ext)) {
+            deleteQuietly(key);
+            throw ApiException.invalidAvatar("The uploaded file is not an allowed image type.");
+        }
+    }
+
+    // Signature only: a valid header followed by garbage still passes. Decoding the
+    // whole image is the upgrade if that ever matters.
+    private static boolean hasSignature(byte[] first, String ext) {
+        byte[] magic = MAGIC_BY_EXT.get(ext);
+        if (first.length < magic.length || !Arrays.equals(first, 0, magic.length, magic, 0, magic.length)) {
+            return false;
+        }
+        return !"webp".equals(ext) || first.length >= SIGNATURE_BYTES
+                && Arrays.equals(first, WEBP_FORM_OFFSET, SIGNATURE_BYTES, WEBP_FORM, 0, WEBP_FORM.length);
     }
 
     /**
