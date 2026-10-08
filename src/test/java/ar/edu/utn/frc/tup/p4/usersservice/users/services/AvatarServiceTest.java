@@ -478,6 +478,53 @@ class AvatarServiceTest {
         verify(users, never()).save(any(User.class));
         verify(s3).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars")
                 .key(promotedKeyOf(pending)).build());
+        // A transient read failure must not cost the user the upload: pending/ stays,
+        // so a retried confirm still finds it (and the lifecycle rule expires it if not).
+        verify(s3, never()).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars")
+                .key(pending).build());
+    }
+
+    @Test
+    void confirm_rejects_a_riff_container_that_is_not_webp() {
+        userExists();
+        headReturns("image/webp", 12L);
+        storedBytesAre(new byte[] {'R', 'I', 'F', 'F', 0x24, 0, 0, 0, 'W', 'A', 'V', 'E'});
+
+        assertThatThrownBy(() -> service.confirm(userId, pendingKeyFor(userId, "webp")))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+        verify(users, never()).save(any(User.class));
+    }
+
+    @Test
+    void confirm_accepts_an_object_exactly_as_long_as_its_signature() {
+        userExists();
+        for (var c : new Object[][] {{"jpg", "image/jpeg", new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}},
+            {"png", "image/png", new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}}}) {
+            String pending = pendingKeyFor(userId, (String) c[0]);
+            byte[] exact = (byte[]) c[2];
+            headReturns((String) c[1], (long) exact.length);
+            storedBytesAre(exact);
+
+            service.confirm(userId, pending);
+
+            assertThat(user.getAvatarRef()).isEqualTo(promotedKeyOf(pending));
+        }
+    }
+
+    @Test
+    void confirm_removes_the_pending_object_only_after_the_bytes_check_out() {
+        String pending = pendingKeyFor(userId, "png");
+        userExists();
+        headReturns("image/png", 10L);
+        storedBytesAre(PNG);
+
+        service.confirm(userId, pending);
+
+        InOrder order = inOrder(s3);
+        order.verify(s3).copyObject(any(CopyObjectRequest.class));
+        order.verify(s3).getObjectAsBytes(any(GetObjectRequest.class));
+        order.verify(s3).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars")
+                .key(pending).build());
     }
 
     @Test
