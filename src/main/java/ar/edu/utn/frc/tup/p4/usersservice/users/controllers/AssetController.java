@@ -9,11 +9,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetUploadRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AssetService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -47,7 +50,15 @@ public class AssetController {
     @Operation(summary = "Presigned URL to upload an asset",
             description = "Requires scope `users.assets.write` and uploads raw bytes directly to storage.")
     @ApiResponse(responseCode = "200", description = "The upload URL and pending object key.")
-    @ApiResponse(responseCode = "400", description = "The requested asset metadata is invalid.")
+    @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = "application/problem+json with type storage-unavailable.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @PreAuthorize("hasAuthority('users.assets.write')")
     @PostMapping("/upload-url")
     public AssetUploadResponse uploadUrl(@AuthenticationPrincipal GatewayPrincipal principal,
@@ -64,10 +75,21 @@ public class AssetController {
      */
     @Operation(summary = "Confirms an uploaded asset")
     @ApiResponse(responseCode = "200", description = "The hash, size and content type.")
-    @ApiResponse(responseCode = "400", description = "The object is missing or invalid.")
-    @ApiResponse(responseCode = "403", description = "The pending key belongs to another service.")
-    @ApiResponse(responseCode = "429", description = "All confirmation slots are busy.")
-    @ApiResponse(responseCode = "507", description = "The storage quota was exceeded.")
+    @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "503", description = "application/problem+json with type storage-unavailable.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "429", description = "application/problem+json with type asset-busy.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "507", description = "application/problem+json with type storage-quota-exceeded.",
+            content = @Content(mediaType = "application/problem+json",
+                    schema = @Schema(implementation = ProblemDetail.class)))
     @PreAuthorize("hasAuthority('users.assets.write')")
     @PostMapping("/confirm")
     public AssetResponse confirm(@AuthenticationPrincipal GatewayPrincipal principal,
