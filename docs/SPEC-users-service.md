@@ -616,8 +616,9 @@ El espejo de `processed_events`: aquélla da idempotencia al **consumidor**, és
 
 Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
 `event_type`, `aggregate_type`, `aggregate_id`, `destination_topic`,
-`message_key`, `payload JSON`, `status`, `attempts`, `next_attempt_at`,
-`lease_token`, `lease_until`, `created_at`, and nullable `published_at`.
+`message_key`, `payload JSON`, `status`, `attempts`, `first_failed_at`,
+`next_attempt_at`, `lease_token`, `lease_until`, `created_at`, and nullable
+`published_at`.
 
 - El evento se inserta **en la misma transacción** que el cambio de estado que lo origina. Si la transacción hace rollback, el evento no existe: no se puede anunciar algo que no pasó.
 - `OutboxPoller` is not transactional. Its persistence collaborator commits a
@@ -629,9 +630,14 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
   with a new token. Success and failure finalization require the row id, current
   token, `IN_PROGRESS` status, and an unexpired lease under a short row lock.
   Stale workers cannot acknowledge or release a newer worker's lease.
-- Failures increment observable `attempts`, release the lease, and schedule
-  `next_attempt_at` using `base * 2^(attempt - 1)`, capped at the maximum delay.
-  No attempt count makes an event terminal.
+- Failures increment observable `attempts` and release the lease. A failure that
+  cannot succeed on retry (serialization, record too large, unknown topic, or
+  authorization) parks the event immediately. Connectivity and timeout failures
+  schedule `next_attempt_at` using `base * 2^(attempt - 1)`, capped at the maximum
+  delay, and park the event once `users.outbox.retry-window` has elapsed since
+  `first_failed_at`. An outage shorter than the window recovers on its own;
+  parking emits an `ERROR` log with `eventId`, topic, attempts, `firstFailedAt`
+  and the reason, and increments the `users.outbox.events.parked` counter.
 - On interruption, the publisher and poller best-effort release the current and
   remaining unfinished batch claims in separate short transactions. Cleanup
   requires the matching row id, token and `IN_PROGRESS` state, so published rows
@@ -643,10 +649,12 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
   `users.outbox.batch-size` defaults to 100; `users.outbox.lease-duration` to
   `PT5M`; `users.outbox.retry-base-delay` to the polling delay (`PT3S` by default);
   `users.outbox.retry-max-delay` to `PT5M`; `users.outbox.send-timeout` to
-  `PT2M`. The send timeout must be positive and shorter than the lease, and the
-  maximum retry delay must cover the base.
+  `PT2M`; `users.outbox.retry-window` to `PT24H`. The send timeout must be
+  positive and shorter than the lease, and the maximum retry delay must cover
+  the base.
 - Every older unpublished row of the same `message_key` blocks its successors,
-  including backoff, active leases, expired leases, and legacy failures. Ordering
+  including backoff, active leases, expired leases, and legacy failures, except
+  `PARKED` rows, which are neither claimable nor an ordering barrier. Ordering
   is deterministic by `(created_at, outbox_id)`; other keys can progress independently.
   A batch contains at most one head per key; its successor waits for a later poll.
 - Existing `(status, created_at)` and `(message_key, status, created_at)` indexes
@@ -656,6 +664,9 @@ Fields: `outbox_id` (PK), unique `event_id` (the envelope's stable `eventId`),
   `FAILED` remains a legacy/recoverable value; the claim query also handles rows
   left there by an older worker. Retire old pollers before enabling leased workers:
   old application versions do not understand `IN_PROGRESS` or its ordering barrier.
+- V92 appends `PARKED` to the database enum and adds `first_failed_at`. The
+  runbook `docs/runbooks/outbox-parked-events.md` covers inspection, the
+  out-of-order caveat for redriven rows, and the ordered bulk redrive.
 - If Kafka succeeds but the acknowledgement transaction fails or the worker dies,
   lease expiry redrives the unchanged event. Duplicates are expected; consumers
   deduplicate by `event_id`. No Kafka/distributed transaction is introduced.

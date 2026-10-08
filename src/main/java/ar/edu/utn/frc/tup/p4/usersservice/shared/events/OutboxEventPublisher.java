@@ -78,7 +78,7 @@ public class OutboxEventPublisher {
             return;
         } catch (Exception exception) {
             LOG.warn("OUTBOX_PUBLISH_FAILED eventId={} topic={}", claim.eventId(), claim.topic(), exception);
-            store.scheduleRetry(claim);
+            store.recordFailure(claim, exception);
             return;
         }
         // Failed acknowledgement leaves the lease recoverable.
