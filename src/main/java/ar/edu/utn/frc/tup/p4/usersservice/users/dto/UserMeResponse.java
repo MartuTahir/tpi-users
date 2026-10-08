@@ -21,4 +21,8 @@ public record UserMeResponse(String id,
                              @JsonProperty("created_at") Instant createdAt,
                              @JsonProperty("terms_accepted_at") Instant termsAcceptedAt,
                              @JsonProperty("terms_version") String termsVersion,
-                             @JsonProperty("password_changed_at") Instant passwordChangedAt) { }
+                             @JsonProperty("password_changed_at") Instant passwordChangedAt,
+                             @JsonProperty("secondary_email") String secondaryEmail,
+                             @JsonProperty("secondary_email_verified") boolean secondaryEmailVerified,
+                             @JsonProperty("google_linked") boolean googleLinked,
+                             @JsonProperty("google_email") String googleEmail) { }

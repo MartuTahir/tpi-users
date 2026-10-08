@@ -79,4 +79,23 @@ public interface EphemeralTokenService {
      * @return empty when allowed, or the lock's remaining time
      */
     Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max);
+
+    /**
+     * Generates a six-digit code under {@code key} without resetting the failed
+     * attempt counter. Delegates to the shared OTP engine.
+     *
+     * @param key the Redis key the code is stored under
+     * @param ttl how long the code stays valid
+     * @return the generated code
+     */
+    String generateOneTimeCode(String key, Duration ttl);
+
+    /**
+     * Verifies and consumes a six-digit code. A wrong, expired or exhausted
+     * code fails the same way. Delegates to the shared OTP engine.
+     *
+     * @param key the Redis key the code was stored under
+     * @param code the code supplied by the caller
+     */
+    void verifyOneTimeCode(String key, String code);
 }
