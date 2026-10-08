@@ -104,22 +104,11 @@ public interface CredentialService {
     void recordLogin(UUID userId);
 
     /**
-     * HU #4068 - adds the login to the user's access history. Fire-and-forget:
-     * the write happens off the login thread and never throws.
+     * HU #4068 & #4076 - records the access history and publishes NEW_DEVICE_LOGIN
+     * if the login comes from a device or place the account never used before.
      *
      * @param userId the user who just completed a login
-     * @param client where the request came from; no IP means nothing is recorded
+     * @param client where the request came from
      */
-    void recordLoginHistory(UUID userId, ClientContext client);
-
-    /**
-     * HU #4076 - publishes {@code NEW_DEVICE_LOGIN} when the login comes from a
-     * device or a place never seen for the account. Runs inside the caller's
-     * transaction, so the outbox row is atomic with the login, and never throws:
-     * a security notification is secondary to the login it describes.
-     *
-     * @param userId the user who just completed a login
-     * @param client where the request came from; no IP means nothing is judged
-     */
-    void publishNewDeviceLoginIfNew(UUID userId, ClientContext client);
+    void recordLoginHistoryAndPublish(UUID userId, ClientContext client);
 }

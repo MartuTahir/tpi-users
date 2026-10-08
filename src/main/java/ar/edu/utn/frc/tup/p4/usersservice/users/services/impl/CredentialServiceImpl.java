@@ -131,32 +131,16 @@ public class CredentialServiceImpl implements CredentialService {
     }
 
     /**
-     * HU #4068 - hands the login to the history writer, which queues it. The
-     * writer never throws, but this is the last line before tokens are issued,
-     * so a surprise here must not fail a login whose challenge is consumed.
+     * HU #4068 & #4076 - hands the login to the history service to record and publish.
+     * Best-effort: by now the second factor is already consumed, so a failure
+     * here must not fail the login.
      */
     @Override
-    public void recordLoginHistory(UUID userId, ClientContext client) {
+    public void recordLoginHistoryAndPublish(UUID userId, ClientContext client) {
         try {
-            loginHistory.recordAsync(userId, client);
+            loginHistory.recordAndPublishIfNew(userId, client);
         } catch (RuntimeException failure) {
-            LOG.warn("LOGIN_HISTORY_NOT_QUEUED userId={} cause={}", userId, failure.getClass().getSimpleName());
-        }
-    }
-
-    /**
-     * HU #4076 - asks the history service whether this login is from a device
-     * or a place the account never used, and lets it publish the event. Like
-     * {@link #recordLoginHistory}, best-effort: by now the second factor is
-     * already consumed, so a failure here must not fail the login. The outbox
-     * row is written inside the caller's transaction.
-     */
-    @Override
-    public void publishNewDeviceLoginIfNew(UUID userId, ClientContext client) {
-        try {
-            loginHistory.publishNewDeviceLoginIfNew(userId, client);
-        } catch (RuntimeException failure) {
-            LOG.warn("NEW_DEVICE_LOGIN_NOT_PUBLISHED userId={} cause={}", userId, failure.getClass().getSimpleName());
+            LOG.warn("LOGIN_HISTORY_FAILED userId={} cause={}", userId, failure.getClass().getSimpleName());
         }
     }
 

@@ -54,6 +54,14 @@ public class LoginHistory extends BaseSoftDeletableEntity {
     @Column(updatable = false, length = CITY_MAX_LENGTH)
     private String city;
 
+    /** The parsed browser family, e.g. "Chrome" or "Firefox". */
+    @Column(name = "browser_family", updatable = false, length = 100)
+    private String browserFamily;
+
+    /** The parsed OS family, e.g. "Windows" or "Mac OS X". */
+    @Column(name = "os_family", updatable = false, length = 100)
+    private String osFamily;
+
     /** JPA only: rows are created through {@link #create}. */
     protected LoginHistory() {
         // Empty: JPA instantiates entities through this constructor.
@@ -69,12 +77,15 @@ public class LoginHistory extends BaseSoftDeletableEntity {
      * @param userAgent the raw user agent, or {@code null}
      * @param country ISO-3166-1 alpha-2 country, or {@code null}
      * @param city the city, or {@code null}
+     * @param browserFamily parsed browser family
+     * @param osFamily parsed os family
      * @return the new row, not yet persisted
      */
-    // The factory takes the six facts of a login; a parameter object would only rename them.
+    // The factory takes the facts of a login; a parameter object would only rename them.
     @SuppressWarnings("PMD.ExcessiveParameterList")
     public static LoginHistory create(UUID userId, Instant loggedInAt, String ipAddress,
-                                      String userAgent, String country, String city) {
+                                      String userAgent, String country, String city,
+                                      String browserFamily, String osFamily) {
         LoginHistory row = new LoginHistory();
         Instant now = Instant.now();
         row.setId(UUID.randomUUID());
@@ -84,6 +95,8 @@ public class LoginHistory extends BaseSoftDeletableEntity {
         row.userAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
         row.country = country;
         row.city = cut(city, CITY_MAX_LENGTH);
+        row.browserFamily = cut(browserFamily, 100);
+        row.osFamily = cut(osFamily, 100);
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
         return row;
@@ -124,5 +137,15 @@ public class LoginHistory extends BaseSoftDeletableEntity {
     /** @return the city, or {@code null} */
     public String getCity() {
         return city;
+    }
+
+    /** @return the parsed browser family, or {@code null} */
+    public String getBrowserFamily() {
+        return browserFamily;
+    }
+
+    /** @return the parsed OS family, or {@code null} */
+    public String getOsFamily() {
+        return osFamily;
     }
 }

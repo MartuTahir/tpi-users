@@ -59,11 +59,11 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         Instant now = Instant.now();
 
         history.save(LoginHistory.create(user.getId(), now.minusSeconds(120), "203.0.113.1",
-                "Firefox", "AR", "Cordoba"));
+                "Firefox", "AR", "Cordoba", "Firefox", "Windows"));
         history.save(LoginHistory.create(user.getId(), now.minusSeconds(60), "203.0.113.2",
-                "Chrome", "AR", "Cordoba"));
+                "Chrome", "AR", "Cordoba", "Chrome", "Windows"));
         history.save(LoginHistory.create(user.getId(), now, "203.0.113.3",
-                "Safari", "AR", "Cordoba"));
+                "Safari", "AR", "Cordoba", "Chrome", "Windows"));
 
         AccessHistoryPageResponse first = loginHistoryService.getHistory(user.getId(), 0, 2);
 
@@ -86,9 +86,9 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         User user = activeUser("http" + SUF);
         Instant now = Instant.now();
         history.save(LoginHistory.create(user.getId(), now.minusSeconds(60), "203.0.113.10",
-                "Firefox", "AR", "Cordoba"));
+                "Firefox", "AR", "Cordoba", "Firefox", "Windows"));
         history.save(LoginHistory.create(user.getId(), now, "203.0.113.11",
-                "Chrome", "AR", "Cordoba"));
+                "Chrome", "AR", "Cordoba", "Chrome", "Windows"));
 
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/api/users/me/access-history")
@@ -133,7 +133,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         User target = activeUser("target" + SUF);
         Instant now = Instant.now();
         history.save(LoginHistory.create(target.getId(), now, "203.0.113.20",
-                "Firefox", "AR", "Cordoba"));
+                "Firefox", "AR", "Cordoba", "Firefox", "Windows"));
 
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/api/users/{id}/access-history", target.getId())

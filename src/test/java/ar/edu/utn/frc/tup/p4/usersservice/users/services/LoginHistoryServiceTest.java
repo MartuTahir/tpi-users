@@ -44,7 +44,7 @@ class LoginHistoryServiceTest {
         UUID userId = UUID.randomUUID();
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
 
-        service.recordAsync(userId, new ClientContext(IP, "Firefox"));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, "Firefox"));
 
         ArgumentCaptor<LoginHistory> saved = ArgumentCaptor.forClass(LoginHistory.class);
         verify(repo).save(saved.capture());
@@ -59,7 +59,7 @@ class LoginHistoryServiceTest {
     void an_oversized_user_agent_is_cut_instead_of_failing_the_insert() {
         when(geo.locate(IP)).thenReturn(GeoLocation.UNKNOWN);
 
-        service.recordAsync(UUID.randomUUID(), new ClientContext(IP, "x".repeat(2000)));
+        service.recordAndPublishIfNew(UUID.randomUUID(), new ClientContext(IP, "x".repeat(2000)));
 
         ArgumentCaptor<LoginHistory> saved = ArgumentCaptor.forClass(LoginHistory.class);
         verify(repo).save(saved.capture());
@@ -68,8 +68,8 @@ class LoginHistoryServiceTest {
 
     @Test
     void a_login_without_an_ip_is_skipped() {
-        service.recordAsync(UUID.randomUUID(), ClientContext.NONE);
-        service.recordAsync(UUID.randomUUID(), null);
+        service.recordAndPublishIfNew(UUID.randomUUID(), ClientContext.NONE);
+        service.recordAndPublishIfNew(UUID.randomUUID(), null);
 
         verify(repo, never()).save(any());
     }
@@ -79,20 +79,8 @@ class LoginHistoryServiceTest {
         when(geo.locate(IP)).thenReturn(GeoLocation.UNKNOWN);
         doThrow(new IllegalStateException("db down")).when(repo).save(any());
 
-        assertThatCode(() -> service.recordAsync(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
+        assertThatCode(() -> service.recordAndPublishIfNew(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
                 .doesNotThrowAnyException();
     }
 
-    @Test
-    void a_saturated_queue_drops_the_row_without_failing_the_login() {
-        Executor full = task -> {
-            throw new RejectedExecutionException("queue full");
-        };
-        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full, users, events, topics);
-
-        assertThatCode(() -> saturated.recordAsync(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
-                .doesNotThrowAnyException();
-
-        verify(repo, never()).save(any());
-    }
 }

@@ -57,7 +57,7 @@ class LoginHistoryServiceReadTest {
     void entity_fields_are_mapped_to_the_dto() {
         UUID userId = UUID.randomUUID();
         Instant at = Instant.parse("2026-01-01T10:15:30Z");
-        LoginHistory row = LoginHistory.create(userId, at, "203.0.113.7", "Firefox", "AR", "Córdoba");
+        LoginHistory row = LoginHistory.create(userId, at, "203.0.113.7", "Firefox", "AR", "Córdoba", "Firefox", "Windows");
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(row), PageRequest.of(0, 10), 1));
 

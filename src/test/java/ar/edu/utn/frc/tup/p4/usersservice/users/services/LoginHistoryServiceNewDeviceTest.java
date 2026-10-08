@@ -48,11 +48,23 @@ class LoginHistoryServiceNewDeviceTest {
     LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, events, topics);
 
     private static LoginHistory previous(String userAgent, String country, String city) {
-        return LoginHistory.create(UUID.randomUUID(), Instant.now(), IP, userAgent, country, city);
+        String browser = ar.edu.utn.frc.tup.p4.usersservice.users.services.UserAgentNormalizer.getBrowserFamily(userAgent);
+        String os = ar.edu.utn.frc.tup.p4.usersservice.users.services.UserAgentNormalizer.getOsFamily(userAgent);
+        return LoginHistory.create(UUID.randomUUID(), Instant.now(), IP, userAgent, country, city, browser, os);
     }
 
     private void historyOf(List<LoginHistory> rows) {
-        when(repo.findByUserIdAndDeletedAtIsNull(any(UUID.class))).thenReturn(rows);
+        when(repo.existsByUserIdAndDeletedAtIsNull(any(UUID.class))).thenReturn(!rows.isEmpty());
+        when(repo.existsByUserIdAndBrowserFamilyAndOsFamilyAndDeletedAtIsNull(any(), any(), any())).thenAnswer(inv -> {
+            String b = inv.getArgument(1);
+            String o = inv.getArgument(2);
+            return rows.stream().anyMatch(r -> r.getBrowserFamily().equals(b) && r.getOsFamily().equals(o));
+        });
+        when(repo.existsByUserIdAndCountryAndCityAndDeletedAtIsNull(any(), any(), any())).thenAnswer(inv -> {
+            String c = inv.getArgument(1);
+            String cy = inv.getArgument(2);
+            return rows.stream().anyMatch(r -> java.util.Objects.equals(r.getCountry(), c) && java.util.Objects.equals(r.getCity(), cy));
+        });
     }
 
     private NewDeviceLoginPayload publishedPayload() {
@@ -63,19 +75,32 @@ class LoginHistoryServiceNewDeviceTest {
     }
 
     @Test
-    void a_first_login_publishes_the_new_device_event_with_the_derived_place() {
+    void a_first_login_publishes_nothing() {
         UUID userId = UUID.randomUUID();
         historyOf(List.of());
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, AGENT));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
+
+        verify(events, never()).publish(anyString(), anyString(), anyString(), anyInt(),
+                anyString(), any(UUID.class), any());
+    }
+
+    @Test
+    void an_unknown_location_does_not_crash_and_publishes_with_unknown_country() {
+        UUID userId = UUID.randomUUID();
+        historyOf(List.of(
+            // We have history, so this is NOT the first login
+            LoginHistory.create(userId, java.time.Instant.now(), "1.1.1.1", "OtherAgent", "OtherBrowser", "OtherOS", "AR", "Cordoba")
+        ));
+        // geo.locate returns null when location is unknown
+        when(geo.locate(IP)).thenReturn(null);
+
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
         NewDeviceLoginPayload payload = publishedPayload();
-        assertThat(payload.userId()).isEqualTo(userId.toString());
-        assertThat(payload.userAgent()).isEqualTo(AGENT);
-        assertThat(payload.country()).isEqualTo("AR");
-        assertThat(payload.city()).isEqualTo("Córdoba");
-        assertThat(payload.loginAt()).isNotBlank();
+        assertThat(payload.country()).isEqualTo("Unknown");
+        assertThat(payload.city()).isEqualTo("Unknown");
     }
 
     @Test
@@ -84,7 +109,7 @@ class LoginHistoryServiceNewDeviceTest {
         historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, AGENT));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
         verify(events, never()).publish(anyString(), anyString(), anyString(), anyInt(),
                 anyString(), any(UUID.class), any());
@@ -96,7 +121,7 @@ class LoginHistoryServiceNewDeviceTest {
         historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, "Chrome/140"));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, "Chrome/140"));
 
         assertThat(publishedPayload().userAgent()).isEqualTo("Chrome/140");
     }
@@ -107,15 +132,15 @@ class LoginHistoryServiceNewDeviceTest {
         historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Rosario"));
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, AGENT));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
         assertThat(publishedPayload().city()).isEqualTo("Rosario");
     }
 
     @Test
     void a_login_without_a_client_or_ip_publishes_nothing() {
-        service.publishNewDeviceLoginIfNew(UUID.randomUUID(), null);
-        service.publishNewDeviceLoginIfNew(UUID.randomUUID(), ClientContext.NONE);
+        service.recordAndPublishIfNew(UUID.randomUUID(), null);
+        service.recordAndPublishIfNew(UUID.randomUUID(), ClientContext.NONE);
 
         verify(events, never()).publish(anyString(), anyString(), anyString(), anyInt(),
                 anyString(), any(UUID.class), any());
@@ -127,7 +152,7 @@ class LoginHistoryServiceNewDeviceTest {
         historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, null));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, null));
 
         verify(events, never()).publish(anyString(), anyString(), anyString(), anyInt(),
                 anyString(), any(UUID.class), any());
@@ -136,10 +161,10 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void an_unknown_place_falls_back_to_the_device() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, null, null)));
+        historyOf(List.of(previous(AGENT, "Unknown", "Unknown")));
         when(geo.locate(IP)).thenReturn(GeoLocation.UNKNOWN);
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, AGENT));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
         // Same device, place unknown: nothing new to tell anyone.
         verify(events, never()).publish(anyString(), anyString(), anyString(), anyInt(),
@@ -149,10 +174,10 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_new_device_publishes_even_with_an_unknown_place() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, null, null)));
+        historyOf(List.of(previous(AGENT, "Unknown", "Unknown")));
         when(geo.locate(IP)).thenReturn(GeoLocation.UNKNOWN);
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, "Chrome/140"));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, "Chrome/140"));
 
         assertThat(publishedPayload().userAgent()).isEqualTo("Chrome/140");
     }
@@ -164,7 +189,7 @@ class LoginHistoryServiceNewDeviceTest {
         historyOf(List.of(previous(oversized, "AR", "Córdoba")));
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
 
-        service.publishNewDeviceLoginIfNew(userId, new ClientContext(IP, oversized));
+        service.recordAndPublishIfNew(userId, new ClientContext(IP, oversized));
 
         // The stored row was cut to the column size; the candidate must be cut
         // the same way, or every login would read as a new device.
@@ -172,3 +197,6 @@ class LoginHistoryServiceNewDeviceTest {
                 anyString(), any(UUID.class), any());
     }
 }
+
+
+

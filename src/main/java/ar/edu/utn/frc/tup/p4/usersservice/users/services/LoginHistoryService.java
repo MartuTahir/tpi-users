@@ -86,111 +86,43 @@ public class LoginHistoryService {
     }
 
     /**
-     * Records a successful login without making the caller wait: the write is
-     * queued, and only starts once the surrounding transaction (if any)
-     * commits, so a login that rolls back leaves no trace. Never throws.
-     * A login with no known IP is skipped: a row without an address is noise.
+     * Records a successful login synchronously in a separate transaction and evaluates
+     * if the login comes from a new device or location. If so, publishes NEW_DEVICE_LOGIN.
+     * Uses REQUIRES_NEW so failures here do not roll back the main login transaction.
      *
      * @param userId the user who logged in
      * @param client where the request came from
      */
-    public void recordAsync(UUID userId, ClientContext client) {
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void recordAndPublishIfNew(UUID userId, ClientContext client) {
         if (client == null || client.ipAddress() == null) {
             return;
         }
-        Instant at = Instant.now();
-        Runnable write = () -> write(userId, at, client);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    submit(userId, write);
-                }
-            });
-        } else {
-            submit(userId, write);
-        }
-    }
-
-    private void submit(UUID userId, Runnable write) {
-        try {
-            executor.execute(write);
-        } catch (RejectedExecutionException saturated) {
-            // The queue is full: dropping a history row is better than slowing a login.
-            LOG.warn("LOGIN_HISTORY_DROPPED userId={} cause=queue-full", userId);
-        }
-    }
-
-    private void write(UUID userId, Instant at, ClientContext client) {
         try {
             GeoLocation place = geo.locate(client.ipAddress());
-            history.save(LoginHistory.create(userId, at, client.ipAddress(), client.userAgent(),
-                    place.country(), place.city()));
+            String country = place != null && place.country() != null ? place.country() : "Unknown";
+            String city = place != null && place.city() != null ? place.city() : "Unknown";
+
+            String agent = truncate(client.userAgent());
+            String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
+            String osFamily = UserAgentNormalizer.getOsFamily(agent);
+
+            boolean hasHistory = history.existsByUserIdAndDeletedAtIsNull(userId);
+            boolean isNewDevice = hasHistory && agent != null && !history.existsByUserIdAndBrowserFamilyAndOsFamilyAndDeletedAtIsNull(userId, browserFamily, osFamily);
+            boolean isNewLocation = hasHistory && place != null && place.country() != null && !history.existsByUserIdAndCountryAndCityAndDeletedAtIsNull(userId, country, city);
+
+            LoginHistory row = LoginHistory.create(userId, Instant.now(), client.ipAddress(), agent, country, city, browserFamily, osFamily);
+            history.save(row);
+
+            if (hasHistory && (isNewDevice || isNewLocation)) {
+                events.publish(topics.usersEvents(), userId.toString(), "NEW_DEVICE_LOGIN", 1,
+                        "user", userId,
+                        new NewDeviceLoginPayload(userId.toString(), Instant.now().toString(),
+                                agent, country, city));
+            }
         } catch (RuntimeException failure) {
-            // The IP is sensitive: only the exception type is logged.
             LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
         }
-    }
-
-    /**
-     * HU #4076 - publishes {@code NEW_DEVICE_LOGIN} when this login comes from a
-     * device or a place the account never used before. Must run inside the
-     * login's transaction: the outbox row is written atomically with the login,
-     * so an event can never describe a login that rolled back.
-     *
-     * <p>Two facts decide it - the device (the raw {@code User-Agent}) and the
-     * place (country + city derived from the IP). It publishes when EITHER is
-     * unseen. A missing IP, a missing agent or an unknown place is not a signal
-     * of "new": with no location data (no geo database loaded) judging on the
-     * place alone would alert on every single login, so the decision falls back
-     * to the device.
-     *
-     * <p>The current login is naturally excluded: its history row is written
-     * after commit ({@link #recordAsync}), so it is not visible here yet.
-     *
-     * @param userId the user who just completed a login
-     * @param client where the request came from; no IP means nothing is judged
-     */
-    public void publishNewDeviceLoginIfNew(UUID userId, ClientContext client) {
-        if (client == null || client.ipAddress() == null) {
-            return;
-        }
-        GeoLocation place = geo.locate(client.ipAddress());
-        String agent = truncate(client.userAgent());
-        List<LoginHistory> previous = history.findByUserIdAndDeletedAtIsNull(userId);
-        if (!isNewDevice(previous, agent) && !isNewLocation(previous, place)) {
-            return;
-        }
-        events.publish(topics.usersEvents(), userId.toString(), "NEW_DEVICE_LOGIN", 1,
-                "user", userId,
-                new NewDeviceLoginPayload(userId.toString(), Instant.now().toString(),
-                        agent, place.country(), place.city()));
-    }
-
-    /**
-     * A device is new when the agent is present and no active row carries it.
-     * A client that sent no agent is not evidence of a new device.
-     *
-     * @param previous the user's active login rows
-     * @param userAgent the agent of this login, already truncated
-     * @return {@code true} when the agent was never seen
-     */
-    private static boolean isNewDevice(List<LoginHistory> previous, String userAgent) {
-        return userAgent != null && previous.stream().noneMatch(row -> userAgent.equals(row.getUserAgent()));
-    }
-
-    /**
-     * A place is new when country and city are known and no active row matches
-     * both. An unknown country means "cannot tell", never "new": otherwise a
-     * deployment without the geo database would publish on every login.
-     *
-     * @param previous the user's active login rows
-     * @param place the place derived for this login
-     * @return {@code true} when the place was never seen
-     */
-    private static boolean isNewLocation(List<LoginHistory> previous, GeoLocation place) {
-        return place.country() != null && previous.stream().noneMatch(row ->
-                place.country().equals(row.getCountry()) && Objects.equals(place.city(), row.getCity()));
     }
 
     /**

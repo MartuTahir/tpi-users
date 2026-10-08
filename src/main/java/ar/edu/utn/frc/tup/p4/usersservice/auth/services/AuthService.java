@@ -186,12 +186,9 @@ public class AuthService {
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
         credentials.recordLogin(userId);
-        // HU #4068 - queued, written after this transaction commits.
-        credentials.recordLoginHistory(userId, client);
-        // HU #4076 - reads the PREVIOUS logins (the current row is not written
-        // yet) and, when the device or place is new, writes NEW_DEVICE_LOGIN to
-        // the outbox inside THIS transaction. Best-effort: never throws.
-        credentials.publishNewDeviceLoginIfNew(userId, client);
+        // HU #4068 & #4076 - records history synchronously (but in REQUIRES_NEW
+        // to isolate failures) and publishes NEW_DEVICE_LOGIN if needed.
+        credentials.recordLoginHistoryAndPublish(userId, client);
 
         return issueTokenPair(userId);
     }

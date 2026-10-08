@@ -18,6 +18,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import static org.assertj.core.api.Assertions.assertThat;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 
 /**
  * DoD criteria #3 (complete end-to-end login) and #4 (a second login
@@ -41,6 +47,7 @@ class LoginIT extends AbstractIntegrationTest {
     @Autowired TokenStore store;
     @Autowired OutboxRepository outbox;      // DoD #3: the email must be sent
     @Autowired TestOtpSpy otpSpy;   // captures the generated code; see Step 5
+    @MockitoSpyBean AccountEventPublisher eventPublisher;
 
     private User createActiveUser(String email, String password) {
         User user = User.create("Ana", "Perez", email, encoder.encode(password), Role.STUDENT, "v1");
@@ -143,6 +150,31 @@ class LoginIT extends AbstractIntegrationTest {
         var challenge = auth.login("f5" + SUF, "validpassword1");
         assertThatThrownBy(() -> auth.verifyTwoFactor(challenge.challengeId(), "000000"))
                 .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void loginSucceedsEvenIfHistoryEventPublishingFails() throws Exception {
+        User user = createActiveUser("poison" + SUF, "validpassword1");
+        
+        // Ensure there is history so it detects a NEW device instead of FIRST login
+        // Actually, first login doesn't publish anything anymore due to my changes.
+        // So we must have a prior login history.
+        // We can just log in once normally.
+        var challenge1 = auth.login("poison" + SUF, "validpassword1");
+        auth.verifyTwoFactor(challenge1.challengeId(), otpSpy.lastCode());
+        
+        // Now force the publisher to fail for the next login
+        doThrow(new org.springframework.transaction.UnexpectedRollbackException("poisoned"))
+                .when(eventPublisher).publish(any(), any(), eq("NEW_DEVICE_LOGIN"), anyInt(), any(), any(), any());
+                
+        // Login again with a different context to trigger NEW_DEVICE_LOGIN
+        var challenge2 = auth.login("poison" + SUF, "validpassword1");
+            
+        // Must succeed despite the UnexpectedRollbackException in the inner REQUIRES_NEW transaction
+        var tokens = auth.verifyTwoFactor(challenge2.challengeId(), otpSpy.lastCode(), 
+            new ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext("1.1.1.1", "NewDeviceAgent"));
+            
+        assertThat(tokens.accessToken()).isNotNull();
     }
 
     private String capture(Runnable action) {

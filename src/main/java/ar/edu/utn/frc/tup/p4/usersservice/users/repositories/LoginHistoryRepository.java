@@ -27,4 +27,10 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
      * @return the page and totals, excluding soft-deleted rows
      */
     Page<LoginHistory> findByUserIdAndDeletedAtIsNull(UUID userId, Pageable pageable);
+
+    boolean existsByUserIdAndDeletedAtIsNull(UUID userId);
+
+    boolean existsByUserIdAndBrowserFamilyAndOsFamilyAndDeletedAtIsNull(UUID userId, String browserFamily, String osFamily);
+
+    boolean existsByUserIdAndCountryAndCityAndDeletedAtIsNull(UUID userId, String country, String city);
 }
