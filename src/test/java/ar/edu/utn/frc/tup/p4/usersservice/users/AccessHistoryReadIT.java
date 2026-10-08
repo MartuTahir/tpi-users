@@ -101,7 +101,9 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(10))
                 .andExpect(jsonPath("$.total_elements").value(2))
-                .andExpect(jsonPath("$.total_pages").value(1));
+                .andExpect(jsonPath("$.total_pages").value(1))
+                // #131 - the front shows how much history is kept from this, not a fixed text.
+                .andExpect(jsonPath("$.retention_days").value(30));
     }
 
     @Test

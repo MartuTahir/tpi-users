@@ -44,6 +44,23 @@ service logs a warning and retries on the next check.
 - Tests never download it. `MmdbGeoLocatorTest` and `LoginHistoryGeoIT` run only
   where the file exists.
 
+### How long a login is kept (#131)
+
+Logins older than the retention are **deleted for good** by a scheduled purge,
+because the IP and location are sensitive. `GET /api/users/me/access-history`
+returns the retention as `retention_days`, so the frontend never hardcodes it.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `USERS_LOGIN_HISTORY_RETENTION` | `P30D` | Age after which a login is deleted. Whole days only (at least `P1D`); anything shorter stops the service at startup. |
+| `USERS_LOGIN_HISTORY_PURGE_INTERVAL` | `PT24H` | Delay between purge runs. The first run is right after startup. |
+| `USERS_LOGIN_HISTORY_PURGE_BATCH_SIZE` | `1000` | Rows deleted per statement. Small batches keep logins and history reads from waiting on locks. |
+| `USERS_LOGIN_HISTORY_PURGE_ENABLED` | `true` | `false` to stop purging. |
+
+- Changing the retention needs no code change: the next run uses the new value.
+- The batch roster's `last_login_at` (`POST /api/users/by-emails`) comes from
+  the profile's last access, not from this table, so the purge does not erase it.
+
 ### Where the recorded IP comes from
 
 `X-Real-IP` and `X-Forwarded-For` can be sent by anyone, so they are believed
