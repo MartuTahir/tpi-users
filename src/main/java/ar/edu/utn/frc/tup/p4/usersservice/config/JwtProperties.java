@@ -16,6 +16,7 @@ public record JwtProperties(
         @DurationMin(seconds = 1) Duration accessTtl,
         @DurationMin(seconds = 1) Duration refreshTtl,
         @DurationMin(seconds = 1) Duration serviceTtl,
+        @DurationMin(seconds = 1) Duration assessmentMaxTtl,
         String privateKeyPath,
         String publicKeysDir,
         String activeKid) {

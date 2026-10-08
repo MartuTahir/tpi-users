@@ -1804,6 +1804,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-49** | `GET /api/users` acepta `PROFESSOR` con el mismo recorte que `GESTOR`: solo cuentas activas `PROFESSOR` y `GESTOR`. `ADMIN` sigue viendo el directorio completo. Cualquier otro rol lo niega el servicio | §14.2, §15.2 |
 | **DEC-50** | **`legajo` único en toda la historia**: `uq_users_legajo` directo sobre la columna (los `NULL` de PROFESSOR/GESTOR/ADMIN no compiten) y error propio `duplicate-legajo`. Es una excepción deliberada a la unicidad entre activas: a diferencia del email (`DEC-21`), el legajo no se reutiliza tras una baja | §6.1. Migración `V88`; `LegajoUniquenessIT` |
 | **DEC-51** | **Content-addressed asset store.** The service computes the sha256 at confirm time (it reads the object into a bounded temp file, hashes it and publishes those same bytes under `assets/<hash>`); the content type comes from the bytes (magic numbers), never from the client; there is no ticket table (the key `pending/<serviceId>/<uuid>` identifies the owner); `assets/<hash>` is immutable; abandoned `pending/` objects are removed by the service's own sweep; public reads go through the service. **Ships disabled** (`users.assets.enabled=false`) until the gateway isolates the asset routes (own rate limit, concurrency lane and circuit breaker) | Issue #90. Spec `docs/plans/2026-10-05-users-assets-spec.md`; `AssetStorageIT`, `AssetControllerIT` |
+| **DEC-52** | Assessment tokens are issued only through a private service-principal endpoint to clients with `users.assessment.issue` and an explicit persisted `assessment` token-type grant. Users signs with its existing RS256 key and owns `assessment:{aid}` in Redis: presence means alive; the gateway fails closed on Redis failure; early close uses `DELETE`, with token-expiry TTL as the backstop; `{aid}` is the canonical lowercase attempt UUID and the value is expiry epoch seconds. Users does not validate attempt eligibility | §18.4; `AssessmentTokenIssuanceIT` |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2240,6 +2241,41 @@ The email is private author metadata. It is not logged, published in events, or
 added to the general profile projection. `GET /api/users/profile/{id}/git-author`
 exposes only `user_id`, `github_username`, and `author_email` to a service holding
 `users.git-author.read` and role `MS`; an absent link returns null author fields.
+
+### 18.4 Assessment token issuance · `DEC-52`
+
+`POST /api/users/auth/assessment-tokens` is private and accepts only an authenticated service principal with the `users.assessment.issue` authority. The service client must also have the persisted `assessment` token-type grant in `service_client_token_types`; no client receives that grant by default. The endpoint uses the authenticated `X-Service-Id` identity and never accepts a caller identity in its body. `users.assessment.issue` is an ordinary service scope and can also be issued by `/api/users/public/auth/token` when it is in the client's allowlist and the scope catalog. `DELETE /api/users/auth/assessment-tokens/{attempt_id}` uses the same service principal, authority, and persisted token-type grant and returns `204` whether the marker existed or not.
+
+The request and response use the HTTP `snake_case` convention from §17.6. The practical-challenge adapter must send these field names and read the response names exactly as shown:
+
+```json
+{
+  "student_id": "d2d9f329-8de8-4d21-b49d-d9c3138880b6",
+  "attempt_id": "6de50c20-a894-401a-8fa6-22c4fe881aca",
+  "expires_at": "2026-10-07T12:00:00Z",
+  "audience": "<configured destination service>",
+  "scopes": ["assessment.ingest"]
+}
+```
+
+The response has `access_token`, `token_type`, `expires_at`, and `jti`:
+
+```json
+{
+  "access_token": "<signed JWT>",
+  "token_type": "Bearer",
+  "expires_at": "2026-10-07T12:00:00Z",
+  "jti": "<token identifier>"
+}
+```
+
+An assessment token is signed with the existing RS256 key and contains `iss`, student `sub`, `type=assessment`, `aid`, sorted space-separated `scope`, one string `aud`, a fresh `jti`, `iat`, and the requested `exp`. It has no `roles`, person session/account claims, or `on_behalf_of`. The requested scopes must be from the closed lowercase set `assessment.ingest`, `assessment.git`, `assessment.ai`, `assessment.submit`, be allowed for the requesting client, and be configured in `users.scopes.catalog`; all must resolve to the requested single audience. `expires_at` must be a whole-second instant after the injected clock and no more than `users.jwt.assessment-max-ttl` (eight hours by default). The response expiration equals the signed expiration.
+
+Users does not check whether the student exists or whether the attempt is eligible (SES-013); the caller owns those checks. After all request and grant validation and before signing, Users writes the Redis liveness key `assessment:{aid}`. The `{aid}` component is the canonical lowercase UUID string from the JWT `aid` claim, and the value is the latest authorized expiration as epoch seconds. The TTL is `expiresAt - now` in whole seconds. A Redis Lua script compares and conditionally replaces the value and expiry atomically: a later authorized expiry extends the key, while an earlier issuance never shortens it. Redis 7 is the supported/tested implementation. If this write fails, issuance returns `503 application/problem+json` with `type=storage-unavailable` and no token is returned.
+
+The gateway contract is: **key present means the attempt is alive and an assessment token may be used; key absent means revoked or never issued.** The gateway reads this key and fails closed with `503` when Redis is unreachable. The gateway does not write it. On early close, cancellation, or annulment, `practical-challenge-service` calls the private `DELETE /api/users/auth/assessment-tokens/{attempt_id}` endpoint; Users deletes the marker. If the caller crashes or cannot signal an abnormal close, the key TTL at the authorized exam end is the backstop. Delete is idempotent, and a Redis deletion failure returns `503` so the caller can retry.
+
+Users does not verify that an attempt exists or is eligible, consistent with SES-013. A caller that holds the issuance grant can recreate a key for a revoked attempt by issuing another token, so `practical-challenge-service` is responsible for preventing reissuance after close or annulment. Operations must register `users.assessment.issue:users-service` and each approved `assessment.*:<real audience>` catalog entry, and provision the assessment grant only for `practical-challenge-service`. The `/auth/token` client-credentials issuer rejects the closed assessment scope set; assessment scopes are issued only by this dedicated endpoint. Audience identifiers are deployment configuration because their owners have not finalized them. Enabling issuance requires users-service write access to the `assessment:*` keys in the Redis read by the gateway, and the gateway read path must be deployed before issuance is enabled. Service-client provisioning/seed changes are coordinated follow-ups outside this repository change.
 
 ## 19. Definition of Done
 
