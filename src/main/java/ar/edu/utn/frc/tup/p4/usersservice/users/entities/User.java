@@ -30,7 +30,7 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDI
  * Platform user account: identity, credentials and account lifecycle state.
  */
 // create/createAdmin need many @param tags; that exceeds PMD CommentSize.
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CommentSize", "PMD.AvoidDuplicateLiterals"})
 @Entity
 @Table(name = "users")
 @AuditedTable
@@ -60,6 +60,22 @@ public class User extends BaseSoftDeletableEntity {
 
     /** Account email, stored in lowercase. */
     private String email;
+
+    /** Backup address, stored in lowercase. Null when the account has none. */
+    @Column(name = "secondary_email")
+    private String secondaryEmail;
+
+    /** Whether the backup address was confirmed from that mailbox. */
+    @Column(name = "secondary_email_verified")
+    private boolean secondaryEmailVerified;
+
+    /** Google's stable id for the linked account. Null when none is linked. */
+    @Column(name = "google_sub")
+    private String googleSub;
+
+    /** The address Google reported for the linked account, in lowercase. */
+    @Column(name = "google_email")
+    private String googleEmail;
 
     /** BCrypt hash of the account password. */
     @AuditExclude
@@ -437,6 +453,143 @@ public class User extends BaseSoftDeletableEntity {
      */
     public boolean isEmailVerified() {
         return emailVerified;
+    }
+
+    /**
+     * Replaces the backup address and clears its proof. The previous address
+     * is released in the same write. While Google is linked the backup address
+     * is Google's own, so only that address (or none) may be stored.
+     *
+     * @param address the new backup address, already normalized
+     * @throws IllegalStateException when Google is linked to a different address
+     */
+    public void replaceSecondaryEmail(String address) {
+        String normalized = address.toLowerCase(Locale.ROOT);
+        if (googleSub != null && !normalized.equals(googleEmail)) {
+            throw new IllegalStateException("The backup address is Google's while a Google account is linked");
+        }
+        this.secondaryEmail = normalized;
+        this.secondaryEmailVerified = false;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Marks the stored backup address as confirmed from that mailbox.
+     */
+    public void markSecondaryEmailVerified() {
+        this.secondaryEmailVerified = true;
+        setUpdatedAt(Instant.now());
+    }
+
+    /** Removes the backup address and its proof. Null is the stored empty state. */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void clearSecondaryEmail() {
+        this.secondaryEmail = null;
+        this.secondaryEmailVerified = false;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Returns the backup address.
+     *
+     * @return the address, or {@code null} when none is stored
+     */
+    public String getSecondaryEmail() {
+        return secondaryEmail;
+    }
+
+    /**
+     * Whether the backup address was confirmed.
+     *
+     * @return {@code true} when it was confirmed
+     */
+    public boolean isSecondaryEmailVerified() {
+        return secondaryEmailVerified;
+    }
+
+    /**
+     * Links a Google account. The address Google reported becomes the verified
+     * backup address in the same write, and any other backup address is
+     * released: Google already proved the mailbox.
+     *
+     * @param subject Google's stable id for the account
+     * @param address the address Google reported, already normalized
+     */
+    public void linkGoogle(String subject, String address) {
+        String normalized = address.toLowerCase(Locale.ROOT);
+        this.googleSub = subject;
+        this.googleEmail = normalized;
+        this.secondaryEmail = normalized;
+        this.secondaryEmailVerified = true;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Unlinks the Google account. The backup address and its proof stay as
+     * they were: only the way to sign in goes away.
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void unlinkGoogle() {
+        this.googleSub = null;
+        this.googleEmail = null;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Follows a new address reported by the same Google account, moving the
+     * backup address with it. Both columns change in one write because the
+     * database checks that they match.
+     *
+     * @param address the new address Google reported, already normalized
+     */
+    public void moveGoogleEmail(String address) {
+        String normalized = address.toLowerCase(Locale.ROOT);
+        this.googleEmail = normalized;
+        this.secondaryEmail = normalized;
+        this.secondaryEmailVerified = true;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Follows a new address reported by the same Google account when there is
+     * no backup address to move with it.
+     *
+     * @param address the new address Google reported, already normalized
+     * @throws IllegalStateException when a backup address is stored
+     */
+    public void updateGoogleEmail(String address) {
+        if (secondaryEmail != null) {
+            throw new IllegalStateException("Use moveGoogleEmail when a backup address is stored");
+        }
+        this.googleEmail = address.toLowerCase(Locale.ROOT);
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Returns Google's stable id for the linked account.
+     *
+     * @return the {@code sub}, or {@code null} when no Google account is linked
+     */
+    public String getGoogleSub() {
+        return googleSub;
+    }
+
+    /**
+     * Returns the address Google reported for the linked account.
+     *
+     * @return the address, or {@code null} when no Google account is linked
+     */
+    public String getGoogleEmail() {
+        return googleEmail;
+    }
+
+    /**
+     * Whether a Google account is linked.
+     *
+     * @return {@code true} when a Google account is linked
+     */
+    public boolean isGoogleLinked() {
+        return googleSub != null;
     }
 
     /**

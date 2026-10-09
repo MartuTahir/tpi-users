@@ -90,23 +90,6 @@ public interface EphemeralTokenService {
     long increment(String key, Duration ttl);
 
     /**
-     * Generates a 6-digit OTP without resetting its attempt budget, through
-     * the same engine the 2FA flow uses.
-     * @param key the OTP storage key
-     * @param ttl how long the code stays valid (at most 1 h)
-     * @return the generated code
-     */
-    String generateOtp(String key, Duration ttl);
-
-    /**
-     * Verifies and consumes an OTP, answering the same error for wrong,
-     * expired and unknown codes.
-     * @param key the OTP storage key
-     * @param code the code supplied by the caller
-     */
-    void verifyOtp(String key, String code);
-
-    /**
      * Deletes a value. Idempotent: deleting a missing key is a no-op.
      *
      * @param key the storage key
@@ -138,4 +121,23 @@ public interface EphemeralTokenService {
      * @param member the member to remove
      */
     void removeFromSet(String key, String member);
+
+    /**
+     * Generates a six-digit code without resetting the failed attempt counter.
+     * Delegates to the shared OTP engine.
+     *
+     * @param key the Redis key the code is stored under
+     * @param ttl how long the code stays valid
+     * @return the generated code
+     */
+    String generateOneTimeCode(String key, Duration ttl);
+
+    /**
+     * Verifies and consumes a six-digit code. A wrong, expired or exhausted
+     * code fails the same way. Delegates to the shared OTP engine.
+     *
+     * @param key the Redis key the code was stored under
+     * @param code the code supplied by the caller
+     */
+    void verifyOneTimeCode(String key, String code);
 }

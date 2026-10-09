@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * DEC-53: a STUDENT's GitHub link must carry the account e-mail as the primary
+ * DEC-54: a STUDENT's GitHub link must carry the account e-mail as the primary
  * verified GitHub address; GitHub's error says who owns the account when it is
  * taken, without naming them; and the onboarding screen can list and fix links
  * while {@code first_login} is still true. Runs the full start → callback flow
@@ -225,7 +225,7 @@ class GitProviderEmailMatchIT extends AbstractIntegrationTest {
     }
 
     /**
-     * While first_login is pending, GET and DELETE keep working (DEC-53) but a
+     * While first_login is pending, GET and DELETE keep working (DEC-54) but a
      * non-exempt route still answers 403 onboarding-pending.
      */
     @Test

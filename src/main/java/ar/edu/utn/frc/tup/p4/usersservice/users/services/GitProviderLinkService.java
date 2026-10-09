@@ -41,7 +41,7 @@ public class GitProviderLinkService {
     private final UserRepository users;
     /** Whether onboarding requires at least one active provider link. */
     private final boolean providerLinkRequired;
-    /** DEC-53 rule: a STUDENT's GitHub e-mail must match the account e-mail. */
+    /** DEC-54 rule: a STUDENT's GitHub e-mail must match the account e-mail. */
     private final GitLinkEmailPolicy emailPolicy;
     /** Writes domain events to the transactional outbox. */
     private final AccountEventPublisher events;
@@ -56,7 +56,7 @@ public class GitProviderLinkService {
      * @param registry available provider-client registry
      * @param accountEventPublisher writes domain events to the outbox
      * @param kafkaTopicsProperties Kafka topic names
-     * @param linkProperties git-link policy, including the DEC-53 e-mail match
+     * @param linkProperties git-link policy, including the DEC-54 e-mail match
      */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
@@ -81,7 +81,7 @@ public class GitProviderLinkService {
      * Creates an active provider link and updates onboarding state when applicable.
      * This operation is not idempotent: an existing provider link fails (DEC-GL-06).
      * A STUDENT's GitHub account must carry the account e-mail as its verified
-     * primary address, or the link fails (DEC-53) and is not stored.
+     * primary address, or the link fails (DEC-54) and is not stored.
      *
      * @param userId user receiving the provider link
      * @param provider provider being linked

@@ -161,12 +161,20 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
      * moves {@code lastAccessAt} forward.
      */
     public void recordAccess() {
-        Instant now = Instant.now();
+        recordAccess(Instant.now());
+    }
+
+    /**
+     * Records a successful login that completed at {@code at}.
+     *
+     * @param at when the login completed
+     */
+    public void recordAccess(Instant at) {
         if (this.firstAccessAt == null) {
-            this.firstAccessAt = now;
+            this.firstAccessAt = at;
         }
-        this.lastAccessAt = now;
-        setUpdatedAt(now);
+        this.lastAccessAt = at;
+        setUpdatedAt(at);
     }
 
     /**

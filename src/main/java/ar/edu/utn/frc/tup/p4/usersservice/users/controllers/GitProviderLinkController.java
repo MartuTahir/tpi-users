@@ -42,7 +42,7 @@ import java.util.UUID;
  *
  * `start` hands the browser a consent URL plus a single-use {@code state};
  * `callback` redeems the provider grant and persists the link. GET and DELETE
- * complete the lifecycle and are exempt from PASSWORD and ONBOARDING (DEC-53),
+ * complete the lifecycle and are exempt from PASSWORD and ONBOARDING (DEC-54),
  * so the onboarding screen can show the current link and correct it. Errors
  * are never 401: a bad callback is not a dead session (non-negotiable 3).
  */
@@ -204,19 +204,19 @@ public class GitProviderLinkController {
     }
 
     // Corrective half of the linking lifecycle, exempted like start/callback
-    // (DEC-53): during onboarding the student must be able to remove a wrong
+    // (DEC-54): during onboarding the student must be able to remove a wrong
     // or legacy link before linking the right account. Unlinking advances no
     // state and reads nothing: it cannot bypass a gate.
     /**
      * Removes an active provider link; exempt from PASSWORD and ONBOARDING so
-     * the onboarding screen can correct a wrong link (DEC-53).
+     * the onboarding screen can correct a wrong link (DEC-54).
      *
      * @param p authenticated person whose provider link is removed
      * @param provider provider name from the request path
      * @return an empty response with status 204
      */
     @Operation(summary = "Unlinks the provider account",
-            description = "Exempt from PASSWORD and ONBOARDING (DEC-53): the corrective half of the "
+            description = "Exempt from PASSWORD and ONBOARDING (DEC-54): the corrective half of the "
                     + "linking lifecycle must work while onboarding is pending.")
     @ApiResponse(responseCode = "204", description = "Unlinked.")
     @ApiResponse(responseCode = "404", description = "`type`: `provider-not-linked`.")
@@ -228,18 +228,18 @@ public class GitProviderLinkController {
         return ResponseEntity.noContent().build();
     }
 
-    // DEC-53 amends DEC-GL-13 for the read: the onboarding screen has to show
+    // DEC-54 amends DEC-GL-13 for the read: the onboarding screen has to show
     // the current link (or the empty list) to guide the student; it returns
     // only the caller's own links and changes nothing.
     /**
      * Lists active provider links; exempt from PASSWORD and ONBOARDING so the
-     * onboarding screen can render the current link state (DEC-53).
+     * onboarding screen can render the current link state (DEC-54).
      *
      * @param p authenticated person whose links are requested
      * @return active provider links, or an empty list when none exist
      */
     @Operation(summary = "Lists the active provider links",
-            description = "Exempt from PASSWORD and ONBOARDING (DEC-53): the onboarding screen "
+            description = "Exempt from PASSWORD and ONBOARDING (DEC-54): the onboarding screen "
                     + "needs the current link state. Returns only the caller's own links.")
     @ApiResponse(responseCode = "200", description = "Active links (empty when none).")
     @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})

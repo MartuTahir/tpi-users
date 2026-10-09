@@ -310,6 +310,55 @@ Example:
 }
 ```
 
+### GOOGLE_ACCOUNT_LINKED
+
+- Description: published when the institutional code of a Google link request
+  is correct and the link is saved. The Google address becomes the verified
+  backup address in the same write. Never published for a wrong code or a
+  request that is rejected: it is written in the same transaction as the link.
+- Event Type: `GOOGLE_ACCOUNT_LINKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The account the Google account was linked to.
+  - `googleSub`: string, required. Google's stable id for the account.
+  - `email`: string, required. The address Google reported (PII).
+  - `replacedSecondaryEmail`: string or `null`. The backup address that was
+    released by the link; `null` when there was none or it was the same address.
+- The payload never carries the Google token.
+
+### GOOGLE_ACCOUNT_UNLINKED
+
+- Description: published when the Google link is removed, either by the person
+  (`DELETE /me/google-link`) or because they replaced the backup address with an
+  address other than Google's and accepted that Google is unlinked. The backup
+  address is not part of this event.
+- Event Type: `GOOGLE_ACCOUNT_UNLINKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The account that lost the link.
+  - `googleSub`: string, required. Google's stable id for the unlinked account.
+  - `email`: string, required. The `google_email` that was stored (PII).
+
+### GOOGLE_ACCOUNT_EMAIL_UPDATED
+
+- Description: published when a sign-in with Google shows that the same Google
+  account now reports another address and the stored address followed it. Not
+  published when the new address cannot be used (the sign-in is refused and the
+  link is kept) or when the address did not change.
+- Event Type: `GOOGLE_ACCOUNT_EMAIL_UPDATED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The account the Google account is linked to.
+  - `googleSub`: string, required. Google's stable id for the account.
+  - `previousEmail`: string, required. The address stored before (PII).
+  - `email`: string, required. The address stored now (PII).
+
 ### ACCOUNT_CREATED_BY_ADMIN
 
 - Description: published when an ADMIN manually creates another ADMIN account
@@ -475,6 +524,9 @@ aggregate type is `user`.
 | `EMAIL_2FA` | A login challenge is generated. | 1 | `userId` / `user` | `firstNames`: string; `code`: string |
 | `EMAIL_ACCOUNT_ACTIVATION` | A new account receives its single-use activation link. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/activate?token=...` |
 | `EMAIL_RESET_PASSWORD` | A password-reset token is issued for an existing account. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/reset?token=...` |
+| `EMAIL_SECONDARY_EMAIL_CHANGE_CODE` | Someone asks to store a backup address. The code goes to the institutional mailbox before the address is saved. | 1 | `userId` / `user` | `firstNames`: string; `code`: string; `correo`: string, the new address (not the recipient) |
+| `EMAIL_SECONDARY_EMAIL_VERIFICATION` | A backup address was stored and the new mailbox must prove it can receive mail. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/secondary-email?token=...` |
+| `EMAIL_GOOGLE_LINK_CODE` | Someone asks to link a Google account. The code goes to the institutional mailbox before anything is saved. | 1 | `userId` / `user` | `firstNames`: string; `code`: string; `correo`: string, the address Google reported (not the recipient) |
 | `EMAIL_WHITELIST_REQUEST_PENDING` | A student is activated without a confirmed course-roster match. | 1 | `userId` / `user` | `firstNames`: string; `accountStatus`: string, currently `PENDING_COURSE` |
 | `EMAIL_WHITELIST_REQUEST_RESOLVED` | A pending student is confirmed by Courses and becomes active. | 1 | `userId` / `user` | `firstNames`: string |
 | `EMAIL_BREAKGLASS_ALERT` | Break-glass recovery creates an administrator; every other active administrator is alerted. | 1 | recipient `userId` / `user` | `adminId`: string UUID of the recovered administrator |

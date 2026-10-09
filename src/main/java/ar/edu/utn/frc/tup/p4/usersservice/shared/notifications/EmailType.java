@@ -14,6 +14,12 @@ public enum EmailType {
     ACCOUNT_ACTIVATION("EMAIL_ACCOUNT_ACTIVATION"),
     /** Resets a forgotten password. Vars: firstNames, enlace. */
     RESET_PASSWORD("EMAIL_RESET_PASSWORD"),
+    /** Code sent to the institutional mailbox before a backup address is stored. */
+    SECONDARY_EMAIL_CHANGE_CODE("EMAIL_SECONDARY_EMAIL_CHANGE_CODE"),
+    /** Proof link for a newly stored backup mailbox. Vars: firstNames, enlace. */
+    SECONDARY_EMAIL_VERIFICATION("EMAIL_SECONDARY_EMAIL_VERIFICATION"),
+    /** Link-Google code. Vars: firstNames, code, correo. */
+    GOOGLE_LINK_CODE("EMAIL_GOOGLE_LINK_CODE"),
     /** Whitelist request pending. Vars: firstNames, accountStatus. */
     REQUEST_PENDING("EMAIL_WHITELIST_REQUEST_PENDING"),
     /** Whitelisting request resolved. Vars: firstNames. */

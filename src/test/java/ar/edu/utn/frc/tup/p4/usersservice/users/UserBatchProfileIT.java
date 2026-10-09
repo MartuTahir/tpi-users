@@ -4,12 +4,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -52,7 +52,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
     EmailWhitelistRepository whitelistRepository;
 
     @Autowired
-    LoginHistoryRepository loginHistoryRepository;
+    UserProfileDetailsRepository profileDetailsRepository;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -197,18 +197,9 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
         deletedWl.remove();
         whitelistRepository.saveAndFlush(deletedWl);
 
-        Instant olderLogin = Instant.parse("2026-10-01T10:00:00Z");
-        Instant latestActiveLogin = Instant.parse("2026-10-05T20:15:30Z");
-        Instant deletedNewerLogin = Instant.parse("2026-10-06T22:00:00Z");
-        loginHistoryRepository.saveAndFlush(
-                LoginHistory.create(student.getId(), olderLogin, "127.0.0.1", "JUnit", null, null));
-        loginHistoryRepository.saveAndFlush(
-                LoginHistory.create(student.getId(), latestActiveLogin, "127.0.0.1", "JUnit", null, null));
-        LoginHistory softDeletedLogin = loginHistoryRepository.saveAndFlush(
-                LoginHistory.create(student.getId(), deletedNewerLogin, "127.0.0.1", "JUnit", null, null));
-        jdbcTemplate.update(
-                "update login_history set deleted_at = UTC_TIMESTAMP(6) where id = ?",
-                softDeletedLogin.getId().toString());
+        // The last login comes from user_profile_details.last_access_at, which the
+        // login_history purge (#131) never touches.
+        saveLastAccessAt(student.getId(), Instant.parse("2026-10-05T20:15:30Z"));
 
         String valid254 = "a".repeat(64) + "@" + "b".repeat(60) + "."
                 + "c".repeat(60) + "." + "d".repeat(60) + ".edu.ar";
@@ -372,6 +363,12 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
                 IdentityHeaders.PRINCIPAL_TYPE, "service",
                 IdentityHeaders.SERVICE_ID, "course-service",
                 IdentityHeaders.SERVICE_SCOPES, scopes);
+    }
+
+    private void saveLastAccessAt(UUID userId, Instant at) {
+        UserProfileDetails details = UserProfileDetails.create(userId);
+        details.recordAccess(at);
+        profileDetailsRepository.saveAndFlush(details);
     }
 
     private HttpResponse<String> sendJson(String jsonBody, String... headers)

@@ -47,7 +47,7 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     /** Verifier for second-factor codes. */
     private final SecondFactorProvider secondFactor;
 
-    /** Generator and verifier of 6-digit codes for the invitation flow. */
+    /** Shared six-digit code engine. Reached from users only through this adapter. */
     private final OtpService otp;
 
     /**
@@ -56,8 +56,9 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
      * @param redisTemplate the Redis template for ephemeral values
      * @param tokenStore the store for sessions and usage counters
      * @param secondFactorProvider the second-factor verification provider
-     * @param otpService the OTP engine shared with 2FA
+     * @param otpService the shared one-time-code engine
      */
+    @SuppressWarnings("PMD.CommentSize")
     public RedisEphemeralTokenService(StringRedisTemplate redisTemplate, TokenStore tokenStore,
                                       SecondFactorProvider secondFactorProvider, OtpService otpService) {
         this.redis = redisTemplate;
@@ -197,25 +198,25 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     }
 
     /**
-     * Generates a 6-digit code through the shared OTP engine.
+     * Generates a code without resetting its attempt counter.
      *
-     * @param key the OTP storage key
+     * @param key the Redis key the code is stored under
      * @param ttl how long the code stays valid
      * @return the generated code
      */
     @Override
-    public String generateOtp(String key, Duration ttl) {
+    public String generateOneTimeCode(String key, Duration ttl) {
         return otp.generate(key, ttl);
     }
 
     /**
      * Verifies and consumes a code through the shared OTP engine.
      *
-     * @param key the OTP storage key
+     * @param key the Redis key the code was stored under
      * @param code the code supplied by the caller
      */
     @Override
-    public void verifyOtp(String key, String code) {
+    public void verifyOneTimeCode(String key, String code) {
         otp.verify(key, code);
     }
 }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
@@ -9,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -25,6 +27,9 @@ import static org.mockito.Mockito.when;
 /** HU #4068 - the write path, with no database. */
 class LoginHistoryServiceTest {
 
+    static final LoginHistoryProperties PROPERTIES =
+            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true);
+
     private static final String IP = "203.0.113.7";
 
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
@@ -32,7 +37,7 @@ class LoginHistoryServiceTest {
     UserRepository users = mock(UserRepository.class);
     /** Runs the write inline so the test can assert on it. */
     Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, PROPERTIES);
 
     @Test
     void a_login_is_saved_with_the_ip_user_agent_and_derived_place() {
@@ -83,7 +88,7 @@ class LoginHistoryServiceTest {
         Executor full = task -> {
             throw new RejectedExecutionException("queue full");
         };
-        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full, users);
+        LoginHistoryService saturated = new LoginHistoryService(repo, geo, full, users, PROPERTIES);
 
         assertThatCode(() -> saturated.recordAsync(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
                 .doesNotThrowAnyException();

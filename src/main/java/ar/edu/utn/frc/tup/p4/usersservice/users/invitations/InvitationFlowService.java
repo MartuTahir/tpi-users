@@ -244,7 +244,7 @@ public class InvitationFlowService {
             // continue with the code screen.
             return new InvitationRegisterResponse(STATUS_READY_FOR_CODE);
         }
-        ephemeral.verifyOtp(otpKey(request.token()), request.code());
+        ephemeral.verifyOneTimeCode(otpKey(request.token()), request.code());
         account.activate();
         repo.save(account);
         events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
@@ -340,7 +340,7 @@ public class InvitationFlowService {
     }
 
     private void sendOtp(User u, String tokenHash) {
-        String code = ephemeral.generateOtp(otpKeyForHash(tokenHash), otpProperties.activationTtl());
+        String code = ephemeral.generateOneTimeCode(otpKeyForHash(tokenHash), otpProperties.activationTtl());
         mails.send(EmailType.TWO_FACTOR_CODE, u.getId(), u.getEmail(),
                 Map.of("firstNames", u.getFirstNames(), "code", code));
     }
