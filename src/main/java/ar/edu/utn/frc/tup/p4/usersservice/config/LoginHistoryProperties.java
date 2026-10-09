@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.config;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.hibernate.validator.constraints.time.DurationMin;
@@ -32,5 +33,15 @@ public record LoginHistoryProperties(
      */
     public long retentionDays() {
         return retention.toDays();
+    }
+
+    /**
+     * Rejects P1DT12H: retention_days would understate it.
+     *
+     * @return whether the retention is a whole number of days
+     */
+    @AssertTrue(message = "must be a whole number of days")
+    public boolean isRetentionInWholeDays() {
+        return retention == null || retention.equals(Duration.ofDays(retention.toDays()));
     }
 }

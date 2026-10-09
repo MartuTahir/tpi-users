@@ -52,7 +52,7 @@ returns the retention as `retention_days`, so the frontend never hardcodes it.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `USERS_LOGIN_HISTORY_RETENTION` | `P30D` | Age after which a login is deleted. Whole days only (at least `P1D`); anything shorter stops the service at startup. |
+| `USERS_LOGIN_HISTORY_RETENTION` | `P30D` | Age after which a login is deleted. Whole days only, at least one (`P1D`, `P30D`, `PT48H`); anything else, like `PT12H` or `P1DT12H`, stops the service at startup. |
 | `USERS_LOGIN_HISTORY_PURGE_INTERVAL` | `PT24H` | Delay between purge runs. The first run is right after startup. |
 | `USERS_LOGIN_HISTORY_PURGE_BATCH_SIZE` | `1000` | Rows deleted per statement. Small batches keep logins and history reads from waiting on locks. |
 | `USERS_LOGIN_HISTORY_PURGE_ENABLED` | `true` | `false` to stop purging. |

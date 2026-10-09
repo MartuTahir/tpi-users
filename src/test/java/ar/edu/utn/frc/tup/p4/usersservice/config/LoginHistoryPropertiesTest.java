@@ -47,4 +47,17 @@ class LoginHistoryPropertiesTest {
         runner.withPropertyValues("users.login-history.purge-batch-size=0")
                 .run(context -> assertThat(context.getStartupFailure()).isNotNull());
     }
+
+    @Test
+    void aRetentionThatIsNotAWholeNumberOfDaysFailsBinding() {
+        // P1DT12H would purge at 36 h while retention_days reported 1: the screen would
+        // promise less history than is actually kept.
+        runner.withPropertyValues("users.login-history.retention=P1DT12H")
+                .run(context -> assertThat(context.getStartupFailure()).isNotNull());
+        runner.withPropertyValues("users.login-history.retention=PT36H")
+                .run(context -> assertThat(context.getStartupFailure()).isNotNull());
+        runner.withPropertyValues("users.login-history.retention=PT48H")
+                .run(context -> assertThat(context.getBean(LoginHistoryProperties.class).retentionDays())
+                        .isEqualTo(2));
+    }
 }
