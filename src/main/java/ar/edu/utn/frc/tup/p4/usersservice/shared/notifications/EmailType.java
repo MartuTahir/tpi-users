@@ -30,6 +30,8 @@ public enum EmailType {
     WHITELIST_SUBMISSION("EMAIL_WHITELIST_SUBMISSION"),
     /** Invites an authorized staff member to register. Vars: role, enlace. */
     WHITELIST_REGISTRATION_INVITATION("EMAIL_WHITELIST_REGISTRATION_INVITATION"),
+    /** Mandatory staff invitation link. Vars: role, enlace. */
+    STAFF_INVITATION("EMAIL_STAFF_INVITATION"),
     /**
      * Whitelist decision. Vars: firstNames, emailSolicitado, resultado, reason.
      */

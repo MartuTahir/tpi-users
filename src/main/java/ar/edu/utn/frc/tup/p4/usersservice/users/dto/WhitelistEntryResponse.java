@@ -14,4 +14,12 @@ import java.time.Instant;
  * @param createdAt when the email was authorized
  */
 public record WhitelistEntryResponse(String id, String email, Role role,
-                                     @JsonProperty("created_at") Instant createdAt) { }
+                                     @JsonProperty("created_at") Instant createdAt,
+                                     InvitationMetadata invitation) {
+    public WhitelistEntryResponse(String id, String email, Role role, Instant createdAt) {
+        this(id, email, role, createdAt, null);
+    }
+
+    public record InvitationMetadata(String id, String state,
+                                     @JsonProperty("expires_at") Instant expiresAt) { }
+}
