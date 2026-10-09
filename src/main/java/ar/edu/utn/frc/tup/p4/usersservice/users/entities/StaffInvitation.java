@@ -128,6 +128,27 @@ public class StaffInvitation extends BaseAuditableEntity {
         }
     }
 
+    public void markSuperseded(Instant now) {
+        if (isLive()) {
+            state = StaffInvitationState.SUPERSEDED;
+            acceptedAt = now;
+            setUpdatedAt(now);
+        }
+    }
+
+    public void associateUser(UUID existingUserId) {
+        userId = existingUserId;
+        setUpdatedAt(Instant.now());
+    }
+
+    public void markOtpPending() {
+        if (!isLive()) {
+            throw new IllegalStateException("Only a live invitation can enter OTP_PENDING.");
+        }
+        state = StaffInvitationState.OTP_PENDING;
+        setUpdatedAt(Instant.now());
+    }
+
     public boolean isLive() {
         return state == StaffInvitationState.ISSUED || state == StaffInvitationState.REGISTERING
                 || state == StaffInvitationState.OTP_PENDING;

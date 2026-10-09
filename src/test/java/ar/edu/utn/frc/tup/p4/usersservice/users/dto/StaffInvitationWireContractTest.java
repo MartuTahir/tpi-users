@@ -18,12 +18,17 @@ class StaffInvitationWireContractTest {
         assertThat(mapper.writeValueAsString(new WhitelistEntryResponse("id", "a@b", Role.PROFESSOR,
                 Instant.parse("2026-10-09T00:00:00Z"), null)))
                 .isEqualTo("{\"id\":\"id\",\"email\":\"a@b\",\"role\":\"PROFESSOR\",\"created_at\":\"2026-10-09T00:00:00Z\",\"invitation\":null}");
+        assertThat(mapper.writeValueAsString(new WhitelistEntryResponse("id", "a@b", Role.PROFESSOR,
+                Instant.parse("2026-10-09T00:00:00Z"), new WhitelistEntryResponse.InvitationMetadata(
+                "invite", "ISSUED", Instant.parse("2026-10-16T00:00:00Z")))))
+                .contains("\"invitation\":{\"id\":\"invite\",\"state\":\"ISSUED\",\"expires_at\":\"2026-10-16T00:00:00Z\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationPeekResponse(Role.GESTOR, "register", Instant.parse("2026-10-16T00:00:00Z"))))
                 .isEqualTo("{\"role\":\"GESTOR\",\"next_step\":\"register\",\"expires_at\":\"2026-10-16T00:00:00Z\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationStepResponse("verify_email")))
                 .isEqualTo("{\"next_step\":\"verify_email\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationRegisterRequest("token", "First", "Last", "secret", "v1")))
-                .contains("\"token\":\"token\"").doesNotContain("email", "invitation_code");
+                .isEqualTo("{\"token\":\"token\",\"first_names\":\"First\",\"last_names\":\"Last\",\"password\":\"secret\",\"terms_version\":\"v1\"}")
+                .doesNotContain("email", "invitation_code");
         assertThat(mapper.writeValueAsString(new StaffInvitationVerifyOtpRequest("token", "123456")))
                 .isEqualTo("{\"token\":\"token\",\"code\":\"123456\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationResendOtpRequest("token")))

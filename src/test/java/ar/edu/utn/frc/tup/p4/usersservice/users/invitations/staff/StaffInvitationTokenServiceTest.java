@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -21,7 +22,8 @@ class StaffInvitationTokenServiceTest {
     private final StaffInvitationRepository repository = mock(StaffInvitationRepository.class);
     private final EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
     private final StaffInvitationTokenService service = new StaffInvitationTokenService(repository, ephemeral,
-            new StaffInvitationProperties(), new OtpProperties(Duration.ofMinutes(30), Duration.ofMinutes(5), 5));
+            new StaffInvitationProperties(), new OtpProperties(Duration.ofMinutes(30), Duration.ofMinutes(5), 5),
+            new ObjectMapper());
 
     @Test
     void issuePeekConsumeAndResendPreserveLineage() {
