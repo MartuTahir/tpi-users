@@ -103,7 +103,7 @@ public class NotificationPreference extends BaseAuditableEntity {
      * Reports whether the matching lifecycle notification is enabled.
      * @return {@code true} when delivery is enabled
      */
-    public final boolean isEnabled() {
+    public boolean isEnabled() {
         return enabled;
     }
 }
