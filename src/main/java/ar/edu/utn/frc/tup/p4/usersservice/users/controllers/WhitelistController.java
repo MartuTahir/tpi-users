@@ -67,13 +67,11 @@ public class WhitelistController {
      * @param r email and optional role to authorize
      * @return the created whitelist-entry identifier
      */
-    @Operation(summary = "Authorizes an email (ADMIN/GESTOR)",
+    @Operation(summary = "Authorizes a staff email (ADMIN/GESTOR)",
                description = """
-                        Direct addition without passing through the request queue. The email can
-                        then self-register as PROFESSOR or GESTOR, according to `role`.
-
-                        `role` is OPTIONAL and defaults to `PROFESSOR`; only `PROFESSOR` and
-                        `GESTOR` are accepted (the whitelist never grants `ADMIN`).""")
+                        Direct addition without passing through the request queue. ADMIN can invite
+                        ADMIN, GESTOR, or PROFESSOR. GESTOR can invite GESTOR or PROFESSOR, never ADMIN.
+                        The default role is `PROFESSOR`; every successful authorization issues a staff invitation.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Authorized. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`. Already authorized.")
     @PostMapping

@@ -1,0 +1,49 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class StaffInvitationAdminIT extends AbstractIntegrationTest {
+    @Autowired WhitelistService whitelist;
+    @Autowired UserRepository users;
+    @Autowired StaffInvitationRepository invitations;
+
+    @Test
+    void roleMatrixAppliesToCreateAndIssuesOnePersistedInvitation() {
+        User admin = users.saveAndFlush(User.createAdmin("Staff", "Admin",
+                "staff-admin-" + UUID.randomUUID() + "@example.test", "hash", "v1"));
+        User gestor = users.saveAndFlush(User.create("Staff", "Manager",
+                "staff-manager-" + UUID.randomUUID() + "@example.test", "hash", Role.GESTOR, "v1"));
+        String authorized = "staff-invite-" + UUID.randomUUID() + "@utn.edu.ar";
+
+        UUID id = whitelist.add(admin.getId(), authorized, "ADMIN");
+        StaffInvitation invitation = invitations.findFirstByWhitelistEntryIdAndStateIn(id,
+                java.util.List.of(ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState.ISSUED))
+                .orElseThrow();
+        assertThat(invitation.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(invitation.getTokenHash()).hasSize(43);
+        assertThat(whitelist.list(gestor.getId(), 0, 100).content()).allMatch(entry -> entry.role() != Role.ADMIN);
+        assertThatThrownBy(() -> whitelist.revokeInvitation(gestor.getId(), invitation.getId()))
+                .isInstanceOf(ApiException.class);
+
+        assertThatThrownBy(() -> whitelist.add(gestor.getId(), "another-" + UUID.randomUUID()
+                + "@utn.edu.ar", "ADMIN")).isInstanceOf(ApiException.class);
+
+        whitelist.remove(admin.getId(), id);
+        assertThat(invitations.findById(invitation.getId()).orElseThrow().getState())
+                .isEqualTo(ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState.REVOKED);
+    }
+}
