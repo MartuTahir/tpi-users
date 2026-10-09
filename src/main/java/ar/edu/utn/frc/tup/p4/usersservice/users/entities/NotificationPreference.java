@@ -46,6 +46,7 @@ public class NotificationPreference extends BaseAuditableEntity {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
+    /** JPA constructor for materializing stored preferences. */
     protected NotificationPreference() {
         // JPA constructor.
     }

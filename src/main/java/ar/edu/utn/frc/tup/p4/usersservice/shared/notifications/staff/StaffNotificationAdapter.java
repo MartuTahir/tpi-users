@@ -19,6 +19,7 @@ import java.util.UUID;
 /** Preference-aware outbox adapter for staff lifecycle and invitation mail. */
 @Component
 @Primary
+@SuppressWarnings("PMD.CommentSize")
 public class StaffNotificationAdapter implements StaffNotificationPort {
 
     /** Aggregate type used for invitations delivered before an account exists. */
