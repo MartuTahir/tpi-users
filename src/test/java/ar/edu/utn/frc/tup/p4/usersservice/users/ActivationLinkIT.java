@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -17,6 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.UUID;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -29,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ActivationLinkIT extends AbstractIntegrationTest {
 
     @Autowired RegistrationService registration;
+    @Autowired EphemeralTokenService ephemeralTokens;
     @Autowired UserRepository repo;
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired TestActivationSpy mailSpy;
@@ -109,8 +113,9 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         String email = "legacy-activate-" + UUID.randomUUID() + "@utn.edu.ar";
         EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
         User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
-        registration.resendActivation(email);
-        String activationToken = mailSpy.latestActivationToken();
+        String activationToken = UUID.randomUUID().toString();
+        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+                pending.getId().toString(), Duration.ofHours(24));
         entry.remove();
         whitelist.saveAndFlush(entry);
 
