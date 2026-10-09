@@ -65,7 +65,10 @@ class SnakeCaseContractTest {
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
         String json = mapper.writeValueAsString(
-                new ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse("c-1", "sent"));
+                new ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse(
+                        "c-1", "sent", "a****@utn.edu.ar",
+                        ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel.INSTITUTIONAL,
+                        false));
         assertThat(json).contains("\"challenge_id\":\"c-1\"").doesNotContain("challengeId");
 
         var request = mapper.readValue(

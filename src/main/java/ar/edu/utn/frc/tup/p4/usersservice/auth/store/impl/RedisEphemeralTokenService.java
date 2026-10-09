@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.otp.OtpService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
@@ -28,18 +29,24 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     /** Verifier for second-factor codes. */
     private final SecondFactorProvider secondFactor;
 
+    /** Shared six-digit code engine. Reached from users only through this adapter. */
+    private final OtpService otp;
+
     /**
      * Creates the adapter over the {@code auth/} stores.
      *
      * @param redisTemplate the Redis template for ephemeral values
      * @param tokenStore the store for sessions and usage counters
      * @param secondFactorProvider the second-factor verification provider
+     * @param otpService the shared one-time-code engine
      */
+    @SuppressWarnings("PMD.CommentSize")
     public RedisEphemeralTokenService(StringRedisTemplate redisTemplate, TokenStore tokenStore,
-                                      SecondFactorProvider secondFactorProvider) {
+                                      SecondFactorProvider secondFactorProvider, OtpService otpService) {
         this.redis = redisTemplate;
         this.tokens = tokenStore;
         this.secondFactor = secondFactorProvider;
+        this.otp = otpService;
     }
 
     /**
@@ -108,5 +115,28 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     @Override
     public Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max) {
         return tokens.checkRateLimit(bucket, key, window, max, false);
+    }
+
+    /**
+     * Generates a code without resetting its attempt counter.
+     *
+     * @param key the Redis key the code is stored under
+     * @param ttl how long the code stays valid
+     * @return the generated code
+     */
+    @Override
+    public String generateOneTimeCode(String key, Duration ttl) {
+        return otp.generate(key, ttl);
+    }
+
+    /**
+     * Verifies and consumes a code.
+     *
+     * @param key the Redis key the code was stored under
+     * @param code the code supplied by the caller
+     */
+    @Override
+    public void verifyOneTimeCode(String key, String code) {
+        otp.verify(key, code);
     }
 }

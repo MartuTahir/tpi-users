@@ -12,9 +12,11 @@ import java.util.List;
  * @param size requested page size
  * @param totalElements number of active entries
  * @param totalPages number of available pages
+ * @param retentionDays days a login is kept before it is purged (#131)
  */
 // Checkstyle requires documentation for each record component, exceeding PMD's comment length cap.
 @SuppressWarnings("PMD.CommentSize")
 public record AccessHistoryPageResponse(List<AccessHistoryEntryResponse> content, int page, int size,
                                         @JsonProperty("total_elements") long totalElements,
-                                        @JsonProperty("total_pages") int totalPages) { }
+                                        @JsonProperty("total_pages") int totalPages,
+                                        @JsonProperty("retention_days") long retentionDays) { }

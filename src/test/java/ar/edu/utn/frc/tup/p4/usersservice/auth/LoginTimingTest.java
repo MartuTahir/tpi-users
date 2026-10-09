@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.GoogleAccountEvents;
+import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -59,7 +61,9 @@ class LoginTimingTest {
                 encoder,
                 new UniformCostPasswordVerifier(encoder),
                 mock(UserProfileDetailsService.class),
-                mock(LoginHistoryService.class));
+                mock(LoginHistoryService.class),
+                mock(SecondaryEmailDomainPolicy.class),
+                mock(GoogleAccountEvents.class));
 
         warmUp(credentials);
 

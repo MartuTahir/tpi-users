@@ -1,14 +1,15 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.LastLoginProjection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collection;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,17 +33,15 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
      */
     Page<LoginHistory> findByUserIdAndDeletedAtIsNull(UUID userId, Pageable pageable);
 
+    // #131 - a physical delete: a soft delete would keep the IP the retention exists
+    // to remove. The LIMIT keeps each statement's locks short.
     /**
-     * Latest recorded non-deleted login instant grouped by user id.
-     *
-     * @param userIds non-empty collection of user identifiers
-     * @return one projection row per user that has at least one active login
+     * @param cutoff logins strictly before this instant are deleted
+     * @param limit most rows deleted by this call
+     * @return how many rows were deleted
      */
-    @Query("""
-            select l.userId as userId, max(l.loggedInAt) as lastLoginAt
-            from LoginHistory l
-            where l.userId in :userIds and l.deletedAt is null
-            group by l.userId
-            """)
-    List<LastLoginProjection> findLastLoginByUserIds(@Param("userIds") Collection<UUID> userIds);
+    @Transactional
+    @Modifying
+    @Query(value = "DELETE FROM login_history WHERE logged_in_at < :cutoff LIMIT :limit", nativeQuery = true)
+    int deleteLoggedInBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }

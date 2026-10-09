@@ -7,7 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.BatchEmailStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -43,24 +43,24 @@ class UserBatchServiceTest {
     private EmailWhitelistRepository whitelist;
 
     @Mock
-    private LoginHistoryRepository loginHistory;
+    private UserProfileDetailsRepository profileDetails;
 
     private UserBatchService service;
 
     @BeforeEach
     void setUp() {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
-        service = new UserBatchService(users, whitelist, loginHistory, validator);
+        service = new UserBatchService(users, whitelist, profileDetails, validator);
     }
 
     @Test
     void empty_and_all_invalid_inputs_short_circuit_all_repositories() {
         assertThat(service.byEmails(List.of())).isEmpty();
-        verifyNoInteractions(users, whitelist, loginHistory);
+        verifyNoInteractions(users, whitelist, profileDetails);
 
         List<UserBatchResponse> invalidResult = service.byEmails(
                 List.of("Bad Value", "bad value", "   ", " leading@utn.edu.ar"));
-        verifyNoInteractions(users, whitelist, loginHistory);
+        verifyNoInteractions(users, whitelist, profileDetails);
 
         assertThat(invalidResult).containsExactly(
                 UserBatchResponse.nonRegistered("Bad Value", BatchEmailStatus.INVALID),
@@ -77,7 +77,7 @@ class UserBatchServiceTest {
         when(users.findByActiveEmailIn(Set.of(
                 "invitado@utn.edu.ar", "ana+tag@utn.edu.ar", "missing@utn.edu.ar", "admin@utn.edu.ar")))
                 .thenReturn(List.of(ana, admin));
-        when(loginHistory.findLastLoginByUserIds(Set.of(ana.getId(), admin.getId())))
+        when(profileDetails.findLastLoginByUserIds(Set.of(ana.getId(), admin.getId())))
                 .thenReturn(List.of(projection(ana.getId(), anaLogin)));
         when(whitelist.findActiveEmailsIn(Set.of("invitado@utn.edu.ar", "missing@utn.edu.ar")))
                 .thenReturn(List.of("invitado@utn.edu.ar"));
@@ -127,7 +127,7 @@ class UserBatchServiceTest {
 
         when(users.findByActiveEmailIn(Set.of("juan@utn.edu.ar", "maria@utn.edu.ar")))
                 .thenReturn(List.of(pendingStudent, pendingEmailProf));
-        when(loginHistory.findLastLoginByUserIds(Set.of(pendingStudent.getId(), pendingEmailProf.getId())))
+        when(profileDetails.findLastLoginByUserIds(Set.of(pendingStudent.getId(), pendingEmailProf.getId())))
                 .thenReturn(List.of());
 
         List<UserBatchResponse> rows = service.byEmails(
@@ -143,7 +143,7 @@ class UserBatchServiceTest {
     }
 
     @Test
-    void skips_login_history_query_when_no_user_matches() {
+    void skips_last_login_query_when_no_user_matches() {
         when(users.findByActiveEmailIn(Set.of("invited@utn.edu.ar", "unknown@utn.edu.ar")))
                 .thenReturn(List.of());
         when(whitelist.findActiveEmailsIn(Set.of("invited@utn.edu.ar", "unknown@utn.edu.ar")))
@@ -152,7 +152,7 @@ class UserBatchServiceTest {
         List<UserBatchResponse> rows = service.byEmails(
                 List.of("invited@utn.edu.ar", "unknown@utn.edu.ar"));
 
-        verify(loginHistory, never()).findLastLoginByUserIds(any());
+        verify(profileDetails, never()).findLastLoginByUserIds(any());
         assertThat(rows).containsExactly(
                 UserBatchResponse.nonRegistered("invited@utn.edu.ar", BatchEmailStatus.INVITED),
                 UserBatchResponse.nonRegistered("unknown@utn.edu.ar", BatchEmailStatus.NOT_FOUND));
@@ -167,7 +167,7 @@ class UserBatchServiceTest {
 
         when(users.findByActiveEmailIn(any()))
                 .thenReturn(List.of(both, onlyFirst, onlyLast, bothEmpty));
-        when(loginHistory.findLastLoginByUserIds(any())).thenReturn(List.of());
+        when(profileDetails.findLastLoginByUserIds(any())).thenReturn(List.of());
 
         List<UserBatchResponse> rows = service.byEmails(
                 List.of("both@utn.edu.ar", "first@utn.edu.ar", "last@utn.edu.ar", "empty@utn.edu.ar"));
