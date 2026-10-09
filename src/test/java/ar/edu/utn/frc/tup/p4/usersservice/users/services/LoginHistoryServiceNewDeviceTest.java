@@ -50,7 +50,10 @@ class LoginHistoryServiceNewDeviceTest {
     }
 
     private static LoginHistory legacyPrevious(String userAgent, String country, String city) {
-        return LoginHistory.createWithoutFamilies(UUID.randomUUID(), Instant.now(), IP, userAgent, country, city);
+        LoginHistory row = LoginHistory.create(UUID.randomUUID(), Instant.now(), IP, userAgent, country, city);
+        org.springframework.test.util.ReflectionTestUtils.setField(row, "browserFamily", null);
+        org.springframework.test.util.ReflectionTestUtils.setField(row, "osFamily", null);
+        return row;
     }
 
     private void historyOf(List<LoginHistory> rows) {

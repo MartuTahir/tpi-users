@@ -136,33 +136,30 @@ public class LoginHistoryService {
     }
 
     private void recordAndPublishAfterCommit(UUID userId, ClientContext client) {
-        GeoLocation place = locateSafely(client.ipAddress());
-        String country = place.country();
-        String city = place.city();
-        String agent = truncate(client.userAgent());
-        String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
-        String osFamily = UserAgentNormalizer.getOsFamily(agent);
-
         try {
-            runInNewTransaction(() -> publishIfNew(
-                    userId, agent, browserFamily, osFamily, country, city));
-        } catch (RuntimeException failure) {
-            LOG.warn("NEW_DEVICE_LOGIN_NOT_PUBLISHED userId={} cause={}",
-                    userId, failure.getClass().getSimpleName());
-        }
+            GeoLocation place = locateSafely(client.ipAddress());
+            String country = place.country();
+            String city = place.city();
+            String agent = truncate(client.userAgent());
+            String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
+            String osFamily = UserAgentNormalizer.getOsFamily(agent);
 
-        try {
-            LoginHistory row = LoginHistory.create(
-                    userId, Instant.now(), client.ipAddress(), agent, country, city);
-            runInNewTransaction(() -> history.save(row));
+            runInNewTransaction(() -> {
+                publishIfNew(userId, agent, browserFamily, osFamily, country, city);
+                LoginHistory row = LoginHistory.create(
+                        userId, Instant.now(), client.ipAddress(), agent, country, city);
+                history.save(row);
+            });
         } catch (RuntimeException failure) {
-            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}",
+            LOG.warn("LOGIN_HISTORY_AND_EVENT_NOT_RECORDED userId={} cause={}",
                     userId, failure.getClass().getSimpleName());
         }
     }
 
     private void publishIfNew(UUID userId, String agent, String browserFamily,
                               String osFamily, String country, String city) {
+        // Concurrency: two simultaneous new-device logins will both see "new" and publish twice.
+        // Two simultaneous first logins will both see zero history and stay silent. Acceptable.
         if (!history.existsByUserIdAndDeletedAtIsNull(userId)) {
             return;
         }

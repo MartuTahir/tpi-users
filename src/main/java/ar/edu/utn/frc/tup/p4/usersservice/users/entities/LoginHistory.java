@@ -83,49 +83,21 @@ public class LoginHistory extends BaseSoftDeletableEntity {
      * @param city the city, or {@code null}
      * @return the new row, not yet persisted
      */
+
     public static LoginHistory create(UUID userId, Instant loggedInAt, String ipAddress,
                                       String userAgent, String country, String city) {
-        String cutAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
-        return buildRow(userId, loggedInAt, ipAddress, cutAgent, country, city,
-                UserAgentNormalizer.getBrowserFamily(cutAgent),
-                UserAgentNormalizer.getOsFamily(cutAgent));
-    }
-
-    /**
-     * Builds a login record without deriving browser/OS families, for use in
-     * test fixtures that simulate pre-HU-4076 rows that were persisted before
-     * the {@code browser_family} and {@code os_family} columns existed.
-     *
-     * @param userId the user who logged in
-     * @param loggedInAt when the login completed
-     * @param ipAddress the client IP
-     * @param userAgent the raw user agent, or {@code null}
-     * @param country ISO-3166-1 alpha-2 country, or {@code null}
-     * @param city the city, or {@code null}
-     * @return the new row with {@code null} browser and OS families, not yet persisted
-     */
-    public static LoginHistory createWithoutFamilies(UUID userId, Instant loggedInAt,
-                                                     String ipAddress, String userAgent,
-                                                     String country, String city) {
-        return buildRow(userId, loggedInAt, ipAddress, userAgent, country, city, null, null);
-    }
-
-    // Internal builder shared by both public factories.
-    @SuppressWarnings("PMD.ExcessiveParameterList")
-    private static LoginHistory buildRow(UUID userId, Instant loggedInAt, String ipAddress,
-                                         String userAgent, String country, String city,
-                                         String browserFamily, String osFamily) {
         LoginHistory row = new LoginHistory();
         Instant now = Instant.now();
+        String cutAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
         row.setId(UUID.randomUUID());
         row.userId = userId;
         row.loggedInAt = loggedInAt;
         row.ipAddress = ipAddress;
-        row.userAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
+        row.userAgent = cutAgent;
         row.country = country;
         row.city = cut(city, CITY_MAX_LENGTH);
-        row.browserFamily = cut(browserFamily, FAMILY_MAX_LENGTH);
-        row.osFamily = cut(osFamily, FAMILY_MAX_LENGTH);
+        row.browserFamily = cut(UserAgentNormalizer.getBrowserFamily(cutAgent), FAMILY_MAX_LENGTH);
+        row.osFamily = cut(UserAgentNormalizer.getOsFamily(cutAgent), FAMILY_MAX_LENGTH);
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
         return row;

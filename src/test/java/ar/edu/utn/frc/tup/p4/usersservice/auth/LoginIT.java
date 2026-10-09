@@ -186,7 +186,7 @@ class LoginIT extends AbstractIntegrationTest {
             Instant secondAccess = profileDetails.findByUserIdAndDeletedAtIsNull(user.getId())
                     .orElseThrow().getLastAccessAt();
             assertThat(secondAccess).isAfterOrEqualTo(firstAccess);
-            assertThat(history.findByUserIdAndDeletedAtIsNull(user.getId())).hasSize(2);
+            assertThat(history.findByUserIdAndDeletedAtIsNull(user.getId())).hasSize(1);
             assertThat(countOutboxEvents(user.getId(), "NEW_DEVICE_LOGIN")).isZero();
         } finally {
             Mockito.reset(outbox);

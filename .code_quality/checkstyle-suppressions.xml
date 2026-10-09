@@ -20,6 +20,5 @@
     <suppress files="[\\/]users[\\/]cli[\\/]AdminRecoveryCommand\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]AuthService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]PasswordService\.java$" checks="ParameterNumber" />
-    <suppress files="[\\/]users[\\/]entities[\\/]LoginHistory\.java$" checks="ParameterNumber" />
 
 </suppressions>

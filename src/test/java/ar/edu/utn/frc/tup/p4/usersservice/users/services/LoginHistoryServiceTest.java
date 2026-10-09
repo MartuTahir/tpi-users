@@ -82,7 +82,7 @@ class LoginHistoryServiceTest {
     }
 
     @Test
-    void a_failing_event_publish_still_saves_the_history_row() {
+    void a_failing_event_publish_aborts_the_history_row() {
         UUID userId = UUID.randomUUID();
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
         when(repo.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
@@ -93,6 +93,6 @@ class LoginHistoryServiceTest {
         assertThatCode(() -> service.recordAndPublishIfNew(userId, new ClientContext(IP, "Firefox")))
                 .doesNotThrowAnyException();
 
-        verify(repo).save(any(LoginHistory.class));
+        verify(repo, org.mockito.Mockito.never()).save(any(LoginHistory.class));
     }
 }

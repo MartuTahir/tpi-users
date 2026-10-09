@@ -163,9 +163,12 @@ class NewDeviceLoginIT extends AbstractIntegrationTest {
     void a_legacy_row_with_null_families_matches_same_user_agent_and_alerts_on_new_one() {
         User user = activeUser("ndl-legacy" + SUF);
         when(geo.locate(HOME_IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
-        history.saveAndFlush(LoginHistory.createWithoutFamilies(
+        LoginHistory legacyRow = LoginHistory.create(
                 user.getId(), Instant.now().minusSeconds(60), HOME_IP,
-                BROWSER, "AR", "Córdoba"));
+                BROWSER, "AR", "Córdoba");
+        org.springframework.test.util.ReflectionTestUtils.setField(legacyRow, "browserFamily", null);
+        org.springframework.test.util.ReflectionTestUtils.setField(legacyRow, "osFamily", null);
+        history.saveAndFlush(legacyRow);
 
         login("ndl-legacy" + SUF, HOME_IP, BROWSER);
         assertThat(countOutboxEvents(user.getId(), "NEW_DEVICE_LOGIN")).isZero();
