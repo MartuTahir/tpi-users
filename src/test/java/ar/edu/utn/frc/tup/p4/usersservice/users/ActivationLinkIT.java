@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.junit.jupiter.api.Test;
@@ -26,6 +30,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
 
     @Autowired RegistrationService registration;
     @Autowired UserRepository repo;
+    @Autowired EmailWhitelistRepository whitelist;
     @Autowired TestActivationSpy mailSpy;
     @Autowired StringRedisTemplate redis;
     @Autowired RollbackWrapper wrapper;
@@ -97,6 +102,23 @@ class ActivationLinkIT extends AbstractIntegrationTest {
 
         // STUDENT -> PENDING_COURSE, not ACTIVE: Courses still has to validate the legajo.
         assertThat(statusOf("act1@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_COURSE);
+    }
+
+    @Test
+    void legacy_staff_activation_fails_after_whitelist_removal() {
+        String email = "legacy-activate-" + UUID.randomUUID() + "@utn.edu.ar";
+        EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
+        User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
+        registration.resendActivation(email);
+        String activationToken = mailSpy.latestActivationToken();
+        entry.remove();
+        whitelist.saveAndFlush(entry);
+
+        assertThatThrownBy(() -> registration.activate(activationToken))
+                .isInstanceOf(ApiException.class)
+                .hasFieldOrPropertyWithValue("type", ErrorTypes.INVALID_LINK);
+        assertThat(repo.findByIdAndDeletedAtIsNull(pending.getId()).orElseThrow().getAccountStatus())
+                .isEqualTo(AccountStatus.PENDING_EMAIL);
     }
 
     @Test

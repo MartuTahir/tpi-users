@@ -242,14 +242,7 @@ public class RegistrationService {
     @Transactional
     public void registerProfessor(String firstNames, String lastNames, String email,
                                   String password, String termsVersion) {
-        String normalized = email.toLowerCase(Locale.ROOT);
-        if (!whitelist.existsByEmailAndRoleAndDeletedAtIsNull(normalized, Role.PROFESSOR)) {
-            throw ApiException.emailNotWhitelisted(
-                    "The email is not on the whitelist. Ask an ADMIN or GESTOR to add it.");
-        }
-        User u = create(firstNames, lastNames, email, password, Role.PROFESSOR, termsVersion);
-        repo.saveAndFlush(u);
-        sendActivationLink(u);
+        throw ApiException.emailNotWhitelisted("Staff registration requires an invitation link.");
     }
 
     /**
@@ -264,14 +257,7 @@ public class RegistrationService {
     @Transactional
     public void registerManager(String firstNames, String lastNames, String email,
                                 String password, String termsVersion) {
-        String normalized = email.toLowerCase(Locale.ROOT);
-        if (!whitelist.existsByEmailAndRoleAndDeletedAtIsNull(normalized, Role.GESTOR)) {
-            throw ApiException.emailNotWhitelisted(
-                    "The email is not on the whitelist. Ask an ADMIN or GESTOR to add it.");
-        }
-        User u = create(firstNames, lastNames, email, password, Role.GESTOR, termsVersion);
-        repo.saveAndFlush(u);
-        sendActivationLink(u);
+        throw ApiException.emailNotWhitelisted("Staff registration requires an invitation link.");
     }
 
     private User create(String firstNames, String lastNames, String email, String password,
@@ -400,6 +386,11 @@ public class RegistrationService {
             throw ApiException.invalidLink();
         }
 
+        if ((u.getRole() == Role.PROFESSOR || u.getRole() == Role.GESTOR || u.getRole() == Role.ADMIN)
+                && !whitelist.existsByEmailAndRoleAndDeletedAtIsNull(u.getEmail(), u.getRole())) {
+            throw ApiException.invalidLink();
+        }
+
         // 3. Compensation (DEC-47): the operation is "official" from here on.
         //    The callback does NOT run at registration: it is bound to the
         //    transaction and evaluated only at its end (afterCompletion on
@@ -488,6 +479,7 @@ public class RegistrationService {
 
         repo.findByEmailAndDeletedAtIsNull(key)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
+                .filter(u -> u.getRole() == Role.STUDENT)
                 .ifPresent(this::sendActivationLink);
         return CONSTANT_RESPONSE;
     }

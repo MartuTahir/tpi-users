@@ -106,27 +106,26 @@ class RegistrationIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_whitelisted_professor_registers_like_a_student() {
+    void a_whitelisted_professor_must_use_staff_invitation_flow() {
         String email = uniqueEmail("professor");
         whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
 
-        registration.registerProfessor("Juan", "Diaz", email, "validpassword1", "v1");
+        assertThatThrownBy(() -> registration.registerProfessor("Juan", "Diaz", email, "validpassword1", "v1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
-                .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
+        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
     }
 
     @Test
-    void a_whitelisted_GESTOR_registers_like_a_student() {
+    void a_whitelisted_GESTOR_must_use_staff_invitation_flow() {
         String email = uniqueEmail("manager");
         whitelist.saveAndFlush(EmailWhitelist.create(email, Role.GESTOR, UUID.randomUUID()));
 
-        registration.registerManager("Gustavo", "Estor", email, "validpassword1", "v1");
-
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
-                .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
-                .extracting(u -> u.getRole()).isEqualTo(Role.GESTOR);
+        assertThatThrownBy(() -> registration.registerManager("Gustavo", "Estor", email, "validpassword1", "v1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
+        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
     }
 
     /**
