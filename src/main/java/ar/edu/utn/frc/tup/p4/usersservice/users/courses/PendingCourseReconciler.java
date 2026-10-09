@@ -10,14 +10,16 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Limit;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Re-checks the roster for students stuck in PENDING_COURSE and activates the
@@ -85,7 +87,11 @@ public class PendingCourseReconciler {
     /**
      * One pass. Not transactional: the roster call must not hold a connection.
      * Users out of attempts or without a code are skipped without a call, so
-     * pages are scanned until {@code batchSize} users were actually checked.
+     * batches are scanned until {@code batchSize} users were actually checked.
+     * <p>
+     * The scan moves on a cursor (creation time and id of the last user seen) and
+     * not on an offset: a user activated during the tick leaves the pending set,
+     * and an offset would then shift every later batch and skip people.
      * <p>
      * Runs on Spring's shared task scheduler, the same one the outbox poller
      * uses. The scheduler pool ({@code spring.task.scheduling.pool.size}) must
@@ -97,10 +103,11 @@ public class PendingCourseReconciler {
     public void reconcile() {
         try {
             int checked = 0;
-            for (int page = 0; checked < batchSize && !Thread.currentThread().isInterrupted(); page++) {
-                List<User> pending = users
-                        .findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                                Role.STUDENT, AccountStatus.PENDING_COURSE, PageRequest.of(page, batchSize));
+            Instant afterCreatedAt = null;
+            UUID afterId = null;
+            while (checked < batchSize && !Thread.currentThread().isInterrupted()) {
+                List<User> pending = users.findActiveByRoleAndStatusAfter(
+                        Role.STUDENT, AccountStatus.PENDING_COURSE, afterCreatedAt, afterId, Limit.of(batchSize));
                 for (User user : pending) {
                     if (checked < batchSize && reconcileOne(user)) {
                         checked++;
@@ -109,6 +116,9 @@ public class PendingCourseReconciler {
                 if (pending.size() < batchSize) {
                     return;
                 }
+                User last = pending.getLast();
+                afterCreatedAt = last.getCreatedAt();
+                afterId = last.getId();
             }
         } catch (RuntimeException e) {
             LOG.warn("PENDING_COURSE_RECONCILE_FAILED cause={}", e.getClass().getSimpleName());

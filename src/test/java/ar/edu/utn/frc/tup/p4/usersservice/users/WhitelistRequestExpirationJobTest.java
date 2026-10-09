@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.locks.WhitelistRequestExpirationLock;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.DueRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistRequestExpirationJob;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistRequestExpirationService;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +34,11 @@ class WhitelistRequestExpirationJobTest {
     private WhitelistRequestExpirationService worker;
     private WhitelistRequestExpirationJob job;
 
+    /** A due request that expired {@code secondsAgo} seconds before the cycle. */
+    private static DueRequest due(UUID id, long secondsAgo) {
+        return new DueRequest(id, NOW.minusSeconds(secondsAgo));
+    }
+
     @BeforeEach
     void configureJob() {
         lock = mock(WhitelistRequestExpirationLock.class);
@@ -62,7 +68,7 @@ class WhitelistRequestExpirationJobTest {
     @Test
     void lostLeaseStopsBeforeProcessingAnotherRow() {
         UUID id = UUID.randomUUID();
-        when(worker.findDueIds(NOW, null, 2)).thenReturn(List.of(id));
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of(due(id, 10)));
         when(lock.renew(anyString())).thenReturn(false);
         job.expirePending();
         verify(worker, never()).expire(id, NOW);
@@ -73,7 +79,9 @@ class WhitelistRequestExpirationJobTest {
     void renewalExceptionStopsTheCycleReleasesTheLeaseAndAllowsRecovery() {
         UUID first = UUID.fromString("00000000-0000-0000-0000-000000000001");
         UUID next = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        when(worker.findDueIds(NOW, null, 2)).thenReturn(List.of(first, next));
+        DueRequest firstDue = due(first, 20);
+        DueRequest nextDue = due(next, 10);
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of(firstDue, nextDue));
         when(lock.renew(anyString())).thenReturn(true)
                 .thenThrow(new IllegalStateException("Redis renewal unavailable"))
                 .thenReturn(true);
@@ -81,7 +89,7 @@ class WhitelistRequestExpirationJobTest {
         verify(worker).expire(first, NOW);
         verify(worker, never()).expire(next, NOW);
         verify(lock).release(anyString());
-        when(worker.findDueIds(NOW, first, 2)).thenReturn(List.of(next));
+        when(worker.findDue(NOW, firstDue, 2)).thenReturn(List.of(nextDue));
         assertThatCode(job::expirePending).doesNotThrowAnyException();
         verify(worker).expire(next, NOW);
         verify(lock, times(2)).acquire(anyString());
@@ -92,19 +100,57 @@ class WhitelistRequestExpirationJobTest {
     void failingRowDoesNotBlockTheNextCandidateAndCursorAdvances() {
         UUID failed = UUID.randomUUID();
         UUID next = UUID.randomUUID();
-        when(worker.findDueIds(NOW, null, 2)).thenReturn(List.of(failed, next));
+        DueRequest nextDue = due(next, 10);
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of(due(failed, 20), nextDue));
         when(worker.expire(failed, NOW)).thenThrow(new IllegalStateException("Audit failure"));
-        when(worker.findDueIds(NOW, next, 2)).thenReturn(List.of());
+        when(worker.findDue(NOW, nextDue, 2)).thenReturn(List.of());
         job.expirePending();
         verify(worker).expire(next, NOW);
         verify(lock).release(anyString());
         job.expirePending();
-        verify(worker).findDueIds(NOW, next, 2);
+        // The cursor carries the expiration time of the last attempted row, not just its id.
+        verify(worker).findDue(NOW, nextDue, 2);
+    }
+
+    @Test
+    void whenNothingIsLeftAfterTheCursorItWrapsAroundAndRetriesTheFailedRow() {
+        UUID failed = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        DueRequest failedDue = due(failed, 20);
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of(failedDue));
+        when(worker.expire(failed, NOW)).thenThrow(new IllegalStateException("Audit failure"));
+        when(worker.findDue(NOW, failedDue, 2)).thenReturn(List.of());
+
+        job.expirePending();
+        job.expirePending();
+
+        // Second cycle: empty after the cursor, so it restarts from the first due row.
+        verify(worker, times(2)).expire(failed, NOW);
+        verify(worker).findDue(NOW, failedDue, 2);
+        verify(worker, times(2)).findDue(NOW, null, 2);
+    }
+
+    @Test
+    void aRequestThatFallsDueAfterTheCursorIsPickedUpOnTheNextCycleWhateverItsId() {
+        // The id of the late row sorts BEFORE the cursor row's id: ordering by id alone would have
+        // skipped it until a wraparound; ordering by (expiration, id) puts it right after.
+        UUID cursorId = UUID.fromString("ffffffff-0000-0000-0000-000000000000");
+        UUID lateId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        DueRequest cursorRow = due(cursorId, 20);
+        DueRequest lateRow = due(lateId, 5);
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of(cursorRow));
+        when(worker.findDue(NOW, cursorRow, 2)).thenReturn(List.of(lateRow));
+
+        job.expirePending();
+        job.expirePending();
+
+        verify(worker).expire(cursorId, NOW);
+        verify(worker).expire(lateId, NOW);
+        verify(worker, times(1)).findDue(NOW, null, 2);
     }
 
     @Test
     void releaseFailureIsContainedSoNextExecutionCanRetry() {
-        when(worker.findDueIds(NOW, null, 2)).thenReturn(List.of());
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of());
         doThrow(new IllegalStateException("Redis unavailable")).when(lock).release(anyString());
         assertThatCode(job::expirePending).doesNotThrowAnyException();
     }
@@ -116,9 +162,10 @@ class WhitelistRequestExpirationJobTest {
         var properties = new WhitelistRequestProperties(Duration.ofDays(7), Duration.ofMinutes(5),
                 Duration.ofMinutes(4), 1, true);
         var bounded = new WhitelistRequestExpirationJob(lock, worker, properties, Clock.fixed(NOW, ZoneOffset.UTC));
-        when(worker.findDueIds(NOW, null, 1)).thenReturn(List.of(failed));
+        DueRequest failedDue = due(failed, 20);
+        when(worker.findDue(NOW, null, 1)).thenReturn(List.of(failedDue));
         when(worker.expire(failed, NOW)).thenThrow(new IllegalStateException("Audit failure"));
-        when(worker.findDueIds(NOW, failed, 1)).thenReturn(List.of(next));
+        when(worker.findDue(NOW, failedDue, 1)).thenReturn(List.of(due(next, 10)));
         bounded.expirePending();
         bounded.expirePending();
         verify(worker).expire(next, NOW);
@@ -127,7 +174,7 @@ class WhitelistRequestExpirationJobTest {
     @Test
     void interruptedCycleDoesNotClaimARow() {
         UUID id = UUID.randomUUID();
-        when(worker.findDueIds(NOW, null, 2)).thenReturn(List.of(id));
+        when(worker.findDue(NOW, null, 2)).thenReturn(List.of(due(id, 10)));
         try {
             Thread.currentThread().interrupt();
             job.expirePending();

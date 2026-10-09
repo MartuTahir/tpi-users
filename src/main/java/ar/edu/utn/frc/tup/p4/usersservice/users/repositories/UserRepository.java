@@ -4,18 +4,22 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.LockModeType;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Persistence for {@link User} accounts, active rows only unless noted. */
+// The cursor query documents one @param per filter and cursor argument, which
+// takes more than the six comment lines PMD allows.
+@SuppressWarnings("PMD.CommentSize")
 public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
@@ -116,13 +120,22 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<UUID> lockActive(@Param("role") Role role);
 
     /**
-     * One page of active accounts with the role and status, oldest first. Used
-     * by the PENDING_COURSE reconciler.
+     * Next batch of active accounts after a (creation time, id) cursor, oldest
+     * first: a cursor, not an offset, so rows leaving the set do not shift it.
      * @param role the role to include
      * @param status the account status to include
-     * @param page the page to load
-     * @return the matching accounts, oldest first
+     * @param afterCreatedAt creation time of the last one seen, or null to start
+     * @param afterId id of the last one seen, or null to start
+     * @param limit maximum number of accounts to return
+     * @return the matching accounts after that position, oldest first
      */
-    List<User> findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-            Role role, AccountStatus status, Pageable page);
+    @Query("""
+            select u from User u
+            where u.role = :role and u.accountStatus = :status and u.deletedAt is null
+              and (:afterId is null or u.createdAt > :afterCreatedAt
+                   or (u.createdAt = :afterCreatedAt and u.id > :afterId))
+            order by u.createdAt, u.id
+            """)
+    List<User> findActiveByRoleAndStatusAfter(Role role, AccountStatus status,
+            Instant afterCreatedAt, UUID afterId, Limit limit);
 }
