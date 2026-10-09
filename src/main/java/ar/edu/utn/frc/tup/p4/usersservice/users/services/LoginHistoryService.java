@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.NewDeviceLoginPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryEntryResponse;
@@ -64,6 +65,9 @@ public class LoginHistoryService {
     /** Runs post-commit history and outbox writes in isolated transactions. */
     private final TransactionTemplate requiresNewTx;
 
+    /** Retention exposed to the caller as retention_days (#131). */
+    private final LoginHistoryProperties properties;
+
     /**
      * Creates the service wired with a transaction manager for post-commit writes.
      *
@@ -73,12 +77,14 @@ public class LoginHistoryService {
      * @param eventPublisher writes the new-device event to the outbox (HU #4076)
      * @param kafkaTopicsProperties the topic catalogue
      * @param transactionManager opens isolated transactions after the login commits
+     * @param historyProperties retention policy
      */
     @Autowired
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
                                UserRepository userRepository, AccountEventPublisher eventPublisher,
                                KafkaTopicsProperties kafkaTopicsProperties,
-                               PlatformTransactionManager transactionManager) {
+                               PlatformTransactionManager transactionManager,
+                               LoginHistoryProperties historyProperties) {
         this.history = historyRepository;
         this.geo = geoLocator;
         this.users = userRepository;
@@ -91,6 +97,7 @@ public class LoginHistoryService {
         } else {
             this.requiresNewTx = null;
         }
+        this.properties = historyProperties;
     }
 
     /**
@@ -104,9 +111,10 @@ public class LoginHistoryService {
      */
     LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
                         UserRepository userRepository, AccountEventPublisher eventPublisher,
-                        KafkaTopicsProperties kafkaTopicsProperties) {
+                        KafkaTopicsProperties kafkaTopicsProperties,
+                        LoginHistoryProperties historyProperties) {
         this(historyRepository, geoLocator, userRepository, eventPublisher,
-                kafkaTopicsProperties, null);
+                kafkaTopicsProperties, null, historyProperties);
     }
 
     /**
@@ -238,7 +246,7 @@ public class LoginHistoryService {
                         row.getCountry(), row.getCity()))
                 .toList();
         return new AccessHistoryPageResponse(content, result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages());
+                result.getTotalElements(), result.getTotalPages(), properties.retentionDays());
     }
 
     /**

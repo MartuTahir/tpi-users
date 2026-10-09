@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -29,13 +31,16 @@ import static org.mockito.Mockito.when;
 /** HU #4068 - the read path, with no database. */
 class LoginHistoryServiceReadTest {
 
+    static final LoginHistoryProperties PROPERTIES =
+            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true);
+
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
     AccountEventPublisher events = mock(AccountEventPublisher.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
             "identity-audit-events", "courses-events");
-    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics, PROPERTIES);
 
     @Test
     void an_empty_history_returns_an_empty_page() {
@@ -48,6 +53,7 @@ class LoginHistoryServiceReadTest {
         assertThat(page.content()).isEmpty();
         assertThat(page.totalElements()).isZero();
         assertThat(page.totalPages()).isZero();
+        assertThat(page.retentionDays()).isEqualTo(30);
     }
 
     @Test

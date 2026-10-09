@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
+import java.time.Duration;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.NewDeviceLoginPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
@@ -41,9 +43,10 @@ class LoginHistoryServiceNewDeviceTest {
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
     AccountEventPublisher events = mock(AccountEventPublisher.class);
+    LoginHistoryProperties PROPERTIES = new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true);
     KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
             "identity-audit-events", "courses-events");
-    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics, PROPERTIES);
 
     private static LoginHistory previous(String userAgent, String country, String city) {
         return LoginHistory.create(UUID.randomUUID(), Instant.now(), IP, userAgent, country, city);
@@ -85,7 +88,7 @@ class LoginHistoryServiceNewDeviceTest {
     void a_first_login_publishes_nothing() {
         UUID userId = UUID.randomUUID();
         historyOf(List.of());
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
@@ -96,7 +99,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_null_geo_location_does_not_crash_and_keeps_null_country_and_city() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0", "AR", "Córdoba")));
+        historyOf(List.of(previous("Mozilla/5.0 (Windows NT 10.0) Chrome/140.0", "AR", "CÃ³rdoba")));
         when(geo.locate(IP)).thenReturn(null);
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
@@ -114,8 +117,8 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void the_same_device_and_place_publishes_nothing() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(previous(AGENT, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
@@ -126,8 +129,8 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_minor_browser_update_on_the_same_os_publishes_nothing() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(previous(AGENT, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId,
                 new ClientContext(IP, "Mozilla/5.0 (X11; Linux x86_64) Firefox/131.0"));
@@ -139,8 +142,8 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_legacy_row_with_null_families_matches_by_raw_user_agent() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(legacyPrevious(AGENT, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(legacyPrevious(AGENT, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
 
@@ -151,8 +154,8 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_legacy_row_with_null_families_publishes_when_user_agent_changes() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(legacyPrevious(AGENT, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(legacyPrevious(AGENT, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, "Chrome/140"));
 
@@ -162,8 +165,8 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_new_device_publishes_even_when_the_place_is_known() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(previous(AGENT, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, "Chrome/140"));
 
@@ -173,7 +176,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_new_place_publishes_even_when_the_device_is_known() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
+        historyOf(List.of(previous(AGENT, "AR", "CÃ³rdoba")));
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Rosario"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, AGENT));
@@ -205,8 +208,8 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_missing_user_agent_is_not_a_new_device_signal() {
         UUID userId = UUID.randomUUID();
-        historyOf(List.of(previous(AGENT, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(previous(AGENT, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, null));
 
@@ -245,8 +248,8 @@ class LoginHistoryServiceNewDeviceTest {
     void an_oversized_user_agent_is_truncated_before_comparing() {
         UUID userId = UUID.randomUUID();
         String oversized = "x".repeat(2000);
-        historyOf(List.of(previous(oversized, "AR", "Córdoba")));
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        historyOf(List.of(previous(oversized, "AR", "CÃ³rdoba")));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
 
         service.recordAndPublishIfNew(userId, new ClientContext(IP, oversized));
 

@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.PasswordChangedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.mail.EmailMask;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -152,6 +154,42 @@ public class PasswordService {
                     "enlace", frontendUrl + "/reset?token=" + token));
         }
         return CONSTANT_RESPONSE;
+    }
+
+    /**
+     * Sends the reset link only to a verified backup address. The response is
+     * the same when the account does not exist and when it has no verified backup.
+     *
+     * @param email the institutional address
+     * @return whether a message was sent, and the masked destination when it was
+     */
+    @Transactional
+    public SecondaryResetResponse requestSecondaryReset(String email) {
+        String key = email.toLowerCase(Locale.ROOT);
+        store.checkRateLimit("reset", key, rate.resetWindow(), rate.resetMaxRequests(), false)
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
+        var resetData = credentials.findForPasswordReset(email);
+        if (resetData == null) {
+            return SecondaryResetResponse.notSent();
+        }
+        var backup = credentials.backupMailbox(resetData.userId());
+        if (backup.email() == null || !backup.verified()) {
+            return SecondaryResetResponse.notSent();
+        }
+        ephemeralTokens.consume(indexKey(resetData.email()))
+                .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(previousHash)));
+        byte[] bytes = new byte[RESET_TOKEN_BYTES];
+        RANDOM.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String digest = hash(token);
+        ephemeralTokens.save(resetKey(digest), resetData.userId().toString(), RESET_TTL);
+        ephemeralTokens.save(indexKey(resetData.email()), digest, RESET_TTL);
+        mails.send(EmailType.RESET_PASSWORD, resetData.userId(), backup.email(), Map.of(
+                "firstNames", resetData.firstNames(),
+                "enlace", frontendUrl + "/reset?token=" + token));
+        return new SecondaryResetResponse(true, EmailMask.of(backup.email()));
     }
 
     /**
