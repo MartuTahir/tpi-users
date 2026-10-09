@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.AuditedTable;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseAuditableEntity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -35,20 +36,20 @@ class StaffInvitationRepositoryIT extends AbstractIntegrationTest {
 
     @Test
     void activeWhitelistEntryHasOneLiveInvitationAndRowCanBeLocked() {
-        UUID whitelistId = UUID.randomUUID();
-        StaffInvitation invitation = repository.saveAndFlush(create(whitelistId, UUID.randomUUID()));
-        assertThatThrownBy(() -> repository.saveAndFlush(create(whitelistId, UUID.randomUUID())))
+        EmailWhitelist entry = whitelistEntry("person@example.edu", Role.PROFESSOR, UUID.randomUUID());
+        StaffInvitation invitation = repository.saveAndFlush(create(entry, UUID.randomUUID()));
+        assertThatThrownBy(() -> repository.saveAndFlush(create(entry, UUID.randomUUID())))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     @Transactional
     void terminalInvitationAllowsReplacementAndRowCanBeLocked() {
-        UUID whitelistId = UUID.randomUUID();
-        StaffInvitation invitation = repository.saveAndFlush(create(whitelistId, UUID.randomUUID()));
+        EmailWhitelist entry = whitelistEntry("person@example.edu", Role.PROFESSOR, UUID.randomUUID());
+        StaffInvitation invitation = repository.saveAndFlush(create(entry, UUID.randomUUID()));
         invitation.markRevoked(Instant.now());
         repository.saveAndFlush(invitation);
-        StaffInvitation replacement = repository.saveAndFlush(create(whitelistId, UUID.randomUUID()));
+        StaffInvitation replacement = repository.saveAndFlush(create(entry, UUID.randomUUID()));
         assertThat(replacement.getId()).isNotEqualTo(invitation.getId());
         assertThat(repository.findByIdForUpdate(replacement.getId())).contains(replacement);
     }
@@ -57,20 +58,23 @@ class StaffInvitationRepositoryIT extends AbstractIntegrationTest {
     void storesOnlyFortyThreeCharacterTokenHashWithUniqueConstraint() {
         UUID whitelistId = UUID.randomUUID();
         String hash = "A".repeat(43);
-        StaffInvitation saved = repository.saveAndFlush(StaffInvitation.create(whitelistId,
-                "person@example.edu", Role.PROFESSOR, UUID.randomUUID(), null, null,
-                hash, 1, Instant.now().plusSeconds(604800)));
+        StaffInvitation saved = repository.saveAndFlush(StaffInvitation.create(
+                whitelistEntry("person@example.edu", Role.PROFESSOR, UUID.randomUUID()), UUID.randomUUID(), hash,
+                Instant.now().plusSeconds(604800)));
         assertThat(saved.getTokenHash()).hasSize(43).isEqualTo(hash);
-        assertThatThrownBy(() -> repository.saveAndFlush(StaffInvitation.create(UUID.randomUUID(),
-                "other@example.edu", Role.GESTOR, UUID.randomUUID(), null, null,
-                hash, 1, Instant.now().plusSeconds(604800))))
+        assertThatThrownBy(() -> repository.saveAndFlush(StaffInvitation.create(
+                whitelistEntry("other@example.edu", Role.GESTOR, UUID.randomUUID()), UUID.randomUUID(), hash,
+                Instant.now().plusSeconds(604800))))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    private static StaffInvitation create(UUID whitelistId, UUID inviter) {
-        return StaffInvitation.create(whitelistId, "person@example.edu", Role.PROFESSOR,
-                inviter, null, null, UUID.randomUUID() + "1234567",
-                1, Instant.now().plusSeconds(604800));
+    private static StaffInvitation create(EmailWhitelist entry, UUID inviter) {
+        return StaffInvitation.create(entry, inviter, UUID.randomUUID() + "1234567",
+                Instant.now().plusSeconds(604800));
+    }
+
+    private static EmailWhitelist whitelistEntry(String email, Role role, UUID inviter) {
+        return EmailWhitelist.create(email, role, inviter);
     }
 
     private void assertColumns(String table, String... expected) {

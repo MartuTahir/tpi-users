@@ -7,7 +7,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationPurpose;
@@ -27,59 +28,110 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/** Defines StaffInvitationTokenService for staff invitations. */
 @Service
 public class StaffInvitationTokenService implements InvitationPurposeHandler {
+    /** Stores the TOKEN_BYTES value. */
     private static final int TOKEN_BYTES = 32;
+    /** Stores the OTP_KEY_PREFIX value. */
     private static final String OTP_KEY_PREFIX = "invit:staff:otp:";
+    /** Invitation-purpose discriminator for this handler. */
+    private static final InvitationPurpose INVITATION_PURPOSE = InvitationPurpose.STAFF;
 
+    /** Stores the repository value. */
     private final StaffInvitationRepository repository;
+    /** Stores the ephemeral value. */
     private final EphemeralTokenService ephemeral;
+    /** Stores the properties value. */
     private final StaffInvitationProperties properties;
+    /** Stores the otpProperties value. */
     private final OtpProperties otpProperties;
+    /** Stores the objectMapper value. */
     private final ObjectMapper objectMapper;
+    /** Cryptographically secure source for invitation links and codes. */
     private final SecureRandom random = new SecureRandom();
 
-    public StaffInvitationTokenService(StaffInvitationRepository repository, EphemeralTokenService ephemeral,
-                                       StaffInvitationProperties properties, OtpProperties otpProperties,
-                                       ObjectMapper objectMapper) {
-        this.repository = repository;
-        this.ephemeral = ephemeral;
-        this.properties = properties;
-        this.otpProperties = otpProperties;
-        this.objectMapper = objectMapper;
+    /**
+     * @param invitationRepository persisted invitation records
+     * @param ephemeralTokenService Redis token and OTP operations
+     * @param invitationProperties invitation TTL and policy
+     * @param otpConfig OTP lifetime
+     * @param mapper JSON mapper for staged registration data
+     */
+    public StaffInvitationTokenService(StaffInvitationRepository invitationRepository,
+                                       EphemeralTokenService ephemeralTokenService,
+                                       StaffInvitationProperties invitationProperties, OtpProperties otpConfig,
+                                       ObjectMapper mapper) {
+        this.repository = invitationRepository;
+        this.ephemeral = ephemeralTokenService;
+        this.properties = invitationProperties;
+        this.otpProperties = otpConfig;
+        this.objectMapper = mapper;
     }
 
+    /** This implementation preserves the purpose contract for subclasses. */
     @Override
     public InvitationPurpose purpose() {
-        return InvitationPurpose.STAFF;
+        return INVITATION_PURPOSE;
     }
 
+    /**
+     * @param whitelistEntry authorized address receiving the invitation
+     * @param inviterId user issuing the invitation
+     * @param requestId request that led to the invitation, if any
+     * @param existingUserId existing pending user, if any
+     * @return invitation and raw token for the notification flow
+     */
     @Transactional
-    public Issued issue(UUID whitelistEntryId, String email, Role role, UUID inviterId,
-                       UUID requestId, UUID userId) {
+    public Issued issue(EmailWhitelist whitelistEntry, UUID inviterId, UUID requestId, UUID existingUserId) {
+        UUID whitelistEntryId = whitelistEntry.getId();
         Optional<StaffInvitation> existing = repository.findFirstByWhitelistEntryIdAndStateIn(
                 whitelistEntryId, liveStates());
         if (existing.isPresent()) {
             throw ApiException.duplicateEmail();
         }
         String rawToken = newToken();
-        StaffInvitation invitation = repository.save(StaffInvitation.create(whitelistEntryId, email, role,
-                inviterId, requestId, userId, TokenHashing.sha256Base64Url(rawToken), 1,
-                Instant.now().plus(properties.ttl())));
+        StaffInvitation invitation = StaffInvitation.create(whitelistEntry, inviterId,
+                TokenHashing.sha256Base64Url(rawToken), Instant.now().plus(properties.ttl()));
+        if (requestId != null) {
+            invitation.associateRequest(requestId);
+        }
+        if (existingUserId != null) {
+            invitation.associateUser(existingUserId);
+        }
+        repository.save(invitation);
         return new Issued(invitation, rawToken);
     }
 
+    /**
+     * Performs the peek operation.
+     * This implementation preserves the contract for subclasses.
+     * @param rawToken the rawToken value
+     * @return the operation result
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ApiException.class)
     public StaffInvitation peek(String rawToken) {
         return requireValid(repository.findByTokenHash(hash(rawToken)).orElse(null));
     }
 
+    /**
+     * Performs the resend operation.
+     * This implementation preserves the contract for subclasses.
+     * @param rawToken the rawToken value
+     * @return the operation result
+     */
     @Transactional(noRollbackFor = ApiException.class)
     public Issued resend(String rawToken) {
         StaffInvitation invitation = requireValid(repository.findByTokenHashForUpdate(hash(rawToken)).orElse(null));
         return rotate(invitation);
     }
 
+    /**
+     * Performs the resendById operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional
     public Issued resendById(UUID invitationId) {
         StaffInvitation invitation = repository.findByIdForUpdate(invitationId)
@@ -88,6 +140,12 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         return rotate(invitation);
     }
 
+    /**
+     * Performs the revokeById operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional
     public StaffInvitation revokeById(UUID invitationId) {
         StaffInvitation invitation = repository.findByIdForUpdate(invitationId)
@@ -101,6 +159,11 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         return invitation;
     }
 
+    /**
+     * Performs the revokeByWhitelistEntryId operation.
+     * This implementation preserves the contract for subclasses.
+     * @param whitelistEntryId the whitelistEntryId value
+     */
     @Transactional
     public void revokeByWhitelistEntryId(UUID whitelistEntryId) {
         repository.findFirstByWhitelistEntryIdAndStateIn(whitelistEntryId, liveStates()).ifPresent(invitation -> {
@@ -113,21 +176,44 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         });
     }
 
+    /**
+     * Performs the findLive operation.
+     * This implementation preserves the contract for subclasses.
+     * @param whitelistEntryId the whitelistEntryId value
+     * @return the operation result
+     */
     @Transactional(readOnly = true)
     public Optional<StaffInvitation> findLive(UUID whitelistEntryId) {
         return repository.findFirstByWhitelistEntryIdAndStateIn(whitelistEntryId, liveStates());
     }
 
+    /**
+     * Performs the findInvitationForUpdate operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional
     public Optional<StaffInvitation> findInvitationForUpdate(UUID invitationId) {
         return repository.findByIdForUpdate(invitationId);
     }
 
+    /**
+     * Performs the findById operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional(readOnly = true)
     public Optional<StaffInvitation> findById(UUID invitationId) {
         return repository.findById(invitationId);
     }
 
+    /**
+     * Performs the supersede operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitation the invitation value
+     */
     @Transactional
     public void supersede(StaffInvitation invitation) {
         repository.findByIdForUpdate(invitation.getId()).ifPresent(current -> {
@@ -136,6 +222,13 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         });
     }
 
+    /**
+     * Performs the consumeAfterOtp operation.
+     * This implementation preserves the contract for subclasses.
+     * @param rawToken the rawToken value
+     * @param code the code value
+     * @return the operation result
+     */
     @Transactional
     public StaffInvitation consumeAfterOtp(String rawToken, String code) {
         StaffInvitation invitation = requireValid(repository.findByTokenHashForUpdate(hash(rawToken)).orElse(null));
@@ -144,22 +237,36 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         return repository.save(invitation);
     }
 
+    /**
+     * @param rawToken one-time token from the staff invitation
+     * @param request form details that passed validation
+     * @param passwordHash precomputed password hash
+     * @param existingUserId pending user to associate, if present
+     * @return challenge containing the issued OTP
+     */
     @Transactional
-    public Challenge stageRegistration(String rawToken, String firstNames, String lastNames,
-                                       String passwordHash, String termsVersion, UUID existingUserId) {
+    public Challenge stageRegistration(String rawToken, StaffInvitationRegisterRequest request,
+                                       String passwordHash, UUID existingUserId) {
         StaffInvitation invitation = requireValid(repository.findByTokenHashForUpdate(hash(rawToken)).orElse(null));
         if (existingUserId != null) {
             invitation.associateUser(existingUserId);
         }
         invitation.markOtpPending();
         repository.save(invitation);
-        StageRegistration stage = new StageRegistration(firstNames, lastNames, passwordHash, termsVersion);
+        StageRegistration stage = new StageRegistration(request.firstNames(), request.lastNames(), passwordHash,
+                request.termsVersion());
         String serialized = serialize(stage);
         ephemeral.save(stageKey(invitation), serialized, properties.ttl());
         OnRollback.run(() -> ephemeral.delete(stageKey(invitation)));
         return new Challenge(invitation, issueOtp(invitation));
     }
 
+    /**
+     * Performs the consumeRegistration operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional
     public StageRegistration consumeRegistration(UUID invitationId) {
         StaffInvitation invitation = repository.findByIdForUpdate(invitationId)
@@ -170,10 +277,18 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         try {
             return objectMapper.readValue(serialized, StageRegistration.class);
         } catch (JsonProcessingException exception) {
-            throw ApiException.invalidInvitation();
+            ApiException invalidInvitation = ApiException.invalidInvitation();
+            invalidInvitation.initCause(exception);
+            throw invalidInvitation;
         }
     }
 
+    /**
+     * Performs the peekRegistration operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional(readOnly = true)
     public StageRegistration peekRegistration(UUID invitationId) {
         StaffInvitation invitation = repository.findById(invitationId).orElseThrow(ApiException::invalidInvitation);
@@ -181,10 +296,18 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         try {
             return objectMapper.readValue(serialized, StageRegistration.class);
         } catch (JsonProcessingException exception) {
-            throw ApiException.invalidInvitation();
+            ApiException invalidInvitation = ApiException.invalidInvitation();
+            invalidInvitation.initCause(exception);
+            throw invalidInvitation;
         }
     }
 
+    /**
+     * Performs the findRegistration operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitationId the invitationId value
+     * @return the operation result
+     */
     @Transactional(readOnly = true)
     public Optional<StageRegistration> findRegistration(UUID invitationId) {
         StaffInvitation invitation = repository.findById(invitationId).orElse(null);
@@ -194,20 +317,43 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         return ephemeral.find(stageKey(invitation)).flatMap(this::deserialize);
     }
 
+    /**
+     * Performs the issueOtp operation.
+     * This implementation preserves the contract for subclasses.
+     * @param invitation invitation whose OTP should be issued
+     * @return the generated one-time code
+     */
     public String issueOtp(StaffInvitation invitation) {
         return ephemeral.generateOneTimeCode(otpKey(invitation), otpProperties.activationTtl());
     }
 
+    /**
+     * @param identifier value whose hash is counted
+     * @param window counter window
+     * @param max maximum attempts
+     * @param bucket logical counter name
+     * @return remaining duration when the limit is exceeded
+     */
     public Optional<java.time.Duration> checkRateLimit(String bucket, String identifier,
                                                        java.time.Duration window, int max) {
         return ephemeral.checkRateLimit("invit:staff:" + bucket,
                 TokenHashing.sha256Base64Url(identifier), window, max);
     }
 
+    /**
+     * Performs the enforceRateLimit operation.
+     * This implementation preserves the contract for subclasses.
+     * @param bucket the bucket value
+     * @param identifier the identifier value
+     * @param window the window value
+     * @param max the max value
+     */
     public void enforceRateLimit(String bucket, String identifier,
                                  java.time.Duration window, int max) {
         checkRateLimit(bucket, identifier, window, max)
-                .ifPresent(remaining -> { throw ApiException.tooManyAttempts(remaining); });
+                .ifPresent(remaining -> {
+                    throw ApiException.tooManyAttempts(remaining);
+                });
     }
 
     private StaffInvitation requireValid(StaffInvitation invitation) {

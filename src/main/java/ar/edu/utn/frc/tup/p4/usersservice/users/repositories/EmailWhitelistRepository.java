@@ -66,7 +66,11 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      */
     Page<EmailWhitelist> findAllByDeletedAtIsNull(Pageable pageable);
 
-    /** Lists a role-restricted page for actors whose authority is below ADMIN. */
+    /**
+     * @param roles roles visible to the actor
+     * @param pageable page bounds and ordering
+     * @return active whitelist rows matching one of the roles
+     */
     Page<EmailWhitelist> findAllByRoleInAndDeletedAtIsNull(Collection<Role> roles, Pageable pageable);
 
     /**

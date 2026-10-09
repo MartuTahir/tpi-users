@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.notifications;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -13,18 +12,29 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
+/** Defines DefaultStaffNotificationAdapter for staff invitations. */
 @Component
 public class DefaultStaffNotificationAdapter implements StaffNotificationPort {
+    /** Stores the WHITELIST_AGGREGATE value. */
     private static final String WHITELIST_AGGREGATE = "whitelist";
 
+    /** Stores the mails value. */
     private final NotificationEventPublisher mails;
+    /** Stores the users value. */
     private final UserRepository users;
 
-    public DefaultStaffNotificationAdapter(NotificationEventPublisher mails, UserRepository users) {
-        this.mails = mails;
-        this.users = users;
+    /**
+     * Creates the outbox adapter for staff notifications.
+     * @param notificationPublisher queues mail requests
+     * @param userRepository finds the request recipient
+     */
+    public DefaultStaffNotificationAdapter(NotificationEventPublisher notificationPublisher,
+                                           UserRepository userRepository) {
+        this.mails = notificationPublisher;
+        this.users = userRepository;
     }
 
+    /** This implementation preserves the request notification contract for subclasses. */
     @Override
     public void requestSubmitted(UUID requestId, String requestedEmail, String reason) {
         users.findAll().stream()
@@ -34,6 +44,7 @@ public class DefaultStaffNotificationAdapter implements StaffNotificationPort {
                         Map.of("emailSolicitado", requestedEmail, "reason", reason == null ? "" : reason)));
     }
 
+    /** This implementation preserves the decision notification contract for subclasses. */
     @Override
     public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
                                 RequestStatus result, String reason, UUID requesterUserId) {
@@ -45,6 +56,7 @@ public class DefaultStaffNotificationAdapter implements StaffNotificationPort {
                         "reason", reason == null ? "" : reason)));
     }
 
+    /** This implementation preserves the mail contract for subclasses. */
     @Override
     public void staffInvitationIssued(UUID invitationId, String email, Role role,
                                       String firstNames, String rawLink, Instant expiresAt) {

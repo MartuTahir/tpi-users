@@ -16,17 +16,32 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+/** Defines StaffInvitationAdminController for staff invitations. */
 @RestController
 @RequestMapping("${app.api.private-path}/staff-invitations")
 public class StaffInvitationAdminController {
+    /** Stores the whitelist value. */
     private final WhitelistService whitelist;
+    /** Stores the tokens value. */
     private final StaffInvitationTokenService tokens;
 
-    public StaffInvitationAdminController(WhitelistService whitelist, StaffInvitationTokenService tokens) {
-        this.whitelist = whitelist;
-        this.tokens = tokens;
+    /**
+     * Creates the private invitation administration controller.
+     * @param whitelistService whitelist administration use cases
+     * @param invitationTokenService invitation token operations
+     */
+    public StaffInvitationAdminController(WhitelistService whitelistService,
+                                          StaffInvitationTokenService invitationTokenService) {
+        this.whitelist = whitelistService;
+        this.tokens = invitationTokenService;
     }
 
+    /**
+     * Performs the revoke operation.
+     * This implementation preserves the contract for subclasses.
+     * @param actor the actor value
+     * @param id the id value
+     */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
@@ -34,6 +49,13 @@ public class StaffInvitationAdminController {
         whitelist.revokeInvitation(actor.id(), id);
     }
 
+    /**
+     * Performs the resend operation.
+     * This implementation preserves the contract for subclasses.
+     * @param actor the actor value
+     * @param id the id value
+     * @return the operation result
+     */
     @PostMapping("/{id}/resend")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")

@@ -386,8 +386,7 @@ public class RegistrationService {
             throw ApiException.invalidLink();
         }
 
-        if ((u.getRole() == Role.PROFESSOR || u.getRole() == Role.GESTOR || u.getRole() == Role.ADMIN)
-                && !whitelist.existsByEmailAndRoleAndDeletedAtIsNull(u.getEmail(), u.getRole())) {
+        if (isUnwhitelistedStaff(u)) {
             throw ApiException.invalidLink();
         }
 
@@ -445,6 +444,12 @@ public class RegistrationService {
             return;
         }
         repo.save(u);
+    }
+
+    private boolean isUnwhitelistedStaff(User user) {
+        boolean staffRole = user.getRole() == Role.PROFESSOR || user.getRole() == Role.GESTOR
+                || user.getRole() == Role.ADMIN;
+        return staffRole && !whitelist.existsByEmailAndRoleAndDeletedAtIsNull(user.getEmail(), user.getRole());
     }
 
     /**

@@ -8,7 +8,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -16,6 +18,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.util.EnumSet;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,6 +30,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Autowired WhitelistService whitelist;
     @Autowired UserRepository repo;
     @Autowired EmailWhitelistRepository whitelistRepo;
+    @Autowired StaffInvitationRepository staffInvitationRepo;
 
     private UUID adminId() {
         User u = User.create("N", "A", "adm-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.ADMIN, "v1");
@@ -76,9 +80,9 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         UUID entryId = whitelist.add(actor, email, "GESTOR");
 
-        OutboxEvent event = findOutboxEvent(entryId, "EMAIL_WHITELIST_REGISTRATION_INVITATION");
+        OutboxEvent event = findOutboxEvent(invitationId(entryId), "EMAIL_STAFF_INVITATION");
         assertThat(event.getAggregateType()).isEqualTo("whitelist");
-        assertThat(event.getMessageKey()).isEqualTo(entryId.toString());
+        assertThat(event.getMessageKey()).isEqualTo(invitationId(entryId).toString());
         assertThat(event.getDestinationTopic()).isEqualTo("notifications.events");
         assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
 
@@ -87,7 +91,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         JsonNode payload = envelope.get("payload");
         assertThat(payload.get("to").asText()).isEqualTo(email);
         assertThat(payload.at("/variables/role").asText()).isEqualTo(Role.GESTOR.name());
-        assertThat(payload.at("/variables/enlace").asText()).endsWith("/register");
+        assertThat(payload.at("/variables/enlace").asText()).contains("/staff-invitation#");
     }
 
     @Test
@@ -102,8 +106,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
                 .get()
                 .extracting(EmailWhitelist::getEmail)
                 .isEqualTo(email);
-        OutboxEvent invitation = findOutboxEvent(
-                entryId, "EMAIL_WHITELIST_REGISTRATION_INVITATION");
+        OutboxEvent invitation = findOutboxEvent(invitationId(entryId), "EMAIL_STAFF_INVITATION");
         assertThat(invitation.getStatus()).isEqualTo(OutboxStatus.PENDING);
     }
 
@@ -120,7 +123,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
                 .filter(candidate -> candidate.getEmail().equals(email))
                 .findFirst()
                 .orElseThrow();
-        OutboxEvent event = findOutboxEvent(entry.getId(), "EMAIL_WHITELIST_REGISTRATION_INVITATION");
+        OutboxEvent event = findOutboxEvent(invitationId(entry.getId()), "EMAIL_STAFF_INVITATION");
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("to").asText()).isEqualTo(email);
         assertThat(payload.at("/variables/role").asText()).isEqualTo(Role.PROFESSOR.name());
@@ -136,12 +139,12 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         UUID entryId = whitelist.add(actor, email, "PROFESSOR");
 
-        assertThat(countOutboxEvents(entryId, "EMAIL_WHITELIST_REGISTRATION_INVITATION")).isZero();
+        assertThat(countOutboxEvents(invitationId(entryId), "EMAIL_STAFF_INVITATION")).isZero();
         assertThat(countOutboxEvents(entryId, "WHITELIST_ENTRY_ADDED")).isEqualTo(1);
     }
 
     @Test
-    void pending_account_is_whitelisted_without_another_registration_invitation() {
+    void pending_account_is_whitelisted_with_a_staff_invitation() {
         UUID actor = adminId();
         String email = "already-pending-" + UUID.randomUUID() + "@utn.edu.ar";
         User existing = User.create("Already", "Pending", email, "$2a$12$h", Role.PROFESSOR, "v1");
@@ -150,7 +153,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         UUID entryId = whitelist.add(actor, email, "PROFESSOR");
 
-        assertThat(countOutboxEvents(entryId, "EMAIL_WHITELIST_REGISTRATION_INVITATION")).isZero();
+        assertThat(countOutboxEvents(invitationId(entryId), "EMAIL_STAFF_INVITATION")).isEqualTo(1);
         assertThat(countOutboxEvents(entryId, "WHITELIST_ENTRY_ADDED")).isEqualTo(1);
     }
 
@@ -249,5 +252,12 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void request_rejects_a_caller_that_is_NOT_a_professor() {
         assertAccessDenied(() -> whitelist.request(adminId(), "not-a-professor@utn.edu.ar", "reason"));
+    }
+
+    private UUID invitationId(UUID whitelistEntryId) {
+        return staffInvitationRepo.findFirstByWhitelistEntryIdAndStateIn(whitelistEntryId,
+                        EnumSet.allOf(StaffInvitationState.class))
+                .orElseThrow()
+                .getId();
     }
 }

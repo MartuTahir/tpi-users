@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,8 +26,10 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Test
     void publicFlowDoesNotCreateSessionAndRejectsUniformly() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        StaffInvitationTokenService.Issued issued = tokens.issue(UUID.randomUUID(),
-                "staff-flow-" + UUID.randomUUID() + "@utn.edu.ar", Role.PROFESSOR, UUID.randomUUID(), null, null);
+        UUID inviterId = UUID.randomUUID();
+        StaffInvitationTokenService.Issued issued = tokens.issue(EmailWhitelist.create(
+                "staff-flow-" + UUID.randomUUID() + "@utn.edu.ar", Role.PROFESSOR, inviterId),
+                inviterId, null, null);
         var valid = mvc.perform(post("/api/users/public/staff-invitations/peek")
                         .contentType("application/json").content("{\"token\":\"" + issued.rawToken() + "\"}"))
                 .andExpect(status().isOk())
@@ -49,8 +52,9 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     void registrationAndMailboxProofActivateWithoutCreatingASession() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         String email = "staff-register-" + UUID.randomUUID() + "@utn.edu.ar";
-        StaffInvitationTokenService.Issued issued = tokens.issue(UUID.randomUUID(), email,
-                Role.GESTOR, UUID.randomUUID(), null, null);
+        UUID inviterId = UUID.randomUUID();
+        StaffInvitationTokenService.Issued issued = tokens.issue(
+                EmailWhitelist.create(email, Role.GESTOR, inviterId), inviterId, null, null);
         var register = mvc.perform(post("/api/users/public/staff-invitations/register")
                         .contentType("application/json")
                         .content("""

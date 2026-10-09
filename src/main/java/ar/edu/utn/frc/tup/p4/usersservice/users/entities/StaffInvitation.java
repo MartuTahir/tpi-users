@@ -14,77 +14,109 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
-import java.util.Locale;
 import java.util.UUID;
 
+/** Defines StaffInvitation for staff invitations. */
 @Entity
 @Table(name = "staff_invitations")
 @AuditedTable
 public class StaffInvitation extends BaseAuditableEntity {
-    @Column(name = "whitelist_entry_id", nullable = false, columnDefinition = "CHAR(36)")
+    /** Maximum persisted role-name length. */
+    private static final int ROLE_MAX_LENGTH = 20;
+    /** Maximum persisted email length. */
+    private static final int EMAIL_MAX_LENGTH = 255;
+    /** Length of an unpadded Base64url SHA-256 digest. */
+    private static final int TOKEN_HASH_LENGTH = 43;
+    /** MySQL column type used for UUID values. */
+    private static final String UUID_COLUMN_DEFINITION = "CHAR(36)";
+    /** Stores the whitelistEntryId value. */
+    @Column(name = "whitelist_entry_id", nullable = false, columnDefinition = UUID_COLUMN_DEFINITION)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID whitelistEntryId;
 
-    @Column(nullable = false, length = 20)
+    /** Stores the purpose value. */
+    @Column(nullable = false, length = ROLE_MAX_LENGTH)
     private String purpose = "STAFF";
 
-    @Column(nullable = false, length = 255)
+    /** Stores the email value. */
+    @Column(nullable = false, length = EMAIL_MAX_LENGTH)
     private String email;
 
+    /** Stores the role value. */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = ROLE_MAX_LENGTH)
     private Role role;
 
-    @Column(name = "inviter_id", nullable = false, columnDefinition = "CHAR(36)")
+    /** Stores the inviterId value. */
+    @Column(name = "inviter_id", nullable = false, columnDefinition = UUID_COLUMN_DEFINITION)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID inviterId;
 
-    @Column(name = "request_id", columnDefinition = "CHAR(36)")
+    /** Stores the requestId value. */
+    @Column(name = "request_id", columnDefinition = UUID_COLUMN_DEFINITION)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID requestId;
 
-    @Column(name = "user_id", columnDefinition = "CHAR(36)")
+    /** Stores the userId value. */
+    @Column(name = "user_id", columnDefinition = UUID_COLUMN_DEFINITION)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID userId;
 
+    /** Stores the state value. */
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = ROLE_MAX_LENGTH)
     private StaffInvitationState state;
 
+    /** Stores the generation value. */
     @Column(nullable = false)
     private int generation;
 
+    /** Stores the tokenHash value. */
     @AuditExclude
-    @Column(name = "token_hash", nullable = false, unique = true, length = 43, columnDefinition = "CHAR(43)")
+    @Column(name = "token_hash", nullable = false, unique = true, length = TOKEN_HASH_LENGTH,
+            columnDefinition = "CHAR(" + TOKEN_HASH_LENGTH + ")")
     private String tokenHash;
 
+    /** Stores the expiresAt value. */
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    /** Stores the acceptedAt value. */
     @Column(name = "accepted_at")
     private Instant acceptedAt;
 
+    /** Stores the revokedAt value. */
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
-    protected StaffInvitation() { }
+    /**
+     * Performs the StaffInvitation operation.
+     * This implementation preserves the contract for subclasses.
+     */
+    protected StaffInvitation() {
+        // Required by JPA.
+    }
 
-    public static StaffInvitation create(UUID whitelistEntryId, String email, Role role, UUID inviterId,
-                                         UUID requestId, UUID userId, String tokenHash, int generation,
+    /**
+     * @param inviterId user issuing the invitation
+     * @param tokenHash unique hash of the raw invitation token
+     * @param expiresAt expiry instant for the link
+     * @param whitelistEntry authorized address receiving the invitation
+     * @return a new pending staff invitation
+     */
+    public static StaffInvitation create(EmailWhitelist whitelistEntry, UUID inviterId, String tokenHash,
                                          Instant expiresAt) {
-        if (tokenHash == null || tokenHash.length() != 43 || generation < 1 || expiresAt == null) {
+        if (tokenHash == null || tokenHash.length() != TOKEN_HASH_LENGTH || expiresAt == null) {
             throw new IllegalArgumentException("Staff invitation token hash, generation, and expiry are required.");
         }
         StaffInvitation invitation = new StaffInvitation();
         invitation.setId(UUID.randomUUID());
-        invitation.whitelistEntryId = whitelistEntryId;
-        invitation.email = email.trim().toLowerCase(Locale.ROOT);
-        invitation.role = role;
+        invitation.whitelistEntryId = whitelistEntry.getId();
+        invitation.email = whitelistEntry.getEmail();
+        invitation.role = whitelistEntry.getRole();
         invitation.inviterId = inviterId;
-        invitation.requestId = requestId;
-        invitation.userId = userId;
         invitation.state = StaffInvitationState.ISSUED;
-        invitation.generation = generation;
+        invitation.generation = 1;
         invitation.tokenHash = tokenHash;
         invitation.expiresAt = expiresAt;
         Instant now = Instant.now();
@@ -93,6 +125,11 @@ public class StaffInvitation extends BaseAuditableEntity {
         return invitation;
     }
 
+    /**
+     * Performs the markRevoked operation.
+     * This implementation preserves the contract for subclasses.
+     * @param now the now value
+     */
     public void markRevoked(Instant now) {
         if (isLive()) {
             state = StaffInvitationState.REVOKED;
@@ -101,8 +138,14 @@ public class StaffInvitation extends BaseAuditableEntity {
         }
     }
 
+    /**
+     * Performs the rotateToken operation.
+     * This implementation preserves the contract for subclasses.
+     * @param nextHash the nextHash value
+     * @param nextExpiry the nextExpiry value
+     */
     public void rotateToken(String nextHash, Instant nextExpiry) {
-        if (!isLive() || nextHash == null || nextHash.length() != 43 || nextExpiry == null) {
+        if (!isLive() || nextHash == null || nextHash.length() != TOKEN_HASH_LENGTH || nextExpiry == null) {
             throw new IllegalStateException("Only a live invitation can be resent.");
         }
         tokenHash = nextHash;
@@ -112,6 +155,11 @@ public class StaffInvitation extends BaseAuditableEntity {
         setUpdatedAt(Instant.now());
     }
 
+    /**
+     * Performs the markConsumed operation.
+     * This implementation preserves the contract for subclasses.
+     * @param now the now value
+     */
     public void markConsumed(Instant now) {
         if (!isLive()) {
             throw new IllegalStateException("Only a live invitation can be consumed.");
@@ -121,6 +169,11 @@ public class StaffInvitation extends BaseAuditableEntity {
         setUpdatedAt(now);
     }
 
+    /**
+     * Performs the markExpired operation.
+     * This implementation preserves the contract for subclasses.
+     * @param now the now value
+     */
     public void markExpired(Instant now) {
         if (isLive()) {
             state = StaffInvitationState.EXPIRED;
@@ -128,6 +181,11 @@ public class StaffInvitation extends BaseAuditableEntity {
         }
     }
 
+    /**
+     * Performs the markSuperseded operation.
+     * This implementation preserves the contract for subclasses.
+     * @param now the now value
+     */
     public void markSuperseded(Instant now) {
         if (isLive()) {
             state = StaffInvitationState.SUPERSEDED;
@@ -136,11 +194,28 @@ public class StaffInvitation extends BaseAuditableEntity {
         }
     }
 
+    /**
+     * Performs the associateUser operation.
+     * This implementation preserves the contract for subclasses.
+     * @param existingUserId the existingUserId value
+     */
     public void associateUser(UUID existingUserId) {
         userId = existingUserId;
         setUpdatedAt(Instant.now());
     }
 
+    /**
+     * @param originatingRequestId request that led to this invitation, if any
+     */
+    public void associateRequest(UUID originatingRequestId) {
+        requestId = originatingRequestId;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Performs the markOtpPending operation.
+     * This implementation preserves the contract for subclasses.
+     */
     public void markOtpPending() {
         if (!isLive()) {
             throw new IllegalStateException("Only a live invitation can enter OTP_PENDING.");
@@ -149,19 +224,94 @@ public class StaffInvitation extends BaseAuditableEntity {
         setUpdatedAt(Instant.now());
     }
 
+    /**
+     * Performs the isLive operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
     public boolean isLive() {
         return state == StaffInvitationState.ISSUED || state == StaffInvitationState.REGISTERING
                 || state == StaffInvitationState.OTP_PENDING;
     }
 
-    public UUID getWhitelistEntryId() { return whitelistEntryId; }
-    public String getEmail() { return email; }
-    public Role getRole() { return role; }
-    public UUID getInviterId() { return inviterId; }
-    public UUID getRequestId() { return requestId; }
-    public UUID getUserId() { return userId; }
-    public StaffInvitationState getState() { return state; }
-    public int getGeneration() { return generation; }
-    public String getTokenHash() { return tokenHash; }
-    public Instant getExpiresAt() { return expiresAt; }
+    /**
+     * Performs the getWhitelistEntryId operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public UUID getWhitelistEntryId() {
+        return whitelistEntryId;
+    }
+    /**
+     * Performs the getEmail operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public String getEmail() {
+        return email;
+    }
+    /**
+     * Performs the getRole operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public Role getRole() {
+        return role;
+    }
+    /**
+     * Performs the getInviterId operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public UUID getInviterId() {
+        return inviterId;
+    }
+    /**
+     * Performs the getRequestId operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public UUID getRequestId() {
+        return requestId;
+    }
+    /**
+     * Performs the getUserId operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public UUID getUserId() {
+        return userId;
+    }
+    /**
+     * Performs the getState operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public StaffInvitationState getState() {
+        return state;
+    }
+    /**
+     * Performs the getGeneration operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public int getGeneration() {
+        return generation;
+    }
+    /**
+     * Performs the getTokenHash operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public String getTokenHash() {
+        return tokenHash;
+    }
+    /**
+     * Performs the getExpiresAt operation.
+     * This implementation preserves the contract for subclasses.
+     * @return the operation result
+     */
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
 }

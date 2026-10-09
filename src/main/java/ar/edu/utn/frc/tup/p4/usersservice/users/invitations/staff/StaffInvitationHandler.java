@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,38 +26,74 @@ import java.util.Optional;
 import java.util.UUID;
 import java.time.Duration;
 
+/** Defines StaffInvitationHandler for staff invitations. */
 @Service
 public class StaffInvitationHandler {
+    /** Window for peek, verification, and resend attempt limits. */
+    private static final Duration PEEK_RATE_WINDOW = Duration.ofMinutes(15);
+    /** Window for registration attempt limits. */
+    private static final Duration REGISTER_RATE_WINDOW = Duration.ofHours(1);
+    /** Maximum peek attempts per window. */
+    private static final int PEEK_RATE_LIMIT = 120;
+    /** Maximum registration attempts per window. */
+    private static final int REGISTER_RATE_LIMIT = 10;
+    /** Maximum verification attempts per window. */
+    private static final int VERIFY_RATE_LIMIT = 10;
+    /** Maximum resend attempts per window. */
+    private static final int RESEND_RATE_LIMIT = 3;
+    /** Stores the tokens value. */
     private final StaffInvitationTokenService tokens;
+    /** Stores the users value. */
     private final UserRepository users;
+    /** Stores the emailPolicy value. */
     private final InstitutionalEmailPolicy emailPolicy;
+    /** Stores the properties value. */
     private final StaffInvitationProperties properties;
+    /** Stores the encoder value. */
     private final PasswordEncoder encoder;
+    /** Stores the mails value. */
     private final NotificationEventPublisher mails;
-    private final StaffNotificationPort staffNotifications;
-    private final String termsVersion;
-    private final String frontUrl;
+    /** Outbox port for transactional staff invitation messages. */
+    @Autowired
+    private StaffNotificationPort staffNotifications;
+    /** Stores the termsVersion value. */
+    @Value("${users.legal.terms-version:v1}")
+    private String termsVersion;
+    /** Stores the frontUrl value. */
+    @Value("${users.front-url:https://app.tpi.utn.frc}")
+    private String frontUrl;
 
-    public StaffInvitationHandler(StaffInvitationTokenService tokens, UserRepository users,
-                                  InstitutionalEmailPolicy emailPolicy, StaffInvitationProperties properties,
-                                  PasswordEncoder encoder, NotificationEventPublisher mails,
-                                  StaffNotificationPort staffNotifications,
-                                  @Value("${users.legal.terms-version:v1}") String termsVersion,
-                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String frontUrl) {
-        this.tokens = tokens;
-        this.users = users;
-        this.emailPolicy = emailPolicy;
-        this.properties = properties;
-        this.encoder = encoder;
-        this.mails = mails;
-        this.staffNotifications = staffNotifications;
-        this.termsVersion = termsVersion;
-        this.frontUrl = frontUrl;
+    /**
+     * @param userRepository user accounts
+     * @param institutionalEmailPolicy institutional address validation
+     * @param invitationProperties role policy settings
+     * @param passwordEncoder password hashing
+     * @param invitationTokenService token and OTP operations
+     * @param notificationPublisher notification outbox writer
+     */
+    public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
+                                  UserRepository userRepository,
+                                  InstitutionalEmailPolicy institutionalEmailPolicy,
+                                  StaffInvitationProperties invitationProperties,
+                                  PasswordEncoder passwordEncoder,
+                                  NotificationEventPublisher notificationPublisher) {
+        this.tokens = invitationTokenService;
+        this.users = userRepository;
+        this.emailPolicy = institutionalEmailPolicy;
+        this.properties = invitationProperties;
+        this.encoder = passwordEncoder;
+        this.mails = notificationPublisher;
     }
 
+    /**
+     * Performs the peek operation.
+     * This implementation preserves the contract for subclasses.
+     * @param rawToken the rawToken value
+     * @return the operation result
+     */
     @Transactional
     public StaffInvitationPeekResponse peek(String rawToken) {
-        tokens.enforceRateLimit("peek", rawToken, Duration.ofMinutes(15), 120);
+        tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT);
         StaffInvitation invitation = tokens.peek(rawToken);
         Optional<User> existing = findExisting(invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
@@ -68,9 +105,15 @@ public class StaffInvitationHandler {
         return new StaffInvitationPeekResponse(invitation.getRole(), "register", invitation.getExpiresAt());
     }
 
+    /**
+     * Performs the register operation.
+     * This implementation preserves the contract for subclasses.
+     * @param request the request value
+     * @return the operation result
+     */
     @Transactional
     public StaffInvitationStepResponse register(StaffInvitationRegisterRequest request) {
-        tokens.enforceRateLimit("register", request.token(), Duration.ofHours(1), 10);
+        tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT);
         StaffInvitation invitation = tokens.peek(request.token());
         Optional<User> existing = findExisting(invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
@@ -91,15 +134,22 @@ public class StaffInvitationHandler {
         PasswordPolicy.validate(request.password());
         String passwordHash = encoder.encode(request.password());
         UUID existingUserId = existing.map(User::getId).orElse(null);
-        StaffInvitationTokenService.Challenge challenge = tokens.stageRegistration(request.token(),
-                request.firstNames(), request.lastNames(), passwordHash, request.termsVersion(), existingUserId);
+        StaffInvitationTokenService.Challenge challenge = tokens.stageRegistration(request.token(), request,
+                passwordHash, existingUserId);
         queueOtp(challenge.invitation(), challenge.code(), request.firstNames());
         return new StaffInvitationStepResponse("verify_email");
     }
 
+    /**
+     * Performs the verifyOtp operation.
+     * This implementation preserves the contract for subclasses.
+     * @param token the token value
+     * @param code the code value
+     * @return the operation result
+     */
     @Transactional
     public StaffInvitationStepResponse verifyOtp(String token, String code) {
-        tokens.enforceRateLimit("verify-otp", token, Duration.ofMinutes(15), 10);
+        tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT);
         StaffInvitation invitation = tokens.consumeAfterOtp(token, code);
         StaffInvitationTokenService.StageRegistration stage = tokens.consumeRegistration(invitation.getId());
         Optional<User> existing = findExisting(invitation.getEmail());
@@ -127,9 +177,14 @@ public class StaffInvitationHandler {
         return new StaffInvitationStepResponse("login");
     }
 
+    /**
+     * Performs the resendOtp operation.
+     * This implementation preserves the contract for subclasses.
+     * @param rawToken the rawToken value
+     */
     @Transactional
     public void resendOtp(String rawToken) {
-        tokens.enforceRateLimit("resend-otp", rawToken, Duration.ofMinutes(15), 3);
+        tokens.enforceRateLimit("resend-otp", rawToken, PEEK_RATE_WINDOW, RESEND_RATE_LIMIT);
         try {
             StaffInvitation invitation = tokens.peek(rawToken);
             StaffInvitationTokenService.StageRegistration stage = tokens.peekRegistration(invitation.getId());

@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
@@ -35,7 +34,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -48,6 +46,8 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
+    /** Compatibility-constructor lifetime for legacy registration links. */
+    private static final long DEFAULT_REGISTRATION_INVITATION_TTL_DAYS = 7;
 
     /** Maximum whitelist page size accepted from any caller. */
     private static final int MAX_PAGE_SIZE = 100;
@@ -76,14 +76,19 @@ public class WhitelistService {
     /** Shared deadline policy and expiration transitions. */
     private final WhitelistRequestExpirationService expiration;
 
+    /** Stores the staffNotifications value. */
     private final StaffNotificationPort staffNotifications;
 
+    /** Stores the staffInvitationTokens value. */
     private final StaffInvitationTokenService staffInvitationTokens;
 
+    /** Stores the staffInvitationPolicy value. */
     private final StaffInvitationPolicy staffInvitationPolicy;
 
+    /** Stores the staffInvitationProperties value. */
     private final StaffInvitationProperties staffInvitationProperties;
 
+    /** Stores the institutionalEmailPolicy value. */
     private final InstitutionalEmailPolicy institutionalEmailPolicy;
 
     /** Public frontend URL used by registration invitation links. */
@@ -100,6 +105,11 @@ public class WhitelistService {
      * @param topicProperties Kafka topic properties
      * @param expirationService shared deadline policy and transitions
      * @param frontendUrl public frontend URL used in registration links
+     * @param staffNotificationPort outbox port for request and invitation mail
+     * @param invitationTokenService persisted invitation token operations
+     * @param invitationPolicy actor-to-target role policy
+     * @param invitationConfig invitation configuration
+     * @param emailPolicy institutional address validation
      */
     @Autowired
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
@@ -109,11 +119,11 @@ public class WhitelistService {
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
                             WhitelistRequestExpirationService expirationService,
-                            StaffNotificationPort staffNotifications,
-                            StaffInvitationTokenService staffInvitationTokens,
-                            StaffInvitationPolicy staffInvitationPolicy,
-                            StaffInvitationProperties staffInvitationProperties,
-                            InstitutionalEmailPolicy institutionalEmailPolicy,
+                            StaffNotificationPort staffNotificationPort,
+                            StaffInvitationTokenService invitationTokenService,
+                            StaffInvitationPolicy invitationPolicy,
+                            StaffInvitationProperties invitationConfig,
+                            InstitutionalEmailPolicy emailPolicy,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
@@ -122,14 +132,27 @@ public class WhitelistService {
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.expiration = expirationService;
-        this.staffNotifications = staffNotifications;
-        this.staffInvitationTokens = staffInvitationTokens;
-        this.staffInvitationPolicy = staffInvitationPolicy;
-        this.staffInvitationProperties = staffInvitationProperties;
-        this.institutionalEmailPolicy = institutionalEmailPolicy;
+        this.staffNotifications = staffNotificationPort;
+        this.staffInvitationTokens = invitationTokenService;
+        this.staffInvitationPolicy = invitationPolicy;
+        this.staffInvitationProperties = invitationConfig;
+        this.institutionalEmailPolicy = emailPolicy;
         this.frontUrl = frontendUrl;
     }
 
+    /**
+     * Performs the WhitelistService operation.
+     * This implementation preserves the contract for subclasses.
+     * @param whitelistRepository the whitelistRepository value
+     * @param requestRepository the requestRepository value
+     * @param userRepository the userRepository value
+     * @param mailPublisher the mailPublisher value
+     * @param eventPublisher the eventPublisher value
+     * @param topicProperties the topicProperties value
+     * @param expirationService the expirationService value
+     * @param notificationPort the outbox port for staff notifications
+     * @param frontendUrl public frontend URL used in invitation links
+     */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -137,14 +160,27 @@ public class WhitelistService {
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
                             WhitelistRequestExpirationService expirationService,
-                            StaffNotificationPort staffNotifications,
+                            StaffNotificationPort notificationPort,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher, topicProperties,
-                expirationService, staffNotifications, null, new StaffInvitationPolicy(),
+                expirationService, notificationPort, null, new StaffInvitationPolicy(),
                 new StaffInvitationProperties(), new InstitutionalEmailPolicy(
-                        new RegistrationProperties(List.of("frc.utn.edu.ar"), java.time.Duration.ofDays(7))), frontendUrl);
+                        new RegistrationProperties(List.of("frc.utn.edu.ar"),
+                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))), frontendUrl);
     }
 
+    /**
+     * Performs the WhitelistService operation.
+     * This implementation preserves the contract for subclasses.
+     * @param whitelistRepository the whitelistRepository value
+     * @param requestRepository the requestRepository value
+     * @param userRepository the userRepository value
+     * @param mailPublisher the mailPublisher value
+     * @param eventPublisher the eventPublisher value
+     * @param topicProperties the topicProperties value
+     * @param expirationService the expirationService value
+     * @param frontendUrl the frontendUrl value
+     */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -155,11 +191,17 @@ public class WhitelistService {
                             String frontendUrl) {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
                 topicProperties, expirationService, new StaffNotificationPort() {
-                    @Override public void requestSubmitted(UUID requestId, String requestedEmail, String reason) { }
+                    @Override public void requestSubmitted(UUID requestId, String requestedEmail, String reason) {
+                        // This compatibility constructor does not publish mail.
+                    }
                     @Override public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
-                                                          RequestStatus result, String reason, UUID requesterUserId) { }
+                                                          RequestStatus result, String reason, UUID requesterUserId) {
+                        // This compatibility constructor does not publish mail.
+                    }
                     @Override public void staffInvitationIssued(UUID invitationId, String email, Role role,
-                                                                String firstNames, String rawLink, java.time.Instant expiresAt) { }
+                                                                String firstNames, String rawLink, java.time.Instant expiresAt) {
+                        // This compatibility constructor does not publish mail.
+                    }
                 }, frontendUrl);
     }
 
@@ -420,8 +462,8 @@ public class WhitelistService {
         if (existing != null && existing.getDeletedAt() != null) {
             return;
         }
-        StaffInvitationTokenService.Issued issued = staffInvitationTokens.issue(entry.getId(), entry.getEmail(),
-                entry.getRole(), inviterId, null, existing == null ? null : existing.getId());
+        StaffInvitationTokenService.Issued issued = staffInvitationTokens.issue(entry, inviterId, null,
+                existing == null ? null : existing.getId());
         if (existing != null && existing.getAccountStatus() == ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE) {
             staffInvitationTokens.supersede(issued.invitation());
             return;
@@ -431,6 +473,12 @@ public class WhitelistService {
                 existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
     }
 
+    /**
+     * Performs the revokeInvitation operation.
+     * This implementation preserves the contract for subclasses.
+     * @param actorId the actorId value
+     * @param invitationId the invitationId value
+     */
     @Transactional
     public void revokeInvitation(UUID actorId, UUID invitationId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
@@ -442,6 +490,12 @@ public class WhitelistService {
         staffInvitationTokens.revokeById(invitationId);
     }
 
+    /**
+     * Performs the resendInvitation operation.
+     * This implementation preserves the contract for subclasses.
+     * @param actorId the actorId value
+     * @param invitationId the invitationId value
+     */
     @Transactional
     public void resendInvitation(UUID actorId, UUID invitationId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);

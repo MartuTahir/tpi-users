@@ -17,16 +17,28 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** Defines StaffInvitationController for staff invitations. */
 @RestController
 @RequestMapping("${app.api.public-path}/staff-invitations")
 @Tag(name = "Staff invitations (public)", description = "Completes staff invitation registration and mailbox verification.")
 public class StaffInvitationController {
+    /** Stores the handler value. */
     private final StaffInvitationHandler handler;
 
-    public StaffInvitationController(StaffInvitationHandler handler) {
-        this.handler = handler;
+    /**
+     * Creates the public invitation controller.
+     * @param invitationHandler public invitation use cases
+     */
+    public StaffInvitationController(StaffInvitationHandler invitationHandler) {
+        this.handler = invitationHandler;
     }
 
+    /**
+     * Performs the peek operation.
+     * This implementation preserves the contract for subclasses.
+     * @param request the request value
+     * @return the operation result
+     */
     @PostMapping("/peek")
     @Operation(summary = "Reads a staff invitation without consuming it")
     @ApiResponse(responseCode = "200", description = "Invitation role, next step, and expiry.")
@@ -35,6 +47,12 @@ public class StaffInvitationController {
         return handler.peek(request.token());
     }
 
+    /**
+     * Performs the register operation.
+     * This implementation preserves the contract for subclasses.
+     * @param request the request value
+     * @return the operation result
+     */
     @PostMapping("/register")
     @Operation(summary = "Stages staff registration and sends a mailbox code")
     @ApiResponse(responseCode = "200", description = "`next_step`: `verify_email`.")
@@ -43,6 +61,12 @@ public class StaffInvitationController {
         return handler.register(request);
     }
 
+    /**
+     * Performs the verify operation.
+     * This implementation preserves the contract for subclasses.
+     * @param request the request value
+     * @return the operation result
+     */
     @PostMapping("/verify-otp")
     @Operation(summary = "Verifies the invitation mailbox code without opening a session")
     @ApiResponse(responseCode = "200", description = "`next_step`: `login`.")
@@ -51,6 +75,12 @@ public class StaffInvitationController {
         return handler.verifyOtp(request.token(), request.code());
     }
 
+    /**
+     * Performs the resend operation.
+     * This implementation preserves the contract for subclasses.
+     * @param request the request value
+     * @return the operation result
+     */
     @PostMapping("/resend-otp")
     @Operation(summary = "Resends the generic invitation mailbox challenge")
     @ApiResponse(responseCode = "202", description = "Accepted with an empty response body.")

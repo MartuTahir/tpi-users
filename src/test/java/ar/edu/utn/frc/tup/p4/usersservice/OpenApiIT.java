@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * problem+json:
  *
  * <pre>
- *   spring.web.resources.add-mappings: false
- *   spring.mvc.throw-exception-if-no-handler-found: true
+ * spring.web.resources.add-mappings: false
+ * spring.mvc.throw-exception-if-no-handler-found: true
  * </pre>
  *
  * El primero NO es inocente para springdoc: {@code AbstractSwaggerConfigurer.

@@ -45,11 +45,6 @@ import java.util.Map;
 @Service
 public class InvitationFlowService implements InvitationPurposeHandler {
 
-    @Override
-    public InvitationPurpose purpose() {
-        return InvitationPurpose.COHORT;
-    }
-
     /** Where the student stands after register or resend-otp. */
     private static final String STATUS_OTP_SENT = "OTP_SENT";
 
@@ -115,6 +110,12 @@ public class InvitationFlowService implements InvitationPurposeHandler {
 
     /** Terms version currently in force. */
     private final String currentTermsVersion;
+
+    /** This implementation preserves the purpose contract for subclasses. */
+    @Override
+    public InvitationPurpose purpose() {
+        return InvitationPurpose.COHORT;
+    }
 
     /**
      * @param invitationTokenService token state in Redis
