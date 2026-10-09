@@ -67,8 +67,8 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.preferences[0].key").value(REQUESTED))
                 .andExpect(jsonPath("$.preferences[0].enabled").value(false));
         org.assertj.core.api.Assertions.assertThat(preferences.findAll())
-                .allSatisfy(preference -> org.assertj.core.api.Assertions.assertThat(preference.getUserId())
-                        .isEqualTo(userId));
+                .filteredOn(preference -> userId.equals(preference.getUserId()))
+                .hasSize(1);
 
         mvc.perform(put(BASE + "/me/notification-preferences/UNKNOWN")
                         .header("X-Principal-Type", "user").header("X-User-Id", userId)
