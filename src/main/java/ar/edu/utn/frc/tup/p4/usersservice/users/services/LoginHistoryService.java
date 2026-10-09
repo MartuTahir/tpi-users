@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryExecutorConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryEntryResponse;
@@ -55,19 +56,24 @@ public class LoginHistoryService {
     /** Resolves a user, so an unknown id is rejected instead of read as "no logins". */
     private final UserRepository users;
 
+    /** Retention exposed to the caller as retention_days (#131). */
+    private final LoginHistoryProperties properties;
+
     /**
      * @param historyRepository login history repository
      * @param geoLocator IP-to-place lookup
      * @param historyExecutor pool the history writes run on
      * @param userRepository user lookup, used to resolve the ADMIN query target
+     * @param historyProperties retention policy
      */
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
                                @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor,
-                               UserRepository userRepository) {
+                               UserRepository userRepository, LoginHistoryProperties historyProperties) {
         this.history = historyRepository;
         this.geo = geoLocator;
         this.executor = historyExecutor;
         this.users = userRepository;
+        this.properties = historyProperties;
     }
 
     /**
@@ -147,7 +153,7 @@ public class LoginHistoryService {
                         row.getCountry(), row.getCity()))
                 .toList();
         return new AccessHistoryPageResponse(content, result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages());
+                result.getTotalElements(), result.getTotalPages(), properties.retentionDays());
     }
 
     /**
