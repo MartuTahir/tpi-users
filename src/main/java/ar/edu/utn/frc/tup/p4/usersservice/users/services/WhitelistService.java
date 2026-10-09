@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -70,6 +71,8 @@ public class WhitelistService {
     /** Shared deadline policy and expiration transitions. */
     private final WhitelistRequestExpirationService expiration;
 
+    private final StaffNotificationPort staffNotifications;
+
     /** Public frontend URL used by registration invitation links. */
     private final String frontUrl;
 
@@ -85,6 +88,7 @@ public class WhitelistService {
      * @param expirationService shared deadline policy and transitions
      * @param frontendUrl public frontend URL used in registration links
      */
+    @Autowired
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -92,6 +96,7 @@ public class WhitelistService {
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
                             WhitelistRequestExpirationService expirationService,
+                            StaffNotificationPort staffNotifications,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
@@ -100,7 +105,26 @@ public class WhitelistService {
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.expiration = expirationService;
+        this.staffNotifications = staffNotifications;
         this.frontUrl = frontendUrl;
+    }
+
+    public WhitelistService(EmailWhitelistRepository whitelistRepository,
+                            WhitelistRequestRepository requestRepository,
+                            UserRepository userRepository,
+                            NotificationEventPublisher mailPublisher,
+                            AccountEventPublisher eventPublisher,
+                            KafkaTopicsProperties topicProperties,
+                            WhitelistRequestExpirationService expirationService,
+                            String frontendUrl) {
+        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
+                topicProperties, expirationService, new StaffNotificationPort() {
+                    @Override public void requestSubmitted(UUID requestId, String requestedEmail, String reason) { }
+                    @Override public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
+                                                          RequestStatus result, String reason, UUID requesterUserId) { }
+                    @Override public void staffInvitationIssued(UUID invitationId, String email, Role role,
+                                                                String firstNames, String rawLink, java.time.Instant expiresAt) { }
+                }, frontendUrl);
     }
 
     /**
@@ -238,13 +262,7 @@ public class WhitelistService {
 
         // GESTOR now attends the review queue too, so it hears about new
         // requests as well.
-        users.findAll().stream()
-                .filter(u -> (u.getRole() == Role.ADMIN || u.getRole() == Role.GESTOR) && u.getDeletedAt() == null)
-                .forEach(a -> mails.send(
-                        EmailType.WHITELIST_SUBMISSION,
-                        a.getId(),
-                        a.getEmail(),
-                        Map.of("emailSolicitado", r.getRequestedEmail(), "reason", reason)));
+        staffNotifications.requestSubmitted(r.getId(), r.getRequestedEmail(), reason);
         return r.getId();
     }
 
@@ -290,12 +308,9 @@ public class WhitelistService {
                         adminId.toString()));
 
         users.findByIdAndDeletedAtIsNull(r.getRequestedBy()).ifPresent(professor ->
-                mails.send(EmailType.WHITELIST_DECISION, professor.getId(), professor.getEmail(), Map.of(
-                        "firstNames", professor.getFirstNames(),
-                        "emailSolicitado", r.getRequestedEmail(),
-                        "resultado", approve ? RequestStatus.APPROVED.name()
-                                             : RequestStatus.REJECTED.name(),
-                        "reason", rejectionReason == null ? "" : rejectionReason)));
+                staffNotifications.requestResolved(requestId, r.getRequestedEmail(), professor.getFirstNames(),
+                        approve ? RequestStatus.APPROVED : RequestStatus.REJECTED,
+                        rejectionReason, professor.getId()));
     }
 
     private void requireResolvable(WhitelistRequest r, boolean approve, String rejectionReason) {
