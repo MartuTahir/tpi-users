@@ -136,7 +136,9 @@ public class UserService {
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
-                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt());
+                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
+                u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
+                u.isGoogleLinked(), u.getGoogleEmail());
     }
 
     /**
@@ -440,7 +442,8 @@ public class UserService {
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
+                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
 

@@ -287,7 +287,8 @@ public class RegistrationService {
         PasswordPolicy.validate(password);
 
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
+                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
         return User.create(firstNames, lastNames, normalized, encoder.encode(password), role, termsVersion);
