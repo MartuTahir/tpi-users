@@ -30,6 +30,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByEmailAndDeletedAtIsNull(String email);
 
     /**
+     * Every row that ever used one of these e-mails, NO deleted-at filter:
+     * deactivated accounts must be seen (SKIPPED, not invisible) and callers
+     * keep the newest row per e-mail; batches arrive normalized.
+     * @param emails the normalized e-mails to look up
+     * @return the matching rows, deactivated ones included
+     */
+    List<User> findByEmailIn(Collection<String> emails);
+
+    /**
      * Active account that already stores this backup address, verified or not.
      *
      * @param secondaryEmail the normalized backup address

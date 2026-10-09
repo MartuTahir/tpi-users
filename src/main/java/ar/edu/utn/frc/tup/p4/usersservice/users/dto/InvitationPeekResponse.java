@@ -1,0 +1,18 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+/**
+ * What the invitation page shows before any form is submitted.
+ *
+ * @param kind NEW, EXISTING or RESUME, re-classified when the link is opened
+ * @param email the invited address, so the page can show it
+ * @param courseName name of the course the invitation belongs to
+ * @param nextStep REGISTER, OTP or REDEEM: the screen the front should open
+ */
+public record InvitationPeekResponse(
+        String kind,
+        String email,
+        @JsonProperty("course_name") String courseName,
+        @JsonProperty("next_step") String nextStep) {
+}

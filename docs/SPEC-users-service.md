@@ -58,7 +58,7 @@
 | U1 | `auth/` **NUNCA** accede directo a la tabla `users`. Si necesita datos de un usuario, llama a un método público de `users/`. | manifiesto §02.1 |
 | U2 | `users/` **NUNCA** abre su propia conexión a Redis. Ni cliente propio, ni `RedisTemplate` inyectado. | manifiesto §02.1 |
 | U3 | La comunicación entre módulos es una **llamada de método Java** (interfaz + implementación inyectada). Nunca HTTP interno, nunca una cola. | manifiesto §02.1 |
-| U4 | Cada módulo vive en su propio paquete, **sin imports cruzados** salvo por las dos interfaces explícitas de §5. | manifiesto §02.1 |
+| U4 | Cada módulo vive en su propio paquete, **sin imports cruzados** salvo por las tres interfaces explícitas de §5. | manifiesto §02.1 |
 | U5 | `users-service` **NO valida el JWT**. Su `Authentication` sale de los headers `X-*` que inyecta el Gateway (**DEC-08**, §7). | DEC-08 |
 | U6 | La autorización de rol vive **entera acá**: capa 1 (`@PreAuthorize`) y capa 2 (regla de negocio). El Gateway no filtra por rol. | Gateway §07 · manifiesto §07 |
 | U7 | No existe el prefijo `/internal/**`. Lo que distingue una llamada de servicio es el **rol `MS` del token**, no la URL. | Gateway §00 · manifiesto §12.1 |
@@ -358,7 +358,15 @@ Test de arquitectura obligatorio (ArchUnit o equivalente), en `§19`:
 |---|---|
 | U1 | Ninguna clase de `auth.**` importa `users.repositories.**` ni `users.entities.User` |
 | U2 | Ninguna clase de `users.**` importa `org.springframework.data.redis.**` |
-| U4 | `auth.**` solo importa de `users.**` la interfaz `CredentialService` (+ sus records y enums); `users.**` solo importa de `auth.**` la interfaz `EphemeralTokenService` |
+| U4 | `auth.**` solo importa de `users.**` las interfaces `CredentialService` e `InvitationRedemptionService` (+ sus records y enums); `users.**` solo importa de `auth.**` la interfaz `EphemeralTokenService` |
+
+La tercera puerta, `users.services.InvitationRedemptionService`, nace con las
+invitaciones masivas: el `redeem` público necesita emitir la sesión, que vive
+en `auth/`, mientras el token, la activación y el outbox viven en `users/`.
+`auth.services.InvitationRedeemService` pregunta el roster por HTTP **fuera de
+transacción** y después abre una transacción que consume el token, activa la
+cuenta y emite la sesión, todo junto. `ArchitectureTest` fija la allowlist por
+prefijo, así que una cuarta puerta falla en vez de ensanchar la frontera.
 
 ---
 
@@ -1813,6 +1821,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-51** | **Content-addressed asset store.** The service computes the sha256 at confirm time (it reads the object into a bounded temp file, hashes it and publishes those same bytes under `assets/<hash>`); the content type comes from the bytes (magic numbers), never from the client; there is no ticket table (the key `pending/<serviceId>/<uuid>` identifies the owner); `assets/<hash>` is immutable; abandoned `pending/` objects are removed by the service's own sweep; public reads go through the service. **Ships disabled** (`users.assets.enabled=false`) until the gateway isolates the asset routes (own rate limit, concurrency lane and circuit breaker) | Issue #90. Spec `docs/plans/2026-10-05-users-assets-spec.md`; `AssetStorageIT`, `AssetControllerIT` |
 | **DEC-52** | Assessment tokens are issued only through a private service-principal endpoint to clients with `users.assessment.issue` and an explicit persisted `assessment` token-type grant. Users signs with its existing RS256 key and owns `assessment:{aid}` in Redis: presence means alive; the gateway fails closed on Redis failure; early close uses `DELETE`, with token-expiry TTL as the backstop; `{aid}` is the canonical lowercase attempt UUID and the value is expiry epoch seconds. Users does not validate attempt eligibility | §18.4; `AssessmentTokenIssuanceIT` |
 | **DEC-53** | **`login_history` is purged physically after a retention window**, an explicit exception to AGENTS.md rule 6 ("nothing is ever deleted"). The table is a security log holding IP and approximate location, not academic data: a soft delete would keep exactly what the retention exists to remove. Logins older than `users.login-history.retention` (default `P30D`, whole days only) are deleted in `DELETE ... LIMIT` batches by `LoginHistoryPurgeJob`; the API exposes the window as `retention_days`. RF-NFR-10 (5-year retention, purge never automatic, decided by the ADMIN) covers academic records and stays deferred (DEC-11, INC-23); it does not apply here. The batch roster's `last_login_at` reads `user_profile_details.last_access_at`, so the purge does not erase it. Anything deciding from login history (for example new-device detection) only sees the retention window | Issue #131, PR #135. Migration `V96`; `LoginHistoryPurgeIT`, `LoginHistoryPropertiesTest` |
+| **DEC-54** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2284,6 +2293,73 @@ Users does not check whether the student exists or whether the attempt is eligib
 The gateway contract is: **key present means the attempt is alive and an assessment token may be used; key absent means revoked or never issued.** The gateway reads this key and fails closed with `503` when Redis is unreachable. The gateway does not write it. On early close, cancellation, or annulment, `practical-challenge-service` calls the private `DELETE /api/users/auth/assessment-tokens/{attempt_id}` endpoint; Users deletes the marker. If the caller crashes or cannot signal an abnormal close, the key TTL at the authorized exam end is the backstop. Delete is idempotent, and a Redis deletion failure returns `503` so the caller can retry.
 
 Users does not verify that an attempt exists or is eligible, consistent with SES-013. A caller that holds the issuance grant can recreate a key for a revoked attempt by issuing another token, so `practical-challenge-service` is responsible for preventing reissuance after close or annulment. Operations must register `users.assessment.issue:users-service` and each approved `assessment.*:<real audience>` catalog entry, and provision the assessment grant only for `practical-challenge-service`. The `/auth/token` client-credentials issuer rejects the closed assessment scope set; assessment scopes are issued only by this dedicated endpoint. Audience identifiers are deployment configuration because their owners have not finalized them. Enabling issuance requires users-service write access to the `assessment:*` keys in the Redis read by the gateway, and the gateway read path must be deployed before issuance is enabled. Service-client provisioning/seed changes are coordinated follow-ups outside this repository change.
+
+### 18.5 Git-link e-mail match · `DEC-54`
+
+The `callback` of the GitHub linking flow compares the primary verified e-mail
+returned by GitHub (`identity.authorEmail`, DEC-51) with the account e-mail,
+both trimmed and lowercased. A mismatch refuses the link with `409` and Problem
+type `github-email-mismatch`; the row is not created, and because the one-time
+OAuth state was already consumed, the person retries with a fresh `start`
+(nothing is locked or blocked).
+
+This deliberately matches the same primary address DEC-51 persists as private
+`author_email` and exposes to authorized services as GitHub author metadata.
+Allowing a verified secondary address to pass while keeping the primary for
+author attribution would let the link match a different address from the one
+Users later reports for that GitHub identity; storing the secondary instead
+would change DEC-51. This is a product constraint, not a claim that GitHub
+secondary addresses are unverified.
+
+Scope of the rule, sealed by `GitProviderEmailMatchIT` and
+`GitProviderLinkServiceTest`:
+
+- Only `GITHUB`. Bitbucket keeps its current behaviour; it also returns a
+  primary confirmed e-mail (`/2.0/user/emails`, DEC-BB-13), so extending the
+  rule to it later is a condition change, not new data. The owner asked for
+  the GitHub case; decide Bitbucket separately.
+- Only accounts with role `STUDENT`. PROFESSOR, GESTOR and ADMIN can link a
+  GitHub account with any verified address.
+- Only new links. Existing rows are not validated, rewritten or unlinked.
+- `users.git-providers.require-email-match` (`GIT_REQUIRE_EMAIL_MATCH:true`)
+  turns the check off without touching code.
+
+Problem body for a mismatch (wire snake_case; addresses are masked, never
+raw). The full body also carries `instance` and `request_id`:
+
+```json
+{
+  "type": "https://tpi.utn.frc/errors/github-email-mismatch",
+  "title": "Correo de GitHub no coincide",
+  "status": 409,
+  "detail": "El correo verificado de GitHub no coincide con el de tu cuenta. Corregilo en GitHub y volvé a intentar.",
+  "provider": "GITHUB",
+  "provider_username": "octocat",
+  "provider_email": "r***@frc.utn.edu.ar",
+  "account_email": "a***@utn.edu.ar"
+}
+```
+
+**Viability.** GitHub only returns the primary verified address with the
+`user:email` OAuth scope. `GITHUB_SCOPE` is empty by default and the compose
+examples set `GITHUB_SCOPE=user:email`; without it GitHub answers `404` on
+`/user/emails` and the link fails before any comparison. Since DEC-54 the
+client maps that `404` to `github-email-permission-required` (it used to read
+as `provider-unavailable`), so the student is told to authorize the e-mail
+permission instead of "GitHub did not respond". The match therefore adds no
+new configuration: the flow already requires DEC-51's scope.
+
+**Gates.** `GET /me/git-links` and `DELETE /me/git-links/{provider}` are exempt
+from PASSWORD and ONBOARDING too (`start` and `callback` already were), so the
+onboarding screen can render the current link and remove a wrong or legacy one
+while `first_login` is pending. Neither route advances onboarding, the list
+returns only the caller's own links, and unlink only soft-deletes a row: they
+cannot bypass a gate. A non-exempt route keeps answering `403`
+`onboarding-pending`.
+
+**Taken account.** The `provider-account-taken` 409 explains in Spanish that
+the provider account is already linked to another account, without naming it;
+`provider-already-linked` says the caller already linked that provider.
 
 ## 19. Definition of Done
 

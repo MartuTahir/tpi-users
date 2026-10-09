@@ -1,0 +1,16 @@
+{
+  "event_id": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70",
+  "event_type": "EMAIL_COURSE_INVITATION_NEW",
+  "event_version": 1,
+  "timestamp": "2026-10-06T12:00:06Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "to": "bruno@utn.edu.ar",
+    "variables": {
+      "materia": "Programacion IV",
+      "enlace": "https://app.tpi.utn.frc/invitation#token=fake-token-for-the-fixture",
+      "vence_en_horas": "168"
+    },
+    "correlation_id": "66666666-7777-8888-9999-000000000000"
+  }
+}

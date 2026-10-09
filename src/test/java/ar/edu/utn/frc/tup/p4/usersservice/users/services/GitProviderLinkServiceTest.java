@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.GitProviderLinkProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -22,9 +23,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -63,15 +66,19 @@ class GitProviderLinkServiceTest {
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
 
     private GitProviderLinkService service(boolean githubEnabled) {
-        return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of(GITHUB_ADAPTER)), events, TOPICS,
-                githubEnabled, false);
+        return service(githubEnabled, false);
     }
 
-    /** Enabled but with nothing registered: the requirement cannot be met, so it does not apply. */
+    /** An enabled provider registers its adapter; a disabled one leaves the registry empty. */
+    private GitProviderLinkService service(boolean githubEnabled, boolean requireEmailMatch) {
+        List<GitProviderClient> adapters = githubEnabled ? List.of(GITHUB_ADAPTER) : List.of();
+        return new GitProviderLinkService(links, users, new GitProviderClientRegistry(adapters),
+                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch));
+    }
+
+    /** Nothing registered: no provider can produce a link, so the tour alone closes onboarding. */
     private GitProviderLinkService serviceWithoutAdapter() {
-        return new GitProviderLinkService(links, users,
-                new GitProviderClientRegistry(List.of()), events, TOPICS, true, true);
+        return service(false);
     }
 
     private void stubActiveUser() {
@@ -129,6 +136,109 @@ class GitProviderLinkServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
+    }
+
+    @Test
+    void a_taken_provider_account_wins_over_a_mismatched_email() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+                .thenReturn(Optional.of(GitProviderLink.create(UUID.randomUUID(), GitProvider.GITHUB, "42", "x")));
+
+        assertThatThrownBy(() -> service(true, true).link(id(), GitProvider.GITHUB,
+                new GitProviderIdentity("42", "octocat", "someone-else@example.test")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
+    }
+
+    @Test
+    void a_matching_github_email_links_despite_case_and_padding() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+                .thenReturn(Optional.empty());
+
+        service(true, true).link(id(), GitProvider.GITHUB,
+                new GitProviderIdentity("42", "octocat",
+                        "  " + user.getEmail().toUpperCase(Locale.ROOT) + " "));
+
+        verify(links).saveAndFlush(any());
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+    }
+
+    @Test
+    void a_mismatched_github_email_is_refused_with_masked_addresses() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service(true, true).link(id(), GitProvider.GITHUB,
+                new GitProviderIdentity("42", "octocat", "roberto@frc.utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.GITHUB_EMAIL_MISMATCH);
+                    assertThat(api.getExtras())
+                            .containsEntry("provider", "GITHUB")
+                            .containsEntry("provider_username", "octocat")
+                            .containsEntry("provider_email", "r***@frc.utn.edu.ar")
+                            .containsEntry("account_email", "a***@utn.edu.ar")
+                            .doesNotContainValue("roberto@frc.utn.edu.ar");
+                });
+        verify(links, never()).saveAndFlush(any());
+        assertThat(user.getGithubUsername()).isNull();
+    }
+
+    @Test
+    void the_email_rule_does_not_apply_to_non_student_accounts() {
+        user = User.create("Pro", "Fesor", "profe-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.PROFESSOR, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+                .thenReturn(Optional.empty());
+
+        service(true, true).link(id(), GitProvider.GITHUB,
+                new GitProviderIdentity("42", "octocat", "personal@example.test"));
+
+        verify(links).saveAndFlush(any());
+    }
+
+    @Test
+    void the_email_rule_can_be_disabled_by_property() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+                .thenReturn(Optional.empty());
+
+        service(true, false).link(id(), GitProvider.GITHUB,
+                new GitProviderIdentity("42", "octocat", "personal@example.test"));
+
+        verify(links).saveAndFlush(any());
+    }
+
+    /** The owner's rule is written for GitHub; Bitbucket links stay as they were. */
+    @Test
+    void the_email_rule_does_not_apply_to_bitbucket_links() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.BITBUCKET, "{uuid}"))
+                .thenReturn(Optional.empty());
+
+        service(true, true).link(id(), GitProvider.BITBUCKET,
+                new GitProviderIdentity("{uuid}", "nick", "personal@example.test"));
+
+        verify(links).saveAndFlush(any());
     }
 
     @Test

@@ -84,6 +84,12 @@ public final class ErrorTypes {
     public static final URI GITHUB_EMAIL_UNAVAILABLE = URI.create(BASE + "github-email-unavailable");
     /** GitHub email permission was not granted to the OAuth application. */
     public static final URI GITHUB_EMAIL_PERMISSION_REQUIRED = URI.create(BASE + "github-email-permission-required");
+    /**
+     * The verified GitHub email does not match the account email (DEC-54).
+     * The link is not created; the caller fixes the address at GitHub and
+     * retries with a fresh {@code start}.
+     */
+    public static final URI GITHUB_EMAIL_MISMATCH = URI.create(BASE + "github-email-mismatch");
 
     /** The avatar content type or size is not allowed. */
     public static final URI INVALID_AVATAR           = URI.create(BASE + "invalid-avatar");
@@ -104,6 +110,16 @@ public final class ErrorTypes {
     /** The asset bucket quota is exhausted. */
     public static final URI STORAGE_QUOTA_EXCEEDED   = URI.create(BASE + "storage-quota-exceeded");
 
+    /**
+     * A magic-link invitation that is unknown, expired, already used or
+     * administratively revoked. One type for all four, on purpose: telling
+     * them apart would be an oracle about other people's links.
+     */
+    public static final URI INVALID_INVITATION       = URI.create(BASE + "invalid-invitation");
+    /** The invitation is burned after exhausting its wrong-code budget. */
+    public static final URI INVITATION_LOCKED        = URI.create(BASE + "invitation-locked");
+    /** Courses did not answer the roster check; the request is retryable. */
+    public static final URI COURSE_UNAVAILABLE       = URI.create(BASE + "course-unavailable");
     /** That backup address belongs to another active account. */
     public static final URI SECONDARY_EMAIL_TAKEN    = URI.create(BASE + "secondary-email-taken");
     /** The address is institutional, a subdomain of one, or the account email. */

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseValidationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -45,12 +46,15 @@ import java.util.concurrent.ExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * The course-validation consumer parks failed records on {@code courses.events.DLT}.
- * Discarded records advance the {@code users-service} offset and never land there.
+ * The course-validation consumer parks failed records on {@code courses.events.DLT};
+ * discarded records advance the {@code users-service} offset and never land there.
+ * The invitation consumer ignores records it cannot attribute to its contract and
+ * parks only its own invalid events, so no record reaches the DLT twice.
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
@@ -61,6 +65,7 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     private static final String NOTIFICATIONS_EVENTS = "notifications.events";
     private static final String IDENTITY_AUDIT_EVENTS = "identity.audit.events";
     private static final String GROUP = "users-service";
+    private static final String INVITATIONS_GROUP = "users-service-invitations";
     private static final String PRODUCER = "tema-02-cursos-matricula";
     private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
     /** More partitions than the single-partition DLT, so the source partition may not exist there. */
@@ -90,6 +95,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
 
     @MockitoSpyBean
     private CourseValidationListener listener;
+
+    @MockitoSpyBean
+    private CohortInvitationListener invitations;
 
     @BeforeEach
     void startListener() throws InterruptedException {
@@ -216,6 +224,49 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anInvalidInvitationEventIsDeadLetteredWithoutRetries() throws Exception {
+        // The invitation listener owns the poison decision for its own type:
+        // one DLT copy, no retries, while the course-validation listener
+        // discards the record as an unknown type.
+        String key = UUID.randomUUID().toString();
+        String message = invitationEnvelope(UUID.randomUUID(), "other-service");
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(COURSES_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = publish(key, message);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, POISON_BUDGET);
+            assertThat(records).hasSize(1);
+            assertDeadLetter(records.getFirst(), key, partition, message,
+                    CourseEventPoisonException.class, INVITATIONS_GROUP);
+            verify(invitations, timeout(5_000).times(1)).consume(message);
+            verify(listener, timeout(5_000).times(1)).consume(message);
+        }
+    }
+
+    @Test
+    void anAttributableInvitationWithAnInvalidPayloadIsDeadLetteredWithoutRetries() throws Exception {
+        // Correct type, version and producer but an invalid payload: exactly
+        // then the invitation listener owns the poison decision. Unreadable
+        // JSON stays with CourseValidationListener, so no record is written to
+        // the DLT twice.
+        String key = UUID.randomUUID().toString();
+        String message = invalidInvitationPayload(UUID.randomUUID());
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(COURSES_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = publish(key, message);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, POISON_BUDGET);
+            assertThat(records).hasSize(1);
+            assertDeadLetter(records.getFirst(), key, partition, message,
+                    CourseEventPoisonException.class, INVITATIONS_GROUP);
+            verify(invitations, timeout(5_000).times(1)).consume(message);
+            verify(listener, timeout(5_000).times(1)).consume(message);
+        }
+    }
+
+    @Test
     void anInvalidUserIdIsDeadLetteredWithoutRetries() throws Exception {
         String message = """
                 {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
@@ -271,6 +322,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message, CourseEventPoisonException.class);
             verify(listener, times(1)).consume(message);
+            // The invitation group reads the same record and must let it go:
+            // a second consume or an exception would write a second DLT copy.
+            verify(invitations, timeout(5_000).times(1)).consume(message);
         }
     }
 
@@ -330,14 +384,38 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
                 """.formatted(eventId, PRODUCER);
     }
 
+    private static String invitationEnvelope(UUID eventId, String producer) {
+        return """
+                {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
+                 "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
+                            "linkTtlSeconds":604800,"resend":false,
+                            "entries":[{"rosterEntryId":"%s","email":"invitee@utn.edu.ar"}]}}
+                """.formatted(eventId, producer, UUID.randomUUID(), COHORT_ID, UUID.randomUUID());
+    }
+
+    private static String invalidInvitationPayload(UUID eventId) {
+        return """
+                {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
+                 "payload":{"courseCohortId":"%s","courseName":"Programacion IV",
+                            "linkTtlSeconds":604800,"resend":false,"entries":[]}}
+                """.formatted(eventId, PRODUCER, COHORT_ID);
+    }
+
     private void assertDeadLetter(ConsumerRecord<String, String> deadLetter, String key, int partition,
                                   String value, Class<? extends Throwable> cause) {
+        assertDeadLetter(deadLetter, key, partition, value, cause, GROUP);
+    }
+
+    private void assertDeadLetter(ConsumerRecord<String, String> deadLetter, String key, int partition,
+                                  String value, Class<? extends Throwable> cause, String group) {
         assertThat(deadLetter.key()).isEqualTo(key);
         // The producer picks the physical DLT partition; the source one travels in the header.
         assertThat(deadLetter.value()).isEqualTo(value);
         assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_TOPIC)).isEqualTo(COURSES_EVENTS);
         assertThat(headerInt(deadLetter, KafkaHeaders.DLT_ORIGINAL_PARTITION)).isEqualTo(partition);
-        assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_CONSUMER_GROUP)).isEqualTo(GROUP);
+        assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_CONSUMER_GROUP)).isEqualTo(group);
         String reported = header(deadLetter, KafkaHeaders.DLT_EXCEPTION_FQCN) + " "
                 + header(deadLetter, KafkaHeaders.DLT_EXCEPTION_CAUSE_FQCN);
         assertThat(reported).contains(cause.getName());

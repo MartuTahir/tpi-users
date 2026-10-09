@@ -1,0 +1,168 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenIssue;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * P-B acceptance for {@code peek}: it reads the link without consuming it,
+ * re-classifies the account and answers the same generic 404 for every
+ * unusable token.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class InvitationPeekIT extends AbstractIntegrationTest {
+
+    private static final String PEEK = "/api/users/public/invitations/peek";
+
+    @LocalServerPort int port;
+    @Autowired InvitationTokenService tokens;
+    @Autowired UserRepository repo;
+    @Autowired ObjectMapper mapper;
+
+    private InvitationTokenIssue token(String email, InvitationKind kind) {
+        return tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(), kind,
+                "Programacion IV", Duration.ofHours(72), false);
+    }
+
+    private HttpResponse<String> peek(String token) throws Exception {
+        return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + port + PEEK))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + token + "\"}"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String uniqueEmail(String prefix) {
+        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    @Test
+    void an_unknown_or_malformed_token_is_the_generic_404() throws Exception {
+        HttpResponse<String> unknown = peek("not-a-real-token");
+        HttpResponse<String> blank = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+                        .uri(URI.create("http://localhost:" + port + PEEK))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"\"}"))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(unknown.statusCode()).isEqualTo(404);
+        assertThat(unknown.body()).contains("/errors/invalid-invitation");
+        assertThat(blank.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void an_unknown_address_peeks_as_NEW_and_is_not_consumed() throws Exception {
+        String email = uniqueEmail("peek-new");
+        InvitationTokenIssue issue = token(email, InvitationKind.NEW);
+
+        HttpResponse<String> first = peek(issue.secret());
+        HttpResponse<String> second = peek(issue.secret());
+
+        assertThat(first.statusCode()).isEqualTo(200);
+        JsonNode body = mapper.readTree(first.body());
+        assertThat(body.get("kind").asText()).isEqualTo("NEW");
+        assertThat(body.get("email").asText()).isEqualTo(email);
+        assertThat(body.get("course_name").asText()).isEqualTo("Programacion IV");
+        assertThat(body.get("next_step").asText()).isEqualTo("REGISTER");
+        assertThat(second.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void an_active_student_peeks_as_EXISTING_and_goes_to_REDEEM() throws Exception {
+        String email = uniqueEmail("peek-active");
+        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(u);
+        InvitationTokenIssue issue = token(email, InvitationKind.EXISTING);
+
+        HttpResponse<String> response = peek(issue.secret());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = mapper.readTree(response.body());
+        assertThat(body.get("kind").asText()).isEqualTo("EXISTING");
+        assertThat(body.get("next_step").asText()).isEqualTo("REDEEM");
+    }
+
+    @Test
+    void the_kind_is_reclassified_when_the_link_is_opened() throws Exception {
+        // The batch saw the address as NEW; by the time the link is opened the
+        // account exists and is PENDING_EMAIL, so the page must show OTP.
+        String email = uniqueEmail("peek-resume");
+        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        repo.saveAndFlush(u);
+        InvitationTokenIssue issue = token(email, InvitationKind.NEW);
+
+        HttpResponse<String> response = peek(issue.secret());
+
+        JsonNode body = mapper.readTree(response.body());
+        assertThat(body.get("kind").asText()).isEqualTo("RESUME");
+        assertThat(body.get("next_step").asText()).isEqualTo("OTP");
+    }
+
+    @Test
+    void a_pending_course_student_peeks_as_RESUME_and_goes_to_REDEEM() throws Exception {
+        String email = uniqueEmail("peek-course");
+        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        u.forceStatusForTest(AccountStatus.PENDING_COURSE);
+        repo.saveAndFlush(u);
+        InvitationTokenIssue issue = token(email, InvitationKind.RESUME);
+
+        HttpResponse<String> response = peek(issue.secret());
+
+        JsonNode body = mapper.readTree(response.body());
+        assertThat(body.get("kind").asText()).isEqualTo("RESUME");
+        assertThat(body.get("next_step").asText()).isEqualTo("REDEEM");
+    }
+
+    @Test
+    void a_deactivated_account_responds_the_generic_404() throws Exception {
+        String email = uniqueEmail("peek-gone");
+        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(u);
+        InvitationTokenIssue issue = token(email, InvitationKind.EXISTING);
+        u.deactivate();
+        repo.saveAndFlush(u);
+
+        HttpResponse<String> response = peek(issue.secret());
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).contains("/errors/invalid-invitation");
+        assertThat(tokens.peek(issue.secret())).isPresent();
+    }
+
+    @Test
+    void a_consumed_token_responds_the_generic_404() throws Exception {
+        String email = uniqueEmail("peek-used");
+        InvitationTokenIssue issue = token(email, InvitationKind.NEW);
+        tokens.consume(issue.secret());
+
+        HttpResponse<String> response = peek(issue.secret());
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).contains("/errors/invalid-invitation");
+    }
+}
