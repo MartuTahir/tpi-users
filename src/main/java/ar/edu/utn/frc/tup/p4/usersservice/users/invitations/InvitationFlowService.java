@@ -43,7 +43,12 @@ import java.util.Map;
  */
 @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveParameterList", "PMD.GodClass"})
 @Service
-public class InvitationFlowService {
+public class InvitationFlowService implements InvitationPurposeHandler {
+
+    @Override
+    public InvitationPurpose purpose() {
+        return InvitationPurpose.COHORT;
+    }
 
     /** Where the student stands after register or resend-otp. */
     private static final String STATUS_OTP_SENT = "OTP_SENT";
