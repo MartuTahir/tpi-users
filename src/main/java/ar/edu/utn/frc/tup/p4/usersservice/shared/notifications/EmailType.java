@@ -40,7 +40,11 @@ public enum EmailType {
      * Vars: materia, enlace, vence_en_horas. */
     COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
     /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
-    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE");
+    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE"),
+    /** Security notice: password changed. Vars: firstNames. */
+    SECURITY_PASSWORD_CHANGED("EMAIL_PASSWORD_CHANGED"),
+    /** Security notice: session remotely closed. Vars: firstNames. */
+    SECURITY_SESSION_CLOSED("EMAIL_REMOTE_LOGOUT");
 
     /** Outbox event type recorded when this e-mail is requested. */
     private final String outboxEventType;
