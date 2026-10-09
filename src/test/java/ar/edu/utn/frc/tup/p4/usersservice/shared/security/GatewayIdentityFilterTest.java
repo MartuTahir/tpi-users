@@ -33,12 +33,14 @@ class GatewayIdentityFilterTest {
         req.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
         req.addHeader(IdentityHeaders.USER_ID, id.toString());
         req.addHeader(IdentityHeaders.USER_ROLES, "STUDENT,PROFESSOR");
+        req.addHeader(IdentityHeaders.SESSION_ID, "sid-1");
 
         Authentication auth = run(req);
 
         assertThat(auth.getAuthorities()).extracting(GrantedAuthority::getAuthority)
                 .containsExactlyInAnyOrder("ROLE_STUDENT", "ROLE_PROFESSOR");
         assertThat(((GatewayPrincipal) auth.getPrincipal()).id()).isEqualTo(id);
+        assertThat(((GatewayPrincipal) auth.getPrincipal()).sessionId()).isEqualTo("sid-1");
         assertThat(((GatewayPrincipal) auth.getPrincipal()).isPerson()).isTrue();
     }
 

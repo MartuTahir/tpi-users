@@ -22,6 +22,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -51,7 +53,7 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
-            return new GitProviderIdentity("ext-" + authorizationCode, "octocat");
+            return new GitProviderIdentity("ext-" + authorizationCode, "octocat", "private@example.test");
         }
 
         @Configuration
@@ -63,6 +65,12 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** This suite pins logging, not the DEC-54 e-mail rule. */
+    @DynamicPropertySource
+    static void withoutEmailMatch(DynamicPropertyRegistry registry) {
+        registry.add("users.git-providers.require-email-match", () -> "false");
+    }
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
@@ -116,7 +124,8 @@ class GitProviderLinkLoggingTest extends AbstractIntegrationTest {
 
         assertThat(appender.list)
                 .filteredOn(e -> e.getFormattedMessage().contains(code)
-                        || e.getFormattedMessage().contains(state))
+                        || e.getFormattedMessage().contains(state)
+                        || e.getFormattedMessage().contains("private@example.test"))
                 .isEmpty();
     }
 }

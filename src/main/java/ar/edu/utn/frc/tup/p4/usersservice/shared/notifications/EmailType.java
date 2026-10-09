@@ -14,6 +14,12 @@ public enum EmailType {
     ACCOUNT_ACTIVATION("EMAIL_ACCOUNT_ACTIVATION"),
     /** Resets a forgotten password. Vars: firstNames, enlace. */
     RESET_PASSWORD("EMAIL_RESET_PASSWORD"),
+    /** Code sent to the institutional mailbox before a backup address is stored. */
+    SECONDARY_EMAIL_CHANGE_CODE("EMAIL_SECONDARY_EMAIL_CHANGE_CODE"),
+    /** Proof link for a newly stored backup mailbox. Vars: firstNames, enlace. */
+    SECONDARY_EMAIL_VERIFICATION("EMAIL_SECONDARY_EMAIL_VERIFICATION"),
+    /** Link-Google code. Vars: firstNames, code, correo. */
+    GOOGLE_LINK_CODE("EMAIL_GOOGLE_LINK_CODE"),
     /** Whitelist request pending. Vars: firstNames, accountStatus. */
     REQUEST_PENDING("EMAIL_WHITELIST_REQUEST_PENDING"),
     /** Whitelisting request resolved. Vars: firstNames. */
@@ -27,7 +33,14 @@ public enum EmailType {
     /**
      * Whitelist decision. Vars: firstNames, emailSolicitado, resultado, reason.
      */
-    WHITELIST_DECISION("EMAIL_WHITELIST_DECISION");
+    WHITELIST_DECISION("EMAIL_WHITELIST_DECISION"),
+    /** Bulk invitation for an existing account. Vars: materia, enlace, vence_en_horas. */
+    COURSE_INVITATION_EXISTING("EMAIL_COURSE_INVITATION_EXISTING"),
+    /** Bulk invitation without an account; RESUME uses it too.
+     * Vars: materia, enlace, vence_en_horas. */
+    COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
+    /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
+    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE");
 
     /** Outbox event type recorded when this e-mail is requested. */
     private final String outboxEventType;

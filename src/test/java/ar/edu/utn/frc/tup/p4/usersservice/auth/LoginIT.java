@@ -20,8 +20,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * DoD criteria #3 (complete end-to-end login) and #4 (a second login
- * overwrites the session).
+ * DoD criteria #3 (complete end-to-end login) and concurrent-session coverage.
  */
 @Import(TestOtpSpy.Config.class)   // Step 5's spy, only for this test
 class LoginIT extends AbstractIntegrationTest {
@@ -91,12 +90,12 @@ class LoginIT extends AbstractIntegrationTest {
         var claims = SignedJWT.parse(tokens.accessToken()).getJWTClaimsSet();
         assertThat(claims.getIssuer()).isEqualTo("users-service");
         assertThat(claims.getStringClaim("est")).isEqualTo("ACTIVE");
-        // DEC-22: the post-2FA login is the ONLY operation that writes the session.
+        // The post-2FA login creates the independently revocable session.
         assertThat(store.findSessionId(user.getId())).contains(claims.getStringClaim("sid"));
     }
 
     @Test
-    void secondLoginOverwritesTheFirstSession() throws Exception {
+    void secondLoginKeepsBothSessionsActive() throws Exception {
         User user = createActiveUser("f3" + SUF, "validpassword1");
 
         var challenge1 = auth.login("f3" + SUF, "validpassword1");
@@ -108,7 +107,9 @@ class LoginIT extends AbstractIntegrationTest {
         String sid2 = SignedJWT.parse(tokens2.accessToken()).getJWTClaimsSet().getStringClaim("sid");
 
         assertThat(sid1).isNotEqualTo(sid2);
-        assertThat(store.findSessionId(user.getId())).contains(sid2);   // the latest one wins
+        assertThat(store.findSession(user.getId(), sid1)).isPresent();
+        assertThat(store.findSession(user.getId(), sid2)).isPresent();
+        assertThat(store.findSessions(user.getId())).hasSize(2);
     }
 
     @Test

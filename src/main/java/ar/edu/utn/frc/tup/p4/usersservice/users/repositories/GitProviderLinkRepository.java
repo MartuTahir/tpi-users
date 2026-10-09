@@ -43,6 +43,15 @@ public interface GitProviderLinkRepository extends JpaRepository<GitProviderLink
     Optional<GitProviderLink> findByUserIdAndProviderAndDeletedAtIsNull(UUID userId, GitProvider provider);
 
     /**
+     * Read-only active-link lookup without the pessimistic lock used for mutations.
+     * @param userId owner of the link
+     * @param provider provider to look up
+     * @return the active provider link, when present
+     */
+    Optional<GitProviderLink> findFirstByUserIdAndProviderAndDeletedAtIsNull(UUID userId,
+                                                                            GitProvider provider);
+
+    /**
      * Locks the active link that owns the provider account.
      *
      * @param provider the provider of the link

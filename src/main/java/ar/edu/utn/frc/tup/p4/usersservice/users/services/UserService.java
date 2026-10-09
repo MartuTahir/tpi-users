@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -135,7 +136,9 @@ public class UserService {
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
-                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion());
+                u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
+                u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
+                u.isGoogleLinked(), u.getGoogleEmail());
     }
 
     /**
@@ -169,6 +172,17 @@ public class UserService {
                 u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
                 isAdmin ? u.getAccountStatus() : null);
+    }
+
+    /**
+     * Returns the GitHub author identity for a service caller.
+     *
+     * @param id id of the account whose GitHub author identity is requested
+     * @return username and stored GitHub author email, if linked
+     */
+    @Transactional(readOnly = true)
+    public GitAuthorResponse gitAuthor(UUID id) {
+        return gitLinks.gitAuthor(id);
     }
 
     /**
@@ -318,7 +332,7 @@ public class UserService {
         target.deactivate();
         repo.save(target);
 
-        // DEC-22: deactivation is one of the two deletions of session:{userId}
+        // Deactivation closes every active session owned by the account
         // — the gateway's RedisSessionRepository says so in its own javadoc, and
         // it was the half that was missing. Without it the person keeps working
         // with the access token they already hold for up to a full access-ttl
@@ -379,7 +393,7 @@ public class UserService {
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without
-        // closing session:{userId} a demoted ADMIN keeps ROLE_ADMIN on every
+        // closing every session a demoted ADMIN keeps ROLE_ADMIN on every
         // request for up to a full access-ttl (10 min) after the demotion is
         // already committed here. This also forces a fresh login, so the next
         // token issued carries newRole instead of the stale one.
@@ -392,7 +406,7 @@ public class UserService {
     }
 
     /**
-     * Deletes {@code session:{userId}} once the enclosing transaction commits,
+     * Deletes all sessions once the enclosing transaction commits,
      * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
      * change the row that {@code AccountStateGuard} would otherwise still read
      * as authoritative if a login raced in before the commit; running the
@@ -428,7 +442,8 @@ public class UserService {
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
+                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
 

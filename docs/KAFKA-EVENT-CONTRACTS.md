@@ -3,6 +3,12 @@
 This document registers the Kafka contracts owned or consumed by
 `tema-01-users-service`. It follows the platform Kafka contract.
 
+## Delivery guarantees
+
+Outbox delivery is at least once. A committed event can be delivered more than
+once after a send succeeds but its acknowledgement is not recorded, so
+consumers must deduplicate by the stable `eventId` carried by the event.
+
 ## Domain: Users
 
 - Topic: `users.events`
@@ -57,7 +63,61 @@ Example:
 }
 ```
 
+### COHORT_INVITATIONS_CLASSIFIED
+
+- Description: answer to `COHORT_INVITATIONS_REQUESTED` (E1). One entry per
+  roster row of the request, `SKIPPED` rows included. The classification is a
+  snapshot: Usuarios re-classifies the account when the link is opened and
+  redeemed, so consumers must not treat `kind` as final.
+- Event Type: `COHORT_INVITATIONS_CLASSIFIED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: Courses service
+- Message Key: `courseCohortId`.
+- Payload fields:
+  - `batchId`: string UUID, required. Echoes the E1 batch.
+  - `courseCohortId`: string UUID, required.
+  - `entries`: array, required. Per roster row: `rosterEntryId` (UUID),
+    `kind` (`NEW`, `EXISTING`, `RESUME`, `SKIPPED`), `reason`
+    (`NOT_A_STUDENT`, `DEACTIVATED`, or `null`) and `expiresAt` (the REAL
+    link expiry, `null` for `SKIPPED`).
+
+Example (payload):
+
+```json
+{
+  "batchId": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
+  "courseCohortId": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
+  "entries": [
+    {"rosterEntryId": "11111111-2222-3333-4444-555555555555",
+     "kind": "EXISTING", "reason": null, "expiresAt": "2026-10-13T12:00:05Z"},
+    {"rosterEntryId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expiresAt": null}
+  ]
+}
+```
+
+### COHORT_INVITATION_PROGRESS
+
+- Description: one step of one student's invitation. These accounts do NOT
+  publish `STUDENT_REGISTERED`: `REDEEMED` is their only enrollment path, and
+  Courses reuses `StudentRegistrationEnroller` with idempotency by
+  `(courseCohortId, studentId)`.
+- Event Type: `COHORT_INVITATION_PROGRESS`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: Courses service
+- Message Key: `courseCohortId`.
+- Payload fields:
+  - `rosterEntryId`: string UUID, required.
+  - `courseCohortId`: string UUID, required.
+  - `step`: `REGISTERED` (OTP verified), `REDEEMED` (code accepted) or
+    `LOCKED` (wrong-code budget exhausted).
+  - `userId`: string UUID. Required (non-null) for `REDEEMED`.
+  - `occurredAt`: string ISO-8601 UTC, required.
+
 ### ACCOUNT_DEACTIVATED
+
 
 - Description: published when an account is logically deactivated by an ADMIN
   or a GESTOR (`RF-ROL-06`, SPEC §16.3 step 4). The row is never deleted: the
@@ -215,6 +275,90 @@ Example:
   - `newRole`: string, required. Role after the change.
   - `changedBy`: string UUID, required. The operator who performed it.
 
+### SESSIONS_REMOTELY_CLOSED
+
+- Description: published when a person closes one or more of their other
+  active sessions from the session-management screen. It is emitted only when
+  at least one session was actually present and closed; repeating the request
+  for an already closed session is idempotent and emits nothing.
+- Event Type: `SESSIONS_REMOTELY_CLOSED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet. The event is retained as the security audit trail
+  for remote session termination.
+- Payload fields:
+  - `userId`: string UUID, required. The owner of the sessions.
+  - `currentSessionId`: string UUID, required. The session that performed the
+    operation.
+  - `closedSessionIds`: array of string UUIDs, required and non-empty. The
+    sessions that were revoked by the operation.
+
+Example:
+
+```json
+{
+  "eventId": "3a5b7c9d-1e2f-4a6b-8c0d-2e4f6a8b0c1d",
+  "eventType": "SESSIONS_REMOTELY_CLOSED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-07T14:05:02.881Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "currentSessionId": "9eefdffb-436f-4f37-9613-2ab7afb89ced",
+    "closedSessionIds": ["a194bad9-483d-4ce5-9613-2ab7afb89ced"]
+  }
+}
+```
+
+### GOOGLE_ACCOUNT_LINKED
+
+- Description: published when the institutional code of a Google link request
+  is correct and the link is saved. The Google address becomes the verified
+  backup address in the same write. Never published for a wrong code or a
+  request that is rejected: it is written in the same transaction as the link.
+- Event Type: `GOOGLE_ACCOUNT_LINKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The account the Google account was linked to.
+  - `googleSub`: string, required. Google's stable id for the account.
+  - `email`: string, required. The address Google reported (PII).
+  - `replacedSecondaryEmail`: string or `null`. The backup address that was
+    released by the link; `null` when there was none or it was the same address.
+- The payload never carries the Google token.
+
+### GOOGLE_ACCOUNT_UNLINKED
+
+- Description: published when the Google link is removed, either by the person
+  (`DELETE /me/google-link`) or because they replaced the backup address with an
+  address other than Google's and accepted that Google is unlinked. The backup
+  address is not part of this event.
+- Event Type: `GOOGLE_ACCOUNT_UNLINKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The account that lost the link.
+  - `googleSub`: string, required. Google's stable id for the unlinked account.
+  - `email`: string, required. The `google_email` that was stored (PII).
+
+### GOOGLE_ACCOUNT_EMAIL_UPDATED
+
+- Description: published when a sign-in with Google shows that the same Google
+  account now reports another address and the stored address followed it. Not
+  published when the new address cannot be used (the sign-in is refused and the
+  link is kept) or when the address did not change.
+- Event Type: `GOOGLE_ACCOUNT_EMAIL_UPDATED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet.
+- Payload fields:
+  - `userId`: string UUID, required. The account the Google account is linked to.
+  - `googleSub`: string, required. Google's stable id for the account.
+  - `previousEmail`: string, required. The address stored before (PII).
+  - `email`: string, required. The address stored now (PII).
+
 ### ACCOUNT_CREATED_BY_ADMIN
 
 - Description: published when an ADMIN manually creates another ADMIN account
@@ -293,7 +437,49 @@ Example:
   - `userId`: string UUID, required. The recovered administrator account.
   - `email`: string, required. The administrator email.
 
+### INVITATION_TOKEN_ISSUED
+
+- Description: a magic link was issued or rotated for a roster entry.
+- Event Type: `INVITATION_TOKEN_ISSUED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `rosterEntryId`.
+- Payload fields: `rosterEntryId`, `courseCohortId`, `kind`, `expiresAt`.
+- Never carries the token nor the link.
+
+### INVITATION_SESSION_ISSUED
+
+- Description: a magic link emitted a real session. It is the audit trail of
+  the accepted risk (password and second factor replaced by the mailbox).
+- Event Type: `INVITATION_SESSION_ISSUED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `userId`.
+- Payload fields: `userId`, `rosterEntryId`, `courseCohortId`, `occurredAt`.
+
+### INVITATION_TOKEN_LOCKED
+
+- Description: the wrong-code budget of an invitation was exhausted and the
+  link was burned.
+- Event Type: `INVITATION_TOKEN_LOCKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `rosterEntryId`.
+- Payload fields: `rosterEntryId`, `courseCohortId`, `attempts`, `occurredAt`.
+
+### INVITATION_TOKEN_REVOKED
+
+- Description: an ADMIN revoked the live links of a cohort or of one
+  (cohort, e-mail) pair.
+- Event Type: `INVITATION_TOKEN_REVOKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `courseCohortId`.
+- Payload fields: `courseCohortId`, `email` (`null` when the whole cohort was
+  revoked), `revokedBy`, `occurredAt`.
+
 ## Domain: Notifications
+
 
 - Topic: `notifications.events`
 - Message Key: aggregate identifier (`userId` for account notifications;
@@ -303,20 +489,29 @@ Example:
 - The Message Key is outside the JSON value and is not the `eventId`.
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service
+- **Wire: snake_case.** tpi-notifications deserializes every message of this
+  topic with a Jackson `SNAKE_CASE` mapper (`spring.jackson.property-naming-strategy`
+  in its `application.yml`) and dead-letters an envelope whose `event_id` does not
+  bind. Mail requests are serialized with a dedicated snake_case mapper
+  (`NotificationEventPublisher`); a service-wide naming strategy is still
+  forbidden because it would also rename the Cursos (E2/E3) and audit contracts,
+  whose consumers read camelCase.
 
 ### Shared mail-request schema
 
-Every event in this domain uses version `1` and the standard platform envelope:
+Every event in this domain uses version `1` and the standard platform envelope,
+serialized snake_case:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `eventId` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
-| `eventType` | string | yes | Selects the Notifications template; values are inventoried below. |
-| `eventVersion` | integer | yes | `1` for every event currently published. |
+| `event_id` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
+| `event_type` | string | yes | Selects the Notifications template; values are inventoried below. |
+| `event_version` | integer | yes | `1` for every event currently published. |
 | `timestamp` | string ISO-8601 UTC | yes | Time at which the outbox event was created. |
 | `producer` | string | yes | Always `tema-01-users-service`. |
 | `payload.to` | string email | yes | Destination email address. |
 | `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
+| `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `rosterEntryId`; omitted when null. |
 
 The topic is `notifications.events` for every row. Unless a row says otherwise,
 the Kafka key and outbox aggregate id are the recipient's `userId`, and the
@@ -329,12 +524,18 @@ aggregate type is `user`.
 | `EMAIL_2FA` | A login challenge is generated. | 1 | `userId` / `user` | `firstNames`: string; `code`: string |
 | `EMAIL_ACCOUNT_ACTIVATION` | A new account receives its single-use activation link. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/activate?token=...` |
 | `EMAIL_RESET_PASSWORD` | A password-reset token is issued for an existing account. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/reset?token=...` |
+| `EMAIL_SECONDARY_EMAIL_CHANGE_CODE` | Someone asks to store a backup address. The code goes to the institutional mailbox before the address is saved. | 1 | `userId` / `user` | `firstNames`: string; `code`: string; `correo`: string, the new address (not the recipient) |
+| `EMAIL_SECONDARY_EMAIL_VERIFICATION` | A backup address was stored and the new mailbox must prove it can receive mail. | 1 | `userId` / `user` | `firstNames`: string; `enlace`: string URL to `/secondary-email?token=...` |
+| `EMAIL_GOOGLE_LINK_CODE` | Someone asks to link a Google account. The code goes to the institutional mailbox before anything is saved. | 1 | `userId` / `user` | `firstNames`: string; `code`: string; `correo`: string, the address Google reported (not the recipient) |
 | `EMAIL_WHITELIST_REQUEST_PENDING` | A student is activated without a confirmed course-roster match. | 1 | `userId` / `user` | `firstNames`: string; `accountStatus`: string, currently `PENDING_COURSE` |
 | `EMAIL_WHITELIST_REQUEST_RESOLVED` | A pending student is confirmed by Courses and becomes active. | 1 | `userId` / `user` | `firstNames`: string |
 | `EMAIL_BREAKGLASS_ALERT` | Break-glass recovery creates an administrator; every other active administrator is alerted. | 1 | recipient `userId` / `user` | `adminId`: string UUID of the recovered administrator |
 | `EMAIL_WHITELIST_SUBMISSION` | A professor requests that an email be added to the whitelist; every active ADMIN and GESTOR is notified. | 1 | recipient `userId` / `user` | `emailSolicitado`: string email; `reason`: string |
 | `EMAIL_WHITELIST_DECISION` | An ADMIN or GESTOR approves or rejects a professor's whitelist request. | 1 | requester `userId` / `user` | `firstNames`: string; `emailSolicitado`: string email; `resultado`: `APPROVED` or `REJECTED`; `reason`: string, empty when absent |
 | `EMAIL_WHITELIST_REGISTRATION_INVITATION` | An email is authorized directly as PROFESSOR/GESTOR or a professor request is approved, unless a non-deleted account already exists. | 1 | `whitelistEntryId` / `whitelist` | `role`: `PROFESSOR` or `GESTOR`; `enlace`: string URL to `/register` |
+| `EMAIL_COURSE_INVITATION_EXISTING` | A batch invited an e-mail that already has an ACTIVE account. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
+| `EMAIL_COURSE_INVITATION_NEW` | A batch invited an e-mail with no account or a `RESUME` one. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
+| `EMAIL_LOGIN_NOTICE` | A magic link emitted a session. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601 |
 
 All listed variable fields are required in the producer payload. Adding,
 removing, or renaming one is a contract change and must be coordinated with the
@@ -344,9 +545,9 @@ Example:
 
 ```json
 {
-  "eventId": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
-  "eventType": "EMAIL_ACCOUNT_ACTIVATION",
-  "eventVersion": 1,
+  "event_id": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
+  "event_type": "EMAIL_ACCOUNT_ACTIVATION",
+  "event_version": 1,
   "timestamp": "2026-09-11T17:32:10.456Z",
   "producer": "tema-01-users-service",
   "payload": {
@@ -435,7 +636,48 @@ What releases the student (`PENDING_COURSE` to `ACTIVE`, one
 Whichever path arrives second is a no-op: the transition decides, so no second
 mail is sent.
 
+## Consumed Contract: COHORT_INVITATIONS_REQUESTED
+
+- Domain: Courses
+- Topic: `courses.events`
+- Event Type: `COHORT_INVITATIONS_REQUESTED`
+- Event Version: `1`
+- Producer: `tema-02-cursos-matricula`
+- Message Key: `courseCohortId`, defined by Courses.
+- Payload fields read by this service:
+  - `batchId`: string UUID, required. Cursos derives the `eventId` from it
+    (`UUID.nameUUIDFromBytes`), so a retry of the same batch is the same event.
+  - `courseCohortId`, `courseName`: required.
+  - `linkTtlSeconds`: TTL Cursos asks for; Usuarios clamps it to
+    `[1 h, users.invitations.max-link-ttl]` and reports the real expiry in E2.
+  - `resend`: `false` keeps a live link and re-publishes E2 without a new mail;
+    `true` rotates the token. The wrong-code counter is per (cohort, e-mail)
+    and survives the resend (contract rule 2); only a successful redeem or the
+    counter's own TTL clears it.
+  - `entries[]`: `rosterEntryId`, `email`. Up to 200 entries per message;
+    a bigger roster arrives in several batches. Usuarios additionally enforces
+    `users.invitations.max-entries-per-event` (default 500) as its own safety
+    ceiling: a payload above it is poison and goes straight to the DLT, while
+    the producer contract stays at 200.
+
+Idempotency: the event id is claimed in `processed_events`, so a redelivery is
+a no-op. Unknown types and versions are ignored; an invalid producer or payload
+is poison and goes straight to `courses.events.DLT` (no retries).
+
+Unreadable JSON cannot be attributed to any contract: the invitation listener
+ignores it and the poison decision for `courses.events` stays with the
+course-validation listener, so no record lands twice in the DLT. A record whose
+type, version and producer match E1 but whose payload is invalid (a missing
+`batchId`, for example) is poison: the invitation listener dead-letters it with
+no retries, even though the course-validation group discards it as unknown.
+
+Retention: the E4 mail request carries the link (`enlace`) as a secret in
+transit, so the dispatched outbox rows and the notifications retry/DLT topics
+must be purged on a bounded schedule (contract rule 5). Usuarios never logs the
+link, the token or the e-mail.
+
 ## Transactional Outbox
+
 
 Business changes and their events are persisted in the same SQL transaction in
 `outbox_events`. Each row stores:
@@ -448,20 +690,26 @@ Business changes and their events are persisted in the same SQL transaction in
 - `destination_topic`: domain topic.
 - `message_key`: Kafka Message Key stored outside the JSON envelope.
 - `payload`: complete serialized envelope.
-- `status`: `PENDING`, `PUBLISHED`, or `FAILED`.
+- `status`: `PENDING`, `IN_PROGRESS`, `PUBLISHED`, `PARKED`, or the legacy `FAILED`.
 - `attempts`: failed publication attempts.
+- `first_failed_at`: first recorded failure, used by the parking retry window.
 - `next_attempt_at`: earliest time a failed row may be claimed again; `NULL` means due now.
+- `lease_token` / `lease_until`: claim ownership and expiry while `IN_PROGRESS`.
 - `created_at`: event creation time.
 - `published_at`: broker-confirmed publication time, when available.
 
-The poller publishes only `PENDING` rows. It marks a row `PUBLISHED` after the
-broker acknowledges it. A failed publication stays `PENDING`, is deferred by one
-polling delay through `next_attempt_at`, and becomes `FAILED` for manual review
-after the 20th failed attempt.
+The poller claims only due `PENDING` (and legacy `FAILED`) rows or expired
+`IN_PROGRESS` rows. It marks a row `PUBLISHED` after the broker acknowledges it.
+A retryable failure returns the row to `PENDING`, deferred through
+`next_attempt_at` with capped exponential backoff, and parks it after
+`users.outbox.retry-window` (default `PT24H`) since `first_failed_at`. A failure
+that cannot succeed on retry (serialization, record too large, unknown topic,
+authorization) is parked immediately. Parking is terminal until an operator
+redrives the row (`docs/runbooks/outbox-parked-events.md`).
 
-Order is kept per `message_key`: only the oldest `PENDING` row of each key can be
-claimed, so a row waiting for a retry holds back the newer rows of its own key.
+Order is kept per `message_key`: only the oldest unpublished row of each key can
+be claimed, so a row waiting for a retry holds back the newer rows of its own key.
 "Oldest" means the lowest `(created_at, outbox_id)` pair: rows sharing a `created_at`
 are ordered by `outbox_id`, so a tie is always broken the same way.
-Rows of other keys are not held back. A row that becomes `FAILED` stops holding
-its key back.
+Rows of other keys are not held back. A row that is `PUBLISHED` or `PARKED` stops
+holding its key back; a legacy `FAILED` row does not, because it is recoverable.

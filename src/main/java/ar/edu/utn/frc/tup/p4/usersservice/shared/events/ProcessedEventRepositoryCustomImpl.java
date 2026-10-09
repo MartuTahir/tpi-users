@@ -4,17 +4,22 @@ import jakarta.persistence.EntityManager;
 import org.hibernate.Session;
 
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 
 /**
- * Claims an event id with {@code INSERT ... ON DUPLICATE KEY UPDATE}.
- * That handles only the primary key. It is not {@code INSERT IGNORE}.
+ * Claims an event id atomically, so a redelivery of the same event cannot be
+ * applied twice.
+ *
+ * <p>The direct insert lets the primary key arbitrate concurrent claims. A
+ * duplicate insert gets MySQL duplicate-entry error 1062, which is the reliable
+ * signal that another transaction already claimed the id; affected-row counts
+ * are not reliable with Connector/J's default {@code CLIENT_FOUND_ROWS} setting.
  */
+@SuppressWarnings("PMD.CommentSize") // The duplicate-entry and connector flag details need the lines.
 public class ProcessedEventRepositoryCustomImpl implements ProcessedEventRepositoryCustom {
 
-    /** {@code ROW_COUNT()} value MySQL returns when the id was inserted. */
-    private static final int INSERTED_ROW_COUNT = 1;
+    /** MySQL error code for a duplicate entry on the event id primary key. */
+    private static final int MYSQL_DUPLICATE_ENTRY = 1062;
 
     /** Persistence context whose connection participates in the caller's transaction. */
     private final EntityManager entityManager;
@@ -36,18 +41,17 @@ public class ProcessedEventRepositoryCustomImpl implements ProcessedEventReposit
             try (PreparedStatement insert = connection.prepareStatement("""
                     INSERT INTO processed_events (event_id, event_type, processed_at)
                     VALUES (?, ?, UTC_TIMESTAMP(6))
-                    ON DUPLICATE KEY UPDATE event_id = event_id
                     """)) {
                 insert.setString(1, eventId);
                 insert.setString(2, eventType);
-                insert.executeUpdate();
-            }
-            try (PreparedStatement count = connection.prepareStatement("SELECT ROW_COUNT()");
-                    ResultSet rows = count.executeQuery()) {
-                if (!rows.next()) {
-                    throw new SQLException("ROW_COUNT() returned no result");
+                try {
+                    return insert.executeUpdate() == 1;
+                } catch (SQLException exception) {
+                    if (exception.getErrorCode() == MYSQL_DUPLICATE_ENTRY) {
+                        return false;
+                    }
+                    throw exception;
                 }
-                return rows.getInt(1) == INSERTED_ROW_COUNT;
             }
         });
     }

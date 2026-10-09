@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
@@ -70,6 +73,19 @@ public class SessionCookieService {
      */
     public ResponseCookie clearRefresh() {
         return build(REFRESH_COOKIE, "", REFRESH_PATH, Duration.ZERO);
+    }
+
+    /**
+     * Writes both session Set-Cookie headers on the response. The only place
+     * that knows how a session reaches the browser, shared by login, refresh
+     * and the invitation redeem.
+     *
+     * @param response the response to add the cookies to
+     * @param tokens the freshly issued tokens
+     */
+    public void writeTo(HttpServletResponse response, TokenResponse tokens) {
+        response.addHeader(HttpHeaders.SET_COOKIE, access(tokens.accessToken()).toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, refresh(tokens.refreshToken()).toString());
     }
 
     private ResponseCookie build(String name, String value, String path, Duration ttl) {

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -11,6 +12,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
@@ -27,27 +30,24 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 
 import java.time.Duration;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * Profile photo: the browser uploads straight to the object storage with a
  * presigned PUT, and this service only issues that URL, verifies the result
- * and keeps the object key in {@code users.avatar_ref}.
+ * and keeps the object key in {@code users.avatar_ref}. Invitation uploads are
+ * the same flow tied to an invitation token instead of a user id.
  */
 @Service
+@SuppressWarnings({"PMD.GodClass", "PMD.CommentSize"}) // Storage + profile + invitation share the S3 adapter.
 public class AvatarService {
 
-    /** Largest avatar accepted, in bytes. */
-    static final long MAX_BYTES = 5L * 1024 * 1024;
-    /** Upload URL lifetime; it can still overwrite after confirm. */
-    static final Duration UPLOAD_TTL = Duration.ofMinutes(1);
     /** How long a read URL stays valid. */
     static final Duration READ_TTL = Duration.ofHours(1);
-    /** Allowed content types and the extension each one is stored under. */
-    private static final Map<String, String> EXT_BY_TYPE =
-            Map.of("image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
+    /** Bytes read from the start of an upload; AssetSniffer needs 12 for images. */
+    private static final int SIGNATURE_BYTES = 12;
+    /** PMD rule identifier shared by the optimistic-lock suppressions. */
+    private static final String PRESERVE_STACK_TRACE_WARNING = "PMD.PreserveStackTrace";
     /** Logger; never receives keys, URLs or credentials. */
     private static final Logger LOG = LoggerFactory.getLogger(AvatarService.class);
 
@@ -84,25 +84,45 @@ public class AvatarService {
      */
     public AvatarUploadResponse requestUpload(UUID userId, String contentType, long size) {
         String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
-        String ext = EXT_BY_TYPE.get(type);
-        if (ext == null) {
-            throw ApiException.invalidAvatar("Allowed content types: image/jpeg, image/png, image/webp.");
-        }
-        if (size < 1 || size > MAX_BYTES) {
-            throw ApiException.invalidAvatar("The avatar must be between 1 byte and 5 MB.");
-        }
+        String ext = AvatarRules.extensionFor(contentType);
+        AvatarRules.requireAllowedSize(size);
         requireConfigured();
         // Uploads land under pending/, never avatars/: one never confirmed (or that fails
         // validation) must not need a cleanup job reasoning about the live avatar. The
         // users-avatars bucket has a Garage lifecycle rule expiring pending/ after 1 day.
         // The original file name is never used: the key is ours.
-        String key = "pending/" + userId + "/" + UUID.randomUUID() + "." + ext;
+        String key = AvatarRules.PENDING_PROFILE_PREFIX + userId + "/" + UUID.randomUUID() + "." + ext;
+        return presign(key, type, size);
+    }
+
+    /**
+     * Issues a presigned PUT for an avatar uploaded BEFORE the account exists,
+     * tied to the invitation token that is being redeemed. The key lives under
+     * {@code pending/invitation/{hash}/} and only that token can promote it.
+     *
+     * @param tokenHash SHA-256 of the invitation token
+     * @param contentType MIME type of the image to upload
+     * @param size size of the image in bytes
+     * @return the URL to PUT to, the object key and when the URL expires
+     */
+    @SuppressWarnings("PMD.CommentSize") // One @param line per parameter exceeds the cap.
+    public AvatarUploadResponse requestInvitationUpload(String tokenHash, String contentType, long size) {
+        String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
+        String ext = AvatarRules.extensionFor(contentType);
+        AvatarRules.requireAllowedSize(size);
+        requireConfigured();
+        String key = AvatarRules.PENDING_INVITATION_PREFIX + tokenHash + "/"
+                + UUID.randomUUID() + "." + ext;
+        return presign(key, type, size);
+    }
+
+    private AvatarUploadResponse presign(String key, String type, long size) {
         PutObjectRequest put = PutObjectRequest.builder().bucket(props.bucket()).key(key)
                 .contentType(type)
                 .contentLength(size).build();
         try {
             PresignedPutObjectRequest signed = presigner.presignPutObject(PutObjectPresignRequest.builder()
-                    .signatureDuration(UPLOAD_TTL).putObjectRequest(put).build());
+                    .signatureDuration(AvatarRules.UPLOAD_TTL).putObjectRequest(put).build());
             return new AvatarUploadResponse(signed.url().toString(), key, signed.expiration());
         } catch (SdkException e) {
             throw unavailable("presign upload", e);
@@ -118,11 +138,10 @@ public class AvatarService {
      * @param pendingKey the key returned by {@link #requestUpload}
      */
     // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
-    @SuppressWarnings("PMD.PreserveStackTrace")
+    @SuppressWarnings(PRESERVE_STACK_TRACE_WARNING)
     public void confirm(UUID userId, String pendingKey) {
         requireConfigured();
-        if (pendingKey == null
-                || !Pattern.matches("pending/" + userId + "/[0-9a-f-]{36}\\.(jpg|png|webp)", pendingKey)) {
+        if (!AvatarRules.isProfileKeyFor(userId, pendingKey)) {
             throw ApiException.accessDenied();
         }
         HeadObjectResponse head = head(pendingKey);
@@ -130,7 +149,7 @@ public class AvatarService {
         long length = head.contentLength() == null ? -1 : head.contentLength();
         // Map.of rejects a null lookup: an object stored without a type gets "" instead.
         String type = head.contentType() == null ? "" : head.contentType();
-        if (length < 1 || length > MAX_BYTES || !ext.equals(EXT_BY_TYPE.get(type))) {
+        if (length < 1 || length > AvatarRules.MAX_BYTES || !ext.equals(AvatarRules.extensionOfType(type))) {
             // Uploaded straight to the storage, so only this check can stop it.
             deleteQuietly(pendingKey);
             throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");
@@ -140,8 +159,11 @@ public class AvatarService {
         User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
         // Promote out of pending/ before saving the row: once this returns, the live
         // avatar (if the save below wins the race) is past the lifecycle rule's reach.
-        String key = "avatars/" + pendingKey.substring("pending/".length());
+        String key = AvatarRules.profileKeyToFinal(pendingKey);
         promote(pendingKey, key);
+        requireSignature(pendingKey, key, ext, length);
+        // Only now: until the bytes check out, pending/ is what a retried confirm needs.
+        deleteQuietly(pendingKey);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
         try {
@@ -157,9 +179,48 @@ public class AvatarService {
     }
 
     /**
-     * Copies a validated upload to its final key and removes the pending object.
-     * A failed copy leaves only the pending object, which the lifecycle rule
-     * still expires.
+     * Verifies an invitation upload and returns its final key. The caller
+     * saves it on the account row inside the registration transaction; a
+     * rollback deletes the promoted object, so a failed registration never
+     * leaves a stray live avatar.
+     *
+     * @param tokenHash SHA-256 of the invitation token the upload belongs to
+     * @param pendingKey the key returned by {@link #requestInvitationUpload}
+     * @param userId the account the avatar will belong to
+     * @return the final object key under {@code avatars/{userId}/}
+     */
+    // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
+    @SuppressWarnings({PRESERVE_STACK_TRACE_WARNING, "PMD.CommentSize"})
+    public String promoteInvitation(String tokenHash, String pendingKey, UUID userId) {
+        requireConfigured();
+        if (!AvatarRules.isInvitationKeyFor(tokenHash, pendingKey)) {
+            // A key of another invitation must never be promoted: the token
+            // proves the mailbox, not ownership of somebody else's upload.
+            throw ApiException.accessDenied();
+        }
+        HeadObjectResponse head = head(pendingKey);
+        String ext = pendingKey.substring(pendingKey.lastIndexOf('.') + 1);
+        long length = head.contentLength() == null ? -1 : head.contentLength();
+        String type = head.contentType() == null ? "" : head.contentType();
+        if (length < 1 || length > AvatarRules.MAX_BYTES || !ext.equals(AvatarRules.extensionOfType(type))) {
+            deleteQuietly(pendingKey);
+            throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");
+        }
+        String key = AvatarRules.invitationKeyToFinal(pendingKey, tokenHash, userId);
+        promote(pendingKey, key);
+        requireSignature(pendingKey, key, ext, length);
+        // Keep pending/ until the registration commits, so a rollback can retry.
+        deleteAfterCommit(pendingKey);
+        // Bound to the registration transaction: on rollback the promoted
+        // object is removed, so nothing outlives the account that never was.
+        OnRollback.run(() -> deleteQuietly(key));
+        return key;
+    }
+
+    /**
+     * Copies a validated upload to its final key. The pending object is left for
+     * the caller to remove once the bytes check out; a failed copy leaves only
+     * the pending object, which the lifecycle rule still expires.
      *
      * @param pendingKey validated object under {@code pending/}
      * @param key final object key under {@code avatars/}
@@ -173,7 +234,28 @@ public class AvatarService {
         } catch (SdkException e) {
             throw unavailable("promote", e);
         }
-        deleteQuietly(pendingKey);
+    }
+
+    // Checks the bytes, not the client-declared type and length. It reads the PROMOTED
+    // copy: the presigned PUT can still rewrite pending/ for a minute, never avatars/.
+    // Signature only: a valid header followed by garbage still passes.
+    private void requireSignature(String pendingKey, String key, String ext, long length) {
+        byte[] first;
+        try {
+            first = s3.getObjectAsBytes(GetObjectRequest.builder().bucket(props.bucket()).key(key)
+                    .range("bytes=0-" + (SIGNATURE_BYTES - 1)).build()).asByteArray();
+        } catch (SdkException e) {
+            // Transient: keep pending/ so the user can retry confirm without re-uploading.
+            deleteQuietly(key);
+            throw unavailable("read", e);
+        }
+        String sniffed = AssetSniffer.sniff(first, length);
+        // Map.of rejects a null lookup, so an unrecognized file is caught before it.
+        if (sniffed == null || !ext.equals(AvatarRules.extensionOfType(sniffed))) {
+            deleteQuietly(key);
+            deleteQuietly(pendingKey);
+            throw ApiException.invalidAvatar("The uploaded file is not an allowed image type.");
+        }
     }
 
     /**
@@ -181,6 +263,8 @@ public class AvatarService {
      *
      * @param userId the caller
      */
+    // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     public void delete(UUID userId) {
         User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
         String previous = user.getAvatarRef();
@@ -188,7 +272,11 @@ public class AvatarService {
             return;
         }
         user.clearAvatar();
-        users.save(user);
+        try {
+            users.save(user);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw ApiException.avatarConflict();
+        }
         deleteQuietly(previous);
     }
 
@@ -234,6 +322,19 @@ public class AvatarService {
         } catch (SdkException e) {
             LOG.warn("Could not delete an avatar object: {}", e.getClass().getSimpleName());
         }
+    }
+
+    private void deleteAfterCommit(String key) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteQuietly(key);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteQuietly(key);
+            }
+        });
     }
 
     private void requireConfigured() {

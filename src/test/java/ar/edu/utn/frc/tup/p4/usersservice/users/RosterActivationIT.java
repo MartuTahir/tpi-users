@@ -63,7 +63,8 @@ class RosterActivationIT extends AbstractIntegrationTest {
         return outbox.findAll().stream().anyMatch(e -> {
             try {
                 var node = mapper.readTree(e.getPayload());
-                return eventType.equals(node.path("eventType").asText())
+                return (eventType.equals(node.path("eventType").asText())
+                        || eventType.equals(node.path("event_type").asText()))
                         && u.getId().equals(e.getAggregateId());
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
@@ -162,7 +163,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     private int mailCount(EmailType type, User u) {
         return (int) outbox.findAll().stream().filter(e -> {
             try {
-                return type.eventType().equals(mapper.readTree(e.getPayload()).path("eventType").asText())
+                return type.eventType().equals(mapper.readTree(e.getPayload()).path("event_type").asText())
                         && u.getId().equals(e.getAggregateId());
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);

@@ -28,6 +28,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -43,6 +44,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     /** Fake adapter: canned identity, toggleable exchange failure (§3.5 #11). */
     static class FakeProvider implements GitProviderClient {
         final AtomicBoolean failExchange = new AtomicBoolean(false);
+        final AtomicReference<String> authorEmail = new AtomicReference<>("author@example.test");
 
         @Override
         public GitProvider provider() { return GitProvider.GITHUB; }
@@ -55,7 +57,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
             if (failExchange.get()) throw ApiException.providerUnavailable();
-            return new GitProviderIdentity("ext-" + authorizationCode, "octocat");
+            return new GitProviderIdentity("ext-" + authorizationCode, "octocat", authorEmail.get());
         }
 
         @Configuration
@@ -80,7 +82,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         return users.saveAndFlush(u);
     }
 
-    /** Fully inside: passes all three gates (for DELETE / GET, which are not gate exits). */
+    /** Fully inside: passes all three gates (DELETE/GET are exempt since DEC-54, but this still covers the inside path). */
     private User insideUser(String tag) {
         User u = activeUser(tag);
         u.changePassword("$2a$12$h");
@@ -141,6 +143,10 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> callback(UUID userId, String code, String state) throws Exception {
+        // The default rule (DEC-54) compares the GitHub e-mail with the
+        // account e-mail; the fake answers with the account's own address so
+        // these plumbing tests exercise the production default.
+        fake.authorEmail.set(users.findById(userId).orElseThrow().getEmail());
         return post("/api/users/me/git-links/GITHUB/callback", userId,
                 "{\"code\":\"" + code + "\",\"state\":\"" + state + "\"}");
     }

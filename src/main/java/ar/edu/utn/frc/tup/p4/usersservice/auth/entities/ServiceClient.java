@@ -49,6 +49,13 @@ public class ServiceClient extends BaseSoftDeletableEntity {
     @Column(name = "scope")
     private Set<String> allowedScopes = new HashSet<>();
 
+    /** Explicit token types this client may request; empty means deny by default. */
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "service_client_token_types",
+                     joinColumns = @JoinColumn(name = "service_client_id"))
+    @Column(name = "token_type")
+    private Set<String> allowedTokenTypes = new HashSet<>();
+
     /** Required by JPA. */
     protected ServiceClient() {
         // Hibernate instantiates the entity through this; nothing to set up here.
@@ -65,12 +72,29 @@ public class ServiceClient extends BaseSoftDeletableEntity {
      */
     public static ServiceClient create(String clientId, String secretHash,
                                       String description, Set<String> scopes) {
+        return create(clientId, secretHash, description, scopes, Set.of());
+    }
+
+    /**
+     * Creates a client with explicit scopes and token type grants.
+     *
+     * @param clientId the public client identifier
+     * @param secretHash the BCrypt hash of the shared secret
+     * @param description operator-facing description
+     * @param scopes scopes the client can request
+     * @param tokenTypes token types explicitly granted to the client
+     * @return a new, unsaved service client
+     */
+    public static ServiceClient create(String clientId, String secretHash,
+                                      String description, Set<String> scopes,
+                                      Set<String> tokenTypes) {
         ServiceClient c = new ServiceClient();
         c.setId(UUID.randomUUID());
         c.clientId = clientId;
         c.secretHash = secretHash;
         c.description = description;
         c.allowedScopes = new HashSet<>(scopes);
+        c.allowedTokenTypes = new HashSet<>(tokenTypes);
         Instant now = Instant.now();
         c.setCreatedAt(now);
         c.setUpdatedAt(now);
@@ -111,5 +135,14 @@ public class ServiceClient extends BaseSoftDeletableEntity {
      */
     public Set<String> getAllowedScopes() {
         return Collections.unmodifiableSet(allowedScopes);
+    }
+
+    /**
+     * Returns the immutable view of explicitly granted token types.
+     *
+     * @return the allowed token types
+     */
+    public Set<String> getAllowedTokenTypes() {
+        return Collections.unmodifiableSet(allowedTokenTypes);
     }
 }

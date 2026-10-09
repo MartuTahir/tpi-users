@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.DueRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
@@ -389,16 +390,18 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                 .sorted(Comparator.comparing(UUID::toString)).toList();
         WhitelistRequest future = pending(uniqueEmail(), cutoff.plusSeconds(1));
         try {
-            List<UUID> first = expiration.findDueIds(cutoff, null, 2);
-            assertThat(first).containsExactlyElementsOf(overdue.subList(0, 2)).doesNotContain(future.getId());
-            List<UUID> second = expiration.findDueIds(cutoff, first.getLast(), 2);
-            assertThat(second).containsExactlyElementsOf(overdue.subList(2, 4));
-            List<UUID> third = expiration.findDueIds(cutoff, second.getLast(), 2);
-            assertThat(third).containsExactly(overdue.getLast());
-            assertThat(expiration.findDueIds(cutoff, third.getLast(), 2)).isEmpty();
+            // Same expiration time on every row, so the id breaks the ties.
+            List<DueRequest> first = expiration.findDue(cutoff, null, 2);
+            assertThat(first).extracting(DueRequest::id)
+                    .containsExactlyElementsOf(overdue.subList(0, 2)).doesNotContain(future.getId());
+            List<DueRequest> second = expiration.findDue(cutoff, first.getLast(), 2);
+            assertThat(second).extracting(DueRequest::id).containsExactlyElementsOf(overdue.subList(2, 4));
+            List<DueRequest> third = expiration.findDue(cutoff, second.getLast(), 2);
+            assertThat(third).extracting(DueRequest::id).containsExactly(overdue.getLast());
+            assertThat(expiration.findDue(cutoff, third.getLast(), 2)).isEmpty();
             var plan = jdbc.queryForList("""
                     EXPLAIN SELECT id FROM whitelist_requests
-                    WHERE status = 'PENDING' AND expires_at <= ? ORDER BY id LIMIT 2
+                    WHERE status = 'PENDING' AND expires_at <= ? ORDER BY expires_at, id LIMIT 2
                     """, Timestamp.from(cutoff));
             reporter.publishEntry("due-query-plan", plan.toString());
             LoggerFactory.getLogger(WhitelistRequestExpirationIT.class).info("WHITELIST_DUE_QUERY_PLAN {}", plan);
@@ -407,6 +410,32 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
             overdue.forEach(id -> expiration.expire(id, cutoff));
         }
         assertThat(status(future.getId())).isEqualTo(RequestStatus.PENDING);
+    }
+
+    @Test
+    void cursorFollowsExpirationTimeSoARowWithASmallerIdIsNotDelayed() {
+        Instant cutoff = Instant.parse("2000-01-01T00:00:00Z");
+        // Twenty rows with random ids that expire one second apart, oldest first.
+        List<UUID> byExpiration = java.util.stream.IntStream.range(0, 20)
+                .mapToObj(index -> pending(uniqueEmail(), cutoff.minusSeconds(60 - index)).getId()).toList();
+        try {
+            List<DueRequest> all = expiration.findDue(cutoff, null, 50);
+            assertThat(all).extracting(DueRequest::id).containsExactlyElementsOf(byExpiration);
+
+            // The cursor sits on the row with the largest id among the first ten. Every row
+            // after it expires later, so the cursor must not hold back any of them even
+            // though, with random ids, some of them have a smaller id than the cursor row.
+            DueRequest cursor = all.subList(0, 10).stream()
+                    .max(Comparator.comparing(row -> row.id().toString())).orElseThrow();
+            List<DueRequest> afterCursor = expiration.findDue(cutoff, cursor, 50);
+
+            List<UUID> expectedLater = all.stream()
+                    .filter(row -> row.expiresAt().isAfter(cursor.expiresAt()))
+                    .map(DueRequest::id).toList();
+            assertThat(afterCursor).extracting(DueRequest::id).containsExactlyElementsOf(expectedLater);
+        } finally {
+            byExpiration.forEach(id -> expiration.expire(id, cutoff));
+        }
     }
 
     @ParameterizedTest

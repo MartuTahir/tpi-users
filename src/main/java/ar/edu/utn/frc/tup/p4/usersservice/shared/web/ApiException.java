@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
 import org.springframework.http.HttpStatus;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -14,7 +16,14 @@ import java.util.Map;
  * <p>{@code title} and {@code detail} are in English on purpose: they are the
  * developer-facing half of RFC 9457. The frontend maps {@code type} to its
  * own Spanish copy, so a Spanish-speaking user never depends on this text.
+ *
+ * <p>Exception: the provider-link errors of DEC-54
+ * ({@link #providerAlreadyLinked}, {@link #providerAccountTaken},
+ * {@link #emailMismatch}) carry Spanish copy because the owner asked for those
+ * cases to be readable without a front release.
  */
+// One factory per error plus its rationale exceeds the 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 public final class ApiException extends RuntimeException {
 
     // `title` and `detail` are in English on purpose. They are the
@@ -23,8 +32,13 @@ public final class ApiException extends RuntimeException {
     // this one - the frontend maps `type` to its own Spanish copy, so the
     // wording can change without touching the backend and a Spanish-speaking
     // user never depends on an English string leaking through.
+    // DEC-54 is the documented exception: the three provider-link errors above
+    // ship Spanish copy at the owner's request.
 
     private static final long serialVersionUID = 1L;
+
+    /** What replaces the hidden part of a masked e-mail address. */
+    private static final String EMAIL_MASK = "***";
 
     /** HTTP status this error is reported with. */
     private final HttpStatus status;
@@ -91,10 +105,13 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
-     * Single session: a newer login happened and this one was displaced.
+     * Legacy error retained for clients that still understand the old
+     * single-session contract. Concurrent-session flows use {@link #sessionClosed()}:
+     * another login no longer displaces an existing session.
      *
-     * @return a 401 for a session displaced by a newer login
+     * @return a 401 for a legacy displaced-session response
      */
+    @Deprecated(forRemoval = false)
     public static ApiException sessionSuperseded() {
         return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_SUPERSEDED,
                 "Session superseded", "You signed in on another device.");
@@ -225,23 +242,81 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
-     * DEC-GL-06: distinct from provider-account-taken.
+     * DEC-GL-06: distinct from provider-account-taken. The message is in
+     * Spanish on purpose: the owner asked for the link-conflict messages to be
+     * readable without waiting for a front release (DEC-54).
      *
+     * @param provider provider that already has an active link for this user
      * @return a 409 for a provider that is already linked to this user
      */
-    public static ApiException providerAlreadyLinked() {
+    public static ApiException providerAlreadyLinked(GitProvider provider) {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ALREADY_LINKED,
-                "Provider already linked", "An active link for that provider already exists.");
+                "Cuenta ya vinculada",
+                "Ya tenés una cuenta de " + providerLabel(provider)
+                        + " vinculada a esta cuenta.");
     }
 
     /**
-     * DEC-GL-06: distinct from provider-already-linked.
+     * DEC-GL-06: distinct from provider-already-linked. Says the provider
+     * account belongs to another platform account without naming it.
      *
+     * @param provider provider of the externally owned account
      * @return a 409 for a provider account already linked to another user
      */
-    public static ApiException providerAccountTaken() {
+    public static ApiException providerAccountTaken(GitProvider provider) {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ACCOUNT_TAKEN,
-                "Provider account taken", "That provider account is already linked to another user.");
+                "Cuenta ya usada por otra cuenta",
+                "Esa cuenta de " + providerLabel(provider)
+                        + " ya está vinculada a otra cuenta.");
+    }
+
+    /**
+     * DEC-54: the verified provider e-mail does not match the account e-mail,
+     * so the link is refused. The raw addresses never leave the service: the
+     * body carries masked values so the frontend can point at the right
+     * mailbox without echoing the full address into its logs.
+     *
+     * @param provider provider that returned the identity
+     * @param providerUsername username of the provider account being linked
+     * @param providerEmail verified primary e-mail returned by the provider
+     * @param accountEmail e-mail of the account performing the link
+     * @return a 409 for a provider e-mail that does not match the account e-mail
+     */
+    public static ApiException emailMismatch(GitProvider provider, String providerUsername,
+                                             String providerEmail, String accountEmail) {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GITHUB_EMAIL_MISMATCH,
+                "Correo de " + providerLabel(provider) + " no coincide",
+                "El correo verificado de " + providerLabel(provider)
+                        + " no coincide con el de tu cuenta. Corregilo en "
+                        + providerLabel(provider) + " y volvé a intentar.")
+                .with("provider", provider.name())
+                .with("provider_username", providerUsername)
+                .with("provider_email", maskEmail(providerEmail))
+                .with("account_email", maskEmail(accountEmail));
+    }
+
+    /**
+     * Keeps the first character of the local part and the domain; a null or
+     * blank address masks to an empty string. The result is safe to return and
+     * to log by construction.
+     *
+     * @param email address to mask
+     * @return the masked address, e.g. {@code r***@frc.utn.edu.ar}
+     */
+    static String maskEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return "";
+        }
+        String normalized = email.strip().toLowerCase(Locale.ROOT);
+        int at = normalized.indexOf('@');
+        if (at <= 0) {
+            return EMAIL_MASK;
+        }
+        return normalized.charAt(0) + EMAIL_MASK + normalized.substring(at);
+    }
+
+    private static String providerLabel(GitProvider provider) {
+        return provider == GitProvider.BITBUCKET ? "Bitbucket" : "GitHub";
     }
 
     /** @return a 404 for a provider with no active link */
@@ -265,6 +340,18 @@ public final class ApiException extends RuntimeException {
     public static ApiException providerInvalidIdentity() {
         return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.PROVIDER_INVALID_IDENTITY,
                 "Provider invalid identity", "The git hosting provider returned an invalid username.");
+    }
+
+    /** @return a 502 when GitHub has no primary verified email for author attribution */
+    public static ApiException githubEmailUnavailable() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_UNAVAILABLE,
+                "Correo de GitHub no disponible", "GitHub no devolvió un correo principal verificado.");
+    }
+
+    /** @return a 502 when the user has not granted the GitHub email permission */
+    public static ApiException githubEmailPermissionRequired() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_PERMISSION_REQUIRED,
+                "Se requiere permiso de correo de GitHub", "Autoriza el acceso al correo de GitHub y vuelve a vincular la cuenta.");
     }
 
     /**
@@ -329,6 +416,133 @@ public final class ApiException extends RuntimeException {
     public static ApiException storageQuotaExceeded() {
         return new ApiException(HttpStatus.INSUFFICIENT_STORAGE, ErrorTypes.STORAGE_QUOTA_EXCEEDED,
                 "Storage quota exceeded", "The asset storage is full.");
+    }
+
+    /**
+     * Anti-enumeration: the same 404 for an unknown, expired, already used or
+     * revoked invitation link. The detail never says which of the four it is.
+     *
+     * @return a 404 for an unusable invitation link
+     */
+    public static ApiException invalidInvitation() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.INVALID_INVITATION,
+                "Invalid invitation", "The invitation is not valid, has expired or was already used.");
+    }
+
+    /**
+     * @return a 409 for an invitation that exhausted its wrong-code budget
+     */
+    public static ApiException invitationLocked() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.INVITATION_LOCKED,
+                "Invitation locked", "Too many wrong course codes. The invitation is no longer usable.");
+    }
+
+    /**
+     * Courses answered 429/5xx/timeout: the request is retryable and no
+     * attempt or token was consumed.
+     *
+     * @return a 503 for a roster check that could not be answered
+     */
+    public static ApiException courseUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.COURSE_UNAVAILABLE,
+                "Course service unavailable", "The course service did not answer. Try again later.");
+    }
+
+    /** @return a 409 when another active account already stores that backup address */
+    public static ApiException secondaryEmailTaken() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_EMAIL_TAKEN,
+                "Secondary email taken", "That email is already a secondary address of another account.");
+    }
+
+    /** @return a 400 when the address is institutional or is the account email */
+    public static ApiException institutionalEmail() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INSTITUTIONAL_EMAIL,
+                "Institutional email", "The address must be a personal email.");
+    }
+
+    /** @return a 409 when resend is asked and the backup is already verified */
+    public static ApiException secondaryAlreadyVerified() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_ALREADY_VERIFIED,
+                "Secondary email already verified", "That secondary email is already verified.");
+    }
+
+    /** @return a 404 when no backup address is stored */
+    public static ApiException secondaryNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.SECONDARY_NOT_FOUND,
+                "Secondary email not found", "There is no secondary email on this account.");
+    }
+
+    /** @return a 400 when the confirm address is not the one waiting for the code */
+    public static ApiException pendingMismatch() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.PENDING_MISMATCH,
+                "Pending email mismatch", "The email does not match the one that was requested.");
+    }
+
+    /** @return a 409 when the backup mailbox is not verified yet */
+    public static ApiException secondaryNotVerified() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_NOT_VERIFIED,
+                "Secondary email not verified", "There is no verified secondary email.");
+    }
+
+    /** @return a 409 when replacing the backup address was not accepted */
+    public static ApiException replacementRequired() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.REPLACEMENT_REQUIRED,
+                "Replacement required", "The current backup email would be replaced. Accept the replacement to continue.");
+    }
+
+    /** @return a 409 when unlinking Google was not accepted */
+    public static ApiException googleUnlinkRequired() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_UNLINK_REQUIRED,
+                "Google unlink required", "Saving this address unlinks the Google account. Accept to continue.");
+    }
+
+    /** @return a 409 when the account already has a Google account linked */
+    public static ApiException googleAlreadyLinked() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_ALREADY_LINKED,
+                "Google already linked", "This account already has a Google account linked.");
+    }
+
+    /** @return a 409 when the Google account belongs to another active account */
+    public static ApiException googleSubjectTaken() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_SUBJECT_TAKEN,
+                "Google account taken", "That Google account is linked to another account.");
+    }
+
+    /** @return a 400 when the Google token does not verify */
+    public static ApiException invalidGoogleCredential() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_GOOGLE_CREDENTIAL,
+                "Invalid Google credential", "The Google credential could not be validated.");
+    }
+
+    /**
+     * A sign-in with a Google account that no active account has linked. It never
+     * says whose address it is and never looks the account up by address.
+     *
+     * @return a 401
+     */
+    public static ApiException googleNotLinked() {
+        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.GOOGLE_NOT_LINKED,
+                "Google account not linked",
+                "Sign in with your institutional email and link Google from your profile.");
+    }
+
+    /** @return a 404 when there is no linked Google account to remove */
+    public static ApiException googleLinkNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.GOOGLE_NOT_LINKED,
+                "Google account not linked", "This account has no Google account linked.");
+    }
+
+    /** @return a 409 when Google's new address cannot be the backup */
+    public static ApiException googleEmailUnusable() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_EMAIL_UNUSABLE,
+                "Google email unusable",
+                "Google reports an address that cannot be used. Unlink Google and link it again later.");
+    }
+
+    /** @return a 503 when Google sign-in is not configured */
+    public static ApiException googleUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.GOOGLE_UNAVAILABLE,
+                "Google sign-in unavailable", "Google sign-in is not available right now.");
     }
 
     /** @return the HTTP status to report */

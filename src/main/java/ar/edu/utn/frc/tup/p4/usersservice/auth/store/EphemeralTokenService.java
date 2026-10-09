@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store;
 
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Optional;
 
@@ -49,11 +50,11 @@ public interface EphemeralTokenService {
     void verifySecondFactor(UUID userId, String code);
 
     /**
-     * Deletes {@code userId}'s single session — DEC-22. Deactivation and role
-     * change are two of the deletions of {@code session:{userId}}; the other is
-     * logout.
+     * Deletes all sessions owned by {@code userId}. Deactivation and role
+     * change close every active device; logout closes one session directly
+     * through {@link TokenStore}.
      *
-     * @param userId the id of the user whose session is deleted
+     * @param userId the id of the user whose sessions are deleted
      */
     void deleteSession(UUID userId);
 
@@ -79,4 +80,64 @@ public interface EphemeralTokenService {
      * @return empty when allowed, or the lock's remaining time
      */
     Optional<Duration> checkRateLimit(String bucket, String key, Duration window, int max);
+
+    /**
+     * Atomically increments a counter, applying its TTL on creation.
+     * @param key the counter key
+     * @param ttl the time-to-live applied when the counter is created
+     * @return the counter value AFTER this increment
+     */
+    long increment(String key, Duration ttl);
+
+    /**
+     * Deletes a value. Idempotent: deleting a missing key is a no-op.
+     *
+     * @param key the storage key
+     */
+    void delete(String key);
+
+    /**
+     * Adds a member to a set, setting the set's TTL on every call so the index
+     * does not expire while it still has live members.
+     *
+     * @param key the set key
+     * @param member the member to add
+     * @param ttl the time-to-live to (re)apply to the set
+     */
+    void addToSet(String key, String member, Duration ttl);
+
+    /**
+     * Reads every member of a set, for revocation by secondary index.
+     *
+     * @param key the set key
+     * @return the members, never {@code null}
+     */
+    Set<String> members(String key);
+
+    /**
+     * Removes a member from a set. Idempotent.
+     *
+     * @param key the set key
+     * @param member the member to remove
+     */
+    void removeFromSet(String key, String member);
+
+    /**
+     * Generates a six-digit code without resetting the failed attempt counter.
+     * Delegates to the shared OTP engine.
+     *
+     * @param key the Redis key the code is stored under
+     * @param ttl how long the code stays valid
+     * @return the generated code
+     */
+    String generateOneTimeCode(String key, Duration ttl);
+
+    /**
+     * Verifies and consumes a six-digit code. A wrong, expired or exhausted
+     * code fails the same way. Delegates to the shared OTP engine.
+     *
+     * @param key the Redis key the code was stored under
+     * @param code the code supplied by the caller
+     */
+    void verifyOneTimeCode(String key, String code);
 }

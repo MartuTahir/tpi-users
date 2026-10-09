@@ -9,6 +9,8 @@ public final class ErrorTypes {
 
     /** Request validation failed. */
     public static final URI VALIDATION               = URI.create(BASE + "validation");
+    /** Request Content-Type is not supported by the endpoint. */
+    public static final URI UNSUPPORTED_MEDIA_TYPE   = URI.create(BASE + "unsupported-media-type");
     /** A whitelist request has passed its authoritative deadline. */
     public static final URI WHITELIST_REQUEST_EXPIRED = URI.create(BASE + "whitelist-request-expired");
     /**
@@ -78,6 +80,16 @@ public final class ErrorTypes {
     public static final URI PROVIDER_UNAVAILABLE     = URI.create(BASE + "provider-unavailable");
     /** The provider returned an identity with a username outside its own format rules. */
     public static final URI PROVIDER_INVALID_IDENTITY = URI.create(BASE + "provider-invalid-identity");
+    /** GitHub did not return an eligible primary verified author email. */
+    public static final URI GITHUB_EMAIL_UNAVAILABLE = URI.create(BASE + "github-email-unavailable");
+    /** GitHub email permission was not granted to the OAuth application. */
+    public static final URI GITHUB_EMAIL_PERMISSION_REQUIRED = URI.create(BASE + "github-email-permission-required");
+    /**
+     * The verified GitHub email does not match the account email (DEC-54).
+     * The link is not created; the caller fixes the address at GitHub and
+     * retries with a fresh {@code start}.
+     */
+    public static final URI GITHUB_EMAIL_MISMATCH = URI.create(BASE + "github-email-mismatch");
 
     /** The avatar content type or size is not allowed. */
     public static final URI INVALID_AVATAR           = URI.create(BASE + "invalid-avatar");
@@ -97,6 +109,46 @@ public final class ErrorTypes {
     public static final URI ASSET_BUSY               = URI.create(BASE + "asset-busy");
     /** The asset bucket quota is exhausted. */
     public static final URI STORAGE_QUOTA_EXCEEDED   = URI.create(BASE + "storage-quota-exceeded");
+
+    /**
+     * A magic-link invitation that is unknown, expired, already used or
+     * administratively revoked. One type for all four, on purpose: telling
+     * them apart would be an oracle about other people's links.
+     */
+    public static final URI INVALID_INVITATION       = URI.create(BASE + "invalid-invitation");
+    /** The invitation is burned after exhausting its wrong-code budget. */
+    public static final URI INVITATION_LOCKED        = URI.create(BASE + "invitation-locked");
+    /** Courses did not answer the roster check; the request is retryable. */
+    public static final URI COURSE_UNAVAILABLE       = URI.create(BASE + "course-unavailable");
+    /** That backup address belongs to another active account. */
+    public static final URI SECONDARY_EMAIL_TAKEN    = URI.create(BASE + "secondary-email-taken");
+    /** The address is institutional, a subdomain of one, or the account email. */
+    public static final URI INSTITUTIONAL_EMAIL      = URI.create(BASE + "institutional-email");
+    /** A resend was asked for a backup address that is already verified. */
+    public static final URI SECONDARY_ALREADY_VERIFIED = URI.create(BASE + "secondary-already-verified");
+    /** A resend or confirm was asked and no backup address is stored. */
+    public static final URI SECONDARY_NOT_FOUND      = URI.create(BASE + "secondary-not-found");
+    /** The confirm address is not the one waiting for the code. */
+    public static final URI PENDING_MISMATCH         = URI.create(BASE + "pending-mismatch");
+    /** A login code was asked for on a backup address that is not verified. */
+    public static final URI SECONDARY_NOT_VERIFIED   = URI.create(BASE + "secondary-not-verified");
+
+    /** The backup address is replaced and the request did not accept it. */
+    public static final URI REPLACEMENT_REQUIRED     = URI.create(BASE + "replacement-required");
+    /** The new address would unlink Google and the request did not accept it. */
+    public static final URI GOOGLE_UNLINK_REQUIRED   = URI.create(BASE + "google-unlink-required");
+    /** The account already has a Google account linked. */
+    public static final URI GOOGLE_ALREADY_LINKED    = URI.create(BASE + "google-already-linked");
+    /** That Google account belongs to another active account. */
+    public static final URI GOOGLE_SUBJECT_TAKEN     = URI.create(BASE + "google-subject-taken");
+    /** The Google token did not verify. */
+    public static final URI INVALID_GOOGLE_CREDENTIAL = URI.create(BASE + "invalid-google-credential");
+    /** No account has this Google account linked, or the account has none. */
+    public static final URI GOOGLE_NOT_LINKED        = URI.create(BASE + "google-not-linked");
+    /** The address Google now reports cannot be used as the backup address. */
+    public static final URI GOOGLE_EMAIL_UNUSABLE    = URI.create(BASE + "google-email-unusable");
+    /** Google sign-in is not configured. */
+    public static final URI GOOGLE_UNAVAILABLE       = URI.create(BASE + "google-unavailable");
 
     private ErrorTypes() { }
 }

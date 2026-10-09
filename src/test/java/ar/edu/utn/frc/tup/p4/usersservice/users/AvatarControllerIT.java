@@ -8,15 +8,24 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -37,6 +46,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -57,6 +68,42 @@ class AvatarControllerIT extends AbstractIntegrationTest {
     @MockitoBean S3Presigner presigner;
 
     private UUID caller;
+
+    /**
+     * Runs a test-supplied action right before the next {@code UserRepository.save}, so a
+     * test can commit a competing change between the service's read and its save.
+     */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class BeforeSaveHook {
+        static volatile Runnable beforeSave;
+
+        @Bean
+        static BeanPostProcessor beforeSaveHookProcessor() {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String beanName) {
+                    if (!(bean instanceof UserRepository)) {
+                        return bean;
+                    }
+                    ProxyFactory factory = new ProxyFactory(bean);
+                    factory.addAdvice((MethodInterceptor) invocation -> {
+                        Runnable hook = beforeSave;
+                        if (hook != null && "save".equals(invocation.getMethod().getName())) {
+                            beforeSave = null;
+                            hook.run();
+                        }
+                        return invocation.proceed();
+                    });
+                    return factory.getProxy();
+                }
+            };
+        }
+    }
+
+    @AfterEach
+    void clearHook() {
+        BeforeSaveHook.beforeSave = null;
+    }
 
     @BeforeEach
     void seed() {
@@ -125,6 +172,8 @@ class AvatarControllerIT extends AbstractIntegrationTest {
         String key = "avatars/" + pending.substring("pending/".length());
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType("image/png").contentLength(100L).build());
+        when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(ResponseBytes.fromByteArray(
+                GetObjectResponse.builder().build(), new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}));
         PresignedGetObjectRequest read = mock(PresignedGetObjectRequest.class);
         when(read.url()).thenReturn(URI.create("http://public:3900/b/read?sig=2").toURL());
         when(presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(read);
@@ -136,6 +185,30 @@ class AvatarControllerIT extends AbstractIntegrationTest {
         assertThat(body.get("avatar_ref").asText()).isEqualTo(key);
         assertThat(body.get("avatar_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
         assertThat(users.findById(caller).orElseThrow().getAvatarRef()).isEqualTo(key);
+    }
+
+    @Test
+    void delete_that_loses_a_real_version_conflict_answers_409_and_keeps_the_object() throws Exception {
+        String original = "avatars/" + caller + "/" + UUID.randomUUID() + ".png";
+        String winner = "avatars/" + caller + "/" + UUID.randomUUID() + ".png";
+        User u = users.findById(caller).orElseThrow();
+        u.changeAvatar(original);
+        users.saveAndFlush(u);
+        // Another request commits between the read and the save of the DELETE, so the
+        // save runs with a stale lock_version and the database rejects it.
+        BeforeSaveHook.beforeSave = () -> {
+            User concurrent = users.findById(caller).orElseThrow();
+            concurrent.changeAvatar(winner);
+            users.saveAndFlush(concurrent);
+        };
+
+        HttpResponse<String> r = send("DELETE", "", null, caller);
+
+        assertThat(r.statusCode()).isEqualTo(409);
+        assertThat(r.headers().firstValue("Content-Type").orElse("")).startsWith("application/problem+json");
+        assertThat(r.body()).contains("/errors/avatar-conflict");
+        assertThat(users.findById(caller).orElseThrow().getAvatarRef()).isEqualTo(winner);
+        verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
     }
 
     @Test

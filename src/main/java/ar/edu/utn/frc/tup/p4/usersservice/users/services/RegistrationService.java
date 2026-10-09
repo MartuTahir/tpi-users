@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
@@ -28,9 +29,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
@@ -287,7 +285,8 @@ public class RegistrationService {
         PasswordPolicy.validate(password);
 
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
+                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
         return User.create(firstNames, lastNames, normalized, encoder.encode(password), role, termsVersion);
@@ -513,20 +512,14 @@ public class RegistrationService {
 
     /**
      * The token is stored hashed: whoever can read Redis must not be able to
-     * activate another person's account. Plain SHA-256 is sufficient because
-     * the token is already 256 random bits, so a dictionary is useless.
+     * activate another person's account. The hashing itself is shared with the
+     * invitation tokens through {@link TokenHashing}.
      *
      * @param token the activation token in clear
      * @return the Base64url SHA-256 hash of the token
      */
     private String hash(String token) {
-        try {
-            byte[] d = MessageDigest.getInstance("SHA-256")
-                    .digest(token.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(d);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 must be available", e);
-        }
+        return TokenHashing.sha256Base64Url(token);
     }
 
     /**
