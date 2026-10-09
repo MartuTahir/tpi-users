@@ -68,11 +68,11 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
         assertThat(invitations.findById(committed.invitationId())).isPresent();
         assertThat(events("EMAIL_WHITELIST_DECISION", Set.of(requester.getId()))).isEmpty();
         assertThat(events("EMAIL_WHITELIST_REGISTRATION_INVITATION",
-                Set.of(committed.whitelistEntryId()))).hasSize(1);
+                Set.of(committed.whitelistEntryId()))).isEmpty();
         List<OutboxEvent> invitationEvents = events("EMAIL_STAFF_INVITATION",
                 Set.of(committed.invitationId()));
         assertThat(invitationEvents).hasSize(1);
-        assertThat(invitationEvents.getFirst().getPayload()).contains(committed.rawToken());
+        assertThat(invitationEvents.getFirst().getPayload()).contains("staff-invitation#");
         assertThat(invitationEvents.getFirst().getEventId()).isNotNull();
 
         String rollbackEmail = uniqueEmail("rollback");
@@ -94,15 +94,13 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
         return transaction.execute(status -> {
             whitelistService.resolve(reviewerId, requestId, true, null);
             EmailWhitelist entry = activeEntry(email, Role.PROFESSOR).orElseThrow();
-            StaffInvitationTokenService.Issued issued = invitationTokens.issue(
-                    entry.getId(), email, Role.PROFESSOR, reviewerId, requestId, null);
-            notifications.staffInvitationIssued(issued.invitation().getId(), email, Role.PROFESSOR,
-                    "New Staff", "https://front.example/staff-invitation#token=" + issued.rawToken(),
-                    issued.invitation().getExpiresAt());
+            StaffInvitation invitation = invitations.findAll().stream()
+                    .filter(candidate -> entry.getId().equals(candidate.getWhitelistEntryId()))
+                    .findFirst().orElseThrow();
             if (rollBack) {
                 status.setRollbackOnly();
             }
-            return new AtomicInvitation(entry.getId(), issued.invitation().getId(), issued.rawToken());
+            return new AtomicInvitation(entry.getId(), invitation.getId());
         });
     }
 
@@ -131,5 +129,5 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
 
-    private record AtomicInvitation(UUID whitelistEntryId, UUID invitationId, String rawToken) { }
+    private record AtomicInvitation(UUID whitelistEntryId, UUID invitationId) { }
 }
