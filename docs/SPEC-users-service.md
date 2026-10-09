@@ -1822,6 +1822,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-52** | Assessment tokens are issued only through a private service-principal endpoint to clients with `users.assessment.issue` and an explicit persisted `assessment` token-type grant. Users signs with its existing RS256 key and owns `assessment:{aid}` in Redis: presence means alive; the gateway fails closed on Redis failure; early close uses `DELETE`, with token-expiry TTL as the backstop; `{aid}` is the canonical lowercase attempt UUID and the value is expiry epoch seconds. Users does not validate attempt eligibility | §18.4; `AssessmentTokenIssuanceIT` |
 | **DEC-53** | **`login_history` is purged physically after a retention window**, an explicit exception to AGENTS.md rule 6 ("nothing is ever deleted"). The table is a security log holding IP and approximate location, not academic data: a soft delete would keep exactly what the retention exists to remove. Logins older than `users.login-history.retention` (default `P30D`, whole days only) are deleted in `DELETE ... LIMIT` batches by `LoginHistoryPurgeJob`; the API exposes the window as `retention_days`. RF-NFR-10 (5-year retention, purge never automatic, decided by the ADMIN) covers academic records and stays deferred (DEC-11, INC-23); it does not apply here. The batch roster's `last_login_at` reads `user_profile_details.last_access_at`, so the purge does not erase it. Anything deciding from login history (for example new-device detection) only sees the retention window | Issue #131, PR #135. Migration `V96`; `LoginHistoryPurgeIT`, `LoginHistoryPropertiesTest` |
 | **DEC-54** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
+| **DEC-55** | Accept the documented enumeration behavior of `POST /auth/password/reset/secondary` and the documented absence of a Google ID-token nonce. The secondary reset distinguishes a verified backup from no verified backup and returns its masked address; Google tokens can be replayed until `exp`. | Explicitly accepted in `docs/SPEC-secondary-email-and-google.md`; see §18.6. |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2360,6 +2361,20 @@ cannot bypass a gate. A non-exempt route keeps answering `403`
 **Taken account.** The `provider-account-taken` 409 explains in Spanish that
 the provider account is already linked to another account, without naming it;
 `provider-already-linked` says the caller already linked that provider.
+
+### 18.6 Secondary reset enumeration and Google nonce · `DEC-55`
+
+`POST /auth/password/reset/secondary` returns `sent: true` with a masked
+address when the institutional account has a verified backup, and `sent: false`
+when the account is absent or has no verified backup. This is an accepted
+exception to AGENTS.md rule 5. The existing secondary-email specification
+records that the screen needs the two messages; the normal reset route remains
+unchanged and returns the same response whether the institutional address
+exists or not.
+
+Google ID tokens are accepted until `exp`; no `nonce` is checked, so a replay
+within that validity window is accepted. Both behaviors are recorded as
+accepted in `docs/SPEC-secondary-email-and-google.md`.
 
 ## 19. Definition of Done
 
