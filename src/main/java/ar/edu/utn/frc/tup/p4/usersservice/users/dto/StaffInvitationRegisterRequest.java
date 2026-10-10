@@ -7,4 +7,5 @@ public record StaffInvitationRegisterRequest(@NotBlank String token,
         @NotBlank @JsonProperty("first_names") String firstNames,
         @NotBlank @JsonProperty("last_names") String lastNames,
         @NotBlank String password,
+        @NotBlank @JsonProperty("password_confirmation") String passwordConfirmation,
         @NotBlank @JsonProperty("terms_version") String termsVersion) { }

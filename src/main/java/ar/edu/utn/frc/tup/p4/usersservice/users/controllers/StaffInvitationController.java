@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationPeekResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationResendOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationVerifyOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationHandler;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -59,20 +58,6 @@ public class StaffInvitationController {
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationStepResponse register(@Valid @RequestBody StaffInvitationRegisterRequest request) {
         return handler.register(request);
-    }
-
-    /**
-     * Performs the verify operation.
-     * This implementation preserves the contract for subclasses.
-     * @param request the request value
-     * @return the operation result
-     */
-    @PostMapping("/verify-otp")
-    @Operation(summary = "Verifies the invitation mailbox code without opening a session")
-    @ApiResponse(responseCode = "200", description = "`next_step`: `login`.")
-    @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
-    public StaffInvitationStepResponse verify(@Valid @RequestBody StaffInvitationVerifyOtpRequest request) {
-        return handler.verifyOtp(request.token(), request.code());
     }
 
     /**

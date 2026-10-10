@@ -131,6 +131,9 @@ public class StaffInvitationHandler {
         if (!termsVersion.equals(request.termsVersion())) {
             throw ApiException.validation("La versión de los términos ya no está vigente.");
         }
+        if (!request.password().equals(request.passwordConfirmation())) {
+            throw ApiException.validation("The password confirmation does not match.");
+        }
         PasswordPolicy.validate(request.password());
         String passwordHash = encoder.encode(request.password());
         UUID existingUserId = existing.map(User::getId).orElse(null);
@@ -145,10 +148,10 @@ public class StaffInvitationHandler {
      * This implementation preserves the contract for subclasses.
      * @param token the token value
      * @param code the code value
-     * @return the operation result
+     * @return the activated account, or {@code null} when it was already active
      */
     @Transactional
-    public StaffInvitationStepResponse verifyOtp(String token, String code) {
+    public UUID verifyOtp(String token, String code) {
         tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT);
         StaffInvitation invitation = tokens.consumeAfterOtp(token, code);
         StaffInvitationTokenService.StageRegistration stage = tokens.consumeRegistration(invitation.getId());
@@ -159,7 +162,7 @@ public class StaffInvitationHandler {
         if (existing.isPresent()) {
             User user = existing.get();
             if (user.getAccountStatus() == AccountStatus.ACTIVE) {
-                return new StaffInvitationStepResponse("sign_in");
+                return null;
             }
             if (user.getAccountStatus() != AccountStatus.PENDING_EMAIL || user.isEmailVerified()) {
                 throw ApiException.invalidInvitation();
@@ -168,13 +171,13 @@ public class StaffInvitationHandler {
             user.changeRole(invitation.getRole());
             user.activate();
             users.saveAndFlush(user);
-        } else {
-            User created = User.create(stage.firstNames(), stage.lastNames(), invitation.getEmail(),
-                    stage.passwordHash(), invitation.getRole(), stage.termsVersion());
-            created.activate();
-            users.saveAndFlush(created);
+            return user.getId();
         }
-        return new StaffInvitationStepResponse("login");
+        User created = User.create(stage.firstNames(), stage.lastNames(), invitation.getEmail(),
+                stage.passwordHash(), invitation.getRole(), stage.termsVersion());
+        created.activate();
+        users.saveAndFlush(created);
+        return created.getId();
     }
 
     /**

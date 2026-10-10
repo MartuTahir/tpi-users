@@ -199,6 +199,32 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
+     * The address already has an account with the role the caller is trying to grant.
+     * Distinct from {@link #duplicateEmail()}: that one means the whitelist (or a pending
+     * request) already has the address, not that a person can already sign in.
+     *
+     * @return a 409 for an email that already belongs to an account with the requested role
+     */
+    public static ApiException alreadyRegistered() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.ALREADY_REGISTERED,
+                "Already registered", "An account with that email is already registered.");
+    }
+
+    /**
+     * Same as {@link #alreadyRegistered()}, but the existing account has another role.
+     * {@code current_role} is the wire name (snake_case) so the client can name that role.
+     *
+     * @param currentRole the role the existing account already has
+     * @return a 409 for an email that already belongs to an account with a different role
+     */
+    public static ApiException alreadyRegisteredAsOtherRole(String currentRole) {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.ALREADY_REGISTERED_OTHER_ROLE,
+                "Already registered",
+                "An account with that email is already registered with another role.")
+                .with("current_role", currentRole);
+    }
+
+    /**
      * DEC-50: the legajo is unique regardless of the account state, so a
      * deactivated account keeps blocking it (unlike the e-mail, DEC-21).
      *
