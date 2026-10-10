@@ -77,6 +77,9 @@ class SessionManagementIT extends AbstractIntegrationTest {
         OutboxEvent audit = findOutboxEvent(user.getId(), "SESSIONS_REMOTELY_CLOSED");
         assertThat(outboxPayload(audit).get("closedSessionIds").toString()).contains(otherSid);
         assertThat(outboxPayload(audit).get("currentSessionId").asText()).isEqualTo(currentSid);
+        
+        var emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_REMOTE_LOGOUT"));
+        assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());
 
         mvc.perform(delete("/api/users/auth/sessions/{sessionId}", otherSid)
                         .headers(identity(user, currentSid)))
@@ -99,6 +102,9 @@ class SessionManagementIT extends AbstractIntegrationTest {
         assertThat(store.findSession(user.getId(), currentSid)).isPresent();
         assertThat(store.findSession(user.getId(), otherSid)).isEmpty();
         assertThat(store.findSession(user.getId(), thirdSid)).isEmpty();
+        
+        var emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_REMOTE_LOGOUT"));
+        assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());
     }
 
     @Test

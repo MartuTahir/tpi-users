@@ -230,6 +230,13 @@ public class PasswordService {
         events.publish(topics.usersEvents(), userId.toString(), "PASSWORD_CHANGED", 1,
                 "user", userId,
                 new PasswordChangedPayload(userId.toString(), Instant.now().toString(), trigger.name()));
+
+        var backup = credentials.backupMailbox(userId);
+        if (backup.accountEmail() != null) {
+            mails.send(EmailType.SECURITY_PASSWORD_CHANGED, userId, backup.accountEmail(), Map.of(
+                    "firstNames", backup.firstNames() == null ? "" : backup.firstNames()
+            ));
+        }
     }
 
     private String resetKey(String hash) {
