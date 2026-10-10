@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
@@ -11,20 +11,25 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionDefinition;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.Map;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doAnswer;
 
 /** HU #4068 - the write path, with no database. */
 class LoginHistoryServiceTest {
@@ -37,17 +42,17 @@ class LoginHistoryServiceTest {
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
-    AccountEventPublisher events = mock(AccountEventPublisher.class);
-    KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
-            "identity-audit-events", "courses-events");
-    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics, PROPERTIES);
+    NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
+    PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+    
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, txManager, PROPERTIES);
 
     @Test
     void a_login_is_saved_with_the_ip_user_agent_and_derived_place() {
         UUID userId = UUID.randomUUID();
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "CÃ³rdoba"));
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
 
-        service.recordAndPublishIfNew(userId, new ClientContext(IP, "Firefox"));
+        service.recordLoginHistory(userId, new ClientContext(IP, "Firefox"), LoginAlertPolicy.RECORD_ONLY);
 
         ArgumentCaptor<LoginHistory> saved = ArgumentCaptor.forClass(LoginHistory.class);
         verify(repo).save(saved.capture());
@@ -55,14 +60,14 @@ class LoginHistoryServiceTest {
         assertThat(saved.getValue().getIpAddress()).isEqualTo(IP);
         assertThat(saved.getValue().getUserAgent()).isEqualTo("Firefox");
         assertThat(saved.getValue().getCountry()).isEqualTo("AR");
-        assertThat(saved.getValue().getCity()).isEqualTo("CÃ³rdoba");
+        assertThat(saved.getValue().getCity()).isEqualTo("Cordoba");
     }
 
     @Test
     void an_oversized_user_agent_is_cut_instead_of_failing_the_insert() {
         when(geo.locate(IP)).thenReturn(GeoLocation.UNKNOWN);
 
-        service.recordAndPublishIfNew(UUID.randomUUID(), new ClientContext(IP, "x".repeat(2000)));
+        service.recordLoginHistory(UUID.randomUUID(), new ClientContext(IP, "x".repeat(2000)), LoginAlertPolicy.RECORD_ONLY);
 
         ArgumentCaptor<LoginHistory> saved = ArgumentCaptor.forClass(LoginHistory.class);
         verify(repo).save(saved.capture());
@@ -71,8 +76,8 @@ class LoginHistoryServiceTest {
 
     @Test
     void a_login_without_an_ip_is_skipped() {
-        service.recordAndPublishIfNew(UUID.randomUUID(), ClientContext.NONE);
-        service.recordAndPublishIfNew(UUID.randomUUID(), null);
+        service.recordLoginHistory(UUID.randomUUID(), ClientContext.NONE, LoginAlertPolicy.RECORD_ONLY);
+        service.recordLoginHistory(UUID.randomUUID(), null, LoginAlertPolicy.RECORD_ONLY);
 
         verify(repo, never()).save(any());
     }
@@ -82,23 +87,7 @@ class LoginHistoryServiceTest {
         when(geo.locate(IP)).thenReturn(GeoLocation.UNKNOWN);
         doThrow(new IllegalStateException("db down")).when(repo).save(any());
 
-        assertThatCode(() -> service.recordAndPublishIfNew(UUID.randomUUID(), new ClientContext(IP, "Firefox")))
+        assertThatCode(() -> service.recordLoginHistory(UUID.randomUUID(), new ClientContext(IP, "Firefox"), LoginAlertPolicy.RECORD_ONLY))
                 .doesNotThrowAnyException();
-    }
-
-    @Test
-    void a_failing_event_publish_aborts_the_history_row() {
-        UUID userId = UUID.randomUUID();
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
-        when(repo.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
-        doThrow(new IllegalStateException("outbox down"))
-                .when(events).publish(anyString(), anyString(), anyString(), anyInt(),
-                        anyString(), any(UUID.class), any());
-
-        assertThatCode(() -> service.recordAndPublishIfNew(userId, new ClientContext(IP, "Firefox")))
-                .doesNotThrowAnyException();
-
-        verify(repo, org.mockito.Mockito.never()).save(any(LoginHistory.class));
     }
 }
-

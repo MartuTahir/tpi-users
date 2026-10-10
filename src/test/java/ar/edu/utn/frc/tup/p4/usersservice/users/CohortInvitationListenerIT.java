@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;

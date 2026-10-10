@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -37,10 +37,10 @@ class LoginHistoryServiceReadTest {
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
-    AccountEventPublisher events = mock(AccountEventPublisher.class);
+    NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
             "identity-audit-events", "courses-events");
-    LoginHistoryService service = new LoginHistoryService(repo, geo, users, events, topics, PROPERTIES);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), PROPERTIES);
 
     @Test
     void an_empty_history_returns_an_empty_page() {
