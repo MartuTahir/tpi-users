@@ -21,8 +21,11 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -97,7 +100,14 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2))
-                .andExpect(jsonPath("$.content[0].ip_address").value("203.0.113.11"))
+                // #148 - the raw IP never leaves through the caller's own history.
+                .andExpect(jsonPath("$.content[0].ip_address").doesNotExist())
+                .andExpect(jsonPath("$.content[1].ip_address").doesNotExist())
+                .andExpect(jsonPath("$.content[0].logged_in_at").exists())
+                .andExpect(jsonPath("$.content[0].user_agent").value("Chrome"))
+                .andExpect(jsonPath("$.content[0].country").value("AR"))
+                .andExpect(jsonPath("$.content[0].city").value("Cordoba"))
+                .andExpect(content().string(not(containsString("203.0.113"))))
                 .andExpect(jsonPath("$.page").value(0))
                 .andExpect(jsonPath("$.size").value(10))
                 .andExpect(jsonPath("$.total_elements").value(2))
