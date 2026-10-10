@@ -155,6 +155,11 @@ public interface CredentialService {
     void recordLogin(UUID userId);
 
     /**
+     * Policy for how to handle login alerts.
+     */
+    enum LoginAlertPolicy { NOTIFY_IF_NEW, RECORD_ONLY }
+
+    /**
      * HU #4068 & #4076 - records the access history and conditionally publishes
      * NEW_DEVICE_LOGIN if the login comes from a device or place the account
      * never used before.

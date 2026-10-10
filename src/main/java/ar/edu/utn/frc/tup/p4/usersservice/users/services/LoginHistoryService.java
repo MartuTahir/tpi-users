@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService.LoginAlertPolicy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +95,7 @@ public class LoginHistoryService {
 
         LoginHistory row = LoginHistory.create(
                 userId, now, client.ipAddress(), agent, country, city);
-        history.save(row);
+        try { history.save(row); } catch (Exception e) { LOG.error("Failed to save login history", e); return; }
 
         if (policy == LoginAlertPolicy.NOTIFY_IF_NEW && isNew && loginAlertsEnabled) {
             publishSafely(userId, now, browserFamily, osFamily, country, city);
