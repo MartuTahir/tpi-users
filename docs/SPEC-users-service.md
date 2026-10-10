@@ -1472,6 +1472,9 @@ public class AuthController { … }
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
 | `POST /api/users/assets/upload-url` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `POST /api/users/assets/confirm` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
+| `GET /api/users/search` | `users/` | `hasAuthority('users.directory.search')` | **N/A** (token de servicio) · #141 |
+| `GET /api/users/lookup/{userId}` | `users/` | `hasAuthority('users.identity.lookup')` | **N/A** (token de servicio) · #141 |
+| `POST /api/users/by-ids` | `users/` | `hasAuthority('users.directory.by-ids')` | **N/A** (token de servicio) · #141 |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
 | `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
@@ -1487,6 +1490,35 @@ controls only the `legajo` field in that profile: without it, the field is
 PROFESSOR and GESTOR still receive none of those fields. The new scope must be
 registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
+
+**Service directory (#141):** three service-to-service endpoints so the chat module of
+`notifications-service` can read user data without projecting Kafka events. All answer
+`snake_case` JSON and errors as `application/problem+json`.
+
+- **Authentication:** service identity only (`X-Principal-Type: service`, through the gateway).
+  No identity is `401 not-authenticated`. **A missing scope is `403 access-denied`, not `401`**
+  (the issue asked for 401): a 401 sends a person to the login screen (AGENTS.md rule 3), and it
+  matches `users.roster.read`. A person token never reaches these routes with the scope.
+- **`GET /api/users/search?q=&page=&size=`:** only `ACTIVE`, non-deleted accounts of any role.
+  `q` is trimmed, 2..100 characters, at most 4 words. Every word must be a prefix of a first or
+  last name (or of one of their words), in any order; the whole term also matches the legajo or
+  e-mail by prefix. `page` is zero-based, `size` defaults to 20 (max 50); out of range is `400
+  validation`. Ordered by last names, first names, id, so pages never overlap. An empty result is
+  `200` with `content: []` and `total_pages: 0`.
+- **`GET /api/users/lookup/{userId}`:** `user_id`, `role`, `account_status`, `first_names`,
+  `last_names`, `full_name`. Accounts in any status are returned (the caller decides that only
+  `ACTIVE` is usable); `404 user-not-found` for an unknown or deleted id, one code for both.
+- **`POST /api/users/by-ids`:** `user_ids` with 1..200 ids. One row per distinct id, in request
+  order, with `found`. `found: true` means a non-deleted account in any status, with
+  `first_names`, `last_names`, `role` and `account_status`; `found: false` rows carry only
+  `user_id` and `found`.
+- **Scopes:** `users.directory.search`, `users.identity.lookup`, `users.directory.by-ids`, in the
+  default `users.scopes.catalog`. Deployed catalogues come from `tpi-system-compose`, whose
+  registry only accepts dotted scope names. Before a consumer can request them they must be
+  offered by `users-service` in the registry, `notifications-service` must declare them in
+  `needs`, and its service client must be seeded (`seed-service-client-v2.sh`).
+- **Not measured yet:** the search query has no latency figure with realistic volume; the
+  word-prefix match inside a name cannot use an index.
 
 **`GET /api/users/whitelist` — pagination contract:**
 
