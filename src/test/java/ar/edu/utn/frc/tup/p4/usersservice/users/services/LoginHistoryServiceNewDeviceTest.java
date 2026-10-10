@@ -175,4 +175,19 @@ class LoginHistoryServiceNewDeviceTest {
 
         verify(notifications, never()).send(any(), any(), any(), any());
     }
+
+    @Test
+    void concurrent_logins_from_same_new_device_might_publish_twice() throws InterruptedException {
+        UUID userId = UUID.randomUUID();
+        setupMocks(userId, false, false, false);
+        when(history.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
+
+        ClientContext client = ClientContext.empty().withUserAgent("Chrome").withIpAddress("1.1.1.1");
+        when(geo.locate("1.1.1.1")).thenReturn(new GeoLocation("US", "New York"));
+
+        service.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
+        service.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
+
+        verify(notifications, times(2)).send(eq(EmailType.NEW_DEVICE_LOGIN), eq(userId), eq("user@test.local"), any());
+    }
 }
