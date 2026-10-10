@@ -190,7 +190,7 @@ public class StaffInvitationHandler {
             StaffInvitationTokenService.StageRegistration stage = tokens.peekRegistration(invitation.getId());
             StaffInvitationTokenService.Issued issued = tokens.resend(rawToken);
             invitation = issued.invitation();
-            String rawLink = frontUrl + "/staff-invitation#" + issued.rawToken();
+            String rawLink = frontUrl + "/staff-invitation#token=" + issued.rawToken();
             staffNotifications.staffInvitationIssued(invitation.getId(), invitation.getEmail(), invitation.getRole(),
                     stage.firstNames(), rawLink, invitation.getExpiresAt());
             queueOtp(invitation, tokens.issueOtp(invitation), stage.firstNames());

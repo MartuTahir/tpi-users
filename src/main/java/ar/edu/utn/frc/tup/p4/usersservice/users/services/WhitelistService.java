@@ -468,7 +468,7 @@ public class WhitelistService {
             staffInvitationTokens.supersede(issued.invitation());
             return;
         }
-        String rawLink = frontUrl + "/staff-invitation#" + issued.rawToken();
+        String rawLink = frontUrl + "/staff-invitation#token=" + issued.rawToken();
         staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getEmail(), entry.getRole(),
                 existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
     }
@@ -508,7 +508,7 @@ public class WhitelistService {
         StaffInvitationTokenService.StageRegistration stage = staffInvitationTokens.findRegistration(invitationId)
                 .orElse(null);
         staffNotifications.staffInvitationIssued(invitationId, invitation.getEmail(), invitation.getRole(),
-                stage == null ? "" : stage.firstNames(), frontUrl + "/staff-invitation#" + issued.rawToken(),
+                stage == null ? "" : stage.firstNames(), frontUrl + "/staff-invitation#token=" + issued.rawToken(),
                 issued.invitation().getExpiresAt());
     }
 
