@@ -44,6 +44,14 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     boolean existsByUserIdAndDeletedAtIsNull(UUID userId);
 
     /**
+     * Checks whether the user has at least one active login history row with a null browser family (legacy row).
+     *
+     * @param userId the user identifier
+     * @return {@code true} when at least one active legacy row exists
+     */
+    boolean existsByUserIdAndDeletedAtIsNullAndBrowserFamilyIsNull(UUID userId);
+
+    /**
      * Checks whether the user has previously logged in from the same device:
      * matches by normalized browser and OS family, falling back to exact
      * {@code userAgent} match for legacy rows written before families were stored.
