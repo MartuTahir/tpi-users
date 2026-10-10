@@ -41,9 +41,10 @@ public final class ScopeCatalog {
         Map<String, String> scopes = new LinkedHashMap<>();
         for (String rawEntry : catalog.split(",", -1)) {
             String entry = rawEntry.trim();
-            int separator = entry.indexOf(':');
-            if (separator <= 0 || separator != entry.lastIndexOf(':')
-                    || separator == entry.length() - 1) {
+            // The audience never contains a colon but a scope may
+            // (users:directory:search), so the separator is the LAST one.
+            int separator = entry.lastIndexOf(':');
+            if (separator <= 0 || separator == entry.length() - 1) {
                 throw new IllegalArgumentException(
                         PROPERTY + " entry '" + rawEntry + "' is not scope:audience");
             }

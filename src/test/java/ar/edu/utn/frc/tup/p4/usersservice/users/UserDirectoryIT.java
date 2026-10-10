@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,75 +24,191 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * HTTP boundary of {@code GET /api/users}. The service slice lives in
- * {@link AdminRulesIT}; this class pins the role the controller actually accepts.
- */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class UserDirectoryIT extends AbstractIntegrationTest {
 
-    @LocalServerPort int port;
-    @Autowired UserRepository repo;
+    private static final String SEARCH = "users:directory:search";
+    private static final String LOOKUP = "users:identity:lookup";
+    private static final String BY_IDS = "users:directory:by-ids";
+    private static final String ACCESS_DENIED = "https://tpi.utn.frc/errors/access-denied";
+    private static final String VALIDATION = "https://tpi.utn.frc/errors/validation";
 
-    private final ObjectMapper json = new ObjectMapper();
+    @LocalServerPort
+    int port;
 
-    private UUID professor;
-    private UUID gestor;
-    private UUID student;
-    private UUID admin;
+    @Autowired
+    UserRepository userRepository;
 
-    @BeforeEach
-    void seedUsers() {
-        professor = persistActive(Role.PROFESSOR);
-        gestor = persistActive(Role.GESTOR);
-        student = persistActive(Role.STUDENT);
-        admin = persistActive(Role.ADMIN);
-    }
+    @Autowired
+    ObjectMapper objectMapper;
 
-    private UUID persistActive(Role role) {
-        User u = User.create("First", "Last", "dir-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
-        u.forceStatusForTest(AccountStatus.ACTIVE);
-        u.completeOnboarding(true);
-        u.clearFirstLogin();
-        return repo.saveAndFlush(u).getId();
-    }
-
-    private HttpResponse<String> as(UUID userId, String role) throws IOException, InterruptedException {
-        return HttpClient.newHttpClient().send(
-                HttpRequest.newBuilder()
-                        .uri(URI.create("http://localhost:" + port + "/api/users"))
-                        .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
-                        .header(IdentityHeaders.USER_ID, userId.toString())
-                        .header(IdentityHeaders.USER_ROLES, role)
-                        .GET()
-                        .build(),
-                HttpResponse.BodyHandlers.ofString());
+    private User seed(String first, String last, Role role, AccountStatus status) {
+        User user = User.create(first, last, "dir-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$04$abcdefghijklmnopqrstuuW9f0Y5dO5W6E9d5J3g7V8x9Z0a1b2c3", role, "v1");
+        user.forceStatusForTest(status);
+        return userRepository.saveAndFlush(user);
     }
 
     @Test
-    void a_STUDENT_is_denied() throws Exception {
-        HttpResponse<String> response = as(student, "STUDENT");
+    void every_endpoint_answers_401_without_identity_and_403_without_its_scope() throws Exception {
+        UUID id = UUID.randomUUID();
+        assertProblem(get("/api/users/search?q=ab", null), 401, "https://tpi.utn.frc/errors/not-authenticated");
+        assertProblem(get("/api/users/lookup/" + id, null), 401, "https://tpi.utn.frc/errors/not-authenticated");
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + id + "\"]}", null),
+                401, "https://tpi.utn.frc/errors/not-authenticated");
 
-        assertThat(response.statusCode()).isEqualTo(403);
-        assertThat(response.body()).contains("access-denied");
+        assertProblem(get("/api/users/search?q=ab", "MS," + LOOKUP), 403, ACCESS_DENIED);
+        assertProblem(get("/api/users/lookup/" + id, "MS," + SEARCH), 403, ACCESS_DENIED);
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + id + "\"]}", "MS," + SEARCH),
+                403, ACCESS_DENIED);
     }
 
     @Test
-    void a_PROFESSOR_sees_only_staff_accounts() throws Exception {
-        HttpResponse<String> response = as(professor, "PROFESSOR");
+    void search_returns_only_active_accounts_matched_by_name_prefix() throws Exception {
+        String tag = "Zq" + UUID.randomUUID().toString().substring(0, 8);
+        User active = seed(tag + "Ana", "Lopez", Role.STUDENT, AccountStatus.ACTIVE);
+        seed(tag + "Pending", "Lopez", Role.STUDENT, AccountStatus.PENDING_EMAIL);
+        User deactivated = seed(tag + "Gone", "Lopez", Role.PROFESSOR, AccountStatus.ACTIVE);
+        deactivated.deactivate();
+        userRepository.saveAndFlush(deactivated);
 
-        assertThat(response.statusCode()).isEqualTo(200);
-        JsonNode body = json.readTree(response.body());
+        JsonNode page = json(get("/api/users/search?q=" + tag, "MS," + SEARCH), 200);
+        assertThat(page.get("total_elements").asInt()).isEqualTo(1);
+        assertThat(page.get("total_pages").asInt()).isEqualTo(1);
+        assertThat(page.get("page").asInt()).isZero();
+        assertThat(page.get("size").asInt()).isEqualTo(20);
+        JsonNode first = page.get("content").get(0);
+        assertThat(first.get("user_id").asText()).isEqualTo(active.getId().toString());
+        assertThat(first.get("full_name").asText()).isEqualTo(tag + "Ana Lopez");
+        assertThat(first.get("role").asText()).isEqualTo("STUDENT");
+        assertThat(first.get("account_status").asText()).isEqualTo("ACTIVE");
+        assertThat(first.has("legajo")).isTrue();
+    }
+
+    @Test
+    void search_without_matches_is_an_empty_page_and_wildcards_are_literal() throws Exception {
+        JsonNode empty = json(get("/api/users/search?q=NoSuchName" + UUID.randomUUID(), "MS," + SEARCH), 200);
+        assertThat(empty.get("content")).isEmpty();
+        assertThat(empty.get("total_elements").asInt()).isZero();
+        assertThat(empty.get("total_pages").asInt()).isZero();
+
+        JsonNode wildcard = json(get("/api/users/search?q=%25%25", "MS," + SEARCH), 200);
+        assertThat(wildcard.get("total_elements").asInt()).isZero();
+    }
+
+    @Test
+    void search_pages_are_stable_and_complete() throws Exception {
+        String tag = "Pg" + UUID.randomUUID().toString().substring(0, 8);
+        for (int i = 0; i < 5; i++) {
+            seed(tag + "N" + i, "Same", Role.STUDENT, AccountStatus.ACTIVE);
+        }
+        List<String> seen = new ArrayList<>();
+        for (int p = 0; p < 3; p++) {
+            JsonNode page = json(get("/api/users/search?q=" + tag + "&size=2&page=" + p, "MS," + SEARCH), 200);
+            assertThat(page.get("total_elements").asInt()).isEqualTo(5);
+            assertThat(page.get("total_pages").asInt()).isEqualTo(3);
+            page.get("content").forEach(n -> seen.add(n.get("user_id").asText()));
+        }
+        assertThat(seen).hasSize(5).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void search_rejects_out_of_range_parameters() throws Exception {
+        for (String query : List.of("q=a", "q=" + "x".repeat(101), "", "q=ab&page=-1", "q=ab&size=0",
+                "q=ab&size=51")) {
+            assertProblem(get("/api/users/search?" + query, "MS," + SEARCH), 400, VALIDATION);
+        }
+    }
+
+    @Test
+    void lookup_returns_role_and_status_for_every_role_and_404_for_unknown_or_deleted() throws Exception {
+        for (Role role : Role.values()) {
+            User user = seed("Look", role.name(), role, AccountStatus.ACTIVE);
+            JsonNode body = json(get("/api/users/lookup/" + user.getId(), "MS," + LOOKUP), 200);
+            assertThat(body.get("user_id").asText()).isEqualTo(user.getId().toString());
+            assertThat(body.get("role").asText()).isEqualTo(role.name());
+            assertThat(body.get("account_status").asText()).isEqualTo("ACTIVE");
+            assertThat(body.get("full_name").asText()).isEqualTo("Look " + role.name());
+        }
+        User pending = seed("Pen", "Ding", Role.STUDENT, AccountStatus.PENDING_COURSE);
+        assertThat(json(get("/api/users/lookup/" + pending.getId(), "MS," + LOOKUP), 200)
+                .get("account_status").asText()).isEqualTo("PENDING_COURSE");
+
+        User deleted = seed("Del", "Eted", Role.STUDENT, AccountStatus.ACTIVE);
+        deleted.deactivate();
+        userRepository.saveAndFlush(deleted);
+        assertProblem(get("/api/users/lookup/" + deleted.getId(), "MS," + LOOKUP), 404,
+                "https://tpi.utn.frc/errors/user-not-found");
+        assertProblem(get("/api/users/lookup/" + UUID.randomUUID(), "MS," + LOOKUP), 404,
+                "https://tpi.utn.frc/errors/user-not-found");
+    }
+
+    @Test
+    void by_ids_reports_found_for_each_id_in_request_order() throws Exception {
+        User ana = seed("Ana", "Lopez", Role.STUDENT, AccountStatus.ACTIVE);
+        UUID missing = UUID.randomUUID();
+        String body = "{\"user_ids\":[\"" + missing + "\",\"" + ana.getId() + "\",\"" + ana.getId() + "\"]}";
+
+        JsonNode rows = json(post("/api/users/by-ids", body, "MS," + BY_IDS), 200);
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0).get("user_id").asText()).isEqualTo(missing.toString());
+        assertThat(rows.get(0).get("found").asBoolean()).isFalse();
+        assertThat(rows.get(0).size()).isEqualTo(2);
+        assertThat(rows.get(1).get("found").asBoolean()).isTrue();
+        assertThat(rows.get(1).get("first_names").asText()).isEqualTo("Ana");
+        assertThat(rows.get(1).get("last_names").asText()).isEqualTo("Lopez");
+        assertThat(rows.get(1).get("role").asText()).isEqualTo("STUDENT");
+        assertThat(rows.get(1).get("account_status").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void by_ids_enforces_one_to_two_hundred_ids() throws Exception {
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[]}", "MS," + BY_IDS), 400, VALIDATION);
+        assertProblem(post("/api/users/by-ids", "{}", "MS," + BY_IDS), 400, VALIDATION);
         List<String> ids = new ArrayList<>();
-        List<String> roles = new ArrayList<>();
-        body.forEach(row -> {
-            ids.add(row.get("id").asText());
-            roles.add(row.get("role").asText());
-        });
+        for (int i = 0; i < 201; i++) {
+            ids.add("\"" + UUID.randomUUID() + "\"");
+        }
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[" + String.join(",", ids) + "]}",
+                "MS," + BY_IDS), 400, VALIDATION);
+        assertThat(post("/api/users/by-ids", "{\"user_ids\":[" + String.join(",", ids.subList(0, 200)) + "]}",
+                "MS," + BY_IDS).statusCode()).isEqualTo(200);
+    }
 
-        assertThat(roles).containsOnly("PROFESSOR", "GESTOR");
-        assertThat(ids).contains(professor.toString(), gestor.toString());
-        assertThat(ids).doesNotContain(student.toString(), admin.toString());
+    private HttpResponse<String> get(String path, String scopes) throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder(uri(path)).GET(), scopes);
+    }
+
+    private HttpResponse<String> post(String path, String body, String scopes)
+            throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)), scopes);
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder builder, String scopes)
+            throws IOException, InterruptedException {
+        if (scopes != null) {
+            builder.header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                    .header(IdentityHeaders.SERVICE_ID, "chat-service")
+                    .header(IdentityHeaders.SERVICE_SCOPES, scopes);
+        }
+        return HttpClient.newHttpClient().send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode json(HttpResponse<String> response, int expectedStatus) throws IOException {
+        assertThat(response.statusCode()).isEqualTo(expectedStatus);
+        return objectMapper.readTree(response.body());
+    }
+
+    private void assertProblem(HttpResponse<String> response, int status, String type) throws IOException {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/problem+json");
+        JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("type").asText()).isEqualTo(type);
+    }
+
+    private URI uri(String path) {
+        return URI.create("http://localhost:" + port + path);
     }
 }

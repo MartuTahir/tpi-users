@@ -34,12 +34,21 @@ class ScopeCatalogTest {
                 });
     }
 
+    @Test
+    void scopeMayContainColonsBecauseTheLastOneSeparatesTheAudience() {
+        runner.withPropertyValues("users.scopes.catalog=users:directory:search:users-service")
+                .run(context -> {
+                    assertThat(context.getStartupFailure()).isNull();
+                    ScopeCatalog catalog = context.getBean(ScopeCatalog.class);
+                    assertThat(catalog.audienceFor("users:directory:search")).isEqualTo("users-service");
+                });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "market.catalog.read",
             ":market-service",
             "market.catalog.read:",
-            "market.catalog.read:market-service:extra",
             "users.profile.read:users-service,users.profile.read:market-service"
     })
     void malformedEntryFailsStartup(String catalog) {

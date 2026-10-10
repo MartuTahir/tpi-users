@@ -1,0 +1,112 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByIdsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserByIdResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserIdentityResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserDirectoryService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Service-to-service user directory for the chat module of notifications-service. */
+@Tag(name = "Users",
+     description = "Own account, profiles, and user administration.")
+@SecurityRequirement(name = OpenApiConfig.SERVICE_SCHEME)
+@RestController
+@RequestMapping("${app.api.private-path}")
+public class UserDirectoryController {
+
+    /** Directory service. */
+    private final UserDirectoryService directory;
+
+    /**
+     * @param userDirectoryService directory service
+     */
+    public UserDirectoryController(UserDirectoryService userDirectoryService) {
+        this.directory = userDirectoryService;
+    }
+
+    /**
+     * Global search over ACTIVE accounts of the four roles.
+     *
+     * @param q term, 2 to 100 characters: prefix of a name, legajo or e-mail
+     * @param page zero-based page index
+     * @param size page size, default 20, at most 50
+     * @return the requested page
+     */
+    @Operation(summary = "Directory search (service scope `users:directory:search`)",
+               description = """
+                        `q` (2..100) matches first or last names by prefix, legajo or e-mail.
+                        Only `ACTIVE`, non-deleted accounts of any role. `page` is 0-based,
+                        `size` defaults to 20 (max 50). Ordered by last names, first names, id.
+                        Persons and services without the scope receive `403 access-denied`.""")
+    @ApiResponse(responseCode = "200", description = "A page, empty when nothing matches.")
+    @ApiResponse(responseCode = "400", description = "`q`, `page` or `size` out of range. `type`: `validation`.")
+    @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
+    @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
+    @PreAuthorize("hasAuthority('users:directory:search')")
+    @GetMapping("/search")
+    public UserDirectoryPageResponse search(
+            @RequestParam(required = false) String q,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "" + UserDirectoryService.DEFAULT_SIZE) int size) {
+        return directory.search(q, page, size);
+    }
+
+    /**
+     * Identity of one account, to validate a recipient.
+     *
+     * @param userId the account id
+     * @return role, account status and name
+     */
+    @Operation(summary = "Identity lookup (service scope `users:identity:lookup`)",
+               description = """
+                        Returns `role` and `account_status` (any status; the caller decides what is
+                        usable). `404 user-not-found` when the id does not exist or the account was
+                        deleted. Persons and services without the scope receive `403 access-denied`.""")
+    @ApiResponse(responseCode = "200", description = "The account's identity.")
+    @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
+    @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
+    @ApiResponse(responseCode = "404", description = "Unknown or deleted account. `type`: `user-not-found`.")
+    @PreAuthorize("hasAuthority('users:identity:lookup')")
+    @GetMapping("/lookup/{userId}")
+    public UserIdentityResponse lookup(@PathVariable UUID userId) {
+        return directory.lookup(userId);
+    }
+
+    /**
+     * Names for a batch of ids.
+     *
+     * @param request 1 to 200 ids
+     * @return one row per distinct id with {@code found}
+     */
+    @Operation(summary = "Batch name lookup (service scope `users:directory:by-ids`)",
+               description = """
+                        `user_ids` must hold 1..200 ids. One row per distinct id in request order;
+                        `found: false` rows carry only `user_id`. Persons and services without the
+                        scope receive `403 access-denied`.""")
+    @ApiResponse(responseCode = "200", description = "One row per distinct id.")
+    @ApiResponse(responseCode = "400", description = "`user_ids` missing, empty or over 200. `type`: `validation`.")
+    @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
+    @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
+    @PreAuthorize("hasAuthority('users:directory:by-ids')")
+    @PostMapping("/by-ids")
+    public List<UserByIdResponse> byIds(@Valid @RequestBody ByIdsRequest request) {
+        return directory.byIds(request.userIds());
+    }
+}

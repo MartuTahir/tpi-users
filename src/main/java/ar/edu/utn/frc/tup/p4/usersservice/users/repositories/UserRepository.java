@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -147,4 +149,35 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             """)
     List<User> findActiveByRoleAndStatusAfter(Role role, AccountStatus status,
             Instant afterCreatedAt, UUID afterId, Limit limit);
+
+    /**
+     * Directory search over non-deleted accounts in ACTIVE status. The pattern
+     * is a prefix, already escaped by the caller with a backslash. Order is
+     * total (last names, first names, id) so pages never overlap or skip.
+     * @param prefix the escaped {@code like} pattern, ending in {@code %}
+     * @param pageable the zero-based page request, unsorted
+     * @return the matching page
+     */
+    @Query(value = """
+            select * from users
+            where deleted_at is null and account_status = 'ACTIVE'
+              and (first_names like :prefix or last_names like :prefix
+                   or legajo like :prefix or active_email like :prefix)
+            order by last_names, first_names, id
+            """,
+            countQuery = """
+            select count(*) from users
+            where deleted_at is null and account_status = 'ACTIVE'
+              and (first_names like :prefix or last_names like :prefix
+                   or legajo like :prefix or active_email like :prefix)
+            """,
+            nativeQuery = true)
+    Page<User> searchActiveByPrefix(@Param("prefix") String prefix, Pageable pageable);
+
+    /**
+     * Non-deleted accounts among the given ids, in any account status.
+     * @param ids the ids to resolve
+     * @return the accounts found
+     */
+    List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
 }

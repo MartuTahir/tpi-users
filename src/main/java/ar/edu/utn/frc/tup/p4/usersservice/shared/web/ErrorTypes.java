@@ -105,6 +105,8 @@ public final class ErrorTypes {
     public static final URI ASSET_NOT_UPLOADED       = URI.create(BASE + "asset-not-uploaded");
     /** No asset exists for the requested hash. */
     public static final URI ASSET_NOT_FOUND          = URI.create(BASE + "asset-not-found");
+    /** No active account exists for the requested user id. */
+    public static final URI USER_NOT_FOUND           = URI.create(BASE + "user-not-found");
     /** Every confirm slot of this instance is taken; retry shortly. */
     public static final URI ASSET_BUSY               = URI.create(BASE + "asset-busy");
     /** The asset bucket quota is exhausted. */

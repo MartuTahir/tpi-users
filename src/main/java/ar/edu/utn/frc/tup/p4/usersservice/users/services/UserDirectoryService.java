@@ -1,0 +1,126 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserByIdResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryEntry;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserIdentityResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Read-only user directory for other services (#141). */
+@Service
+public class UserDirectoryService {
+
+    /** Shortest accepted search term. */
+    public static final int MIN_QUERY = 2;
+
+    /** Longest accepted search term. */
+    public static final int MAX_QUERY = 100;
+
+    /** Page size used when the caller sends none. */
+    public static final int DEFAULT_SIZE = 20;
+
+    /** Largest page size a caller may ask for. */
+    public static final int MAX_SIZE = 50;
+
+    /** Account lookup. */
+    private final UserRepository users;
+
+    /**
+     * @param userRepo repository for user accounts
+     */
+    public UserDirectoryService(UserRepository userRepo) {
+        this.users = userRepo;
+    }
+
+    /**
+     * Searches ACTIVE accounts by prefix of names, legajo or e-mail.
+     *
+     * @param query the search term, 2 to 100 characters
+     * @param page zero-based page index
+     * @param size page size, 1 to 50
+     * @return the requested page, possibly empty
+     */
+    @Transactional(readOnly = true)
+    public UserDirectoryPageResponse search(String query, int page, int size) {
+        if (query == null || query.length() < MIN_QUERY || query.length() > MAX_QUERY) {
+            throw ApiException.validation("q must be 2..100 characters");
+        }
+        if (page < 0) {
+            throw ApiException.validation("page must be >= 0");
+        }
+        if (size < 1 || size > MAX_SIZE) {
+            throw ApiException.validation("size must be 1.." + MAX_SIZE);
+        }
+        Page<User> result = users.searchActiveByPrefix(escapeLike(query) + "%", PageRequest.of(page, size));
+        List<UserDirectoryEntry> content = result.getContent().stream()
+                .map(UserDirectoryService::toEntry)
+                .toList();
+        return new UserDirectoryPageResponse(content, page, size,
+                result.getTotalElements(), result.getTotalPages());
+    }
+
+    /**
+     * Identity of one account in any status; a deleted one does not exist.
+     *
+     * @param userId the account id
+     * @return the account's identity
+     */
+    @Transactional(readOnly = true)
+    public UserIdentityResponse lookup(UUID userId) {
+        User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::userNotFound);
+        return new UserIdentityResponse(user.getId().toString(), user.getRole(), user.getAccountStatus(),
+                user.getFirstNames(), user.getLastNames(),
+                UserBatchService.composeFullName(user.getFirstNames(), user.getLastNames()));
+    }
+
+    /**
+     * Resolves names for a batch of ids, one row per distinct id in request order.
+     *
+     * @param ids 1 to 200 ids
+     * @return one row per distinct id, with {@code found} set
+     */
+    @Transactional(readOnly = true)
+    public List<UserByIdResponse> byIds(List<UUID> ids) {
+        Set<UUID> distinct = new LinkedHashSet<>(ids);
+        Map<UUID, User> found = new HashMap<>();
+        for (User user : users.findByIdInAndDeletedAtIsNull(distinct)) {
+            found.put(user.getId(), user);
+        }
+        return distinct.stream().map(id -> {
+            User user = found.get(id);
+            return user == null
+                    ? UserByIdResponse.notFound(id.toString())
+                    : new UserByIdResponse(id.toString(), true, user.getFirstNames(), user.getLastNames(),
+                            user.getRole(), user.getAccountStatus());
+        }).toList();
+    }
+
+    private static UserDirectoryEntry toEntry(User user) {
+        return new UserDirectoryEntry(user.getId().toString(), user.getFirstNames(), user.getLastNames(),
+                UserBatchService.composeFullName(user.getFirstNames(), user.getLastNames()),
+                user.getLegajo(), user.getEmail(), user.getRole(), user.getAccountStatus());
+    }
+
+    /**
+     * Escapes {@code like} wildcards so the term is matched literally.
+     *
+     * @param term the raw search term
+     * @return the term with backslash, percent and underscore escaped
+     */
+    private static String escapeLike(String term) {
+        return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+}
