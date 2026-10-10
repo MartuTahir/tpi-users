@@ -5,9 +5,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -19,6 +22,21 @@ import java.util.UUID;
  */
 @Component
 public class RedisEphemeralTokenService implements EphemeralTokenService {
+
+    /**
+     * INCR followed by EXPIRE only when the counter was created: a crash
+     * between the two commands cannot leave a counter without expiry. Same
+     * shape as {@code OtpService.INCR_WITH_TTL}.
+     */
+    private static final DefaultRedisScript<Long> INCR_WITH_TTL = new DefaultRedisScript<>(
+            """
+            local n = redis.call('INCR', KEYS[1])
+            if n == 1 then
+              redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+            end
+            return n
+            """,
+            Long.class);
 
     /** Redis-backed storage for ephemeral values and counters. */
     private final StringRedisTemplate redis;
@@ -118,6 +136,68 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     }
 
     /**
+     * Atomically increments a counter, applying its TTL on first increment.
+     *
+     * @param key the counter key
+     * @param ttl the time-to-live applied when the counter is created
+     * @return the counter value AFTER this increment
+     */
+    @Override
+    public long increment(String key, Duration ttl) {
+        Long value = redis.execute(INCR_WITH_TTL, List.of(key), String.valueOf(ttl.toSeconds()));
+        if (value == null) {
+            throw new IllegalStateException("INCR returned no value for " + key);
+        }
+        return value;
+    }
+
+    /**
+     * Deletes a value, if present.
+     *
+     * @param key the storage key
+     */
+    @Override
+    public void delete(String key) {
+        redis.delete(key);
+    }
+
+    /**
+     * Adds a member to a set and (re)applies the set's TTL.
+     *
+     * @param key the set key
+     * @param member the member to add
+     * @param ttl the time-to-live to apply to the set
+     */
+    @Override
+    public void addToSet(String key, String member, Duration ttl) {
+        redis.opsForSet().add(key, member);
+        redis.expire(key, ttl);
+    }
+
+    /**
+     * Reads the members of a set.
+     *
+     * @param key the set key
+     * @return the members, never {@code null}
+     */
+    @Override
+    public Set<String> members(String key) {
+        Set<String> members = redis.opsForSet().members(key);
+        return members == null ? Set.of() : members;
+    }
+
+    /**
+     * Removes a member from a set, if present.
+     *
+     * @param key the set key
+     * @param member the member to remove
+     */
+    @Override
+    public void removeFromSet(String key, String member) {
+        redis.opsForSet().remove(key, member);
+    }
+
+    /**
      * Generates a code without resetting its attempt counter.
      *
      * @param key the Redis key the code is stored under
@@ -130,7 +210,7 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     }
 
     /**
-     * Verifies and consumes a code.
+     * Verifies and consumes a code through the shared OTP engine.
      *
      * @param key the Redis key the code was stored under
      * @param code the code supplied by the caller

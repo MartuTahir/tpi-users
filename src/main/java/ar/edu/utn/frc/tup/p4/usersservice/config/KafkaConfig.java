@@ -19,13 +19,15 @@ import org.springframework.util.backoff.FixedBackOff;
  * Messages remain raw JSON strings, while listener startup can be disabled in
  * environments without a broker.
  */
-// The only listener is CourseValidationListener and every envelope is read as
-// a raw JSON String parsed with Jackson, so the value deserializer is
-// StringDeserializer and no type mapping is bound to the container. The
-// factory is built here rather than tweaking the auto-configured one so that
+// TWO listeners share this factory: CourseValidationListener (default group,
+// `users-service`) and CohortInvitationListener (own group,
+// `users-service-invitations`). Every envelope is read as a raw JSON String
+// parsed with Jackson, so the value deserializer is StringDeserializer and no
+// type mapping is bound to the container. The factory is built here rather
+// than tweaking the auto-configured one so that
 // `users.kafka.listener-auto-startup` can gate container startup: the ITs
 // have no broker, set it to false and invoke the listener directly.
-// Ack mode stays the container default: this listener does not acknowledge.
+// Ack mode stays the container default: the listeners do not acknowledge.
 @Configuration
 @EnableKafka
 public class KafkaConfig {

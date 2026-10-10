@@ -328,6 +328,27 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Re-applies the registration data of an account that stopped in
+     * {@code PENDING_EMAIL}, when the student comes back through a fresh
+     * invitation link. The mailbox is proven by the token, so this update
+     * carries the same trust as the original form.
+     *
+     * @param newFirstNames the account holder's first names
+     * @param newLastNames the account holder's last names
+     * @param newLegajo the student number
+     * @param newPasswordHash the BCrypt hash of the new password
+     */
+    @SuppressWarnings("PMD.CommentSize") // One @param line per parameter exceeds the cap.
+    public void resumeRegistration(String newFirstNames, String newLastNames, String newLegajo,
+                                   String newPasswordHash) {
+        this.firstNames = newFirstNames;
+        this.lastNames = newLastNames;
+        this.legajo = newLegajo;
+        this.passwordHash = newPasswordHash;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
      * Flags the account so the next login requires a password change.
      */
     public void requirePasswordChange() {

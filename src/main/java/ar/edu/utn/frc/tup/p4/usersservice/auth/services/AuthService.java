@@ -355,6 +355,20 @@ public class AuthService {
     }
 
     /**
+     * Magic-link login: records the access history and issues the pair with
+     * the same guards as the 2FA verification; joins the redeem transaction.
+     * @param userId the account the invitation belongs to
+     * @param client where the request came from
+     * @return the new access and refresh tokens
+     */
+    @Transactional
+    public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
+        credentials.recordLogin(userId);
+        credentials.recordLoginHistory(userId, client);
+        return issueTokenPair(userId);
+    }
+
+    /**
      * Issues a token pair bound to an existing session and refresh family.
      *
      * @param userId the token owner

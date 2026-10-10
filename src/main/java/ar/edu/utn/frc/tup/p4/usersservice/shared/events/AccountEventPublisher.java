@@ -70,4 +70,36 @@ public class AccountEventPublisher {
             throw new IllegalStateException("Could not serialize event " + eventType, exception);
         }
     }
+
+    /**
+     * Stores an already serialized envelope in the caller's transaction. Events
+     * whose consumer pins a different wire format serialize with their own
+     * strategy and hand the JSON in here; {@code notifications.events} is the
+     * case: tpi-notifications reads it with Jackson {@code SNAKE_CASE}, while
+     * the Cursos and audit contracts stay camelCase.
+     *
+     * @param topic destination Kafka topic
+     * @param messageKey broker partitioning key
+     * @param envelope event envelope with its identity and payload
+     * @param aggregateType aggregate category associated with the event
+     * @param aggregateId aggregate identifier associated with the event
+     * @param serializedEnvelope JSON already serialized in that event's wire format
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void publishSerialized(
+            String topic,
+            String messageKey,
+            EventEnvelope<?> envelope,
+            String aggregateType,
+            UUID aggregateId,
+            String serializedEnvelope) {
+        outbox.save(OutboxEvent.pending(
+                envelope.eventId(),
+                envelope.eventType(),
+                aggregateType,
+                aggregateId,
+                topic,
+                messageKey,
+                serializedEnvelope));
+    }
 }

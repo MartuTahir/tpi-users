@@ -63,7 +63,61 @@ Example:
 }
 ```
 
+### COHORT_INVITATIONS_CLASSIFIED
+
+- Description: answer to `COHORT_INVITATIONS_REQUESTED` (E1). One entry per
+  roster row of the request, `SKIPPED` rows included. The classification is a
+  snapshot: Usuarios re-classifies the account when the link is opened and
+  redeemed, so consumers must not treat `kind` as final.
+- Event Type: `COHORT_INVITATIONS_CLASSIFIED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: Courses service
+- Message Key: `courseCohortId`.
+- Payload fields:
+  - `batchId`: string UUID, required. Echoes the E1 batch.
+  - `courseCohortId`: string UUID, required.
+  - `entries`: array, required. Per roster row: `rosterEntryId` (UUID),
+    `kind` (`NEW`, `EXISTING`, `RESUME`, `SKIPPED`), `reason`
+    (`NOT_A_STUDENT`, `DEACTIVATED`, or `null`) and `expiresAt` (the REAL
+    link expiry, `null` for `SKIPPED`).
+
+Example (payload):
+
+```json
+{
+  "batchId": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
+  "courseCohortId": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
+  "entries": [
+    {"rosterEntryId": "11111111-2222-3333-4444-555555555555",
+     "kind": "EXISTING", "reason": null, "expiresAt": "2026-10-13T12:00:05Z"},
+    {"rosterEntryId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expiresAt": null}
+  ]
+}
+```
+
+### COHORT_INVITATION_PROGRESS
+
+- Description: one step of one student's invitation. These accounts do NOT
+  publish `STUDENT_REGISTERED`: `REDEEMED` is their only enrollment path, and
+  Courses reuses `StudentRegistrationEnroller` with idempotency by
+  `(courseCohortId, studentId)`.
+- Event Type: `COHORT_INVITATION_PROGRESS`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: Courses service
+- Message Key: `courseCohortId`.
+- Payload fields:
+  - `rosterEntryId`: string UUID, required.
+  - `courseCohortId`: string UUID, required.
+  - `step`: `REGISTERED` (OTP verified), `REDEEMED` (code accepted) or
+    `LOCKED` (wrong-code budget exhausted).
+  - `userId`: string UUID. Required (non-null) for `REDEEMED`.
+  - `occurredAt`: string ISO-8601 UTC, required.
+
 ### ACCOUNT_DEACTIVATED
+
 
 - Description: published when an account is logically deactivated by an ADMIN
   or a GESTOR (`RF-ROL-06`, SPEC §16.3 step 4). The row is never deleted: the
@@ -317,6 +371,26 @@ Example:
     released by the link; `null` when there was none or it was the same address.
 - The payload never carries the Google token.
 
+Example:
+
+```json
+{
+  "eventId": "c4a1f0b2-6d3e-4f7a-9b8c-1e2d3f4a5b6c",
+  "eventType": "GOOGLE_ACCOUNT_LINKED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-08T15:30:12.404Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "googleSub": "110248495921238986420",
+    "email": "ana.perez@gmail.com",
+    "replacedSecondaryEmail": "respaldo.viejo@gmail.com"
+  }
+}
+```
+
+When there was no backup address to release, `replacedSecondaryEmail` is `null`.
+
 ### GOOGLE_ACCOUNT_UNLINKED
 
 - Description: published when the Google link is removed, either by the person
@@ -331,6 +405,23 @@ Example:
   - `userId`: string UUID, required. The account that lost the link.
   - `googleSub`: string, required. Google's stable id for the unlinked account.
   - `email`: string, required. The `google_email` that was stored (PII).
+
+Example:
+
+```json
+{
+  "eventId": "d5b2a1c3-7e4f-4a8b-8c9d-2f3e4a5b6c7d",
+  "eventType": "GOOGLE_ACCOUNT_UNLINKED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-08T15:42:51.078Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "googleSub": "110248495921238986420",
+    "email": "ana.perez@gmail.com"
+  }
+}
+```
 
 ### GOOGLE_ACCOUNT_EMAIL_UPDATED
 
@@ -347,6 +438,24 @@ Example:
   - `googleSub`: string, required. Google's stable id for the account.
   - `previousEmail`: string, required. The address stored before (PII).
   - `email`: string, required. The address stored now (PII).
+
+Example:
+
+```json
+{
+  "eventId": "e6c3b2d4-8f5a-4b9c-9dae-3a4f5b6c7d8e",
+  "eventType": "GOOGLE_ACCOUNT_EMAIL_UPDATED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-09T09:12:33.915Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "googleSub": "110248495921238986420",
+    "previousEmail": "ana.perez@gmail.com",
+    "email": "ana.nueva@gmail.com"
+  }
+}
+```
 
 ### ACCOUNT_CREATED_BY_ADMIN
 
@@ -426,7 +535,49 @@ Example:
   - `userId`: string UUID, required. The recovered administrator account.
   - `email`: string, required. The administrator email.
 
+### INVITATION_TOKEN_ISSUED
+
+- Description: a magic link was issued or rotated for a roster entry.
+- Event Type: `INVITATION_TOKEN_ISSUED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `rosterEntryId`.
+- Payload fields: `rosterEntryId`, `courseCohortId`, `kind`, `expiresAt`.
+- Never carries the token nor the link.
+
+### INVITATION_SESSION_ISSUED
+
+- Description: a magic link emitted a real session. It is the audit trail of
+  the accepted risk (password and second factor replaced by the mailbox).
+- Event Type: `INVITATION_SESSION_ISSUED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `userId`.
+- Payload fields: `userId`, `rosterEntryId`, `courseCohortId`, `occurredAt`.
+
+### INVITATION_TOKEN_LOCKED
+
+- Description: the wrong-code budget of an invitation was exhausted and the
+  link was burned.
+- Event Type: `INVITATION_TOKEN_LOCKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `rosterEntryId`.
+- Payload fields: `rosterEntryId`, `courseCohortId`, `attempts`, `occurredAt`.
+
+### INVITATION_TOKEN_REVOKED
+
+- Description: an ADMIN revoked the live links of a cohort or of one
+  (cohort, e-mail) pair.
+- Event Type: `INVITATION_TOKEN_REVOKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Message Key: `courseCohortId`.
+- Payload fields: `courseCohortId`, `email` (`null` when the whole cohort was
+  revoked), `revokedBy`, `occurredAt`.
+
 ## Domain: Notifications
+
 
 - Topic: `notifications.events`
 - Message Key: aggregate identifier (`userId` for account notifications;
@@ -436,20 +587,29 @@ Example:
 - The Message Key is outside the JSON value and is not the `eventId`.
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service
+- **Wire: snake_case.** tpi-notifications deserializes every message of this
+  topic with a Jackson `SNAKE_CASE` mapper (`spring.jackson.property-naming-strategy`
+  in its `application.yml`) and dead-letters an envelope whose `event_id` does not
+  bind. Mail requests are serialized with a dedicated snake_case mapper
+  (`NotificationEventPublisher`); a service-wide naming strategy is still
+  forbidden because it would also rename the Cursos (E2/E3) and audit contracts,
+  whose consumers read camelCase.
 
 ### Shared mail-request schema
 
-Every event in this domain uses version `1` and the standard platform envelope:
+Every event in this domain uses version `1` and the standard platform envelope,
+serialized snake_case:
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `eventId` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
-| `eventType` | string | yes | Selects the Notifications template; values are inventoried below. |
-| `eventVersion` | integer | yes | `1` for every event currently published. |
+| `event_id` | string UUID | yes | Unique delivery and idempotency identifier. It is not the Kafka key. |
+| `event_type` | string | yes | Selects the Notifications template; values are inventoried below. |
+| `event_version` | integer | yes | `1` for every event currently published. |
 | `timestamp` | string ISO-8601 UTC | yes | Time at which the outbox event was created. |
 | `producer` | string | yes | Always `tema-01-users-service`. |
 | `payload.to` | string email | yes | Destination email address. |
 | `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
+| `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `rosterEntryId`; omitted when null. |
 
 The topic is `notifications.events` for every row. Unless a row says otherwise,
 the Kafka key and outbox aggregate id are the recipient's `userId`, and the
@@ -471,6 +631,9 @@ aggregate type is `user`.
 | `EMAIL_WHITELIST_SUBMISSION` | A professor requests that an email be added to the whitelist; every active ADMIN and GESTOR is notified. | 1 | recipient `userId` / `user` | `emailSolicitado`: string email; `reason`: string |
 | `EMAIL_WHITELIST_DECISION` | An ADMIN or GESTOR approves or rejects a professor's whitelist request. | 1 | requester `userId` / `user` | `firstNames`: string; `emailSolicitado`: string email; `resultado`: `APPROVED` or `REJECTED`; `reason`: string, empty when absent |
 | `EMAIL_WHITELIST_REGISTRATION_INVITATION` | An email is authorized directly as PROFESSOR/GESTOR or a professor request is approved, unless a non-deleted account already exists. | 1 | `whitelistEntryId` / `whitelist` | `role`: `PROFESSOR` or `GESTOR`; `enlace`: string URL to `/register` |
+| `EMAIL_COURSE_INVITATION_EXISTING` | A batch invited an e-mail that already has an ACTIVE account. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
+| `EMAIL_COURSE_INVITATION_NEW` | A batch invited an e-mail with no account or a `RESUME` one. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
+| `EMAIL_LOGIN_NOTICE` | A magic link emitted a session. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601 |
 
 All listed variable fields are required in the producer payload. Adding,
 removing, or renaming one is a contract change and must be coordinated with the
@@ -480,9 +643,9 @@ Example:
 
 ```json
 {
-  "eventId": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
-  "eventType": "EMAIL_ACCOUNT_ACTIVATION",
-  "eventVersion": 1,
+  "event_id": "6d70d204-d33d-47ea-9751-f12ab7f718a2",
+  "event_type": "EMAIL_ACCOUNT_ACTIVATION",
+  "event_version": 1,
   "timestamp": "2026-09-11T17:32:10.456Z",
   "producer": "tema-01-users-service",
   "payload": {
@@ -571,7 +734,48 @@ What releases the student (`PENDING_COURSE` to `ACTIVE`, one
 Whichever path arrives second is a no-op: the transition decides, so no second
 mail is sent.
 
+## Consumed Contract: COHORT_INVITATIONS_REQUESTED
+
+- Domain: Courses
+- Topic: `courses.events`
+- Event Type: `COHORT_INVITATIONS_REQUESTED`
+- Event Version: `1`
+- Producer: `tema-02-cursos-matricula`
+- Message Key: `courseCohortId`, defined by Courses.
+- Payload fields read by this service:
+  - `batchId`: string UUID, required. Cursos derives the `eventId` from it
+    (`UUID.nameUUIDFromBytes`), so a retry of the same batch is the same event.
+  - `courseCohortId`, `courseName`: required.
+  - `linkTtlSeconds`: TTL Cursos asks for; Usuarios clamps it to
+    `[1 h, users.invitations.max-link-ttl]` and reports the real expiry in E2.
+  - `resend`: `false` keeps a live link and re-publishes E2 without a new mail;
+    `true` rotates the token. The wrong-code counter is per (cohort, e-mail)
+    and survives the resend (contract rule 2); only a successful redeem or the
+    counter's own TTL clears it.
+  - `entries[]`: `rosterEntryId`, `email`. Up to 200 entries per message;
+    a bigger roster arrives in several batches. Usuarios additionally enforces
+    `users.invitations.max-entries-per-event` (default 500) as its own safety
+    ceiling: a payload above it is poison and goes straight to the DLT, while
+    the producer contract stays at 200.
+
+Idempotency: the event id is claimed in `processed_events`, so a redelivery is
+a no-op. Unknown types and versions are ignored; an invalid producer or payload
+is poison and goes straight to `courses.events.DLT` (no retries).
+
+Unreadable JSON cannot be attributed to any contract: the invitation listener
+ignores it and the poison decision for `courses.events` stays with the
+course-validation listener, so no record lands twice in the DLT. A record whose
+type, version and producer match E1 but whose payload is invalid (a missing
+`batchId`, for example) is poison: the invitation listener dead-letters it with
+no retries, even though the course-validation group discards it as unknown.
+
+Retention: the E4 mail request carries the link (`enlace`) as a secret in
+transit, so the dispatched outbox rows and the notifications retry/DLT topics
+must be purged on a bounded schedule (contract rule 5). Usuarios never logs the
+link, the token or the e-mail.
+
 ## Transactional Outbox
+
 
 Business changes and their events are persisted in the same SQL transaction in
 `outbox_events`. Each row stores:

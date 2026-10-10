@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
 import org.springframework.http.HttpStatus;
 
 import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -14,7 +16,14 @@ import java.util.Map;
  * <p>{@code title} and {@code detail} are in English on purpose: they are the
  * developer-facing half of RFC 9457. The frontend maps {@code type} to its
  * own Spanish copy, so a Spanish-speaking user never depends on this text.
+ *
+ * <p>Exception: the provider-link errors of DEC-54
+ * ({@link #providerAlreadyLinked}, {@link #providerAccountTaken},
+ * {@link #emailMismatch}) carry Spanish copy because the owner asked for those
+ * cases to be readable without a front release.
  */
+// One factory per error plus its rationale exceeds the 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 public final class ApiException extends RuntimeException {
 
     // `title` and `detail` are in English on purpose. They are the
@@ -23,8 +32,13 @@ public final class ApiException extends RuntimeException {
     // this one - the frontend maps `type` to its own Spanish copy, so the
     // wording can change without touching the backend and a Spanish-speaking
     // user never depends on an English string leaking through.
+    // DEC-54 is the documented exception: the three provider-link errors above
+    // ship Spanish copy at the owner's request.
 
     private static final long serialVersionUID = 1L;
+
+    /** What replaces the hidden part of a masked e-mail address. */
+    private static final String EMAIL_MASK = "***";
 
     /** HTTP status this error is reported with. */
     private final HttpStatus status;
@@ -228,23 +242,81 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
-     * DEC-GL-06: distinct from provider-account-taken.
+     * DEC-GL-06: distinct from provider-account-taken. The message is in
+     * Spanish on purpose: the owner asked for the link-conflict messages to be
+     * readable without waiting for a front release (DEC-54).
      *
+     * @param provider provider that already has an active link for this user
      * @return a 409 for a provider that is already linked to this user
      */
-    public static ApiException providerAlreadyLinked() {
+    public static ApiException providerAlreadyLinked(GitProvider provider) {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ALREADY_LINKED,
-                "Provider already linked", "An active link for that provider already exists.");
+                "Cuenta ya vinculada",
+                "Ya tenés una cuenta de " + providerLabel(provider)
+                        + " vinculada a esta cuenta.");
     }
 
     /**
-     * DEC-GL-06: distinct from provider-already-linked.
+     * DEC-GL-06: distinct from provider-already-linked. Says the provider
+     * account belongs to another platform account without naming it.
      *
+     * @param provider provider of the externally owned account
      * @return a 409 for a provider account already linked to another user
      */
-    public static ApiException providerAccountTaken() {
+    public static ApiException providerAccountTaken(GitProvider provider) {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ACCOUNT_TAKEN,
-                "Provider account taken", "That provider account is already linked to another user.");
+                "Cuenta ya usada por otra cuenta",
+                "Esa cuenta de " + providerLabel(provider)
+                        + " ya está vinculada a otra cuenta.");
+    }
+
+    /**
+     * DEC-54: the verified provider e-mail does not match the account e-mail,
+     * so the link is refused. The raw addresses never leave the service: the
+     * body carries masked values so the frontend can point at the right
+     * mailbox without echoing the full address into its logs.
+     *
+     * @param provider provider that returned the identity
+     * @param providerUsername username of the provider account being linked
+     * @param providerEmail verified primary e-mail returned by the provider
+     * @param accountEmail e-mail of the account performing the link
+     * @return a 409 for a provider e-mail that does not match the account e-mail
+     */
+    public static ApiException emailMismatch(GitProvider provider, String providerUsername,
+                                             String providerEmail, String accountEmail) {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GITHUB_EMAIL_MISMATCH,
+                "Correo de " + providerLabel(provider) + " no coincide",
+                "El correo verificado de " + providerLabel(provider)
+                        + " no coincide con el de tu cuenta. Corregilo en "
+                        + providerLabel(provider) + " y volvé a intentar.")
+                .with("provider", provider.name())
+                .with("provider_username", providerUsername)
+                .with("provider_email", maskEmail(providerEmail))
+                .with("account_email", maskEmail(accountEmail));
+    }
+
+    /**
+     * Keeps the first character of the local part and the domain; a null or
+     * blank address masks to an empty string. The result is safe to return and
+     * to log by construction.
+     *
+     * @param email address to mask
+     * @return the masked address, e.g. {@code r***@frc.utn.edu.ar}
+     */
+    static String maskEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return "";
+        }
+        String normalized = email.strip().toLowerCase(Locale.ROOT);
+        int at = normalized.indexOf('@');
+        if (at <= 0) {
+            return EMAIL_MASK;
+        }
+        return normalized.charAt(0) + EMAIL_MASK + normalized.substring(at);
+    }
+
+    private static String providerLabel(GitProvider provider) {
+        return provider == GitProvider.BITBUCKET ? "Bitbucket" : "GitHub";
     }
 
     /** @return a 404 for a provider with no active link */
@@ -344,6 +416,36 @@ public final class ApiException extends RuntimeException {
     public static ApiException storageQuotaExceeded() {
         return new ApiException(HttpStatus.INSUFFICIENT_STORAGE, ErrorTypes.STORAGE_QUOTA_EXCEEDED,
                 "Storage quota exceeded", "The asset storage is full.");
+    }
+
+    /**
+     * Anti-enumeration: the same 404 for an unknown, expired, already used or
+     * revoked invitation link. The detail never says which of the four it is.
+     *
+     * @return a 404 for an unusable invitation link
+     */
+    public static ApiException invalidInvitation() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.INVALID_INVITATION,
+                "Invalid invitation", "The invitation is not valid, has expired or was already used.");
+    }
+
+    /**
+     * @return a 409 for an invitation that exhausted its wrong-code budget
+     */
+    public static ApiException invitationLocked() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.INVITATION_LOCKED,
+                "Invitation locked", "Too many wrong course codes. The invitation is no longer usable.");
+    }
+
+    /**
+     * Courses answered 429/5xx/timeout: the request is retryable and no
+     * attempt or token was consumed.
+     *
+     * @return a 503 for a roster check that could not be answered
+     */
+    public static ApiException courseUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.COURSE_UNAVAILABLE,
+                "Course service unavailable", "The course service did not answer. Try again later.");
     }
 
     /** @return a 409 when another active account already stores that backup address */

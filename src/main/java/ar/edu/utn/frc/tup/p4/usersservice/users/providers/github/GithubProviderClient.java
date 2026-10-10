@@ -222,8 +222,14 @@ public class GithubProviderClient implements GitProviderClient {
         EmailResponse[] emails = rest.get().uri(apiBase + EMAILS_PATH)
                     .headers(h -> h.setBearerAuth(accessToken))
                     .retrieve()
+                    // GitHub answers 404, not 403, when the OAuth app was not
+                    // granted the user:email scope; it is the documented
+                    // "check your authentication" status. Treating it as an
+                    // outage would tell the student "GitHub did not respond"
+                    // for a permission they can actually fix.
                     .onStatus(s -> s.value() == HttpStatus.UNAUTHORIZED.value()
-                                    || s.value() == HttpStatus.FORBIDDEN.value(),
+                                    || s.value() == HttpStatus.FORBIDDEN.value()
+                                    || s.value() == HttpStatus.NOT_FOUND.value(),
                             (req, res) -> {
                                 throw ApiException.githubEmailPermissionRequired();
                             })

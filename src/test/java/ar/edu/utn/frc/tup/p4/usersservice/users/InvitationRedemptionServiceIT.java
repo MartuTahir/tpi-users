@@ -1,0 +1,185 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService.CourseCheck;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
+
+/**
+ * P-B service-level cases that HTTP cannot stage: a closed account in the
+ * middle of the flow, the same e-mail in two cohorts, the DEC-47 restore when
+ * the transaction rolls back, and an OTP-pending account keeping its link.
+ */
+class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
+
+    private static final String CODE = "PROG4-2026";
+
+    @Autowired InvitationRedemptionService redemption;
+    @Autowired InvitationTokenService tokens;
+    @Autowired UserRepository repo;
+    @Autowired OutboxRepository outbox;
+    @Autowired PlatformTransactionManager transactions;
+    @MockitoBean CourseRosterClient roster;
+    @MockitoSpyBean ObjectMapper mapper;
+
+    private String uniqueEmail(String prefix) {
+        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    private User student(String email, AccountStatus status) {
+        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(status);
+        return repo.saveAndFlush(u);
+    }
+
+    @Test
+    void UNAVAILABLE_keeps_the_token_and_the_attempt_counter() {
+        String email = uniqueEmail("svc-unavailable");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(CODE, email)).thenReturn(RosterMembership.UNAVAILABLE);
+
+        assertThat(redemption.verifyCourseCode(token, CODE)).isEqualTo(CourseCheck.UNAVAILABLE);
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(tokens.codeAttempts(cohort, email)).isZero();
+    }
+
+    @Test
+    void a_deactivated_account_is_invalid_and_is_never_recreated() {
+        String email = uniqueEmail("svc-gone");
+        User u = student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        u.deactivate();
+        repo.saveAndFlush(u);
+
+        assertThat(redemption.verifyCourseCode(token, CODE)).isEqualTo(CourseCheck.INVALID_TOKEN);
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status ->
+                redemption.redeem(token)))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getType())
+                .isEqualTo(ErrorTypes.INVALID_INVITATION);
+        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByEmailIn(List.of(email)).get(0).getAccountStatus())
+                .isEqualTo(AccountStatus.DEACTIVATED);
+    }
+
+    @Test
+    void a_rolled_back_redeem_restores_the_token() {
+        String email = uniqueEmail("svc-rollback");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            redemption.redeem(token);
+            throw new IllegalStateException("forced failure after the consume");
+        })).isInstanceOf(IllegalStateException.class);
+
+        assertThat(tokens.peek(token)).isPresent();
+    }
+
+    @Test
+    void a_rolled_back_lock_outbox_write_restores_the_token() throws Exception {
+        String email = uniqueEmail("svc-lock-rollback");
+        student(email, AccountStatus.ACTIVE);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        for (int attempt = 0; attempt < 4; attempt++) {
+            tokens.recordCodeAttempt(cohort, email);
+        }
+        when(roster.check(CODE, email)).thenReturn(RosterMembership.NOT_MEMBER);
+        doAnswer(invocation -> {
+            Object value = invocation.getArgument(0);
+            if (value instanceof EventEnvelope<?> envelope
+                    && "COHORT_INVITATION_PROGRESS".equals(envelope.eventType())) {
+                throw new IllegalStateException("forced outbox failure");
+            }
+            return invocation.callRealMethod();
+        }).when(mapper).writeValueAsString(any());
+
+        assertThatThrownBy(() -> redemption.verifyCourseCode(token, CODE))
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(tokens.peek(token)).isPresent();
+        assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(5);
+        assertThat(outbox.findAll()).noneMatch(event -> cohort.equals(event.getAggregateId())
+                && "COHORT_INVITATION_PROGRESS".equals(event.getEventType()));
+    }
+
+    @Test
+    void the_same_email_redeems_two_cohorts_without_duplicating_the_account() {
+        String email = uniqueEmail("svc-two-cohorts");
+        User u = student(email, AccountStatus.ACTIVE);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        String firstToken = tokens.issueOrReuse(first, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        String secondToken = tokens.issueOrReuse(second, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+        TransactionTemplate tx = new TransactionTemplate(transactions);
+
+        UUID firstRedeemed = tx.execute(status -> {
+            redemption.redeem(firstToken);
+            return redemption.redeem(secondToken);
+        });
+
+        assertThat(firstRedeemed).isEqualTo(u.getId());
+        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(outbox.findAll()).filteredOn(e -> "COHORT_INVITATION_PROGRESS".equals(e.getEventType()))
+                .filteredOn(e -> first.equals(e.getAggregateId()) || second.equals(e.getAggregateId()))
+                .hasSize(2);
+    }
+
+    @Test
+    void a_pending_email_account_keeps_the_link_and_is_told_to_finish_the_OTP() {
+        String email = uniqueEmail("svc-otp");
+        student(email, AccountStatus.PENDING_EMAIL);
+        UUID cohort = UUID.randomUUID();
+        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.RESUME,
+                "Programacion IV", Duration.ofHours(72), false).secret();
+        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status ->
+                redemption.redeem(token)))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getType())
+                .isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+        assertThat(tokens.peek(token)).isPresent();
+    }
+}

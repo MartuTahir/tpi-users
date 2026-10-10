@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.DueRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -74,13 +75,14 @@ public class WhitelistRequestExpirationService {
     /**
      * Returns bounded candidates without holding row locks across a whole cycle.
      * @param now expiration cutoff
-     * @param afterId last attempted identifier, or null on wraparound
+     * @param after last attempted request, or null at the start and on wraparound
      * @param batchSize maximum number of candidates
-     * @return candidate ids, rechecked inside each expiration transaction
+     * @return candidates, rechecked inside each expiration transaction
      */
     @Transactional(readOnly = true)
-    public List<UUID> findDueIds(Instant now, UUID afterId, int batchSize) {
-        return requests.findDueIds(now, afterId, Limit.of(batchSize));
+    public List<DueRequest> findDue(Instant now, DueRequest after, int batchSize) {
+        return requests.findDue(now, after == null ? null : after.expiresAt(),
+                after == null ? null : after.id(), Limit.of(batchSize));
     }
 
     /**

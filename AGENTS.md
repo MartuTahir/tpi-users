@@ -26,8 +26,8 @@ shared/    errors, security, account gates, events, mail
 ```
 
 `auth/` and `users/` are modules of the **same** service. They call each other
-through direct method calls, never over HTTP. The boundary between them is two
-interfaces — `CredentialService` and `EphemeralTokenService` — and it is covered
+through direct method calls, never over HTTP. The boundary between them is three interfaces — `CredentialService`,
+`EphemeralTokenService` and `InvitationRedemptionService` — and it is covered
 by a test that fails if anything crosses it another way.
 
 ## Non-negotiables
@@ -135,5 +135,6 @@ sees the `X-*` headers.
 |---|---|
 | `docs/plans/users-service.md` | The implementation plan, task by task |
 | `docs/SPEC-users-service.md` | The decisions (`DEC-xx`) and the reasoning behind them |
+| `docs/invitations-runbook.md` | Invitation flow on-call guide: revocation, stuck outbox, TTL, secret retention |
 | `../TASK-ASSIGNMENT.md` | Who owns which files |
 | `../AGENT-SETUP.md` | Getting your agent configured |

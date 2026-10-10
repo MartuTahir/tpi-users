@@ -11,16 +11,17 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Limit;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -65,9 +66,39 @@ class PendingCourseReconcilerTest {
     }
 
     private void pending(User... students) {
-        when(users.findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(Pageable.class)))
+        when(users.findActiveByRoleAndStatusAfter(
+                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
                 .thenReturn(List.of(students));
+    }
+
+    /**
+     * Stands in for the table: answers each cursor query with the users that are still
+     * PENDING_COURSE and come after the user the cursor points at, in creation order.
+     * A user the reconciler activates stops being returned, exactly as in the database.
+     *
+     * @param table users in creation order
+     * @return the ids received as the cursor, one per query, to assert how the scan moved
+     */
+    private List<UUID> pendingTable(List<User> table) {
+        List<UUID> cursorIds = new ArrayList<>();
+        when(users.findActiveByRoleAndStatusAfter(
+                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
+                .thenAnswer(invocation -> {
+                    Instant afterCreatedAt = invocation.getArgument(2);
+                    UUID afterId = invocation.getArgument(3);
+                    Limit limit = invocation.getArgument(4);
+                    cursorIds.add(afterId);
+                    int from = 0;
+                    if (afterId != null) {
+                        assertThat(afterCreatedAt).as("the cursor carries the creation time too").isNotNull();
+                        from = table.stream().map(User::getId).toList().indexOf(afterId) + 1;
+                    }
+                    return table.subList(from, table.size()).stream()
+                            .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_COURSE)
+                            .limit(limit.max())
+                            .toList();
+                });
+        return cursorIds;
     }
 
     @Test
@@ -183,40 +214,65 @@ class PendingCourseReconcilerTest {
 
     @Test
     void aRepositoryFailureDoesNotPropagateOutOfTheJob() {
-        when(users.findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(Pageable.class)))
+        when(users.findActiveByRoleAndStatusAfter(
+                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
                 .thenThrow(new RuntimeException("db down"));
 
         assertThatCode(() -> reconciler.reconcile()).doesNotThrowAnyException();
     }
 
     @Test
-    void scansTheNextPageWhenTheFirstPageHasNoCheckableUsers() {
-        User checkable = pendingStudent("checkable@utn.edu.ar");
+    void scansTheNextBatchWhenTheFirstBatchHasNoCheckableUsers() {
         redis.put("invitacion:checkable@utn.edu.ar", "CODE");
         when(roster.check("CODE", "checkable@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
 
-        // Page 0 is full (batchSize) but every user lacks a code, so none counts
-        // toward `checked`: the job must move on to page 1.
-        List<User> skipPage = new ArrayList<>();
+        // The first batch is full (batchSize) but every user lacks a code, so none counts
+        // toward `checked`: the job must move on to the next batch.
+        List<User> table = new ArrayList<>();
         for (int i = 0; i < BATCH_SIZE; i++) {
-            skipPage.add(pendingStudent("skip-" + i + "@utn.edu.ar"));
+            table.add(pendingStudent("skip-" + i + "@utn.edu.ar"));
         }
-        when(users.findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(skipPage);
-        when(users.findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), eq(PageRequest.of(1, BATCH_SIZE))))
-                .thenReturn(List.of(checkable));
-        when(users.findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), eq(PageRequest.of(2, BATCH_SIZE))))
-                .thenReturn(List.of());
+        User checkable = pendingStudent("checkable@utn.edu.ar");
+        table.add(checkable);
+        List<UUID> cursorIds = pendingTable(table);
 
         reconciler.reconcile();
 
         assertThat(checkable.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
-        verify(users).findByRoleAndAccountStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
-                eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), eq(PageRequest.of(1, BATCH_SIZE)));
+        // First query from the start, second one after the last user of the first batch.
+        assertThat(cursorIds).containsExactly(null, table.get(BATCH_SIZE - 1).getId());
+    }
+
+    @Test
+    void usersActivatedDuringTheTickDoNotMakeTheScanSkipAnyone() {
+        // Five users without a code come first: they are scanned but never counted, so the
+        // scan has to go on to a second batch after the first five coded users activate.
+        // An offset would then land five users too far, because those five just left the set.
+        List<User> table = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            table.add(pendingStudent("nocode-" + i + "@utn.edu.ar"));
+        }
+        List<User> coded = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            User u = pendingStudent("coded-" + i + "@utn.edu.ar");
+            redis.put("invitacion:" + u.getEmail(), "CODE-" + i);
+            when(roster.check("CODE-" + i, u.getEmail())).thenReturn(RosterMembership.MEMBER);
+            coded.add(u);
+            table.add(u);
+        }
+        pendingTable(table);
+
+        reconciler.reconcile();
+
+        // The tick checks exactly the first batchSize eligible users, in order, none skipped.
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            verify(roster).check("CODE-" + i, coded.get(i).getEmail());
+            assertThat(coded.get(i).getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        }
+        for (int i = BATCH_SIZE; i < coded.size(); i++) {
+            verify(roster, never()).check("CODE-" + i, coded.get(i).getEmail());
+            assertThat(coded.get(i).getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+        }
     }
 
     @Test

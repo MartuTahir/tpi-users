@@ -145,10 +145,22 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
             List<ConsumerRecord<String, String>> records, UUID messageKey, String eventType) throws Exception {
         for (ConsumerRecord<String, String> record : records) {
             if (messageKey.toString().equals(record.key())
-                    && eventType.equals(mapper.readTree(record.value()).path("eventType").asText())) {
+                    && eventType.equals(eventTypeOf(record))) {
                 return record;
             }
         }
         return null;
+    }
+
+    /**
+     * Reads the event type of either wire: audit events stay camelCase and the
+     * break-glass mail request travels snake_case (tpi-notifications reads the
+     * topic with Jackson SNAKE_CASE).
+     */
+    private String eventTypeOf(ConsumerRecord<String, String> record) throws Exception {
+        JsonNode envelope = mapper.readTree(record.value());
+        return envelope.has("eventType")
+                ? envelope.path("eventType").asText()
+                : envelope.path("event_type").asText();
     }
 }

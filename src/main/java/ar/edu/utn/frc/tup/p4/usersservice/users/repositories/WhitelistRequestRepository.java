@@ -18,6 +18,9 @@ import java.util.UUID;
 /**
  * Persistence access for whitelist join requests.
  */
+// The cursor query documents one @param per cursor argument, which takes more
+// than the six comment lines PMD allows.
+@SuppressWarnings("PMD.CommentSize")
 public interface WhitelistRequestRepository extends JpaRepository<WhitelistRequest, UUID> {
 
     /**
@@ -57,19 +60,24 @@ public interface WhitelistRequestRepository extends JpaRepository<WhitelistReque
     Optional<String> findPendingIdByEmail(@Param("email") String email);
 
     /**
-     * Lists a bounded set of due identifiers after a fairness cursor.
+     * Due requests after a fairness cursor, ordered by (expiration time, id):
+     * a row that falls due later sorts after the cursor whatever its id.
      * @param now expiration cutoff
-     * @param afterId last attempted identifier, or null to start
+     * @param afterExpiresAt expiration of the last attempted row, or null to start
+     * @param afterId id of the last attempted row, or null to start
      * @param limit maximum number of candidates
-     * @return due candidate identifiers; eligibility is rechecked under lock
+     * @return due candidates; eligibility is rechecked under lock
      */
     @Query("""
-            select r.id from WhitelistRequest r
+            select new ar.edu.utn.frc.tup.p4.usersservice.users.repositories.DueRequest(r.id, r.expiresAt)
+            from WhitelistRequest r
             where r.status = ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus.PENDING
-              and r.expiresAt <= :now and (:afterId is null or r.id > :afterId)
-            order by r.id
+              and r.expiresAt <= :now
+              and (:afterId is null or r.expiresAt > :afterExpiresAt
+                   or (r.expiresAt = :afterExpiresAt and r.id > :afterId))
+            order by r.expiresAt, r.id
             """)
-    List<UUID> findDueIds(Instant now, UUID afterId, Limit limit);
+    List<DueRequest> findDue(Instant now, Instant afterExpiresAt, UUID afterId, Limit limit);
 
     /**
      * Claims one still-due pending row, skipping a competing transaction's lock.

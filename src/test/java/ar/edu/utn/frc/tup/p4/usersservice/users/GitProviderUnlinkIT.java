@@ -47,7 +47,7 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
         u.clearFirstLogin();
         repo.saveAndFlush(u);
         gitLinks.link(u.getId(), GitProvider.GITHUB,
-                new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat", "author@example.test"));
+                new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat", u.getEmail()));
 
         gitLinks.unlink(u.getId(), GitProvider.GITHUB);
 
@@ -62,7 +62,7 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
         String externalId = "shared-ext-" + UUID.randomUUID();
         User first = active("first-" + UUID.randomUUID() + "@utn.edu.ar");
         gitLinks.link(first.getId(), GitProvider.GITHUB,
-                new GitProviderIdentity(externalId, "shared", "author@example.test"));
+                new GitProviderIdentity(externalId, "shared", first.getEmail()));
 
         User actor = User.createAdmin("Ad", "Min", "admin-unlink-" + UUID.randomUUID() + "@utn.edu.ar",
                 encoder.encode("validpassword1"), "v1");
@@ -79,7 +79,7 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
 
         User second = active("second-" + UUID.randomUUID() + "@utn.edu.ar");
         gitLinks.link(second.getId(), GitProvider.GITHUB,
-                new GitProviderIdentity(externalId, "shared", "author@example.test"));
+                new GitProviderIdentity(externalId, "shared", second.getEmail()));
         assertThat(users.me(second.getId()).githubUsername()).isEqualTo("shared");
     }
 }

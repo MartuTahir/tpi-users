@@ -36,6 +36,27 @@ class ArchitectureTest {
     }
 
     @Test
+    void auth_solo_cruza_a_users_services_por_las_puertas_declaradas() {
+        // SPEC §5.3: auth/ consumes users/ ONLY through the service
+        // interfaces, CredentialService and InvitationRedemptionService. The
+        // rule makes a third door FAIL instead of silently widening the
+        // boundary; the prefix match covers their nested types (…$TokenData,
+        // …$CourseCheck).
+        ArchRule regla = noClasses().that().resideInAPackage(RAIZ + ".auth..")
+                .should().dependOnClassesThat(
+                        com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "reside en users.services y no es una puerta declarada",
+                                clase -> clase.getPackageName().startsWith(RAIZ + ".users.services")
+                                        && !esPuertaDeclarada(clase)));
+        regla.check(clases);
+    }
+
+    private static boolean esPuertaDeclarada(com.tngtech.archunit.core.domain.JavaClass clase) {
+        return clase.getName().startsWith(RAIZ + ".users.services.CredentialService")
+                || clase.getName().startsWith(RAIZ + ".users.services.InvitationRedemptionService");
+    }
+
+    @Test
     void users_no_conoce_Redis() {
         // users/ accede a lo efimero SOLO via EphemeralTokenService.
         ArchRule regla = noClasses().that().resideInAPackage(RAIZ + ".users..")
