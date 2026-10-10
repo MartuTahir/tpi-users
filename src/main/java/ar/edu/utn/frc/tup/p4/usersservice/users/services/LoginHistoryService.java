@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryEntryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
@@ -124,7 +126,9 @@ public class LoginHistoryService {
     }
 
     /**
-     * A user's login history, newest first.
+     * A user's login history, newest first, with the IP address. For an
+     * administrator reading someone else's history; the caller's own page is
+     * {@link #getOwnHistory}, which never carries the IP.
      *
      * @param userId the user whose history is read
      * @param page zero-based page index
@@ -133,6 +137,37 @@ public class LoginHistoryService {
      */
     @Transactional(readOnly = true)
     public AccessHistoryPageResponse getHistory(UUID userId, int page, int size) {
+        Page<LoginHistory> result = readPage(userId, page, size);
+        List<AccessHistoryEntryResponse> content = result.getContent().stream()
+                .map(row -> new AccessHistoryEntryResponse(
+                        row.getLoggedInAt(), row.getIpAddress(), row.getUserAgent(),
+                        row.getCountry(), row.getCity()))
+                .toList();
+        return new AccessHistoryPageResponse(content, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages(), properties.retentionDays());
+    }
+
+    /**
+     * The caller's own login history, newest first. The IP address is not part
+     * of the returned type: it is sensitive and the user does not need it.
+     *
+     * @param userId the caller
+     * @param page zero-based page index
+     * @param size page size between 1 and {@link #MAX_PAGE_SIZE}
+     * @return the requested page and the total number of active rows
+     */
+    @Transactional(readOnly = true)
+    public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, int page, int size) {
+        Page<LoginHistory> result = readPage(userId, page, size);
+        List<OwnAccessHistoryEntryResponse> content = result.getContent().stream()
+                .map(row -> new OwnAccessHistoryEntryResponse(
+                        row.getLoggedInAt(), row.getUserAgent(), row.getCountry(), row.getCity()))
+                .toList();
+        return new OwnAccessHistoryPageResponse(content, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages(), properties.retentionDays());
+    }
+
+    private Page<LoginHistory> readPage(UUID userId, int page, int size) {
         if (page < 0) {
             throw ApiException.validation("Page must be zero or greater.");
         }
@@ -147,13 +182,7 @@ public class LoginHistoryService {
         if (page > 0 && page >= result.getTotalPages()) {
             throw ApiException.validation("Requested page is out of range.");
         }
-        List<AccessHistoryEntryResponse> content = result.getContent().stream()
-                .map(row -> new AccessHistoryEntryResponse(
-                        row.getLoggedInAt(), row.getIpAddress(), row.getUserAgent(),
-                        row.getCountry(), row.getCity()))
-                .toList();
-        return new AccessHistoryPageResponse(content, result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages(), properties.retentionDays());
+        return result;
     }
 
     /**
