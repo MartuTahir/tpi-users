@@ -6,12 +6,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -122,6 +124,36 @@ class LoginHistoryServiceReadTest {
         assertThatThrownBy(() -> service.getHistoryOf(id, 0, 10))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ACCESS_DENIED));
+    }
+
+    @Test
+    void own_history_carries_no_ip_address_even_in_its_json() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Instant at = Instant.parse("2026-01-01T10:15:30Z");
+        LoginHistory row = LoginHistory.create(userId, at, "203.0.113.7", "Firefox", "AR", "Córdoba");
+        when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
+                .thenReturn(new PageImpl<>(List.of(row), PageRequest.of(0, 10), 1));
+
+        OwnAccessHistoryPageResponse page = service.getOwnHistory(userId, 0, 10);
+
+        assertThat(page.content()).singleElement().satisfies(entry -> {
+            assertThat(entry.loggedInAt()).isEqualTo(at);
+            assertThat(entry.userAgent()).isEqualTo("Firefox");
+            assertThat(entry.country()).isEqualTo("AR");
+            assertThat(entry.city()).isEqualTo("Córdoba");
+        });
+        assertThat(page.retentionDays()).isEqualTo(30);
+        String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(page);
+        assertThat(json).doesNotContain("ip_address").doesNotContain("ipAddress").doesNotContain("203.0.113.7")
+                .contains("logged_in_at", "user_agent", "total_elements", "total_pages", "retention_days");
+    }
+
+    @Test
+    void own_history_validates_paging_like_the_admin_one() {
+        assertThatThrownBy(() -> service.getOwnHistory(UUID.randomUUID(), -1, 10))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.getOwnHistory(UUID.randomUUID(), 0, 101))
+                .isInstanceOf(ApiException.class);
     }
 
     @Test
