@@ -249,49 +249,6 @@ Example:
 }
 ```
 
-### NEW_DEVICE_LOGIN
-
-- Description: published after a login completes its second factor and commits,
-  when the account already has login history and the device (normalized browser
-  and OS family from the `User-Agent`, falling back to the raw `User-Agent` for
-  legacy rows) or the place (country + city derived from the IP) was never seen
-  for the account. Because it runs in an `afterCommit` callback, it can never
-  describe a login that rolled back. The very first recorded login of an account
-  and any login without a known IP publish nothing; an unknown place (no
-  location data) keeps `country` and `city` as `null` and falls back to the
-  device alone.
-- Event Type: `NEW_DEVICE_LOGIN`
-- Event Version: `1`
-- Producer: `tema-01-users-service`
-- Known consumer: Notifications service (`tema-11`)
-- Payload fields:
-  - `userId`: string UUID, required. The account that logged in.
-  - `loginAt`: string ISO-8601 UTC, required. When the login completed.
-  - `userAgent`: string, optional. The raw `User-Agent`, cut to 512 characters.
-  - `country`: string, optional. ISO-3166-1 alpha-2 country derived from the IP.
-  - `city`: string, optional. City derived from the IP.
-- The payload never carries the IP address, the password, or any credential
-  material.
-
-Example:
-
-```json
-{
-  "eventId": "3f2a1b0c-9d8e-4c7b-8a6f-5e4d3c2b1a09",
-  "eventType": "NEW_DEVICE_LOGIN",
-  "eventVersion": 1,
-  "timestamp": "2026-10-06T18:20:11.456Z",
-  "producer": "tema-01-users-service",
-  "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "loginAt": "2026-10-06T18:20:11.440Z",
-    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130.0",
-    "country": "AR",
-    "city": "Córdoba"
-  }
-}
-```
-
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`
@@ -634,6 +591,7 @@ aggregate type is `user`.
 | `EMAIL_COURSE_INVITATION_EXISTING` | A batch invited an e-mail that already has an ACTIVE account. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
 | `EMAIL_COURSE_INVITATION_NEW` | A batch invited an e-mail with no account or a `RESUME` one. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
 | `EMAIL_LOGIN_NOTICE` | A magic link emitted a session. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601 |
+| `EMAIL_NEW_DEVICE_LOGIN` | Suspicious login from an unknown device or place. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601; `dispositivo`: string; `ubicacion`: string |
 
 All listed variable fields are required in the producer payload. Adding,
 removing, or renaming one is a contract change and must be coordinated with the
