@@ -328,6 +328,26 @@ Example:
     released by the link; `null` when there was none or it was the same address.
 - The payload never carries the Google token.
 
+Example:
+
+```json
+{
+  "eventId": "c4a1f0b2-6d3e-4f7a-9b8c-1e2d3f4a5b6c",
+  "eventType": "GOOGLE_ACCOUNT_LINKED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-08T15:30:12.404Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "googleSub": "110248495921238986420",
+    "email": "ana.perez@gmail.com",
+    "replacedSecondaryEmail": "respaldo.viejo@gmail.com"
+  }
+}
+```
+
+When there was no backup address to release, `replacedSecondaryEmail` is `null`.
+
 ### GOOGLE_ACCOUNT_UNLINKED
 
 - Description: published when the Google link is removed, either by the person
@@ -342,6 +362,23 @@ Example:
   - `userId`: string UUID, required. The account that lost the link.
   - `googleSub`: string, required. Google's stable id for the unlinked account.
   - `email`: string, required. The `google_email` that was stored (PII).
+
+Example:
+
+```json
+{
+  "eventId": "d5b2a1c3-7e4f-4a8b-8c9d-2f3e4a5b6c7d",
+  "eventType": "GOOGLE_ACCOUNT_UNLINKED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-08T15:42:51.078Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "googleSub": "110248495921238986420",
+    "email": "ana.perez@gmail.com"
+  }
+}
+```
 
 ### GOOGLE_ACCOUNT_EMAIL_UPDATED
 
@@ -358,6 +395,24 @@ Example:
   - `googleSub`: string, required. Google's stable id for the account.
   - `previousEmail`: string, required. The address stored before (PII).
   - `email`: string, required. The address stored now (PII).
+
+Example:
+
+```json
+{
+  "eventId": "e6c3b2d4-8f5a-4b9c-9dae-3a4f5b6c7d8e",
+  "eventType": "GOOGLE_ACCOUNT_EMAIL_UPDATED",
+  "eventVersion": 1,
+  "timestamp": "2026-10-09T09:12:33.915Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "googleSub": "110248495921238986420",
+    "previousEmail": "ana.perez@gmail.com",
+    "email": "ana.nueva@gmail.com"
+  }
+}
+```
 
 ### ACCOUNT_CREATED_BY_ADMIN
 

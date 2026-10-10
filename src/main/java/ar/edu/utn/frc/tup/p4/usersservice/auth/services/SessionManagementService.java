@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 
 /** Lists and remotely closes a person's active sessions. */
 @Service
@@ -22,18 +24,28 @@ public class SessionManagementService {
     private final AccountEventPublisher events;
     /** Destination topic catalogue. */
     private final KafkaTopicsProperties topics;
+    /** Publishes security notifications. */
+    private final NotificationEventPublisher mails;
+    /** User credentials and contact data. */
+    private final CredentialService credentials;
 
     /**
      * Creates the service with its persistence and audit collaborators.
      * @param tokenStore active-session persistence
      * @param eventPublisher audit-event publisher
      * @param kafkaTopics destination topic catalogue
+     * @param notificationPublisher publishes security notifications
+     * @param credentialService reads user contact info
      */
     public SessionManagementService(TokenStore tokenStore, AccountEventPublisher eventPublisher,
-                                    KafkaTopicsProperties kafkaTopics) {
+                                    KafkaTopicsProperties kafkaTopics,
+                                    NotificationEventPublisher notificationPublisher,
+                                    CredentialService credentialService) {
         this.store = tokenStore;
         this.events = eventPublisher;
         this.topics = kafkaTopics;
+        this.mails = notificationPublisher;
+        this.credentials = credentialService;
     }
 
     /**
@@ -63,6 +75,7 @@ public class SessionManagementService {
             revoke(session);
             store.deleteSession(userId, targetSid);
             audit(userId, currentSid, List.of(targetSid));
+            sendSecurityEmail(userId);
         });
     }
 
@@ -82,12 +95,23 @@ public class SessionManagementService {
         });
         if (!targets.isEmpty()) {
             audit(userId, currentSid, targets.stream().map(TokenStore.SessionData::sid).toList());
+            sendSecurityEmail(userId);
         }
     }
 
     private void revoke(TokenStore.SessionData session) {
         if (session.familyId() != null) {
             store.revokeFamily(session.familyId());
+        }
+    }
+
+    private void sendSecurityEmail(UUID userId) {
+        var backup = credentials.backupMailbox(userId);
+        if (backup.accountEmail() != null) {
+            mails.send(ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType.SECURITY_SESSION_CLOSED,
+                    userId, backup.accountEmail(), java.util.Map.of(
+                            "firstNames", backup.firstNames() == null ? "" : backup.firstNames()
+                    ));
         }
     }
 
