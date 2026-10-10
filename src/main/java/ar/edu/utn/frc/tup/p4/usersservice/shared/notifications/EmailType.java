@@ -40,7 +40,9 @@ public enum EmailType {
      * Vars: materia, enlace, vence_en_horas. */
     COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
     /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
-    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE");
+    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE"),
+    /** Suspicious login from an unknown device or place. Vars: firstNames, fecha, dispositivo, ubicacion. */
+    NEW_DEVICE_LOGIN("EMAIL_NEW_DEVICE_LOGIN");
 
     /** Outbox event type recorded when this e-mail is requested. */
     private final String outboxEventType;

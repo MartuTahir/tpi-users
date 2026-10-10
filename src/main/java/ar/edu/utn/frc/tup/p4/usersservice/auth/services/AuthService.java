@@ -253,7 +253,7 @@ public class AuthService {
         credentials.recordLogin(userId);
         // HU #4068 & #4076 - written and published synchronously after this
         // transaction commits, so a rolled-back login leaves no trace.
-        credentials.recordLoginHistoryAndPublish(userId, client);
+        credentials.recordLoginHistory(userId, client, ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy.NOTIFY_IF_NEW);
 
         return issueTokenPair(userId, client);
     }
@@ -297,7 +297,7 @@ public class AuthService {
 
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject());
         credentials.recordLogin(account.userId());
-        credentials.recordLoginHistoryAndPublish(account.userId(), client);
+        credentials.recordLoginHistory(account.userId(), client, ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy.NOTIFY_IF_NEW);
         return issueTokenPair(account.userId(), client);
     }
 
@@ -364,7 +364,7 @@ public class AuthService {
     @Transactional
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
-        credentials.recordLoginHistory(userId, client);
+        credentials.recordLoginHistory(userId, client, ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy.RECORD_ONLY);
         return issueTokenPair(userId);
     }
 

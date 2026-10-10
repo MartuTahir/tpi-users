@@ -155,11 +155,13 @@ public interface CredentialService {
     void recordLogin(UUID userId);
 
     /**
-     * HU #4068 & #4076 - records the access history and publishes NEW_DEVICE_LOGIN
-     * if the login comes from a device or place the account never used before.
+     * HU #4068 & #4076 - records the access history and conditionally publishes
+     * NEW_DEVICE_LOGIN if the login comes from a device or place the account
+     * never used before.
      *
      * @param userId the user who just completed a login
      * @param client where the request came from
+     * @param policy whether to evaluate new device/location or just record history
      */
-    void recordLoginHistoryAndPublish(UUID userId, ClientContext client);
+    void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy);
 }
