@@ -83,11 +83,9 @@ public class LoginHistory extends BaseSoftDeletableEntity {
      * @param city the city, or {@code null}
      * @return the new row, not yet persisted
      */
-
     public static LoginHistory create(UUID userId, Instant loggedInAt, String ipAddress,
                                       String userAgent, String country, String city) {
         LoginHistory row = new LoginHistory();
-        Instant now = Instant.now();
         String cutAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
         row.setId(UUID.randomUUID());
         row.userId = userId;
@@ -98,8 +96,8 @@ public class LoginHistory extends BaseSoftDeletableEntity {
         row.city = cut(city, CITY_MAX_LENGTH);
         row.browserFamily = cut(UserAgentNormalizer.getBrowserFamily(cutAgent), FAMILY_MAX_LENGTH);
         row.osFamily = cut(UserAgentNormalizer.getOsFamily(cutAgent), FAMILY_MAX_LENGTH);
-        row.setCreatedAt(now);
-        row.setUpdatedAt(now);
+        row.setCreatedAt(loggedInAt);
+        row.setUpdatedAt(loggedInAt);
         return row;
     }
 

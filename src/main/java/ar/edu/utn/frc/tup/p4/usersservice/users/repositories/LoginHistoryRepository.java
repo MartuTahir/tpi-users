@@ -44,22 +44,12 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     boolean existsByUserIdAndDeletedAtIsNull(UUID userId);
 
     /**
-     * Checks whether the user has at least one active login history row with a null browser family (legacy row).
-     *
-     * @param userId the user identifier
-     * @return {@code true} when at least one active legacy row exists
-     */
-    boolean existsByUserIdAndDeletedAtIsNullAndBrowserFamilyIsNull(UUID userId);
-
-    /**
      * Checks whether the user has previously logged in from the same device:
-     * matches by normalized browser and OS family, falling back to exact
-     * {@code userAgent} match for legacy rows written before families were stored.
+     * matches by normalized browser and OS family.
      *
      * @param userId the user identifier
      * @param browserFamily parsed browser family
      * @param osFamily parsed OS family
-     * @param userAgent raw user agent truncated to column length
      * @return {@code true} when a matching active row exists
      */
     @Query("""
@@ -67,14 +57,13 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
             from LoginHistory l
             where l.userId = :userId
               and l.deletedAt is null
-              and ((l.browserFamily = :browserFamily and l.osFamily = :osFamily)
-                   or (l.browserFamily is null and l.userAgent = :userAgent))
+              and l.browserFamily = :browserFamily
+              and l.osFamily = :osFamily
             """)
     boolean existsByUserIdAndDevice(
             @Param("userId") UUID userId,
             @Param("browserFamily") String browserFamily,
-            @Param("osFamily") String osFamily,
-            @Param("userAgent") String userAgent);
+            @Param("osFamily") String osFamily);
 
     /**
      * Checks whether the user has previously logged in from the given country

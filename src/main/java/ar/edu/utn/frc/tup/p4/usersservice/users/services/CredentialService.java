@@ -157,7 +157,7 @@ public interface CredentialService {
     /**
      * Policy for how to handle login alerts.
      */
-    enum LoginAlertPolicy { NOTIFY_IF_NEW, RECORD_ONLY }
+
 
     /**
      * HU #4068 & #4076 - records the access history and conditionally publishes

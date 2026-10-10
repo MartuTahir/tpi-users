@@ -17,7 +17,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
-import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService.LoginAlertPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -30,13 +30,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LoginHistoryServiceNewDeviceTest {
 
     static final LoginHistoryProperties PROPERTIES =
-            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true);
+            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true, true);
 
     private static final String IP = "203.0.113.7";
     private static final String AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/130.0";
@@ -45,19 +46,19 @@ class LoginHistoryServiceNewDeviceTest {
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
     NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
-    PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+    
     
     LoginHistoryService service;
 
     @BeforeEach
     void setUp() {
-        service = new LoginHistoryService(repo, geo, users, notifications, txManager, PROPERTIES);
+        service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES);
         // default user mock for notifications
         User user = mock(User.class);
         when(user.getEmail()).thenReturn("test@test.com");
         when(user.getFirstNames()).thenReturn("Ana");
         when(users.findByIdAndDeletedAtIsNull(any(UUID.class))).thenReturn(Optional.of(user));
-        ReflectionTestUtils.setField(service, "loginAlertsEnabled", true);
+
     }
 
     private LoginHistory previous(String agent, String country, String city) {
@@ -85,10 +86,9 @@ class LoginHistoryServiceNewDeviceTest {
         return payload.getValue();
     }
 
-    private void setupMocks(UUID userId, boolean hasLegacy, boolean hasSameDevice, boolean hasSameLocation) {
+    private void setupMocks(UUID userId, boolean hasSameDevice, boolean hasSameLocation) {
         when(repo.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
-        when(repo.existsByUserIdAndDeletedAtIsNullAndBrowserFamilyIsNull(userId)).thenReturn(hasLegacy);
-        when(repo.existsByUserIdAndDevice(eq(userId), any(), any(), any())).thenReturn(hasSameDevice);
+        when(repo.existsByUserIdAndDevice(eq(userId), any(), any())).thenReturn(hasSameDevice);
         when(repo.existsByUserIdAndPlace(eq(userId), any(), any())).thenReturn(hasSameLocation);
     }
 
@@ -106,7 +106,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_null_geo_location_does_not_crash_and_keeps_null_country_and_city() {
         UUID userId = UUID.randomUUID();
-        setupMocks(userId, false, true, false); // same device, new location (null is new if not previously null?)
+        setupMocks(userId, true, false); // same device, new location (null is new if not previously null?)
         when(geo.locate(IP)).thenReturn(null);
 
         service.recordLoginHistory(userId, new ClientContext(IP, AGENT), LoginAlertPolicy.NOTIFY_IF_NEW);
@@ -125,18 +125,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void the_same_device_and_place_publishes_nothing() {
         UUID userId = UUID.randomUUID();
-        setupMocks(userId, false, true, true);
-        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
-
-        service.recordLoginHistory(userId, new ClientContext(IP, AGENT), LoginAlertPolicy.NOTIFY_IF_NEW);
-
-        verify(notifications, never()).send(any(), any(), any(), any());
-    }
-
-    @Test
-    void a_legacy_row_with_null_families_matches_by_raw_user_agent() {
-        UUID userId = UUID.randomUUID();
-        setupMocks(userId, true, true, true); // has legacy, same location
+        setupMocks(userId, true, true);
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
 
         service.recordLoginHistory(userId, new ClientContext(IP, AGENT), LoginAlertPolicy.NOTIFY_IF_NEW);
@@ -147,7 +136,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_new_device_publishes_even_when_the_place_is_known() {
         UUID userId = UUID.randomUUID();
-        setupMocks(userId, false, false, true); // new device, same location
+        setupMocks(userId, false, true); // new device, same location
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
 
         service.recordLoginHistory(userId, new ClientContext(IP, "Chrome/140"), LoginAlertPolicy.NOTIFY_IF_NEW);
@@ -159,7 +148,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_new_place_publishes_even_when_the_device_is_known() {
         UUID userId = UUID.randomUUID();
-        setupMocks(userId, false, true, false); // same device, new location
+        setupMocks(userId, true, false); // same device, new location
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Rosario"));
 
         service.recordLoginHistory(userId, new ClientContext(IP, AGENT), LoginAlertPolicy.NOTIFY_IF_NEW);
@@ -179,15 +168,19 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void concurrent_logins_from_same_new_device_might_publish_twice() throws InterruptedException {
         UUID userId = UUID.randomUUID();
-        setupMocks(userId, false, false, false);
-        when(history.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
+        setupMocks(userId, false, false);
+        when(repo.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(true);
 
-        ClientContext client = ClientContext.empty().withUserAgent("Chrome").withIpAddress("1.1.1.1");
+        ClientContext client = new ClientContext("1.1.1.1", "Chrome");
         when(geo.locate("1.1.1.1")).thenReturn(new GeoLocation("US", "New York"));
 
         service.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
         service.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
 
-        verify(notifications, times(2)).send(eq(EmailType.NEW_DEVICE_LOGIN), eq(userId), eq("user@test.local"), any());
+        verify(notifications, times(2)).send(eq(EmailType.NEW_DEVICE_LOGIN), eq(userId), eq("test@test.com"), any());
     }
 }
+
+
+
+

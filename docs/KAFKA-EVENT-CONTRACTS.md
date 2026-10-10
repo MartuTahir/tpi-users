@@ -591,9 +591,11 @@ aggregate type is `user`.
 | `EMAIL_COURSE_INVITATION_EXISTING` | A batch invited an e-mail that already has an ACTIVE account. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
 | `EMAIL_COURSE_INVITATION_NEW` | A batch invited an e-mail with no account or a `RESUME` one. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
 | `EMAIL_LOGIN_NOTICE` | A magic link emitted a session. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601 |
-| `EMAIL_NEW_DEVICE_LOGIN` | Suspicious login from an unknown device or place. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601; `dispositivo`: string; `ubicacion`: string |
+| `EMAIL_NEW_DEVICE_LOGIN` | Suspicious login from an unknown device or place. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601; `dispositivo`: string; `dispositivo`: string (e.g. "Chrome en Windows", or "Dispositivo desconocido"); `ubicacion`: string (e.g. "AR, Cordoba" or empty string if unknown) |
 
-All listed variable fields are required in the producer payload. Adding,
+Note: 'Known' device or place only spans the retention window of login history (30 days by default). An account with no logins in that window will not trigger a new device alert on their next login (it returns to the silent baseline).
+
+  All listed variable fields are required in the producer payload. Adding,
 removing, or renaming one is a contract change and must be coordinated with the
 Notifications template catalog.
 
@@ -769,3 +771,4 @@ be claimed, so a row waiting for a retry holds back the newer rows of its own ke
 are ordered by `outbox_id`, so a tie is always broken the same way.
 Rows of other keys are not held back. A row that is `PUBLISHED` or `PARKED` stops
 holding its key back; a legacy `FAILED` row does not, because it is recoverable.
+

@@ -24,7 +24,8 @@ public record LoginHistoryProperties(
         @DefaultValue("P30D") @NotNull @DurationMin(days = 1) Duration retention,
         @DefaultValue("PT24H") @NotNull @DurationMin(nanos = 1) Duration purgeInterval,
         @DefaultValue("1000") @Positive int purgeBatchSize,
-        @DefaultValue("true") boolean purgeEnabled) {
+        @DefaultValue("true") boolean purgeEnabled,
+        @DefaultValue("false") boolean alertsEnabled) {
 
     /**
      * The retention in whole days, as the access history response exposes it.

@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 class LoginHistoryServiceReadTest {
 
     static final LoginHistoryProperties PROPERTIES =
-            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true);
+            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true, false);
 
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
@@ -42,7 +42,7 @@ class LoginHistoryServiceReadTest {
     NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties("users-events", "notifications-events",
             "identity-audit-events", "courses-events");
-    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class), PROPERTIES);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES);
 
     @Test
     void an_empty_history_returns_an_empty_page() {
@@ -170,3 +170,4 @@ class LoginHistoryServiceReadTest {
         assertThat(page.totalElements()).isZero();
     }
 }
+

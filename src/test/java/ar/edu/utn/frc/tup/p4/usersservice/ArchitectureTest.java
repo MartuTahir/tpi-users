@@ -53,7 +53,8 @@ class ArchitectureTest {
 
     private static boolean esPuertaDeclarada(com.tngtech.archunit.core.domain.JavaClass clase) {
         return clase.getName().startsWith(RAIZ + ".users.services.CredentialService")
-                || clase.getName().startsWith(RAIZ + ".users.services.InvitationRedemptionService");
+                || clase.getName().startsWith(RAIZ + ".users.services.InvitationRedemptionService")
+                || clase.getName().startsWith(RAIZ + ".users.services.LoginAlertPolicy");
     }
 
     @Test
@@ -111,3 +112,4 @@ class ArchitectureTest {
         regla.check(clases);
     }
 }
+

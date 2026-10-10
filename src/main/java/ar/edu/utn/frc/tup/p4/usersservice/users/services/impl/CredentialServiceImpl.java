@@ -9,7 +9,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
-import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService.LoginAlertPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
+
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import org.slf4j.Logger;
@@ -218,7 +219,7 @@ public class CredentialServiceImpl implements CredentialService {
         try {
             loginHistory.recordLoginHistory(userId, client, policy);
         } catch (RuntimeException failure) {
-            LOG.warn("LOGIN_HISTORY_FAILED userId={} cause={}", userId, failure.getClass().getSimpleName());
+            LOG.warn("LOGIN_HISTORY_FAILED userId={} cause={}", userId, failure.getClass().getSimpleName(), failure);
         }
     }
 
@@ -230,3 +231,5 @@ public class CredentialServiceImpl implements CredentialService {
         }
     }
 }
+
+
