@@ -49,12 +49,9 @@ public class UserDirectoryService {
     }
 
     /**
-     * Searches ACTIVE accounts. The term is trimmed and split on whitespace:
-     * every word must be a prefix of a first or last name (or of one of their
-     * words), so "Ana Lopez" and "Lopez Ana" both find the same account. The
-     * whole term is also matched as a prefix of the legajo or the e-mail.
+     * Searches ACTIVE accounts; the word-prefix rules are in the SPEC.
      *
-     * @param query the search term, 2 to 100 characters once trimmed, at most 4 words
+     * @param query the search term, 2..100 characters, at most 4 words
      * @param page zero-based page index
      * @param size page size, 1 to 50
      * @return the requested page, possibly empty
@@ -138,7 +135,7 @@ public class UserDirectoryService {
     }
 
     /**
-     * The escaped word at {@code index}, or empty (matches anything) past the last one.
+     * The escaped word at {@code index}, or empty past the last one.
      *
      * @param words the words of the term
      * @param index zero-based position
