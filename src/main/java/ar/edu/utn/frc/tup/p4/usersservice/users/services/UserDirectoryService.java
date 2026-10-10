@@ -29,6 +29,9 @@ public class UserDirectoryService {
     /** Longest accepted search term. */
     public static final int MAX_QUERY = 100;
 
+    /** Most words a search term may have; each one costs a predicate. */
+    public static final int MAX_WORDS = 4;
+
     /** Page size used when the caller sends none. */
     public static final int DEFAULT_SIZE = 20;
 
@@ -46,16 +49,20 @@ public class UserDirectoryService {
     }
 
     /**
-     * Searches ACTIVE accounts by prefix of names, legajo or e-mail.
+     * Searches ACTIVE accounts. The term is trimmed and split on whitespace:
+     * every word must be a prefix of a first or last name (or of one of their
+     * words), so "Ana Lopez" and "Lopez Ana" both find the same account. The
+     * whole term is also matched as a prefix of the legajo or the e-mail.
      *
-     * @param query the search term, 2 to 100 characters
+     * @param query the search term, 2 to 100 characters once trimmed, at most 4 words
      * @param page zero-based page index
      * @param size page size, 1 to 50
      * @return the requested page, possibly empty
      */
     @Transactional(readOnly = true)
     public UserDirectoryPageResponse search(String query, int page, int size) {
-        if (query == null || query.length() < MIN_QUERY || query.length() > MAX_QUERY) {
+        String term = query == null ? "" : query.trim();
+        if (term.length() < MIN_QUERY || term.length() > MAX_QUERY) {
             throw ApiException.validation("q must be 2..100 characters");
         }
         if (page < 0) {
@@ -64,7 +71,13 @@ public class UserDirectoryService {
         if (size < 1 || size > MAX_SIZE) {
             throw ApiException.validation("size must be 1.." + MAX_SIZE);
         }
-        Page<User> result = users.searchActiveByPrefix(escapeLike(query) + "%", PageRequest.of(page, size));
+        List<String> words = words(term);
+        if (words.size() > MAX_WORDS) {
+            throw ApiException.validation("q must have at most " + MAX_WORDS + " words");
+        }
+        Page<User> result = users.searchActive(escapeLike(term),
+                word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),
+                PageRequest.of(page, size));
         List<UserDirectoryEntry> content = result.getContent().stream()
                 .map(UserDirectoryService::toEntry)
                 .toList();
@@ -115,12 +128,33 @@ public class UserDirectoryService {
     }
 
     /**
+     * Splits a trimmed term on whitespace.
+     *
+     * @param term the trimmed search term
+     * @return its words, in order
+     */
+    public static List<String> words(String term) {
+        return List.of(term.split("\\s+"));
+    }
+
+    /**
+     * The escaped word at {@code index}, or empty (matches anything) past the last one.
+     *
+     * @param words the words of the term
+     * @param index zero-based position
+     * @return the escaped word, or an empty string
+     */
+    private static String word(List<String> words, int index) {
+        return index < words.size() ? escapeLike(words.get(index)) : "";
+    }
+
+    /**
      * Escapes {@code like} wildcards so the term is matched literally.
      *
      * @param term the raw search term
      * @return the term with backslash, percent and underscore escaped
      */
-    private static String escapeLike(String term) {
+    public static String escapeLike(String term) {
         return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }

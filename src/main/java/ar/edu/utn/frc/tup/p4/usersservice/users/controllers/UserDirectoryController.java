@@ -49,17 +49,23 @@ public class UserDirectoryController {
      * @param size page size, default 20, at most 50
      * @return the requested page
      */
-    @Operation(summary = "Directory search (service scope `users:directory:search`)",
+    @Operation(summary = "Directory search (service scope `users.directory.search`)",
                description = """
-                        `q` (2..100) matches first or last names by prefix, legajo or e-mail.
-                        Only `ACTIVE`, non-deleted accounts of any role. `page` is 0-based,
-                        `size` defaults to 20 (max 50). Ordered by last names, first names, id.
-                        Persons and services without the scope receive `403 access-denied`.""")
+                        `q` is trimmed (2..100 characters, at most 4 words). Every word must be a
+                        prefix of a first or last name (or of one of their words), in any order, so
+                        `Ana Lopez` and `Lopez Ana` find the same account; the whole term also
+                        matches the legajo or e-mail by prefix. Only `ACTIVE`, non-deleted accounts
+                        of any role. `page` is 0-based, `size` defaults to 20 (max 50). Ordered by
+                        last names, first names, id.
+
+                        **Missing scope is `403 access-denied`, not 401** (the issue asked for 401):
+                        401 means "no validated identity" and sends a person to the login screen
+                        (AGENTS.md rule 3). No identity at all is `401 not-authenticated`.""")
     @ApiResponse(responseCode = "200", description = "A page, empty when nothing matches.")
     @ApiResponse(responseCode = "400", description = "`q`, `page` or `size` out of range. `type`: `validation`.")
     @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
-    @PreAuthorize("hasAuthority('users:directory:search')")
+    @PreAuthorize("hasAuthority('users.directory.search')")
     @GetMapping("/search")
     public UserDirectoryPageResponse search(
             @RequestParam(required = false) String q,
@@ -74,16 +80,16 @@ public class UserDirectoryController {
      * @param userId the account id
      * @return role, account status and name
      */
-    @Operation(summary = "Identity lookup (service scope `users:identity:lookup`)",
+    @Operation(summary = "Identity lookup (service scope `users.identity.lookup`)",
                description = """
                         Returns `role` and `account_status` (any status; the caller decides what is
                         usable). `404 user-not-found` when the id does not exist or the account was
-                        deleted. Persons and services without the scope receive `403 access-denied`.""")
+                        deleted. Missing scope is `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = "200", description = "The account's identity.")
     @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
     @ApiResponse(responseCode = "404", description = "Unknown or deleted account. `type`: `user-not-found`.")
-    @PreAuthorize("hasAuthority('users:identity:lookup')")
+    @PreAuthorize("hasAuthority('users.identity.lookup')")
     @GetMapping("/lookup/{userId}")
     public UserIdentityResponse lookup(@PathVariable UUID userId) {
         return directory.lookup(userId);
@@ -95,16 +101,17 @@ public class UserDirectoryController {
      * @param request 1 to 200 ids
      * @return one row per distinct id with {@code found}
      */
-    @Operation(summary = "Batch name lookup (service scope `users:directory:by-ids`)",
+    @Operation(summary = "Batch name lookup (service scope `users.directory.by-ids`)",
                description = """
                         `user_ids` must hold 1..200 ids. One row per distinct id in request order;
-                        `found: false` rows carry only `user_id`. Persons and services without the
-                        scope receive `403 access-denied`.""")
+                        `found: false` rows carry only `user_id`. `found: true` means a non-deleted
+                        account in ANY status: check `account_status`. Missing scope is
+                        `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = "200", description = "One row per distinct id.")
     @ApiResponse(responseCode = "400", description = "`user_ids` missing, empty or over 200. `type`: `validation`.")
     @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
-    @PreAuthorize("hasAuthority('users:directory:by-ids')")
+    @PreAuthorize("hasAuthority('users.directory.by-ids')")
     @PostMapping("/by-ids")
     public List<UserByIdResponse> byIds(@Valid @RequestBody ByIdsRequest request) {
         return directory.byIds(request.userIds());

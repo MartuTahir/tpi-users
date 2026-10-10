@@ -10,7 +10,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * {@code user_id} and {@code found} are serialized.
  *
  * @param userId the requested id, echoed
- * @param found whether an active account has that id
+ * @param found whether a non-deleted account has that id, in any account status;
+ *              check {@code account_status} before treating it as usable
  * @param firstNames given names
  * @param lastNames family names
  * @param role global platform role
@@ -29,7 +30,7 @@ public record UserByIdResponse(
 
     /**
      * @param userId the requested id
-     * @return the row for an id that matches no active account
+     * @return the row for an id that matches no non-deleted account
      */
     public static UserByIdResponse notFound(String userId) {
         return new UserByIdResponse(userId, false, null, null, null, null);

@@ -27,9 +27,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
-    private static final String SEARCH = "users:directory:search";
-    private static final String LOOKUP = "users:identity:lookup";
-    private static final String BY_IDS = "users:directory:by-ids";
+    private static final String SEARCH = "users.directory.search";
+    private static final String LOOKUP = "users.identity.lookup";
+    private static final String BY_IDS = "users.directory.by-ids";
     private static final String ACCESS_DENIED = "https://tpi.utn.frc/errors/access-denied";
     private static final String VALIDATION = "https://tpi.utn.frc/errors/validation";
 
@@ -113,9 +113,68 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void search_finds_a_full_name_in_any_order_ignoring_surrounding_spaces() throws Exception {
+        String tag = "Fn" + UUID.randomUUID().toString().substring(0, 8);
+        User juan = seed(tag + "Juan Carlos", "Garcia Perez", Role.STUDENT, AccountStatus.ACTIVE);
+        seed(tag + "Otro", "Garcia", Role.STUDENT, AccountStatus.ACTIVE);
+
+        for (String q : List.of(tag + "Juan Garcia", "Garcia " + tag + "Juan", "  " + tag + "Juan Garcia  ",
+                tag + "Juan Carlos Garcia Perez", tag + "Juan Perez")) {
+            JsonNode page = json(get("/api/users/search?q=" + q.replace(" ", "%20"), "MS," + SEARCH), 200);
+            assertThat(page.get("total_elements").asInt()).as(q).isEqualTo(1);
+            assertThat(page.get("content").get(0).get("user_id").asText()).isEqualTo(juan.getId().toString());
+        }
+        // A second given name is found by its own word, not only by the first one.
+        assertThat(json(get("/api/users/search?q=Carlos%20" + tag + "Juan", "MS," + SEARCH), 200)
+                .get("total_elements").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void search_matches_legajo_and_email_by_prefix() throws Exception {
+        String legajo = "9" + (long) (Math.random() * 1_000_000_000L);
+        User student = User.create("Leg", "Ajo", "leg-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$04$abcdefghijklmnopqrstuuW9f0Y5dO5W6E9d5J3g7V8x9Z0a1b2c3", Role.STUDENT, "v1");
+        student.forceStatusForTest(AccountStatus.ACTIVE);
+        student.setLegajo(legajo);
+        userRepository.saveAndFlush(student);
+
+        assertThat(json(get("/api/users/search?q=" + legajo, "MS," + SEARCH), 200)
+                .get("content").get(0).get("user_id").asText()).isEqualTo(student.getId().toString());
+        assertThat(json(get("/api/users/search?q=" + student.getEmail().substring(0, 12), "MS," + SEARCH), 200)
+                .get("content").get(0).get("user_id").asText()).isEqualTo(student.getId().toString());
+    }
+
+    @Test
+    void search_treats_underscore_and_backslash_literally() throws Exception {
+        String tag = "Es" + UUID.randomUUID().toString().substring(0, 8);
+        seed(tag + "AxB", "Lit", Role.STUDENT, AccountStatus.ACTIVE);
+        seed(tag + "A_B", "Lit", Role.STUDENT, AccountStatus.ACTIVE);
+
+        // "_" is a single-character wildcard in LIKE; escaped it matches only the underscore.
+        JsonNode underscore = json(get("/api/users/search?q=" + tag + "A_B", "MS," + SEARCH), 200);
+        assertThat(underscore.get("total_elements").asInt()).isEqualTo(1);
+        assertThat(underscore.get("content").get(0).get("first_names").asText()).isEqualTo(tag + "A_B");
+        assertThat(json(get("/api/users/search?q=" + tag + "A%5CB", "MS," + SEARCH), 200)
+                .get("total_elements").asInt()).isZero();
+    }
+
+    @Test
+    void search_orders_by_last_names_then_first_names_then_id() throws Exception {
+        String tag = "Or" + UUID.randomUUID().toString().substring(0, 8);
+        seed(tag + "B", "Zeta", Role.STUDENT, AccountStatus.ACTIVE);
+        seed(tag + "B", "Alfa", Role.STUDENT, AccountStatus.ACTIVE);
+        seed(tag + "A", "Zeta", Role.STUDENT, AccountStatus.ACTIVE);
+
+        List<String> order = new ArrayList<>();
+        json(get("/api/users/search?q=" + tag, "MS," + SEARCH), 200).get("content")
+                .forEach(n -> order.add(n.get("last_names").asText() + "/" + n.get("first_names").asText()));
+        assertThat(order).containsExactly("Alfa/" + tag + "B", "Zeta/" + tag + "A", "Zeta/" + tag + "B");
+    }
+
+    @Test
     void search_rejects_out_of_range_parameters() throws Exception {
         for (String query : List.of("q=a", "q=" + "x".repeat(101), "", "q=ab&page=-1", "q=ab&size=0",
-                "q=ab&size=51")) {
+                "q=ab&size=51", "q=a1%20b2%20c3%20d4%20e5")) {
             assertProblem(get("/api/users/search?" + query, "MS," + SEARCH), 400, VALIDATION);
         }
     }
@@ -159,6 +218,20 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         assertThat(rows.get(1).get("last_names").asText()).isEqualTo("Lopez");
         assertThat(rows.get(1).get("role").asText()).isEqualTo("STUDENT");
         assertThat(rows.get(1).get("account_status").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void by_ids_finds_non_active_accounts_but_not_deleted_ones() throws Exception {
+        User pending = seed("Pen", "Ding", Role.STUDENT, AccountStatus.PENDING_EMAIL);
+        User deleted = seed("Del", "Eted", Role.STUDENT, AccountStatus.ACTIVE);
+        deleted.deactivate();
+        userRepository.saveAndFlush(deleted);
+
+        JsonNode rows = json(post("/api/users/by-ids",
+                "{\"user_ids\":[\"" + pending.getId() + "\",\"" + deleted.getId() + "\"]}", "MS," + BY_IDS), 200);
+        assertThat(rows.get(0).get("found").asBoolean()).isTrue();
+        assertThat(rows.get(0).get("account_status").asText()).isEqualTo("PENDING_EMAIL");
+        assertThat(rows.get(1).get("found").asBoolean()).isFalse();
     }
 
     @Test

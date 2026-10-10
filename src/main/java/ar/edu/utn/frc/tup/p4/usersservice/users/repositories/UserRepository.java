@@ -151,28 +151,68 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             Instant afterCreatedAt, UUID afterId, Limit limit);
 
     /**
-     * Directory search over non-deleted accounts in ACTIVE status. The pattern
-     * is a prefix, already escaped by the caller with a backslash. Order is
-     * total (last names, first names, id) so pages never overlap or skip.
-     * @param prefix the escaped {@code like} pattern, ending in {@code %}
+     * Directory search over non-deleted accounts in ACTIVE status. Every word
+     * (up to four, an unused one is empty and matches anything) must be a prefix
+     * of a first or last name or of one of their words; or the whole term is a
+     * prefix of the legajo or the e-mail. Terms arrive escaped by the caller with
+     * a backslash. Order is total (last names, first names, id) so pages never
+     * overlap or skip.
+     * @param whole the escaped whole term, matched against legajo and e-mail
+     * @param w1 first escaped word
+     * @param w2 second escaped word, or empty
+     * @param w3 third escaped word, or empty
+     * @param w4 fourth escaped word, or empty
      * @param pageable the zero-based page request, unsorted
      * @return the matching page
      */
     @Query(value = """
             select * from users
             where deleted_at is null and account_status = 'ACTIVE'
-              and (first_names like :prefix or last_names like :prefix
-                   or legajo like :prefix or active_email like :prefix)
+            and (
+                   ((first_names like concat(:w1, '%')
+                       or last_names like concat(:w1, '%')
+                       or first_names like concat('% ', :w1, '%')
+                       or last_names like concat('% ', :w1, '%'))
+                    and (first_names like concat(:w2, '%')
+                        or last_names like concat(:w2, '%')
+                        or first_names like concat('% ', :w2, '%')
+                        or last_names like concat('% ', :w2, '%'))
+                    and (first_names like concat(:w3, '%')
+                        or last_names like concat(:w3, '%')
+                        or first_names like concat('% ', :w3, '%')
+                        or last_names like concat('% ', :w3, '%'))
+                    and (first_names like concat(:w4, '%')
+                        or last_names like concat(:w4, '%')
+                        or first_names like concat('% ', :w4, '%')
+                        or last_names like concat('% ', :w4, '%')))
+                   or legajo like concat(:whole, '%') or active_email like concat(:whole, '%'))
             order by last_names, first_names, id
             """,
             countQuery = """
             select count(*) from users
             where deleted_at is null and account_status = 'ACTIVE'
-              and (first_names like :prefix or last_names like :prefix
-                   or legajo like :prefix or active_email like :prefix)
+            and (
+                   ((first_names like concat(:w1, '%')
+                       or last_names like concat(:w1, '%')
+                       or first_names like concat('% ', :w1, '%')
+                       or last_names like concat('% ', :w1, '%'))
+                    and (first_names like concat(:w2, '%')
+                        or last_names like concat(:w2, '%')
+                        or first_names like concat('% ', :w2, '%')
+                        or last_names like concat('% ', :w2, '%'))
+                    and (first_names like concat(:w3, '%')
+                        or last_names like concat(:w3, '%')
+                        or first_names like concat('% ', :w3, '%')
+                        or last_names like concat('% ', :w3, '%'))
+                    and (first_names like concat(:w4, '%')
+                        or last_names like concat(:w4, '%')
+                        or first_names like concat('% ', :w4, '%')
+                        or last_names like concat('% ', :w4, '%')))
+                   or legajo like concat(:whole, '%') or active_email like concat(:whole, '%'))
             """,
             nativeQuery = true)
-    Page<User> searchActiveByPrefix(@Param("prefix") String prefix, Pageable pageable);
+    Page<User> searchActive(@Param("whole") String whole, @Param("w1") String w1, @Param("w2") String w2,
+            @Param("w3") String w3, @Param("w4") String w4, Pageable pageable);
 
     /**
      * Non-deleted accounts among the given ids, in any account status.

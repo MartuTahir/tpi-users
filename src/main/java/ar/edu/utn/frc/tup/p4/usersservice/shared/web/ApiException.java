@@ -396,7 +396,7 @@ public final class ApiException extends RuntimeException {
                 "Asset not uploaded", "No uploaded asset was found for that key.");
     }
 
-    /** @return a 404 for a user id with no active account, deleted ones included */
+    /** @return a 404 for a user id with no non-deleted account */
     public static ApiException userNotFound() {
         return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.USER_NOT_FOUND,
                 "Not Found", "user not found");
