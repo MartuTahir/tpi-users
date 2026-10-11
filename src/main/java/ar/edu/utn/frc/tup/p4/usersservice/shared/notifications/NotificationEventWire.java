@@ -13,9 +13,8 @@ import org.springframework.stereotype.Component;
  * Serializes the mail requests that travel on {@code notifications.events}.
  * tpi-notifications reads the topic with Jackson {@code SNAKE_CASE}, so the
  * envelope is written as {@code event_id}, {@code event_type} and
- * {@code payload.correlation_id}. The mapper is dedicated to this topic: a
- * service-wide naming strategy would also rename the Cursos (E2/E3) and
- * audit contracts, whose consumers read camelCase.
+ * {@code payload.correlation_id}. The mapper is dedicated to this topic and
+ * independent of the one in {@code KafkaEventMapper}.
  */
 @Component
 @SuppressWarnings({"PMD.CommentSize", "PMD.AtLeastOneConstructor"})

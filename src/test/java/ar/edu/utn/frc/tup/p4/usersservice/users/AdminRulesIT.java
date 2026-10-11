@@ -227,14 +227,14 @@ class AdminRulesIT extends AbstractIntegrationTest {
         // Parsed, not string-matched: the envelope's serialization is not the
         // contract, its fields are (KAFKA-EVENT-CONTRACTS.md).
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT_DEACTIVATED");
-        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.get("event_type").asText()).isEqualTo("ACCOUNT_DEACTIVATED");
+        assertThat(envelope.get("event_version").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
-        assertThat(payload.get("userId").asText()).isEqualTo(target.getId().toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(target.getId().toString());
         assertThat(payload.get("role").asText()).isEqualTo(Role.PROFESSOR.name());
-        assertThat(payload.get("deactivatedBy").asText()).isEqualTo(manager.getId().toString());
-        assertThat(payload.get("deactivatedAt").asText()).isNotBlank();
+        assertThat(payload.get("deactivated_by").asText()).isEqualTo(manager.getId().toString());
+        assertThat(payload.get("deactivated_at").asText()).isNotBlank();
     }
 
     /**
@@ -394,14 +394,14 @@ class AdminRulesIT extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ROLE_CHANGED");
-        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.get("event_type").asText()).isEqualTo("ROLE_CHANGED");
+        assertThat(envelope.get("event_version").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
-        assertThat(payload.get("userId").asText()).isEqualTo(target.getId().toString());
-        assertThat(payload.get("oldRole").asText()).isEqualTo(Role.PROFESSOR.name());
-        assertThat(payload.get("newRole").asText()).isEqualTo(Role.GESTOR.name());
-        assertThat(payload.get("changedBy").asText()).isEqualTo(manager.getId().toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(target.getId().toString());
+        assertThat(payload.get("old_role").asText()).isEqualTo(Role.PROFESSOR.name());
+        assertThat(payload.get("new_role").asText()).isEqualTo(Role.GESTOR.name());
+        assertThat(payload.get("changed_by").asText()).isEqualTo(manager.getId().toString());
     }
 
     @Test
@@ -417,14 +417,14 @@ class AdminRulesIT extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ACCOUNT_CREATED_BY_ADMIN");
-        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.get("event_type").asText()).isEqualTo("ACCOUNT_CREATED_BY_ADMIN");
+        assertThat(envelope.get("event_version").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
-        assertThat(payload.get("userId").asText()).isEqualTo(createdId.toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(createdId.toString());
         assertThat(payload.get("email").asText()).isEqualTo("create-target@utn.edu.ar");
         assertThat(payload.get("role").asText()).isEqualTo(Role.ADMIN.name());
-        assertThat(payload.get("createdBy").asText()).isEqualTo(actor.getId().toString());
+        assertThat(payload.get("created_by").asText()).isEqualTo(actor.getId().toString());
     }
 
     @Test

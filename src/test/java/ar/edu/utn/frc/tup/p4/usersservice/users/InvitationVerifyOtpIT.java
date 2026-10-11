@@ -106,7 +106,7 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
         JsonNode progress = outbox.findAll().stream()
                 .filter(e -> "COHORT_INVITATION_PROGRESS".equals(e.getEventType()))
                 .map(this::payload)
-                .filter(p -> userId.toString().equals(p.path("userId").asText()))
+                .filter(p -> userId.toString().equals(p.path("user_id").asText()))
                 .findFirst().orElseThrow();
         assertThat(progress.path("step").asText()).isEqualTo("REGISTERED");
     }

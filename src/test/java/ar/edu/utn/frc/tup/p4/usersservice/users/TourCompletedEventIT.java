@@ -34,8 +34,8 @@ class TourCompletedEventIT extends AbstractIntegrationTest {
         users.completeOnboarding(u.getId(), true);
 
         JsonNode payload = outboxPayload(findOutboxEvent(u.getId(), "TOUR_COMPLETED"));
-        assertThat(payload.get("userId").asText()).isEqualTo(u.getId().toString());
-        assertThat(Instant.parse(payload.get("completedAt").asText())).isNotNull();
+        assertThat(payload.get("user_id").asText()).isEqualTo(u.getId().toString());
+        assertThat(Instant.parse(payload.get("completed_at").asText())).isNotNull();
     }
 
     @Test

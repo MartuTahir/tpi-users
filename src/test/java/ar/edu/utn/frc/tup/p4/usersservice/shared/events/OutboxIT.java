@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
@@ -12,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -63,9 +66,57 @@ class OutboxIT extends AbstractIntegrationTest {
         assertThat(pendingEvents).hasSize(1);
         assertThat(pendingEvents.getFirst().getDestinationTopic()).isEqualTo(topic);
         assertThat(pendingEvents.getFirst().getMessageKey()).isEqualTo(aggregateId.toString());
-        assertThat(pendingEvents.getFirst().getPayload()).contains("\"eventType\":\"TEST_EVENT\"");
-        assertThat(pendingEvents.getFirst().getPayload()).contains("\"eventVersion\":1");
+        assertThat(pendingEvents.getFirst().getPayload()).contains("\"event_type\":\"TEST_EVENT\"");
+        assertThat(pendingEvents.getFirst().getPayload()).contains("\"event_version\":1");
         assertThat(pendingEvents.getFirst().getPayload()).contains("\"producer\":\"tema-01-users-service\"");
+    }
+
+    @Test
+    @Transactional
+    void account_events_use_snake_case_envelopes_and_payloads() throws Exception {
+        UUID aggregateId = UUID.randomUUID();
+        List<Object> payloads = List.of(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService.StudentRegisteredPayload(
+                        aggregateId.toString(), "S-123", "invite-1", "student@utn.edu.ar"),
+                new CohortInvitationsClassifiedPayload(aggregateId, aggregateId, List.of(
+                        new CohortInvitationsClassifiedPayload.ClassifiedEntryPayload(
+                                aggregateId, "EXISTING", null, Instant.parse("2026-10-13T12:00:00Z")))),
+                new CohortInvitationProgressPayload(
+                        aggregateId, aggregateId, "REDEEMED", aggregateId, Instant.parse("2026-10-06T12:05:00Z")));
+        List<String> types = List.of(
+                "STUDENT_REGISTERED", "COHORT_INVITATIONS_CLASSIFIED", "COHORT_INVITATION_PROGRESS");
+        List<Set<String>> expectedKeys = List.of(
+                Set.of("user_id", "student_number", "invitation_code", "institutional_email"),
+                Set.of("batch_id", "course_cohort_id", "entries"),
+                Set.of("roster_entry_id", "course_cohort_id", "step", "user_id", "occurred_at"));
+        ObjectMapper json = new ObjectMapper();
+        for (int i = 0; i < payloads.size(); i++) {
+            String topic = "snake-case-test." + UUID.randomUUID();
+            publisher.publish(topic, aggregateId.toString(), types.get(i), 1,
+                    "test-aggregate", aggregateId, payloads.get(i));
+            String value = outbox.findAll().stream()
+                    .filter(event -> topic.equals(event.getDestinationTopic()))
+                    .findFirst().orElseThrow().getPayload();
+            var envelope = json.readTree(value);
+            assertThat(fieldNames(envelope)).containsExactlyInAnyOrder(
+                    "event_id", "event_type", "event_version", "timestamp", "producer", "payload");
+            JsonNode payload = envelope.path("payload");
+            assertThat(fieldNames(payload)).containsExactlyInAnyOrderElementsOf(expectedKeys.get(i));
+            assertThat(value).doesNotContain("eventId", "eventType", "eventVersion", "userId", "studentNumber",
+                    "invitationCode", "institutionalEmail", "batchId", "courseCohortId", "rosterEntryId",
+                    "occurredAt", "expiresAt");
+            if (i == 1) {
+                assertThat(fieldNames(payload.path("entries").get(0)))
+                        .containsExactlyInAnyOrder("roster_entry_id", "kind", "reason", "expires_at");
+            }
+        }
+    }
+
+
+    private static Set<String> fieldNames(JsonNode node) {
+        Set<String> names = new HashSet<>();
+        node.fieldNames().forEachRemaining(names::add);
+        return names;
     }
 
     @Test

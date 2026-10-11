@@ -101,8 +101,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         assertThat(progress).hasSize(1);
         JsonNode progressPayload = mapper.readTree(progress.get(0).getPayload()).get("payload");
         assertThat(progressPayload.get("step").asText()).isEqualTo("REDEEMED");
-        assertThat(progressPayload.get("userId").asText()).isEqualTo(u.getId().toString());
-        assertThat(progressPayload.get("rosterEntryId").asText()).isEqualTo(entry.toString());
+        assertThat(progressPayload.get("user_id").asText()).isEqualTo(u.getId().toString());
+        assertThat(progressPayload.get("roster_entry_id").asText()).isEqualTo(entry.toString());
         assertThat(outboxFor("INVITATION_SESSION_ISSUED", u.getId())).hasSize(1);
         List<OutboxEvent> notices = outboxFor(EmailType.LOGIN_NOTICE.eventType(), u.getId());
         assertThat(notices).hasSize(1);
@@ -198,7 +198,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         assertThat(locked).hasSize(1);
         JsonNode payload = mapper.readTree(locked.get(0).getPayload()).get("payload");
         assertThat(payload.get("step").asText()).isEqualTo("LOCKED");
-        assertThat(payload.get("rosterEntryId").asText()).isEqualTo(entry.toString());
+        assertThat(payload.get("roster_entry_id").asText()).isEqualTo(entry.toString());
         assertThat(outboxFor("INVITATION_TOKEN_LOCKED", cohort)).hasSize(1);
     }
 }

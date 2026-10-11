@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload.InvitationEntryPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEventMapper;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationBatchService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -37,13 +38,13 @@ public class CohortInvitationListener {
     private static final String GROUP_ID = "users-service-invitations";
 
     /** Envelope field holding the event id. */
-    private static final String EVENT_ID = "eventId";
+    private static final String EVENT_ID = "event_id";
 
     /** Envelope field holding the event type. */
-    private static final String EVENT_TYPE = "eventType";
+    private static final String EVENT_TYPE = "event_type";
 
     /** Envelope field holding the contract version. */
-    private static final String EVENT_VERSION = "eventVersion";
+    private static final String EVENT_VERSION = "event_version";
 
     /** Envelope field holding the producer name. */
     private static final String PRODUCER = "producer";
@@ -73,7 +74,7 @@ public class CohortInvitationListener {
                                     InvitationContractProperties contractProperties,
                                     InvitationBatchService invitationBatchService,
                                     InvitationProperties invitationProperties) {
-        this.mapper = objectMapper;
+        this.mapper = KafkaEventMapper.snakeCase(objectMapper);
         this.contract = contractProperties;
         this.batches = invitationBatchService;
         this.properties = invitationProperties;
@@ -189,7 +190,7 @@ public class CohortInvitationListener {
         for (InvitationEntryPayload entry : batch.entries()) {
             if (entry == null || entry.rosterEntryId() == null
                     || entry.email() == null || entry.email().isBlank()) {
-                throw invalidPayload("an entry is missing its rosterEntryId or email");
+                throw invalidPayload("an entry is missing its roster_entry_id or email");
             }
         }
         return batch;

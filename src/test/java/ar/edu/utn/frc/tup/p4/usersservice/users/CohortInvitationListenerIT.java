@@ -72,14 +72,14 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
             if (json.length() > 0) {
                 json.append(',');
             }
-            json.append("{\"rosterEntryId\":\"").append(entries[i])
+            json.append("{\"roster_entry_id\":\"").append(entries[i])
                     .append("\",\"email\":\"").append(entries[i + 1]).append("\"}");
         }
         return """
-               {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+               {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
-                "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
-                           "linkTtlSeconds":604800,"resend":%s,"entries":[%s]}}
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                           "link_ttl_seconds":604800,"resend":%s,"entries":[%s]}}
                """.formatted(eventId, PRODUCER, UUID.randomUUID(), cohortId, resend, json);
     }
 
@@ -110,7 +110,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
     private JsonNode classificationFor(UUID cohortId, UUID rosterEntryId) {
         return classificationsFor(cohortId).stream()
                 .flatMap(p -> p.path("entries").valueStream())
-                .filter(entry -> rosterEntryId.toString().equals(entry.path("rosterEntryId").asText()))
+                .filter(entry -> rosterEntryId.toString().equals(entry.path("roster_entry_id").asText()))
                 .findFirst()
                 .orElseThrow();
     }
@@ -128,7 +128,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
     private long tokenIssuedAuditsFor(UUID cohortId) {
         return outbox.findAll().stream()
                 .filter(e -> "INVITATION_TOKEN_ISSUED".equals(e.getEventType()))
-                .filter(e -> cohortId.toString().equals(payload(e).path("courseCohortId").asText()))
+                .filter(e -> cohortId.toString().equals(payload(e).path("course_cohort_id").asText()))
                 .count();
     }
 
@@ -151,11 +151,11 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
 
         assertThat(classificationsFor(cohort)).hasSize(1);
         assertThat(classificationFor(cohort, existingEntry).path("kind").asText()).isEqualTo("EXISTING");
-        assertThat(classificationFor(cohort, existingEntry).path("expiresAt").isNull()).isFalse();
+        assertThat(classificationFor(cohort, existingEntry).path("expires_at").isNull()).isFalse();
         assertThat(classificationFor(cohort, newEntry).path("kind").asText()).isEqualTo("NEW");
         assertThat(classificationFor(cohort, adminEntry).path("kind").asText()).isEqualTo("SKIPPED");
         assertThat(classificationFor(cohort, adminEntry).path("reason").asText()).isEqualTo("NOT_A_STUDENT");
-        assertThat(classificationFor(cohort, adminEntry).path("expiresAt").isNull()).isTrue();
+        assertThat(classificationFor(cohort, adminEntry).path("expires_at").isNull()).isTrue();
 
         List<JsonNode> existingMails = mailsFor(existingEntry, EmailType.COURSE_INVITATION_EXISTING);
         List<JsonNode> newMails = mailsFor(newEntry, EmailType.COURSE_INVITATION_NEW);
@@ -302,7 +302,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
                 .replace("COHORT_INVITATIONS_REQUESTED", "OTHER_EVENT");
         String unknownVersion = envelopeWith(UUID.randomUUID(), versionCohort, false,
                 UUID.randomUUID().toString(), uniqueEmail("version"))
-                .replace("\"eventVersion\":1", "\"eventVersion\":2");
+                .replace("\"event_version\":1", "\"event_version\":2");
 
         listener.consume(unknownType);
         listener.consume(unknownVersion);
@@ -332,7 +332,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
         String token = linkToken(mailsFor(entry, EmailType.COURSE_INVITATION_EXISTING).get(0));
         assertThat(outbox.findAll())
                 .filteredOn(e -> "INVITATION_TOKEN_ISSUED".equals(e.getEventType()))
-                .filteredOn(e -> cohort.toString().equals(payload(e).path("courseCohortId").asText()))
+                .filteredOn(e -> cohort.toString().equals(payload(e).path("course_cohort_id").asText()))
                 .allSatisfy(e -> assertThat(e.getPayload()).doesNotContain(token));
     }
 }

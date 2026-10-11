@@ -79,10 +79,10 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         assertThat(stored.isSecondaryEmailVerified()).isTrue();
         assertThat(count(user.getId(), PROOF)).as("Google already proved the mailbox").isZero();
         JsonNode event = payload(latest(user.getId(), LINKED));
-        assertThat(event.get("googleSub").asText()).isEqualTo(sub);
+        assertThat(event.get("google_sub").asText()).isEqualTo(sub);
         assertThat(event.get("email").asText()).isEqualTo(gmail);
-        assertThat(event.path("replacedSecondaryEmail").isNull()
-                || event.path("replacedSecondaryEmail").isMissingNode()).isTrue();
+        assertThat(event.path("replaced_secondary_email").isNull()
+                || event.path("replaced_secondary_email").isMissingNode()).isTrue();
     }
 
     @Test
@@ -115,8 +115,8 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         assertThat(stored.getSecondaryEmail()).isEqualTo(gmail);
         assertThat(stored.isGoogleLinked()).isTrue();
         JsonNode event = payload(latest(user.getId(), LINKED));
-        assertThat(event.path("replacedSecondaryEmail").isNull()
-                || event.path("replacedSecondaryEmail").isMissingNode()).isTrue();
+        assertThat(event.path("replaced_secondary_email").isNull()
+                || event.path("replaced_secondary_email").isMissingNode()).isTrue();
     }
 
     @Test
@@ -145,7 +145,7 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         assertThat(stored.getSecondaryEmail()).isEqualTo(gmail);
         assertThat(stored.getGoogleEmail()).isEqualTo(gmail);
         assertThat(stored.isSecondaryEmailVerified()).isTrue();
-        assertThat(payload(latest(user.getId(), LINKED)).get("replacedSecondaryEmail").asText())
+        assertThat(payload(latest(user.getId(), LINKED)).get("replaced_secondary_email").asText())
                 .isEqualTo(previous);
     }
 
@@ -293,7 +293,7 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         assertThat(stored.getSecondaryEmail()).isEqualTo(gmail);
         assertThat(stored.isSecondaryEmailVerified()).isTrue();
         JsonNode event = payload(latest(user.getId(), UNLINKED));
-        assertThat(event.get("googleSub").asText()).isEqualTo(sub);
+        assertThat(event.get("google_sub").asText()).isEqualTo(sub);
         assertThat(event.get("email").asText()).isEqualTo(gmail);
     }
 
@@ -387,7 +387,7 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         assertThat(stored.getSecondaryEmail()).isEqualTo(other);
         assertThat(stored.isSecondaryEmailVerified()).isFalse();
         JsonNode event = payload(latest(user.getId(), UNLINKED));
-        assertThat(event.get("googleSub").asText()).isEqualTo(sub);
+        assertThat(event.get("google_sub").asText()).isEqualTo(sub);
         assertThat(event.get("email").asText()).isEqualTo(oldGmail);
         assertThat(payload(latest(user.getId(), PROOF)).get("to").asText()).isEqualTo(other);
     }

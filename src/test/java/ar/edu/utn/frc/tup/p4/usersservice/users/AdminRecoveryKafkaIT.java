@@ -159,8 +159,8 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
      */
     private String eventTypeOf(ConsumerRecord<String, String> record) throws Exception {
         JsonNode envelope = mapper.readTree(record.value());
-        return envelope.has("eventType")
-                ? envelope.path("eventType").asText()
+        return envelope.has("event_type")
+                ? envelope.path("event_type").asText()
                 : envelope.path("event_type").asText();
     }
 }

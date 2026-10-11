@@ -66,8 +66,8 @@ class RegistrationIT extends AbstractIntegrationTest {
         return outbox.findAll().stream().anyMatch(e -> {
             try {
                 var node = mapper.readTree(e.getPayload());
-                return "STUDENT_REGISTERED".equals(node.path("eventType").asText())
-                        && userId.equals(node.path("payload").path("userId").asText());
+                return "STUDENT_REGISTERED".equals(node.path("event_type").asText())
+                        && userId.equals(node.path("payload").path("user_id").asText());
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
             }
