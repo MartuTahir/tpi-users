@@ -1,10 +1,16 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.junit.jupiter.api.Test;
@@ -13,6 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.UUID;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,7 +32,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ActivationLinkIT extends AbstractIntegrationTest {
 
     @Autowired RegistrationService registration;
+    @Autowired EphemeralTokenService ephemeralTokens;
     @Autowired UserRepository repo;
+    @Autowired EmailWhitelistRepository whitelist;
     @Autowired TestActivationSpy mailSpy;
     @Autowired StringRedisTemplate redis;
     @Autowired RollbackWrapper wrapper;
@@ -97,6 +106,36 @@ class ActivationLinkIT extends AbstractIntegrationTest {
 
         // STUDENT -> PENDING_COURSE, not ACTIVE: Courses still has to validate the legajo.
         assertThat(statusOf("act1@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_COURSE);
+    }
+
+    @Test
+    void pending_staff_can_resend_the_old_activation_link() {
+        String email = "legacy-resend-" + UUID.randomUUID() + "@utn.edu.ar";
+        whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
+        repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
+
+        registration.resendActivation(email);
+
+        registration.activate(mailSpy.latestActivationToken());
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void legacy_staff_activation_fails_after_whitelist_removal() {
+        String email = "legacy-activate-" + UUID.randomUUID() + "@utn.edu.ar";
+        EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
+        User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
+        String activationToken = UUID.randomUUID().toString();
+        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+                pending.getId().toString(), Duration.ofHours(24));
+        entry.remove();
+        whitelist.saveAndFlush(entry);
+
+        assertThatThrownBy(() -> registration.activate(activationToken))
+                .isInstanceOf(ApiException.class)
+                .hasFieldOrPropertyWithValue("type", ErrorTypes.INVALID_LINK);
+        assertThat(repo.findByIdAndDeletedAtIsNull(pending.getId()).orElseThrow().getAccountStatus())
+                .isEqualTo(AccountStatus.PENDING_EMAIL);
     }
 
     @Test

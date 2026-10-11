@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * problem+json:
  *
  * <pre>
- *   spring.web.resources.add-mappings: false
- *   spring.mvc.throw-exception-if-no-handler-found: true
+ * spring.web.resources.add-mappings: false
+ * spring.mvc.throw-exception-if-no-handler-found: true
  * </pre>
  *
  * El primero NO es inocente para springdoc: {@code AbstractSwaggerConfigurer.
@@ -80,6 +80,10 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/public/invitations/resend-otp",
             "/api/users/public/invitations/avatar-upload",
             "/api/users/public/invitations/redeem",
+            "/api/users/public/staff-invitations/peek",
+            "/api/users/public/staff-invitations/register",
+            "/api/users/public/staff-invitations/verify-otp",
+            "/api/users/public/staff-invitations/resend-otp",
             "/api/users/public/legal/terms",
             "/api/users/auth/logout",
             "/api/users/auth/password/change",
@@ -103,6 +107,8 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/whitelist/{id}",
             "/api/users/whitelist/requests",
             "/api/users/whitelist/requests/{id}",
+            "/api/users/staff-invitations/{id}",
+            "/api/users/staff-invitations/{id}/resend",
             "/.well-known/jwks.json");
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
@@ -131,6 +137,18 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(operation.path("description").asText()).contains("users.legajo.read");
         assertThat(operation.path("description").asText()).contains("email");
         assertThat(operation.path("description").asText()).contains("account_status");
+    }
+
+    @Test
+    void publicStaffInvitationDocsStayOnPublicPrefix() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode peek = spec.path("paths").path("/api/users/public/staff-invitations/peek").path("post");
+        assertThat(peek.path("responses").has("404")).isTrue();
+        assertThat(peek.path("requestBody").path("content").path("application/json")
+                .path("schema").path("$ref").asText()).contains("StaffInvitationResendOtpRequest");
+        JsonNode registration = spec.path("paths").path("/api/users/public/staff-invitations/register").path("post");
+        assertThat(registration.path("requestBody").path("content").path("application/json")
+                .path("schema").path("$ref").asText()).contains("StaffInvitationRegisterRequest");
     }
 
     @Test

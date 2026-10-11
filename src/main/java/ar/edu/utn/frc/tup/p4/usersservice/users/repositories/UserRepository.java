@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -220,4 +221,36 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return the accounts found
      */
     List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
+
+    /**
+     * Active admins and managers, with one preference flag when a row exists.
+     * A missing flag is null and means the notice stays on.
+     * @param roles the roles allowed to review a request
+     * @param key the preference that can turn the notice off
+     * @return one row per active reviewer
+     */
+    @Query("""
+            select u.id as userId, u.email as email, p.enabled as enabled
+            from User u
+            left join NotificationPreference p
+                on p.userId = u.id and p.preferenceKey = :key
+            where u.deletedAt is null and u.role in :roles
+            """)
+    List<ReviewerNotice> findActiveReviewersWithPreference(@Param("roles") Collection<Role> roles,
+                                                            @Param("key") PreferenceKey key);
+
+    /**
+     * One reviewer and whether they stored the preference.
+     */
+    interface ReviewerNotice {
+
+        /** @return the reviewer account id */
+        UUID getUserId();
+
+        /** @return the reviewer mailbox */
+        String getEmail();
+
+        /** @return the stored flag, or null when the person never chose */
+        Boolean getEnabled();
+    }
 }

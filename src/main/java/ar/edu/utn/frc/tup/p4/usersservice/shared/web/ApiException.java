@@ -180,6 +180,14 @@ public final class ApiException extends RuntimeException {
                 "E-mail not whitelisted", detail);
     }
 
+    /**
+     * @return a 410 for a route that used to register staff without an invitation
+     */
+    public static ApiException endpointRemoved() {
+        return new ApiException(HttpStatus.GONE, ErrorTypes.ENDPOINT_REMOVED,
+                "Endpoint removed", "Staff registration requires an invitation link.");
+    }
+
     /** @return a 403 for an operation the caller is not allowed to perform */
     public static ApiException accessDenied() {
         return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.ACCESS_DENIED,
@@ -196,6 +204,32 @@ public final class ApiException extends RuntimeException {
     public static ApiException duplicateEmail() {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.DUPLICATE_EMAIL,
                 "Duplicate e-mail", "An active account with that e-mail already exists.");
+    }
+
+    /**
+     * The address already has an account with the role the caller is trying to grant.
+     * Distinct from {@link #duplicateEmail()}: that one means the whitelist (or a pending
+     * request) already has the address, not that a person can already sign in.
+     *
+     * @return a 409 for an email that already belongs to an account with the requested role
+     */
+    public static ApiException alreadyRegistered() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.ALREADY_REGISTERED,
+                "Already registered", "An account with that email is already registered.");
+    }
+
+    /**
+     * Same as {@link #alreadyRegistered()}, but the existing account has another role.
+     * {@code current_role} is the wire name (snake_case) so the client can name that role.
+     *
+     * @param currentRole the role the existing account already has
+     * @return a 409 for an email that already belongs to an account with a different role
+     */
+    public static ApiException alreadyRegisteredAsOtherRole(String currentRole) {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.ALREADY_REGISTERED_OTHER_ROLE,
+                "Already registered",
+                "An account with that email is already registered with another role.")
+                .with("current_role", currentRole);
     }
 
     /**

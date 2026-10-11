@@ -83,16 +83,8 @@ public class RegistrationController {
      * @param r request containing professor registration data
      */
     @Operation(summary = "Professor self-registration",
-               description = """
-                        The email must be on the whitelist managed by an ADMIN or GESTOR.
-                        Unlike a student, a professor does not join by invitation: someone must
-                        authorize the email first.
-
-                        `termsVersion` must be the current version returned by `/legal/terms`.""")
-    @ApiResponse(responseCode = RESPONSE_CODE_OK,
-            description = "Registration accepted. The activation link is sent by email.")
-    @ApiResponse(responseCode = "403", description = "`type`: `email-not-whitelisted`.")
-    @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
+               description = "Removed. A professor joins only from a staff invitation link.")
+    @ApiResponse(responseCode = "410", description = "`type`: `endpoint-removed`.")
     @PostMapping("/professor")
     public void registerProfessor(@Valid @RequestBody StaffRegistrationRequest r) {
         registration.registerProfessor(r.firstNames(), r.lastNames(), r.email(),
@@ -106,16 +98,8 @@ public class RegistrationController {
      * @param r request containing manager registration data
      */
     @Operation(summary = "Manager self-registration",
-               description = """
-                        The email must be on the whitelist as GESTOR, managed by an ADMIN or
-                        GESTOR. Like a professor, a manager does not join by invitation: someone
-                        must authorize the email first.
-
-                        `termsVersion` must be the current version returned by `/legal/terms`.""")
-    @ApiResponse(responseCode = RESPONSE_CODE_OK,
-            description = "Registration accepted. The activation link is sent by email.")
-    @ApiResponse(responseCode = "403", description = "`type`: `email-not-whitelisted`.")
-    @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
+               description = "Removed. A manager joins only from a staff invitation link.")
+    @ApiResponse(responseCode = "410", description = "`type`: `endpoint-removed`.")
     @PostMapping("/gestor")
     public void registerManager(@Valid @RequestBody StaffRegistrationRequest r) {
         registration.registerManager(r.firstNames(), r.lastNames(), r.email(),

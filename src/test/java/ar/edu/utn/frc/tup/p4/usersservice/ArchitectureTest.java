@@ -84,6 +84,17 @@ class ArchitectureTest {
     }
 
     @Test
+    void staffInvitationFlowUsesDeclaredDoorsOnly() {
+        ArchRule rule = noClasses().that().resideInAPackage(RAIZ + ".users.invitations.staff..")
+                .should().dependOnClassesThat(
+                        com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "resides in auth and is not EphemeralTokenService",
+                                type -> type.getPackageName().startsWith(RAIZ + ".auth")
+                                        && !type.getName().equals(RAIZ + ".auth.store.EphemeralTokenService")));
+        rule.check(clases);
+    }
+
+    @Test
     void ninguna_clase_de_dominio_depende_de_los_controllers() {
         ArchRule regla = noClasses().that().resideInAnyPackage(
                         RAIZ + ".users.services..", RAIZ + ".auth.services..",

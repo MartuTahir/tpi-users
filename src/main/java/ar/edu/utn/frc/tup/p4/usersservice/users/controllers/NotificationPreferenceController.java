@@ -1,0 +1,98 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.NotificationPreferencesResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UpdateNotificationPreferenceRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.NotificationPreferenceService;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+/** Own-profile controls and scoped internal preference lookup. */
+@RestController
+@RequestMapping("${app.api.private-path}")
+public class NotificationPreferenceController {
+
+    /** Authority required for the notification service's profile lookup. */
+    private static final String PREFERENCE_READ_SCOPE = "users.notification-preferences.read";
+
+    /** Preference operations used by this controller. */
+    private final NotificationPreferenceService notificationPreferenceService;
+
+    /** @param service preference operations */
+    public NotificationPreferenceController(NotificationPreferenceService service) {
+        this.notificationPreferenceService = service;
+    }
+
+    /**
+     * Reads only the authenticated person's preferences.
+     * @param principal authenticated person identity
+     * @return the caller's preferences without a user identifier
+     */
+    @GetMapping("/me/notification-preferences")
+    @PreAuthorize("principal.isPerson()")
+    public NotificationPreferencesResponse getOwn(
+            @AuthenticationPrincipal GatewayPrincipal principal) {
+        UUID userId = principal.id();
+        return NotificationPreferencesResponse.own(
+                notificationPreferenceService.getPreferences(userId));
+    }
+
+    /**
+     * Updates one key belonging only to the authenticated person.
+     * @param principal authenticated person identity
+     * @param key closed preference key
+     * @param request requested enabled state
+     * @return the caller's updated preferences
+     */
+    @PutMapping("/me/notification-preferences/{key}")
+    @PreAuthorize("principal.isPerson()")
+    public NotificationPreferencesResponse updateOwn(
+            @AuthenticationPrincipal GatewayPrincipal principal,
+            @PathVariable String key,
+            @Valid @RequestBody UpdateNotificationPreferenceRequest request) {
+        UUID userId = principal.id();
+        PreferenceKey parsed = parseKey(key);
+        notificationPreferenceService.updatePreference(userId, parsed, request.enabled());
+        return NotificationPreferencesResponse.own(
+                notificationPreferenceService.getPreferences(userId));
+    }
+
+    /**
+     * Resolves a user's preferences for the authorized notification service.
+     * @param userId user whose resolved preference values are requested
+     * @return the preferences with the user identifier
+     */
+    @GetMapping("/internal/notification-preferences/{userId}")
+    @PreAuthorize("hasRole('MS') and hasAuthority('" + PREFERENCE_READ_SCOPE + "')")
+    public NotificationPreferencesResponse getForService(@PathVariable UUID userId) {
+        return NotificationPreferencesResponse.from(userId,
+                notificationPreferenceService.getPreferences(userId));
+    }
+
+    /**
+     * Accepts only a closed preference key.
+     * @param key client supplied key
+     * @return the matching enum key
+     */
+    private PreferenceKey parseKey(String key) {
+        try {
+            return notificationPreferenceService.parseKey(key);
+        } catch (IllegalArgumentException exception) {
+            ApiException failure = ApiException.validation(
+                    "The notification preference key is invalid.");
+            failure.initCause(exception);
+            throw failure;
+        }
+    }
+}

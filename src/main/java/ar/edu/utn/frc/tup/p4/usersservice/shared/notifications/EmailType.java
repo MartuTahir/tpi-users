@@ -30,14 +30,16 @@ public enum EmailType {
     WHITELIST_SUBMISSION("EMAIL_WHITELIST_SUBMISSION"),
     /** Invites an authorized staff member to register. Vars: role, enlace. */
     WHITELIST_REGISTRATION_INVITATION("EMAIL_WHITELIST_REGISTRATION_INVITATION"),
+    /** Mandatory staff invitation link. Vars: role, enlace. */
+    STAFF_INVITATION("EMAIL_STAFF_INVITATION"),
     /**
      * Whitelist decision. Vars: firstNames, emailSolicitado, resultado, reason.
      */
     WHITELIST_DECISION("EMAIL_WHITELIST_DECISION"),
     /** Bulk invitation for an existing account. Vars: materia, enlace, vence_en_horas. */
     COURSE_INVITATION_EXISTING("EMAIL_COURSE_INVITATION_EXISTING"),
-    /** Bulk invitation without an account; RESUME uses it too.
-     * Vars: materia, enlace, vence_en_horas. */
+    /**
+     */
     COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
     /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
     LOGIN_NOTICE("EMAIL_LOGIN_NOTICE"),

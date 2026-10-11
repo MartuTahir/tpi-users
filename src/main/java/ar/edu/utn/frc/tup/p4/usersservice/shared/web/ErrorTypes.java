@@ -42,6 +42,8 @@ public final class ErrorTypes {
     public static final URI ONBOARDING_PENDING     = URI.create(BASE + "onboarding-pending");
     /** The email address is not authorized for registration. */
     public static final URI EMAIL_NOT_WHITELISTED      = URI.create(BASE + "email-not-whitelisted");
+    /** The route used to exist and no longer accepts requests. */
+    public static final URI ENDPOINT_REMOVED           = URI.create(BASE + "endpoint-removed");
     /** The authenticated identity cannot perform the operation. */
     public static final URI ACCESS_DENIED          = URI.create(BASE + "access-denied");
     /** The operation would remove the last active administrator. */
@@ -50,6 +52,10 @@ public final class ErrorTypes {
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */
     public static final URI DUPLICATE_EMAIL          = URI.create(BASE + "duplicate-email");
+    /** The email already belongs to an account with the role being invited. */
+    public static final URI ALREADY_REGISTERED       = URI.create(BASE + "already-registered");
+    /** The email already belongs to an account with a different role. */
+    public static final URI ALREADY_REGISTERED_OTHER_ROLE = URI.create(BASE + "already-registered-other-role");
     /** The legajo is already assigned to an active record. */
     public static final URI DUPLICATE_LEGAJO         = URI.create(BASE + "duplicate-legajo");
     /** The supplied one-time code is invalid or expired. */

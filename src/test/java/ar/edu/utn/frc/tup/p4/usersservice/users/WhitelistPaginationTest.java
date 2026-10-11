@@ -55,7 +55,7 @@ class WhitelistPaginationTest {
 
     private final EmailWhitelistRepository entries = mock(EmailWhitelistRepository.class);
     private final UserRepository users = mock(UserRepository.class);
-    private final User actor = User.create("Test", "Manager", "manager@example.com", "$2a$12$h", Role.GESTOR, "v1");
+    private final User actor = User.createAdmin("Test", "Administrator", "manager@example.com", "$2a$12$h", "v1");
     private final WhitelistService service = new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
             mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
             mock(WhitelistRequestExpirationService.class), "https://app.example");

@@ -242,14 +242,7 @@ public class RegistrationService {
     @Transactional
     public void registerProfessor(String firstNames, String lastNames, String email,
                                   String password, String termsVersion) {
-        String normalized = email.toLowerCase(Locale.ROOT);
-        if (!whitelist.existsByEmailAndRoleAndDeletedAtIsNull(normalized, Role.PROFESSOR)) {
-            throw ApiException.emailNotWhitelisted(
-                    "The email is not on the whitelist. Ask an ADMIN or GESTOR to add it.");
-        }
-        User u = create(firstNames, lastNames, email, password, Role.PROFESSOR, termsVersion);
-        repo.saveAndFlush(u);
-        sendActivationLink(u);
+        throw ApiException.endpointRemoved();
     }
 
     /**
@@ -264,14 +257,7 @@ public class RegistrationService {
     @Transactional
     public void registerManager(String firstNames, String lastNames, String email,
                                 String password, String termsVersion) {
-        String normalized = email.toLowerCase(Locale.ROOT);
-        if (!whitelist.existsByEmailAndRoleAndDeletedAtIsNull(normalized, Role.GESTOR)) {
-            throw ApiException.emailNotWhitelisted(
-                    "The email is not on the whitelist. Ask an ADMIN or GESTOR to add it.");
-        }
-        User u = create(firstNames, lastNames, email, password, Role.GESTOR, termsVersion);
-        repo.saveAndFlush(u);
-        sendActivationLink(u);
+        throw ApiException.endpointRemoved();
     }
 
     private User create(String firstNames, String lastNames, String email, String password,
@@ -400,6 +386,10 @@ public class RegistrationService {
             throw ApiException.invalidLink();
         }
 
+        if (isUnwhitelistedStaff(u)) {
+            throw ApiException.invalidLink();
+        }
+
         // 3. Compensation (DEC-47): the operation is "official" from here on.
         //    The callback does NOT run at registration: it is bound to the
         //    transaction and evaluated only at its end (afterCompletion on
@@ -456,6 +446,12 @@ public class RegistrationService {
         repo.save(u);
     }
 
+    private boolean isUnwhitelistedStaff(User user) {
+        boolean staffRole = user.getRole() == Role.PROFESSOR || user.getRole() == Role.GESTOR
+                || user.getRole() == Role.ADMIN;
+        return staffRole && !whitelist.existsByEmailAndRoleAndDeletedAtIsNull(user.getEmail(), user.getRole());
+    }
+
     /**
      * Anti-enumeration: the same response whether or not the account exists.
      *
@@ -486,6 +482,9 @@ public class RegistrationService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
+        // Staff accounts created before invitations also sit in PENDING_EMAIL.
+        // They have no invitation row, so this is the only way they can ask for
+        // the activation mail again. New staff signup never leaves this status.
         repo.findByEmailAndDeletedAtIsNull(key)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
                 .ifPresent(this::sendActivationLink);

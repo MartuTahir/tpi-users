@@ -43,7 +43,7 @@ import java.util.Map;
  */
 @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveParameterList", "PMD.GodClass"})
 @Service
-public class InvitationFlowService {
+public class InvitationFlowService implements InvitationPurposeHandler {
 
     /** Where the student stands after register or resend-otp. */
     private static final String STATUS_OTP_SENT = "OTP_SENT";
@@ -110,6 +110,12 @@ public class InvitationFlowService {
 
     /** Terms version currently in force. */
     private final String currentTermsVersion;
+
+    /** This implementation preserves the purpose contract for subclasses. */
+    @Override
+    public InvitationPurpose purpose() {
+        return InvitationPurpose.COHORT;
+    }
 
     /**
      * @param invitationTokenService token state in Redis
