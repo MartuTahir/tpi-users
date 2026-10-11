@@ -29,7 +29,15 @@ public class NotificationPreference extends BaseAuditableEntity {
         /** A PROFESSOR access request was approved. */
         STAFF_ACCESS_APPROVED,
         /** A PROFESSOR access request was rejected. */
-        STAFF_ACCESS_REJECTED
+        STAFF_ACCESS_REJECTED;
+
+        /**
+         * A missing row stays on until the person turns the notice off.
+         * @return whether a missing row counts as enabled
+         */
+        public boolean enabledWhenMissing() {
+            return true;
+        }
     }
 
     /** User whose profile owns the preference. */
@@ -78,7 +86,7 @@ public class NotificationPreference extends BaseAuditableEntity {
      * Sets the enabled value and update timestamp.
      * @param newEnabled whether delivery is enabled
      */
-    public final void setEnabled(boolean newEnabled) {
+    public void setEnabled(boolean newEnabled) {
         this.enabled = newEnabled;
         setUpdatedAt(Instant.now());
     }
@@ -87,7 +95,7 @@ public class NotificationPreference extends BaseAuditableEntity {
      * Returns the owning user's identifier.
      * @return the user id
      */
-    public final UUID getUserId() {
+    public UUID getUserId() {
         return userId;
     }
 
@@ -95,7 +103,7 @@ public class NotificationPreference extends BaseAuditableEntity {
      * Returns the closed lifecycle key.
      * @return the preference key
      */
-    public final PreferenceKey getPreferenceKey() {
+    public PreferenceKey getPreferenceKey() {
         return preferenceKey;
     }
 

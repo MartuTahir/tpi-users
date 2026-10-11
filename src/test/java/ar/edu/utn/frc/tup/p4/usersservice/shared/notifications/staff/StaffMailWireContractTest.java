@@ -55,5 +55,6 @@ class StaffMailWireContractTest {
                 .contains("\"role\":\"GESTOR\"")
                 .doesNotContain("\"token\"");
         verify(preferences, never()).getPreferences(any());
+        verify(preferences, never()).isEnabled(any(), any());
     }
 }

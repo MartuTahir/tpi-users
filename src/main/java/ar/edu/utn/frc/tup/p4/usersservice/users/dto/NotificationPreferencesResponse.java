@@ -36,7 +36,8 @@ public record NotificationPreferencesResponse(
     private static NotificationPreferencesResponse build(UUID userId,
                                                          Map<PreferenceKey, Boolean> values) {
         List<Preference> preferences = java.util.Arrays.stream(PreferenceKey.values())
-                .map(key -> new Preference(key.name(), values.getOrDefault(key, true)))
+                .map(key -> new Preference(key.name(),
+                        values.getOrDefault(key, key.enabledWhenMissing())))
                 .toList();
         return new NotificationPreferencesResponse(userId, preferences);
     }

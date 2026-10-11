@@ -428,9 +428,10 @@ public class WhitelistService {
     }
 
     private void approveAndAuthorize(WhitelistRequest r, UUID adminId) {
-        // request() is PROFESSOR-only (a colleague referral), so the role is
-        // always PROFESSOR. A request created before the account existed must
-        // still stop here: approving it would not change the person's role.
+        // A professor request can be filed only before the person finishes signup.
+        // If they register on their own while the request is still pending,
+        // approving it would not change their role, so the only remaining
+        // action is to reject it.
         rejectIfAlreadyRegistered(r.getRequestedEmail(), Role.PROFESSOR);
         // The active_email unique key means an email can
         // only be whitelisted for one role at a time: if it is already

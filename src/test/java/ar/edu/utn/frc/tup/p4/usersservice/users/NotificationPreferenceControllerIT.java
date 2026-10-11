@@ -95,6 +95,12 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.preferences.length()").value(3))
                 .andExpect(jsonPath("$.preferences[0].key").value(REQUESTED))
                 .andExpect(jsonPath("$.preferences[0].enabled").value(false));
+
+        mvc.perform(get(BASE + "/internal/notification-preferences/" + UUID.randomUUID())
+                        .header("X-Principal-Type", "service").header("X-Service-Id", "notifier")
+                        .header("X-Service-Scopes", "MS,users.notification-preferences.read"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.USER_NOT_FOUND.toString()));
     }
 
     private UUID activeUserId() {

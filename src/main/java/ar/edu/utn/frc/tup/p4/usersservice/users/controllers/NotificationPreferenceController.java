@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.NotificationPreferencesResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UpdateNotificationPreferenceRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.NotificationPreferenceService;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -61,14 +62,8 @@ public class NotificationPreferenceController {
             @PathVariable String key,
             @Valid @RequestBody UpdateNotificationPreferenceRequest request) {
         UUID userId = principal.id();
-        try {
-            notificationPreferenceService.updatePreference(userId, key, request.enabled());
-        } catch (IllegalArgumentException exception) {
-            ApiException failure = ApiException.validation(
-                    "The notification preference key is invalid.");
-            failure.initCause(exception);
-            throw failure;
-        }
+        PreferenceKey parsed = parseKey(key);
+        notificationPreferenceService.updatePreference(userId, parsed, request.enabled());
         return NotificationPreferencesResponse.own(
                 notificationPreferenceService.getPreferences(userId));
     }
@@ -83,5 +78,21 @@ public class NotificationPreferenceController {
     public NotificationPreferencesResponse getForService(@PathVariable UUID userId) {
         return NotificationPreferencesResponse.from(userId,
                 notificationPreferenceService.getPreferences(userId));
+    }
+
+    /**
+     * Accepts only a closed preference key.
+     * @param key client supplied key
+     * @return the matching enum key
+     */
+    private PreferenceKey parseKey(String key) {
+        try {
+            return notificationPreferenceService.parseKey(key);
+        } catch (IllegalArgumentException exception) {
+            ApiException failure = ApiException.validation(
+                    "The notification preference key is invalid.");
+            failure.initCause(exception);
+            throw failure;
+        }
     }
 }

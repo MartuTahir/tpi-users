@@ -13,9 +13,12 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Opens the session after a staff invitation mailbox code. Activation and
- * session issuance share one transaction, the same way a course invitation
- * redeem does; the cookies are written only after that transaction commits.
+ * Opens the session after a staff invitation mailbox code. The code is
+ * consumed and the account is activated before the session is issued, each
+ * in its own transaction. A failure while opening the session does not give
+ * the single-use code back. Wrong-code counters live in Redis, so a database
+ * rollback cannot erase them. The cookies are written only after the session
+ * transaction commits.
  */
 @Service
 public class StaffInvitationSessionService {
@@ -29,14 +32,14 @@ public class StaffInvitationSessionService {
     /** Writes the session cookies on the response. */
     private final SessionCookieService cookies;
 
-    /** Opens the transaction shared by activation and session issuance. */
+    /** Opens the transaction that issues the session. */
     private final TransactionTemplate tx;
 
     /**
      * @param invitationHandler activates the account after the mailbox code
      * @param authService issues the session
      * @param sessionCookieService writes the session cookies
-     * @param transactionManager opens the shared transaction
+     * @param transactionManager opens the session transaction
      */
     public StaffInvitationSessionService(StaffInvitationHandler invitationHandler,
                                          AuthService authService,
@@ -58,24 +61,14 @@ public class StaffInvitationSessionService {
      */
     public StaffInvitationStepResponse verify(String token, String code, ClientContext client,
                                               HttpServletResponse response) {
-        Verified verified = Objects.requireNonNull(tx.execute(status -> {
-            UUID userId = invitations.verifyOtp(token, code);
-            if (userId == null) {
-                return new Verified(null);
-            }
-            return new Verified(auth.issueInvitationSession(userId, client));
-        }), "the staff invitation verification must return a result");
-        if (verified.tokens() == null) {
+        UUID userId = invitations.verifyOtp(token, code);
+        if (userId == null) {
             return new StaffInvitationStepResponse("sign_in");
         }
-        cookies.writeTo(response, verified.tokens());
-        return new StaffInvitationStepResponse("portal", verified.tokens().expiresIn());
+        TokenResponse tokens = Objects.requireNonNull(tx.execute(status ->
+                auth.issueInvitationSession(userId, client)),
+                "the staff invitation session must return a token pair");
+        cookies.writeTo(response, tokens);
+        return new StaffInvitationStepResponse("portal", tokens.expiresIn());
     }
-
-    /**
-     * The session issued for this verification, absent when none was opened.
-     *
-     * @param tokens issued session, or null when the invitation still needs a sign-in
-     */
-    private record Verified(TokenResponse tokens) { }
 }

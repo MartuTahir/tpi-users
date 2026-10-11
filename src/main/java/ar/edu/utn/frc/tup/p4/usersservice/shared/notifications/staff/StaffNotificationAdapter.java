@@ -3,22 +3,21 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.staff;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository.ReviewerNotice;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.NotificationPreferenceService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /** Preference-aware outbox adapter for staff lifecycle and invitation mail. */
 @Component
-@Primary
 @SuppressWarnings("PMD.CommentSize")
 public class StaffNotificationAdapter implements StaffNotificationPort {
 
@@ -30,6 +29,9 @@ public class StaffNotificationAdapter implements StaffNotificationPort {
 
     /** User directory used to resolve lifecycle recipients. */
     private final UserRepository users;
+
+    /** Roles that review a professor access request. */
+    private static final List<Role> REVIEWERS = List.of(Role.ADMIN, Role.GESTOR);
 
     /** Resolved per-user delivery preferences. */
     private final NotificationPreferenceService preferences;
@@ -56,11 +58,13 @@ public class StaffNotificationAdapter implements StaffNotificationPort {
      */
     @Override
     public void requestSubmitted(UUID requestId, String requestedEmail, String reason) {
-        users.findAll().stream()
-                .filter(user -> isActiveReviewer(user))
-                .filter(user -> isEnabled(user, PreferenceKey.STAFF_ACCESS_REQUESTED))
-                .forEach(user -> mails.send(EmailType.WHITELIST_SUBMISSION, user.getId(), user.getEmail(),
-                        Map.of("emailSolicitado", requestedEmail, "reason", emptyIfNull(reason))));
+        users.findActiveReviewersWithPreference(REVIEWERS, PreferenceKey.STAFF_ACCESS_REQUESTED)
+                .stream()
+                .filter(reviewer -> wantsNotice(reviewer, PreferenceKey.STAFF_ACCESS_REQUESTED))
+                .forEach(reviewer -> mails.send(EmailType.WHITELIST_SUBMISSION,
+                        reviewer.getUserId(), reviewer.getEmail(),
+                        Map.of("emailSolicitado", emptyIfNull(requestedEmail),
+                                "reason", emptyIfNull(reason))));
     }
 
     /**
@@ -78,11 +82,13 @@ public class StaffNotificationAdapter implements StaffNotificationPort {
         PreferenceKey key = result == RequestStatus.APPROVED
                 ? PreferenceKey.STAFF_ACCESS_APPROVED : PreferenceKey.STAFF_ACCESS_REJECTED;
         users.findByIdAndDeletedAtIsNull(requesterUserId)
-                .filter(user -> isEnabled(user, key))
+                .filter(user -> preferences.isEnabled(user.getId(), key))
                 .ifPresent(user -> mails.send(EmailType.WHITELIST_DECISION, user.getId(), user.getEmail(),
-                        Map.of("firstNames", firstNames == null ? user.getFirstNames() : firstNames,
-                                "emailSolicitado", requestedEmail,
-                                "resultado", result.name(), "reason", emptyIfNull(reason))));
+                        Map.of("firstNames", emptyIfNull(firstNames == null
+                                        ? user.getFirstNames() : firstNames),
+                                "emailSolicitado", emptyIfNull(requestedEmail),
+                                "resultado", result.name(),
+                                "reason", emptyIfNull(reason))));
     }
 
     /**
@@ -102,13 +108,9 @@ public class StaffNotificationAdapter implements StaffNotificationPort {
                 "enlace", rawLink, "expiresAt", expiresAt.toString()));
     }
 
-    private boolean isEnabled(User user, PreferenceKey key) {
-        return preferences.getPreferences(user.getId()).getOrDefault(key, true);
-    }
-
-    private static boolean isActiveReviewer(User user) {
-        return user.getDeletedAt() == null
-                && (user.getRole() == Role.ADMIN || user.getRole() == Role.GESTOR);
+    private static boolean wantsNotice(ReviewerNotice reviewer, PreferenceKey key) {
+        Boolean stored = reviewer.getEnabled();
+        return stored == null ? key.enabledWhenMissing() : stored;
     }
 
     private static String emptyIfNull(String value) {
