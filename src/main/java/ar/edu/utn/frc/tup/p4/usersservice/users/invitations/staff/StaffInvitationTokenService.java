@@ -115,15 +115,15 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
     }
 
     /**
-     * Performs the resend operation.
-     * This implementation preserves the contract for subclasses.
+     * Reloads a live invitation and keeps its link token.
+     * The page already holds that token, so resending the code must not replace it.
+     *
      * @param rawToken the rawToken value
-     * @return the operation result
+     * @return the same invitation
      */
     @Transactional(noRollbackFor = ApiException.class)
-    public Issued resend(String rawToken) {
-        StaffInvitation invitation = requireValid(repository.findByTokenHashForUpdate(hash(rawToken)).orElse(null));
-        return rotate(invitation);
+    public StaffInvitation resend(String rawToken) {
+        return requireValid(repository.findByTokenHashForUpdate(hash(rawToken)).orElse(null));
     }
 
     /**
@@ -293,7 +293,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
      * @param invitationId the invitationId value
      * @return the operation result
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = ApiException.class)
     public StageRegistration peekRegistration(UUID invitationId) {
         StaffInvitation invitation = repository.findById(invitationId).orElseThrow(ApiException::invalidInvitation);
         String serialized = ephemeral.find(stageKey(invitation)).orElseThrow(ApiException::invalidInvitation);

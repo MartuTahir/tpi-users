@@ -180,6 +180,14 @@ public final class ApiException extends RuntimeException {
                 "E-mail not whitelisted", detail);
     }
 
+    /**
+     * @return a 410 for a route that used to register staff without an invitation
+     */
+    public static ApiException endpointRemoved() {
+        return new ApiException(HttpStatus.GONE, ErrorTypes.ENDPOINT_REMOVED,
+                "Endpoint removed", "Staff registration requires an invitation link.");
+    }
+
     /** @return a 403 for an operation the caller is not allowed to perform */
     public static ApiException accessDenied() {
         return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.ACCESS_DENIED,

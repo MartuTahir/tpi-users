@@ -37,9 +37,9 @@ class StaffInvitationTokenServiceTest {
         String previousHash = issued.invitation().getTokenHash();
         when(repository.findByTokenHashForUpdate(previousHash))
                 .thenReturn(Optional.of(issued.invitation()));
-        StaffInvitationTokenService.Issued resent = service.resend(issued.rawToken());
-        assertThat(resent.invitation().getId()).isEqualTo(issued.invitation().getId());
-        assertThat(resent.invitation().getGeneration()).isEqualTo(2);
-        assertThat(resent.invitation().getTokenHash()).isNotEqualTo(previousHash);
+        StaffInvitation resent = service.resend(issued.rawToken());
+        assertThat(resent.getId()).isEqualTo(issued.invitation().getId());
+        assertThat(resent.getGeneration()).isEqualTo(1);
+        assertThat(resent.getTokenHash()).isEqualTo(previousHash);
     }
 }

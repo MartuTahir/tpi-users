@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Autowired StaffInvitationTokenService tokens;
     @Autowired EphemeralTokenService ephemeral;
+    @Autowired UserRepository users;
     @Autowired WebApplicationContext context;
 
     @Test
@@ -46,6 +49,32 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         .contentType("application/json").content("{\"token\":\"not-valid\"}"))
                 .andExpect(status().isAccepted())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().string(""));
+        mvc.perform(post("/api/users/public/staff-invitations/resend-otp")
+                        .contentType("application/json")
+                        .content("{\"token\":\"" + issued.rawToken() + "\"}"))
+                .andExpect(status().isAccepted());
+        mvc.perform(post("/api/users/public/staff-invitations/peek")
+                        .contentType("application/json")
+                        .content("{\"token\":\"" + issued.rawToken() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.next_step").value("register"));
+    }
+
+    @Test
+    void peekRejectsADeactivatedAccount() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String email = "staff-deactivated-" + UUID.randomUUID() + "@utn.edu.ar";
+        UUID inviterId = UUID.randomUUID();
+        User account = User.create("Ana", "Diaz", email, "hash", Role.PROFESSOR, "v1");
+        account.deactivate();
+        users.saveAndFlush(account);
+        StaffInvitationTokenService.Issued issued = tokens.issue(
+                EmailWhitelist.create(email, Role.PROFESSOR, inviterId), inviterId, null, null);
+
+        mvc.perform(post("/api/users/public/staff-invitations/peek")
+                        .contentType("application/json").content("{\"token\":\"" + issued.rawToken() + "\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("invalid-invitation")));
     }
 
     @Test

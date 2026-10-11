@@ -112,7 +112,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> registration.registerProfessor("Juan", "Diaz", email, "validpassword1", "v1"))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
+                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.ENDPOINT_REMOVED));
 
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
     }
@@ -124,7 +124,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> registration.registerManager("Gustavo", "Estor", email, "validpassword1", "v1"))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
+                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.ENDPOINT_REMOVED));
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
     }
 
@@ -140,7 +140,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> registration.registerManager("Gustavo", "Estor", email, "validpassword1", "v1"))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
 
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
     }
@@ -151,7 +151,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
         assertThatThrownBy(() -> registration.registerProfessor("Juan", "Diaz", email, "validpassword1", "v1"))
                 .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+                .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
 
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
     }

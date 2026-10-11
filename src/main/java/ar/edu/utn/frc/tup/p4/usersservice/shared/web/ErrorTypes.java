@@ -42,6 +42,8 @@ public final class ErrorTypes {
     public static final URI ONBOARDING_PENDING     = URI.create(BASE + "onboarding-pending");
     /** The email address is not authorized for registration. */
     public static final URI EMAIL_NOT_WHITELISTED      = URI.create(BASE + "email-not-whitelisted");
+    /** The route used to exist and no longer accepts requests. */
+    public static final URI ENDPOINT_REMOVED           = URI.create(BASE + "endpoint-removed");
     /** The authenticated identity cannot perform the operation. */
     public static final URI ACCESS_DENIED          = URI.create(BASE + "access-denied");
     /** The operation would remove the last active administrator. */

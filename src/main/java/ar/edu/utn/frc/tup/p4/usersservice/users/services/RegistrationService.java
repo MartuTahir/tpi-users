@@ -242,7 +242,7 @@ public class RegistrationService {
     @Transactional
     public void registerProfessor(String firstNames, String lastNames, String email,
                                   String password, String termsVersion) {
-        throw ApiException.emailNotWhitelisted("Staff registration requires an invitation link.");
+        throw ApiException.endpointRemoved();
     }
 
     /**
@@ -257,7 +257,7 @@ public class RegistrationService {
     @Transactional
     public void registerManager(String firstNames, String lastNames, String email,
                                 String password, String termsVersion) {
-        throw ApiException.emailNotWhitelisted("Staff registration requires an invitation link.");
+        throw ApiException.endpointRemoved();
     }
 
     private User create(String firstNames, String lastNames, String email, String password,
@@ -482,9 +482,11 @@ public class RegistrationService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
+        // Staff accounts created before invitations also sit in PENDING_EMAIL.
+        // They have no invitation row, so this is the only way they can ask for
+        // the activation mail again. New staff signup never leaves this status.
         repo.findByEmailAndDeletedAtIsNull(key)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
-                .filter(u -> u.getRole() == Role.STUDENT)
                 .ifPresent(this::sendActivationLink);
         return CONSTANT_RESPONSE;
     }

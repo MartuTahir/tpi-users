@@ -491,10 +491,8 @@ public class WhitelistService {
             return;
         }
         User existing = users.findByEmailIn(List.of(entry.getEmail())).stream()
+                .filter(user -> user.getDeletedAt() == null)
                 .max(java.util.Comparator.comparing(User::getCreatedAt)).orElse(null);
-        if (existing != null && existing.getDeletedAt() != null) {
-            return;
-        }
         StaffInvitationTokenService.Issued issued = staffInvitationTokens.issue(entry, inviterId, null,
                 existing == null ? null : existing.getId());
         if (existing != null && existing.getAccountStatus() == AccountStatus.ACTIVE) {
@@ -514,6 +512,9 @@ public class WhitelistService {
      */
     @Transactional
     public void revokeInvitation(UUID actorId, UUID invitationId) {
+        if (staffInvitationTokens == null) {
+            throw ApiException.invalidInvitation();
+        }
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
                 .orElseThrow(ApiException::invalidInvitation);
@@ -531,6 +532,9 @@ public class WhitelistService {
      */
     @Transactional
     public void resendInvitation(UUID actorId, UUID invitationId) {
+        if (staffInvitationTokens == null) {
+            throw ApiException.invalidInvitation();
+        }
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
                 .orElseThrow(ApiException::invalidInvitation);

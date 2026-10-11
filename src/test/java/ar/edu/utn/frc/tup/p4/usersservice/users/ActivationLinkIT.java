@@ -109,6 +109,18 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void pending_staff_can_resend_the_old_activation_link() {
+        String email = "legacy-resend-" + UUID.randomUUID() + "@utn.edu.ar";
+        whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
+        repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
+
+        registration.resendActivation(email);
+
+        registration.activate(mailSpy.latestActivationToken());
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
     void legacy_staff_activation_fails_after_whitelist_removal() {
         String email = "legacy-activate-" + UUID.randomUUID() + "@utn.edu.ar";
         EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));

@@ -14,9 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,15 +51,9 @@ public class StaffInvitationHandler {
     private final PasswordEncoder encoder;
     /** Stores the mails value. */
     private final NotificationEventPublisher mails;
-    /** Outbox port for transactional staff invitation messages. */
-    @Autowired
-    private StaffNotificationPort staffNotifications;
     /** Stores the termsVersion value. */
     @Value("${users.legal.terms-version:v1}")
     private String termsVersion;
-    /** Stores the frontUrl value. */
-    @Value("${users.front-url:https://app.tpi.utn.frc}")
-    private String frontUrl;
 
     /**
      * @param userRepository user accounts
@@ -101,6 +93,9 @@ public class StaffInvitationHandler {
         }
         if (existing.filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE).isPresent()) {
             return new StaffInvitationPeekResponse(invitation.getRole(), "sign_in", invitation.getExpiresAt());
+        }
+        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED).isPresent()) {
+            throw ApiException.invalidInvitation();
         }
         return new StaffInvitationPeekResponse(invitation.getRole(), "register", invitation.getExpiresAt());
     }
@@ -189,13 +184,8 @@ public class StaffInvitationHandler {
     public void resendOtp(String rawToken) {
         tokens.enforceRateLimit("resend-otp", rawToken, PEEK_RATE_WINDOW, RESEND_RATE_LIMIT);
         try {
-            StaffInvitation invitation = tokens.peek(rawToken);
+            StaffInvitation invitation = tokens.resend(rawToken);
             StaffInvitationTokenService.StageRegistration stage = tokens.peekRegistration(invitation.getId());
-            StaffInvitationTokenService.Issued issued = tokens.resend(rawToken);
-            invitation = issued.invitation();
-            String rawLink = frontUrl + "/staff-invitation#token=" + issued.rawToken();
-            staffNotifications.staffInvitationIssued(invitation.getId(), invitation.getEmail(), invitation.getRole(),
-                    stage.firstNames(), rawLink, invitation.getExpiresAt());
             queueOtp(invitation, tokens.issueOtp(invitation), stage.firstNames());
         } catch (ApiException exception) {
             if (!ErrorTypes.INVALID_INVITATION.equals(exception.getType())) {
