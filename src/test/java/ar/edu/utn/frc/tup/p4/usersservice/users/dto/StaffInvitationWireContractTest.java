@@ -26,8 +26,10 @@ class StaffInvitationWireContractTest {
                 .isEqualTo("{\"role\":\"GESTOR\",\"next_step\":\"register\",\"expires_at\":\"2026-10-16T00:00:00Z\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationStepResponse("verify_email")))
                 .isEqualTo("{\"next_step\":\"verify_email\"}");
-        assertThat(mapper.writeValueAsString(new StaffInvitationRegisterRequest("token", "First", "Last", "secret", "v1")))
-                .isEqualTo("{\"token\":\"token\",\"first_names\":\"First\",\"last_names\":\"Last\",\"password\":\"secret\",\"terms_version\":\"v1\"}")
+        assertThat(mapper.writeValueAsString(new StaffInvitationRegisterRequest(
+                "token", "First", "Last", "secret", "secret", "v1")))
+                .isEqualTo("{\"token\":\"token\",\"first_names\":\"First\",\"last_names\":\"Last\","
+                        + "\"password\":\"secret\",\"password_confirmation\":\"secret\",\"terms_version\":\"v1\"}")
                 .doesNotContain("email", "invitation_code");
         assertThat(mapper.writeValueAsString(new StaffInvitationVerifyOtpRequest("token", "123456")))
                 .isEqualTo("{\"token\":\"token\",\"code\":\"123456\"}");

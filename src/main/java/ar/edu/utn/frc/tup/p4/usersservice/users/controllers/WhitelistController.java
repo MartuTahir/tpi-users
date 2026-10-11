@@ -73,7 +73,10 @@ public class WhitelistController {
                         ADMIN, GESTOR, or PROFESSOR. GESTOR can invite GESTOR or PROFESSOR, never ADMIN.
                         The default role is `PROFESSOR`; every successful authorization issues a staff invitation.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Authorized. Returns the `id`.")
-    @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`. Already authorized.")
+    @ApiResponse(responseCode = "409", description = """
+            `type`: `duplicate-email` when the email is already authorized.
+            `type`: `already-registered` when an account with that role already exists.
+            `type`: `already-registered-other-role` (with `current_role`) when the account has another role.""")
     @PostMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
     public WhitelistEntryCreatedResponse add(@AuthenticationPrincipal GatewayPrincipal p,
@@ -138,7 +141,9 @@ public class WhitelistController {
                         There can be only ONE pending request per email.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Request created. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = """
-            `type`: `duplicate-email`. A pending request already exists for that email.""")
+            `type`: `duplicate-email`. A pending request already exists for that email.
+            `type`: `already-registered` when that email already belongs to a professor.
+            `type`: `already-registered-other-role` (with `current_role`) when it belongs to another role.""")
     @PostMapping("/requests")
     @PreAuthorize("hasRole('PROFESSOR')")
     public WhitelistRequestCreatedResponse request(@AuthenticationPrincipal GatewayPrincipal p,

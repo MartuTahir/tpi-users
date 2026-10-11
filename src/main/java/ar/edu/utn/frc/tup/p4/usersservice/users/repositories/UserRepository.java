@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -147,4 +150,107 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             """)
     List<User> findActiveByRoleAndStatusAfter(Role role, AccountStatus status,
             Instant afterCreatedAt, UUID afterId, Limit limit);
+
+    /**
+     * Directory search over non-deleted accounts in ACTIVE status. Every word
+     * (up to four, an unused one is empty and matches anything) must be a prefix
+     * of a first or last name or of one of their words; or the whole term is a
+     * prefix of the legajo or the e-mail. Terms arrive escaped by the caller with
+     * a backslash. Order is total (last names, first names, id) so pages never
+     * overlap or skip.
+     * @param whole the escaped whole term, matched against legajo and e-mail
+     * @param w1 first escaped word
+     * @param w2 second escaped word, or empty
+     * @param w3 third escaped word, or empty
+     * @param w4 fourth escaped word, or empty
+     * @param pageable the zero-based page request, unsorted
+     * @return the matching page
+     */
+    @Query(value = """
+            select * from users
+            where deleted_at is null and account_status = 'ACTIVE'
+            and (
+                   ((first_names like concat(:w1, '%')
+                       or last_names like concat(:w1, '%')
+                       or first_names like concat('% ', :w1, '%')
+                       or last_names like concat('% ', :w1, '%'))
+                    and (first_names like concat(:w2, '%')
+                        or last_names like concat(:w2, '%')
+                        or first_names like concat('% ', :w2, '%')
+                        or last_names like concat('% ', :w2, '%'))
+                    and (first_names like concat(:w3, '%')
+                        or last_names like concat(:w3, '%')
+                        or first_names like concat('% ', :w3, '%')
+                        or last_names like concat('% ', :w3, '%'))
+                    and (first_names like concat(:w4, '%')
+                        or last_names like concat(:w4, '%')
+                        or first_names like concat('% ', :w4, '%')
+                        or last_names like concat('% ', :w4, '%')))
+                   or legajo like concat(:whole, '%') or active_email like concat(:whole, '%'))
+            order by last_names, first_names, id
+            """,
+            countQuery = """
+            select count(*) from users
+            where deleted_at is null and account_status = 'ACTIVE'
+            and (
+                   ((first_names like concat(:w1, '%')
+                       or last_names like concat(:w1, '%')
+                       or first_names like concat('% ', :w1, '%')
+                       or last_names like concat('% ', :w1, '%'))
+                    and (first_names like concat(:w2, '%')
+                        or last_names like concat(:w2, '%')
+                        or first_names like concat('% ', :w2, '%')
+                        or last_names like concat('% ', :w2, '%'))
+                    and (first_names like concat(:w3, '%')
+                        or last_names like concat(:w3, '%')
+                        or first_names like concat('% ', :w3, '%')
+                        or last_names like concat('% ', :w3, '%'))
+                    and (first_names like concat(:w4, '%')
+                        or last_names like concat(:w4, '%')
+                        or first_names like concat('% ', :w4, '%')
+                        or last_names like concat('% ', :w4, '%')))
+                   or legajo like concat(:whole, '%') or active_email like concat(:whole, '%'))
+            """,
+            nativeQuery = true)
+    Page<User> searchActive(@Param("whole") String whole, @Param("w1") String w1, @Param("w2") String w2,
+            @Param("w3") String w3, @Param("w4") String w4, Pageable pageable);
+
+    /**
+     * Non-deleted accounts among the given ids, in any account status.
+     * @param ids the ids to resolve
+     * @return the accounts found
+     */
+    List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
+
+    /**
+     * Active admins and managers, with one preference flag when a row exists.
+     * A missing flag is null and means the notice stays on.
+     * @param roles the roles allowed to review a request
+     * @param key the preference that can turn the notice off
+     * @return one row per active reviewer
+     */
+    @Query("""
+            select u.id as userId, u.email as email, p.enabled as enabled
+            from User u
+            left join NotificationPreference p
+                on p.userId = u.id and p.preferenceKey = :key
+            where u.deletedAt is null and u.role in :roles
+            """)
+    List<ReviewerNotice> findActiveReviewersWithPreference(@Param("roles") Collection<Role> roles,
+                                                            @Param("key") PreferenceKey key);
+
+    /**
+     * One reviewer and whether they stored the preference.
+     */
+    interface ReviewerNotice {
+
+        /** @return the reviewer account id */
+        UUID getUserId();
+
+        /** @return the reviewer mailbox */
+        String getEmail();
+
+        /** @return the stored flag, or null when the person never chose */
+        Boolean getEnabled();
+    }
 }

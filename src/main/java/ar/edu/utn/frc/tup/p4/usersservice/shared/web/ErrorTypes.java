@@ -50,6 +50,10 @@ public final class ErrorTypes {
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */
     public static final URI DUPLICATE_EMAIL          = URI.create(BASE + "duplicate-email");
+    /** The email already belongs to an account with the role being invited. */
+    public static final URI ALREADY_REGISTERED       = URI.create(BASE + "already-registered");
+    /** The email already belongs to an account with a different role. */
+    public static final URI ALREADY_REGISTERED_OTHER_ROLE = URI.create(BASE + "already-registered-other-role");
     /** The legajo is already assigned to an active record. */
     public static final URI DUPLICATE_LEGAJO         = URI.create(BASE + "duplicate-legajo");
     /** The supplied one-time code is invalid or expired. */
@@ -105,6 +109,8 @@ public final class ErrorTypes {
     public static final URI ASSET_NOT_UPLOADED       = URI.create(BASE + "asset-not-uploaded");
     /** No asset exists for the requested hash. */
     public static final URI ASSET_NOT_FOUND          = URI.create(BASE + "asset-not-found");
+    /** No non-deleted account exists for the requested user id. */
+    public static final URI USER_NOT_FOUND           = URI.create(BASE + "user-not-found");
     /** Every confirm slot of this instance is taken; retry shortly. */
     public static final URI ASSET_BUSY               = URI.create(BASE + "asset-busy");
     /** The asset bucket quota is exhausted. */

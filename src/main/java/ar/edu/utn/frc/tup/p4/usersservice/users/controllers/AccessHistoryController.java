@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -49,24 +50,25 @@ public class AccessHistoryController {
      * @param p the authenticated caller
      * @param page zero-based page index
      * @param size page size between 1 and 100
-     * @return the requested page of the caller's logins
+     * @return the requested page of the caller's logins, without IP addresses
      */
     @Operation(summary = "My login history",
                description = """
                         Returns the caller's own successful logins, newest first. Each entry
-                        contains `logged_in_at`, `ip_address`, `user_agent`, `country` and `city`.
-                        Only the caller's own rows are ever returned.""")
+                        contains `logged_in_at`, `user_agent`, `country` and `city`. The IP
+                        address is never returned here (#148); an ADMIN reads it from
+                        `/{id}/access-history`. Only the caller's own rows are ever returned.""")
     @ApiResponse(responseCode = "200", description = """
             Page with `content`, `page`, `size`, `total_elements`, `total_pages` and
             `retention_days` (days a login is kept before it is purged).""")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid paging parameters.")
     @GetMapping("/me/access-history")
     @PreAuthorize("principal.isPerson()")
-    public AccessHistoryPageResponse myHistory(
+    public OwnAccessHistoryPageResponse myHistory(
             @AuthenticationPrincipal GatewayPrincipal p,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        return loginHistory.getHistory(p.id(), page, size);
+        return loginHistory.getOwnHistory(p.id(), page, size);
     }
 
     /**

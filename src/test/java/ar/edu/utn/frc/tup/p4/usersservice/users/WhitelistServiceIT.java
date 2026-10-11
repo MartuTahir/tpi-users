@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -130,17 +131,20 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void active_account_is_whitelisted_without_another_registration_invitation() {
+    void active_account_is_not_invited_again() {
         UUID actor = adminId();
         String email = "already-active-" + UUID.randomUUID() + "@utn.edu.ar";
         User existing = User.create("Already", "Active", email, "$2a$12$h", Role.PROFESSOR, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(existing);
 
-        UUID entryId = whitelist.add(actor, email, "PROFESSOR");
-
-        assertThat(countOutboxEvents(invitationId(entryId), "EMAIL_STAFF_INVITATION")).isZero();
-        assertThat(countOutboxEvents(entryId, "WHITELIST_ENTRY_ADDED")).isEqualTo(1);
+        assertThatThrownBy(() -> whitelist.add(actor, email, "PROFESSOR"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getType())
+                .isEqualTo(ErrorTypes.ALREADY_REGISTERED);
+        assertThat(whitelistRepo.findAllByDeletedAtIsNull())
+                .extracting(EmailWhitelist::getEmail)
+                .doesNotContain(email);
     }
 
     @Test
@@ -252,6 +256,73 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void request_rejects_a_caller_that_is_NOT_a_professor() {
         assertAccessDenied(() -> whitelist.request(adminId(), "not-a-professor@utn.edu.ar", "reason"));
+    }
+
+    @Test
+    void add_rejects_an_email_that_already_has_the_same_role() {
+        String email = account(Role.PROFESSOR);
+        assertThatThrownBy(() -> whitelist.add(adminId(), email, "PROFESSOR"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getType())
+                .isEqualTo(ErrorTypes.ALREADY_REGISTERED);
+    }
+
+    @Test
+    void add_rejects_inviting_a_professor_as_gestor() {
+        String email = account(Role.PROFESSOR);
+        assertThatThrownBy(() -> whitelist.add(gestorId(), email, "GESTOR"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.ALREADY_REGISTERED_OTHER_ROLE);
+                    assertThat(api.getExtras()).containsEntry("current_role", "PROFESSOR");
+                });
+    }
+
+    @Test
+    void request_rejects_an_email_that_already_belongs_to_a_professor() {
+        String email = account(Role.PROFESSOR);
+        assertThatThrownBy(() -> whitelist.request(professorId(), email, "colega"))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getType())
+                .isEqualTo(ErrorTypes.ALREADY_REGISTERED);
+    }
+
+    @Test
+    void request_rejects_an_email_that_already_belongs_to_another_role() {
+        String email = account(Role.GESTOR);
+        assertThatThrownBy(() -> whitelist.request(professorId(), email, "colega"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> {
+                    ApiException api = (ApiException) ex;
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.ALREADY_REGISTERED_OTHER_ROLE);
+                    assertThat(api.getExtras()).containsEntry("current_role", "GESTOR");
+                });
+    }
+
+    @Test
+    void resolve_rejects_approving_a_request_once_the_account_exists() {
+        UUID admin = adminId();
+        UUID professor = professorId();
+        String email = "late-" + UUID.randomUUID() + "@utn.edu.ar";
+        UUID requestId = whitelist.request(professor, email, "reason");
+        account(email, Role.PROFESSOR);
+
+        assertThatThrownBy(() -> whitelist.resolve(admin, requestId, true, null))
+                .isInstanceOf(ApiException.class)
+                .extracting(ex -> ((ApiException) ex).getType())
+                .isEqualTo(ErrorTypes.ALREADY_REGISTERED);
+    }
+
+    private String account(Role role) {
+        return account(role.name().toLowerCase(java.util.Locale.ROOT) + "-" + UUID.randomUUID() + "@utn.edu.ar", role);
+    }
+
+    private String account(String email, Role role) {
+        User existing = User.create("Ana", "Paz", email, "$2a$12$h", role, "v1");
+        existing.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(existing);
+        return email;
     }
 
     private UUID invitationId(UUID whitelistEntryId) {

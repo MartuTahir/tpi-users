@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
@@ -239,6 +240,7 @@ public class WhitelistService {
             institutionalEmailPolicy.validate(email);
         }
         String normalized = email.toLowerCase(Locale.ROOT);
+        rejectIfAlreadyRegistered(normalized, effectiveRole);
         if (whitelist.existsByEmailAndDeletedAtIsNull(normalized)) {
             throw ApiException.duplicateEmail();
         }
@@ -353,6 +355,7 @@ public class WhitelistService {
     public UUID request(UUID professorId, String email, String reason) {
         requireProfessor(professorId);
         String normalized = email.toLowerCase(Locale.ROOT);
+        rejectIfAlreadyRegistered(normalized, Role.PROFESSOR);
         expirePreviousRequest(normalized);
         // The unique key remains the final guard against concurrent submissions.
         WhitelistRequest r = requests.saveAndFlush(
@@ -425,8 +428,12 @@ public class WhitelistService {
     }
 
     private void approveAndAuthorize(WhitelistRequest r, UUID adminId) {
-        // request() is PROFESSOR-only (a colleague referral), so the role is
-        // always PROFESSOR. The active_email unique key means an email can
+        // A professor request can be filed only before the person finishes signup.
+        // If they register on their own while the request is still pending,
+        // approving it would not change their role, so the only remaining
+        // action is to reject it.
+        rejectIfAlreadyRegistered(r.getRequestedEmail(), Role.PROFESSOR);
+        // The active_email unique key means an email can
         // only be whitelisted for one role at a time: if it is already
         // active under GESTOR (or another role), approving here would mark
         // the request APPROVED without ever inserting a usable PROFESSOR row.
@@ -453,6 +460,29 @@ public class WhitelistService {
         queueRegistrationInvitation(created, adminId);
     }
 
+    /**
+     * Stops an invite or a professor request when the address already belongs to a
+     * person who already finished signup. A deleted account, and one still waiting
+     * on the activation mail, do not count: that address can still be invited.
+     * The same role and a different role are different errors so the screen can say
+     * which one, and point a role change at user administration.
+     *
+     * @param normalizedEmail address already stored in lowercase
+     * @param requestedRole role the new invite or request is asking for
+     */
+    private void rejectIfAlreadyRegistered(String normalizedEmail, Role requestedRole) {
+        users.findByEmailIn(List.of(normalizedEmail)).stream()
+                .filter(user -> user.getDeletedAt() == null)
+                .filter(user -> user.getAccountStatus() != AccountStatus.PENDING_EMAIL)
+                .max(java.util.Comparator.comparing(User::getCreatedAt))
+                .ifPresent(existing -> {
+                    if (existing.getRole() == requestedRole) {
+                        throw ApiException.alreadyRegistered();
+                    }
+                    throw ApiException.alreadyRegisteredAsOtherRole(existing.getRole().name());
+                });
+    }
+
     private void queueRegistrationInvitation(EmailWhitelist entry, UUID inviterId) {
         if (staffInvitationTokens == null) {
             return;
@@ -464,11 +494,11 @@ public class WhitelistService {
         }
         StaffInvitationTokenService.Issued issued = staffInvitationTokens.issue(entry, inviterId, null,
                 existing == null ? null : existing.getId());
-        if (existing != null && existing.getAccountStatus() == ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE) {
+        if (existing != null && existing.getAccountStatus() == AccountStatus.ACTIVE) {
             staffInvitationTokens.supersede(issued.invitation());
             return;
         }
-        String rawLink = frontUrl + "/staff-invitation#" + issued.rawToken();
+        String rawLink = frontUrl + "/staff-invitation#token=" + issued.rawToken();
         staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getEmail(), entry.getRole(),
                 existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
     }
@@ -508,7 +538,7 @@ public class WhitelistService {
         StaffInvitationTokenService.StageRegistration stage = staffInvitationTokens.findRegistration(invitationId)
                 .orElse(null);
         staffNotifications.staffInvitationIssued(invitationId, invitation.getEmail(), invitation.getRole(),
-                stage == null ? "" : stage.firstNames(), frontUrl + "/staff-invitation#" + issued.rawToken(),
+                stage == null ? "" : stage.firstNames(), frontUrl + "/staff-invitation#token=" + issued.rawToken(),
                 issued.invitation().getExpiresAt());
     }
 

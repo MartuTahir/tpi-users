@@ -5,11 +5,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,13 +30,20 @@ class SessionManagementServiceTest {
 
     private final TokenStore store = mock(TokenStore.class);
     private final AccountEventPublisher events = mock(AccountEventPublisher.class);
+    private final NotificationEventPublisher mails = mock(NotificationEventPublisher.class);
+    private final CredentialService credentials = mock(CredentialService.class);
     private final UUID userId = UUID.randomUUID();
     private SessionManagementService sessions;
 
     @BeforeEach
     void setUp() {
         sessions = new SessionManagementService(store, events,
-                new KafkaTopicsProperties("users", "notifications", "audit", "courses"));
+                new KafkaTopicsProperties("users", "notifications", "audit", "courses"),
+                mails, credentials);
+                
+        when(credentials.backupMailbox(userId)).thenReturn(
+                new CredentialService.BackupMailbox("test@example.com", "Test", "test@example.com", true)
+        );
     }
 
     @Test
@@ -57,6 +68,7 @@ class SessionManagementServiceTest {
                 .isInstanceOf(ApiException.class);
 
         verify(store, never()).deleteSession(any(), any());
+        verify(mails, never()).send(any(), any(), any(), any());
     }
 
     @Test
@@ -70,6 +82,7 @@ class SessionManagementServiceTest {
         verify(store).deleteSession(userId, "other");
         verify(events).publish(eq("audit"), eq(userId.toString()),
                 eq("SESSIONS_REMOTELY_CLOSED"), eq(1), eq("session"), eq(userId), any());
+        verify(mails).send(EmailType.SECURITY_SESSION_CLOSED, userId, "test@example.com", Map.of("firstNames", "Test"));
     }
 
     @Test
@@ -80,6 +93,7 @@ class SessionManagementServiceTest {
 
         verify(store, never()).revokeFamily(any());
         verify(events, never()).publish(any(), any(), any(), any(Integer.class), any(), any(), any());
+        verify(mails, never()).send(any(), any(), any(), any());
     }
 
     @Test
@@ -96,6 +110,7 @@ class SessionManagementServiceTest {
         verify(store).deleteSession(userId, "other-b");
         verify(store).revokeFamily("family-b");
         verify(store).revokeFamily("family-c");
+        verify(mails).send(EmailType.SECURITY_SESSION_CLOSED, userId, "test@example.com", Map.of("firstNames", "Test"));
     }
 
     private TokenStore.SessionData session(String sid, String familyId, String userAgent) {

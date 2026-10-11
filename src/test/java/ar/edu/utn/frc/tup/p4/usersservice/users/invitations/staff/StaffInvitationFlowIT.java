@@ -49,7 +49,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void registrationAndMailboxProofActivateWithoutCreatingASession() throws Exception {
+    void registrationAndMailboxProofActivateAndOpenASession() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         String email = "staff-register-" + UUID.randomUUID() + "@utn.edu.ar";
         UUID inviterId = UUID.randomUUID();
@@ -59,7 +59,8 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         .contentType("application/json")
                         .content("""
                                 {"token":"%s","first_names":"Ana","last_names":"Diaz",
-                                 "password":"ValidPassphrase-123!","terms_version":"v1"}
+                                 "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
+                                 "terms_version":"v1"}
                                 """.formatted(issued.rawToken())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.next_step").value("verify_email"))
@@ -71,8 +72,29 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         .contentType("application/json")
                         .content("{\"token\":\"" + issued.rawToken() + "\",\"code\":\"" + code + "\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.next_step").value("login"))
+                .andExpect(jsonPath("$.next_step").value("portal"))
+                .andExpect(jsonPath("$.expires_in").isNumber())
                 .andReturn();
-        assertThat(verified.getResponse().getHeader("Set-Cookie")).isNull();
+        assertThat(verified.getResponse().getHeaders("Set-Cookie"))
+                .anyMatch(header -> header.startsWith("fu_at="));
+    }
+
+    @Test
+    void registrationRejectsAPasswordConfirmationThatDoesNotMatch() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        UUID inviterId = UUID.randomUUID();
+        StaffInvitationTokenService.Issued issued = tokens.issue(EmailWhitelist.create(
+                "staff-mismatch-" + UUID.randomUUID() + "@utn.edu.ar", Role.PROFESSOR, inviterId),
+                inviterId, null, null);
+        mvc.perform(post("/api/users/public/staff-invitations/register")
+                        .contentType("application/json")
+                        .content("""
+                                {"token":"%s","first_names":"Ana","last_names":"Diaz",
+                                 "password":"ValidPassphrase-123!","password_confirmation":"OtherPassphrase-123!",
+                                 "terms_version":"v1"}
+                                """.formatted(issued.rawToken())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("validation")))
+                .andExpect(jsonPath("$.detail").value("The password confirmation does not match."));
     }
 }
