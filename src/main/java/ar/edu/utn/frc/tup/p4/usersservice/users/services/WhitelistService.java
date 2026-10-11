@@ -231,6 +231,9 @@ public class WhitelistService {
                 throw ApiException.validation("Invalid staff role: '" + rawRole + "'.");
             }
         }
+        if (effectiveRole != Role.PROFESSOR && effectiveRole != Role.GESTOR) {
+            throw ApiException.validation("The whitelist accepts only PROFESSOR or GESTOR.");
+        }
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
                 staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {

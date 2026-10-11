@@ -29,18 +29,18 @@ class StaffInvitationAdminIT extends AbstractIntegrationTest {
                 "staff-manager-" + UUID.randomUUID() + "@example.test", "hash", Role.GESTOR, "v1"));
         String authorized = "staff-invite-" + UUID.randomUUID() + "@utn.edu.ar";
 
-        UUID id = whitelist.add(admin.getId(), authorized, "ADMIN");
+        assertThatThrownBy(() -> whitelist.add(admin.getId(), authorized, "ADMIN"))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> whitelist.add(gestor.getId(), "another-" + UUID.randomUUID()
+                + "@utn.edu.ar", "ADMIN")).isInstanceOf(ApiException.class);
+
+        UUID id = whitelist.add(admin.getId(), authorized, "PROFESSOR");
         StaffInvitation invitation = invitations.findFirstByWhitelistEntryIdAndStateIn(id,
                 java.util.List.of(ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState.ISSUED))
                 .orElseThrow();
-        assertThat(invitation.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(invitation.getRole()).isEqualTo(Role.PROFESSOR);
         assertThat(invitation.getTokenHash()).hasSize(43);
         assertThat(whitelist.list(gestor.getId(), 0, 100).content()).allMatch(entry -> entry.role() != Role.ADMIN);
-        assertThatThrownBy(() -> whitelist.revokeInvitation(gestor.getId(), invitation.getId()))
-                .isInstanceOf(ApiException.class);
-
-        assertThatThrownBy(() -> whitelist.add(gestor.getId(), "another-" + UUID.randomUUID()
-                + "@utn.edu.ar", "ADMIN")).isInstanceOf(ApiException.class);
 
         whitelist.remove(admin.getId(), id);
         assertThat(invitations.findById(invitation.getId()).orElseThrow().getState())

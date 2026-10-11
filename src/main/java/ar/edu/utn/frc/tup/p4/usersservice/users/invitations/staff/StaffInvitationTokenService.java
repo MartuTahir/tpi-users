@@ -232,7 +232,11 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
     @Transactional
     public StaffInvitation consumeAfterOtp(String rawToken, String code) {
         StaffInvitation invitation = requireValid(repository.findByTokenHashForUpdate(hash(rawToken)).orElse(null));
-        ephemeral.verifyOneTimeCode(otpKey(invitation), code);
+        String oneTimeKey = otpKey(invitation);
+        ephemeral.verifyOneTimeCode(oneTimeKey, code);
+        // Redis does not roll back with the database. If a later check fails,
+        // put the correct code back so the person can retry it.
+        OnRollback.run(() -> ephemeral.save(oneTimeKey, code, otpProperties.activationTtl()));
         invitation.markConsumed(Instant.now());
         return repository.save(invitation);
     }
