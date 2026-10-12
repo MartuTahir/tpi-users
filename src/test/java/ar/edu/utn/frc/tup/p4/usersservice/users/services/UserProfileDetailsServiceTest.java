@@ -261,35 +261,18 @@ class UserProfileDetailsServiceTest {
     }
 
     @Test
-    void update_rejects_an_address_that_is_not_an_allowed_network() {
-        UUID userId = UUID.randomUUID();
-        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
-
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://translate.google.com/?hl=es"))))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("LinkedIn, GitHub, Instagram or Discord");
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://discord.gg/tup"))))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("server invite");
-
-        verify(details, org.mockito.Mockito.never()).save(any());
-    }
-
-    @Test
-    void update_accepts_a_discord_user_profile() {
+    void update_accepts_a_website_on_any_domain() {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
         when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
 
         var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null,
                 null, List.of("https://www.linkedin.com/in/ana-gomez/",
-                        "https://discord.com/users/944905106887766016", "https://instagram.com/ana")));
+                        "ana.dev/proyectos", "https://instagram.com/ana")));
 
         assertThat(response.socialLinks()).containsExactly(
                 "https://www.linkedin.com/in/ana-gomez/",
-                "https://discord.com/users/944905106887766016",
+                "https://ana.dev/proyectos",
                 "https://instagram.com/ana");
     }
 

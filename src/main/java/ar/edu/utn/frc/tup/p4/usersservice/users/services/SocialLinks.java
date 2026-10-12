@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
 
 /**
  * Turns social profile addresses into the absolute URLs the extended profile
- * stores. Only a LinkedIn, GitHub, Instagram or Discord user profile is kept.
+ * stores. A LinkedIn, GitHub or Instagram address must be a user profile.
+ * Any other http(s) address is kept as a website.
  */
 @SuppressWarnings("PMD.GodClass")
 final class SocialLinks {
@@ -33,9 +34,6 @@ final class SocialLinks {
     /** Instagram username: 1 to 30 characters, no leading, trailing or doubled dot. */
     private static final Pattern INSTAGRAM_USER = Pattern.compile(
             "^/(?!\\.)(?!.*\\.\\.)[A-Za-z0-9._]{1,30}(?<!\\.)$");
-
-    /** Discord user id: {@code /users/{id}}, 17 to 20 digits. */
-    private static final Pattern DISCORD_USER = Pattern.compile("^/users/[0-9]{17,20}$");
 
     /** Site sections that are not a person's GitHub profile. */
     private static final Set<String> GITHUB_RESERVED = Set.of(
@@ -155,46 +153,6 @@ final class SocialLinks {
             }
             return;
         }
-        if (isDiscordFamily(host)) {
-            if (!isDiscordProfile(host, path)) {
-                throw ApiException.validation(discordDetail(host, path));
-            }
-            return;
-        }
-        throw ApiException.validation(
-                "A social link must be a LinkedIn, GitHub, Instagram or Discord profile.");
-    }
-
-    /**
-     * @param host a host already passed through {@link #bareHost(String)}
-     * @return whether the host belongs to Discord, including invite short links
-     */
-    private static boolean isDiscordFamily(String host) {
-        return matchesDomain(host, "discord.com")
-                || matchesDomain(host, "discordapp.com")
-                || "discord.gg".equals(host);
-    }
-
-    /**
-     * @param host a host already passed through {@link #bareHost(String)}
-     * @param path a path already passed through {@link #profilePath(String)}
-     * @return whether this is {@code discord.com/users/{id}}
-     */
-    private static boolean isDiscordProfile(String host, String path) {
-        return ("discord.com".equals(host) || "discordapp.com".equals(host))
-                && DISCORD_USER.matcher(path).matches();
-    }
-
-    /**
-     * @param host a host already passed through {@link #bareHost(String)}
-     * @param path a path already passed through {@link #profilePath(String)}
-     * @return why this Discord address is not a user profile
-     */
-    private static String discordDetail(String host, String path) {
-        if ("discord.gg".equals(host) || "/invite".equals(path) || path.startsWith("/invite/")) {
-            return "A Discord link must be a user profile (discord.com/users/id), not a server invite.";
-        }
-        return "A Discord link must be a user profile (discord.com/users/id).";
     }
 
     /**
