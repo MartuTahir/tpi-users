@@ -62,7 +62,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
 
         profileDetails.update(user.getId(),
                 new UpdateUserProfileDetailsRequest("AR", "Córdoba", "America/Argentina/Cordoba",
-                        "Backend student, UTN FRC.", true));
+                        "Backend student, UTN FRC.", true, null, null));
         var response = profileDetails.get(user.getId());
 
         assertThat(response.country()).isEqualTo("AR");
@@ -77,7 +77,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("badcountry" + SUF);
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest("ZZ", null, null, null, null)))
+                new UpdateUserProfileDetailsRequest("ZZ", null, null, null, null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).country()).isNull();
@@ -88,7 +88,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("badtz" + SUF);
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null, null)))
+                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null, null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).timeZone()).isNull();
@@ -98,10 +98,10 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
     void a_blank_description_clears_it_and_the_rest_of_the_profile_is_kept() {
         User user = createActiveUser("clear" + SUF);
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest("AR", "Córdoba", null, "Bio original.", null));
+                new UpdateUserProfileDetailsRequest("AR", "Córdoba", null, "Bio original.", null, null, null));
 
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, null, "   ", null));
+                new UpdateUserProfileDetailsRequest(null, null, null, "   ", null, null, null));
         var response = profileDetails.get(user.getId());
 
         assertThat(response.description()).isNull();
@@ -113,10 +113,10 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
     void html_in_the_description_is_rejected_and_the_previous_one_survives() {
         User user = createActiveUser("html" + SUF);
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, null, "Bio original.", null));
+                new UpdateUserProfileDetailsRequest(null, null, null, "Bio original.", null, null, null));
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, null, "<b>hola</b>", null)))
+                new UpdateUserProfileDetailsRequest(null, null, null, "<b>hola</b>", null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).description()).isEqualTo("Bio original.");

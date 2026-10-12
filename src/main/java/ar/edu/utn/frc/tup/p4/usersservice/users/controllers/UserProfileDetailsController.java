@@ -66,10 +66,14 @@ public class UserProfileDetailsController {
                     + "Creates the row on first use. `description` is a free-text short bio, "
                     + "up to 250 characters. `city` and `description` are plain text: extra "
                     + "whitespace is trimmed, HTML tags are rejected, and sending a blank value "
-                    + "clears the field.")
+                    + "clears the field. `workplace` follows the same rules, up to 100 characters. "
+                    + "`social_links` replaces the list: at most 4 profiles of LinkedIn, GitHub, "
+                    + "Instagram or Discord (`discord.com/users/{id}`). A value without a scheme "
+                    + "is stored as https. An empty list clears them.")
     @ApiResponse(responseCode = "200", description = "The extended profile after the update.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation` - invalid country or time "
-            + "zone, text too long, or HTML in `city`/`description`. Nothing is saved.")
+            + "zone, text too long, HTML in a text field, or a social link that is not a "
+            + "LinkedIn, GitHub, Instagram or Discord profile. Nothing is saved.")
     @PatchMapping
     public UserProfileDetailsResponse update(@AuthenticationPrincipal GatewayPrincipal p,
                                              @Valid @RequestBody UpdateUserProfileDetailsRequest body) {
