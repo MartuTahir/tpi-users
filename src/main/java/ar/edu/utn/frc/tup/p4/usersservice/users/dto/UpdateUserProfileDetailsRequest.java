@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Size;
@@ -27,7 +26,6 @@ public record UpdateUserProfileDetailsRequest(String country, @Size(max = RAW_TE
                                              @Size(max = RAW_TEXT_MAX_LENGTH) String description,
                                              @JsonProperty("email_visible_to_course") Boolean emailVisibleToCourse,
                                              @Size(max = RAW_TEXT_MAX_LENGTH) String workplace,
-                                             @Size(max = UserProfileDetails.SOCIAL_LINK_LIMIT)
                                              @JsonProperty("social_links") List<String> socialLinks) {
 
     /**

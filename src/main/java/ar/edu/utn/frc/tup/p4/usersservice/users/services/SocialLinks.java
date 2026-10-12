@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -15,13 +16,14 @@ import java.util.regex.Pattern;
 /**
  * Turns social profile addresses into the absolute URLs the extended profile
  * stores. A LinkedIn, GitHub or Instagram address must be a user profile.
- * Any other http(s) address is kept as a website.
+ * Any other http(s) address, including other pages of those sites, is a website.
+ * At most one link per network: LinkedIn, GitHub, Instagram and one website.
  */
 @SuppressWarnings("PMD.GodClass")
 final class SocialLinks {
 
     /** A "&lt;" that opens a tag or comment; "&lt;3" and "1 &lt; 2" do not match. */
-    private static final Pattern HTML_TAG = Pattern.compile("<(?:/?[A-Za-z]|[!?])");
+    static final Pattern HTML_TAG = Pattern.compile("<(?:/?[A-Za-z]|[!?])");
 
     /** {@code /in/{slug}}: 3 to 100 letters, digits or hyphens. */
     private static final Pattern LINKEDIN_PROFILE = Pattern.compile(
@@ -48,6 +50,12 @@ final class SocialLinks {
             "about", "accounts", "developer", "direct", "directory", "emails", "explore", "legal",
             "p", "privacy", "reel", "reels", "stories", "tags", "tv");
 
+    /** The only hosts, besides their {@code www.} form, whose pages can be a profile. */
+    private static final String GITHUB_HOST = "github.com";
+
+    /** See {@link #GITHUB_HOST}. */
+    private static final String INSTAGRAM_HOST = "instagram.com";
+
     /** Dropped so a {@code www.} host matches the bare domain. */
     private static final String WWW_PREFIX = "www.";
 
@@ -68,6 +76,7 @@ final class SocialLinks {
             return null;
         }
         List<String> normalized = new ArrayList<>();
+        Set<String> networks = new HashSet<>();
         for (String raw : links) {
             if (raw == null || raw.isBlank()) {
                 continue;
@@ -75,6 +84,10 @@ final class SocialLinks {
             String url = canonical(raw.trim());
             if (!normalized.contains(url)) {
                 normalized.add(url);
+                if (!networks.add(networkOf(url))) {
+                    throw ApiException.validation(
+                            "Only one link per network is allowed: LinkedIn, GitHub, Instagram and one website.");
+                }
             }
         }
         if (normalized.size() > UserProfileDetails.SOCIAL_LINK_LIMIT) {
@@ -108,7 +121,37 @@ final class SocialLinks {
                     + UserProfileDetails.SOCIAL_LINK_MAX_LENGTH + " characters.");
         }
         requireKnownProfile(uri);
-        return withScheme;
+        return lowerCaseSchemeAndHost(uri.normalize());
+    }
+
+    /**
+     * @param url a canonical link that already passed the profile check
+     * @return the slot it fills: linkedin, github, instagram or website
+     */
+    private static String networkOf(String url) {
+        String host = bareHost(URI.create(url).getHost());
+        if (matchesDomain(host, "linkedin.com")) {
+            return "linkedin";
+        }
+        if (GITHUB_HOST.equals(host)) {
+            return "github";
+        }
+        return INSTAGRAM_HOST.equals(host) ? "instagram" : "website";
+    }
+
+    /**
+     * @param uri an absolute http(s) URI that already has a host
+     * @return the address with a lower-case scheme and host, so two spellings
+     *         of the same address are stored once
+     */
+    private static String lowerCaseSchemeAndHost(URI uri) {
+        String authority = uri.getRawAuthority();
+        String host = uri.getHost();
+        int hostStart = authority.lastIndexOf(host);
+        String lowerAuthority = authority.substring(0, hostStart)
+                + host.toLowerCase(Locale.ROOT) + authority.substring(hostStart + host.length());
+        String rest = uri.toString().substring(uri.getScheme().length() + "://".length() + authority.length());
+        return uri.getScheme().toLowerCase(Locale.ROOT) + "://" + lowerAuthority + rest;
     }
 
     /**
@@ -127,31 +170,26 @@ final class SocialLinks {
     }
 
     /**
+     * Only {@code github.com} and {@code instagram.com} themselves are profile hosts;
+     * their subdomains ({@code gist.github.com}) are websites. LinkedIn also has
+     * country subdomains that hold real profiles.
+     *
      * @param uri an absolute http(s) URI that already has a host
      */
     private static void requireKnownProfile(URI uri) {
         String host = bareHost(uri.getHost());
         String path = profilePath(uri.getPath());
-        if (matchesDomain(host, "linkedin.com")) {
-            if (!LINKEDIN_PROFILE.matcher(path).matches()) {
-                throw ApiException.validation(
-                        "A LinkedIn link must be a profile address (linkedin.com/in/username).");
-            }
-            return;
+        if (matchesDomain(host, "linkedin.com") && !LINKEDIN_PROFILE.matcher(path).matches()) {
+            throw ApiException.validation(
+                    "A LinkedIn link must be a profile address (linkedin.com/in/username).");
         }
-        if (matchesDomain(host, "github.com")) {
-            if (!isGitHubProfile(host, path)) {
-                throw ApiException.validation(
-                        "A GitHub link must be a profile address (github.com/username).");
-            }
-            return;
+        if (GITHUB_HOST.equals(host) && !isGitHubProfile(host, path)) {
+            throw ApiException.validation(
+                    "A GitHub link must be a profile address (github.com/username).");
         }
-        if (matchesDomain(host, "instagram.com")) {
-            if (!isInstagramProfile(host, path)) {
-                throw ApiException.validation(
-                        "An Instagram link must be a profile address (instagram.com/username).");
-            }
-            return;
+        if (INSTAGRAM_HOST.equals(host) && !isInstagramProfile(host, path)) {
+            throw ApiException.validation(
+                    "An Instagram link must be a profile address (instagram.com/username).");
         }
     }
 
@@ -211,7 +249,7 @@ final class SocialLinks {
      * @return whether this is {@code github.com/{username}}
      */
     private static boolean isGitHubProfile(String host, String path) {
-        return "github.com".equals(host)
+        return GITHUB_HOST.equals(host)
                 && GITHUB_USER.matcher(path).matches()
                 && !GITHUB_RESERVED.contains(path.substring(1).toLowerCase(Locale.ROOT));
     }
@@ -222,7 +260,7 @@ final class SocialLinks {
      * @return whether this is {@code instagram.com/{username}}
      */
     private static boolean isInstagramProfile(String host, String path) {
-        return "instagram.com".equals(host)
+        return INSTAGRAM_HOST.equals(host)
                 && INSTAGRAM_USER.matcher(path).matches()
                 && !INSTAGRAM_RESERVED.contains(path.substring(1).toLowerCase(Locale.ROOT));
     }

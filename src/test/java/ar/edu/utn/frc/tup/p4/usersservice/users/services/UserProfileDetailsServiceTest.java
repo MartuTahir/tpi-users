@@ -261,6 +261,60 @@ class UserProfileDetailsServiceTest {
     }
 
     @Test
+    void update_keeps_a_subdomain_of_github_as_a_website() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+
+        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null,
+                null, List.of("https://gist.github.com/ana/abc")));
+
+        assertThat(response.socialLinks()).containsExactly(
+                "https://gist.github.com/ana/abc");
+    }
+
+    @Test
+    void update_stores_one_link_when_only_the_scheme_and_host_case_differ() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+
+        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null,
+                null, List.of("HTTPS://GitHub.com/Ana", "https://github.com/Ana")));
+
+        assertThat(response.socialLinks()).containsExactly("https://github.com/Ana");
+    }
+
+    @Test
+    void update_rejects_two_links_of_the_same_network() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+
+        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
+                null, null, null, null, null, null, List.of("https://github.com/ana", "https://github.com/bob"))))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("one link per network");
+        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
+                null, null, null, null, null, null, List.of("https://ana.dev", "https://bob.dev"))))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("one link per network");
+
+        verify(details, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void update_ignores_blank_entries_before_counting_the_limit() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+
+        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null,
+                null, List.of("", "", "https://github.com/a", "", "")));
+
+        assertThat(response.socialLinks()).containsExactly("https://github.com/a");
+    }
+
+    @Test
     void update_accepts_a_website_on_any_domain() {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
