@@ -54,7 +54,7 @@ class LoginHistoryPurgeIT extends AbstractIntegrationTest {
         LoginHistory kept = loginAgo(userId, Duration.ofDays(6));
         // A batch of 1 forces one DELETE per row, so the loop has to keep going.
         LoginHistoryProperties sevenDays = new LoginHistoryProperties(
-                Duration.ofDays(7), properties.purgeInterval(), 1, true);
+                Duration.ofDays(7), properties.purgeInterval(), 1, true, false);
 
         new LoginHistoryPurgeJob(history, sevenDays, clock).purge();
 

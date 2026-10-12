@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryExecutorConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryEntryResponse;
@@ -15,27 +16,25 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.Executor;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
- * HU #4068 - the access history of a user: every successful login, written
- * off the login thread. IP and location are sensitive, so nothing here logs
- * them.
+ * HU #4068 - the access history of a user: every successful login. HU #4076 adds
+ * the new-device/new-place alert. IP and location are sensitive, so nothing here
+ * logs them.
  */
-// recordAsync() explains the after-commit hand-off; that exceeds PMD's CommentSize cap.
+// recordLoginHistory() explains the transaction boundary and the outbox write;
+// that exceeds PMD's CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class LoginHistoryService {
@@ -52,77 +51,123 @@ public class LoginHistoryService {
     /** Derives an approximate place from the IP. */
     private final GeoLocator geo;
 
-    /** Runs the writes away from the login thread. */
-    private final Executor executor;
-
     /** Resolves a user, so an unknown id is rejected instead of read as "no logins". */
     private final UserRepository users;
 
-    /** Retention exposed to the caller as retention_days (#131). */
+    /** Writes the new-device alert to the outbox. */
+    private final NotificationEventPublisher notifications;
+
+    /** Retention exposed to the caller as retention_days (#131) and the alert switch. */
     private final LoginHistoryProperties properties;
 
     /**
      * @param historyRepository login history repository
      * @param geoLocator IP-to-place lookup
-     * @param historyExecutor pool the history writes run on
      * @param userRepository user lookup, used to resolve the ADMIN query target
-     * @param historyProperties retention policy
+     * @param notificationEventPublisher writes the new-device alert to the outbox
+     * @param historyProperties retention policy and alert switch
      */
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
-                               @Qualifier(LoginHistoryExecutorConfig.LOGIN_HISTORY_EXECUTOR) Executor historyExecutor,
-                               UserRepository userRepository, LoginHistoryProperties historyProperties) {
+                               UserRepository userRepository,
+                               NotificationEventPublisher notificationEventPublisher,
+                               LoginHistoryProperties historyProperties) {
         this.history = historyRepository;
         this.geo = geoLocator;
-        this.executor = historyExecutor;
         this.users = userRepository;
+        this.notifications = notificationEventPublisher;
         this.properties = historyProperties;
     }
 
     /**
-     * Records a successful login without making the caller wait: the write is
-     * queued, and only starts once the surrounding transaction (if any)
-     * commits, so a login that rolls back leaves no trace. Never throws.
-     * A login with no known IP is skipped: a row without an address is noise.
+     * Records a successful login in the caller's transaction and, when
+     * {@code policy} asks for it and the login is from a new device or place,
+     * queues a {@code NEW_DEVICE_LOGIN} alert through the transactional outbox
+     * (AGENTS.md rule 8: the event is written in the same transaction as the
+     * history row, so the two succeed or fail together). A login with no known
+     * IP is skipped: a row without an address is noise.
      *
      * @param userId the user who logged in
-     * @param client where the request came from
+     * @param client where the request came from; no IP means nothing is recorded
+     * @param policy whether to evaluate a new device/place or only record history
      */
-    public void recordAsync(UUID userId, ClientContext client) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy) {
         if (client == null || client.ipAddress() == null) {
             return;
         }
+
+        GeoLocation place = locateSafely(client.ipAddress());
+        String country = place.country();
+        String city = place.city();
+        String agent = truncate(client.userAgent());
+        String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
+        String osFamily = UserAgentNormalizer.getOsFamily(agent);
         Instant at = Instant.now();
-        Runnable write = () -> write(userId, at, client);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    submit(userId, write);
-                }
-            });
-        } else {
-            submit(userId, write);
+
+        boolean isNew = evaluateIfNew(userId, browserFamily, osFamily, country, city);
+
+        history.save(LoginHistory.create(userId, at, client.ipAddress(), agent, country, city));
+
+        if (policy == LoginAlertPolicy.NOTIFY_IF_NEW && isNew && properties.alertsEnabled()) {
+            publishAlert(userId, at, browserFamily, osFamily, country, city);
         }
     }
 
-    private void submit(UUID userId, Runnable write) {
-        try {
-            executor.execute(write);
-        } catch (RejectedExecutionException saturated) {
-            // The queue is full: dropping a history row is better than slowing a login.
-            LOG.warn("LOGIN_HISTORY_DROPPED userId={} cause=queue-full", userId);
+    /**
+     * Whether this login is from a device or place the user has not used inside
+     * the retention window. A user with no history at all gets a silent
+     * baseline: the first login ever is never an alert. Rows written before the
+     * families existed are backfilled by the V102 migration, so the family
+     * comparison always applies.
+     *
+     * @param userId the user who logged in
+     * @param browserFamily the parsed browser family
+     * @param osFamily the parsed OS family
+     * @param country the parsed country, or {@code null}
+     * @param city the parsed city, or {@code null}
+     * @return {@code true} when the device or the place is new
+     */
+    private boolean evaluateIfNew(UUID userId, String browserFamily, String osFamily,
+                                  String country, String city) {
+        if (!history.existsByUserIdAndDeletedAtIsNull(userId)) {
+            return false; // first login ever, silent baseline
         }
+        boolean isNewDevice = browserFamily != null
+                && !history.existsByUserIdAndDevice(userId, browserFamily, osFamily);
+        return isNewDevice || (country != null && !history.existsByUserIdAndPlace(userId, country, city));
     }
 
-    private void write(UUID userId, Instant at, ClientContext client) {
+    private void publishAlert(UUID userId, Instant at, String browserFamily, String osFamily,
+                              String country, String city) {
+        String location = country != null ? country + (city != null ? ", " + city : "") : "";
+        boolean known = browserFamily != null
+                && !UserAgentNormalizer.UNKNOWN.equals(browserFamily)
+                && !UserAgentNormalizer.OTHER.equals(browserFamily);
+        String device = known ? browserFamily + " en " + osFamily : "Dispositivo desconocido";
+
+        users.findByIdAndDeletedAtIsNull(userId).ifPresent(user ->
+                notifications.send(EmailType.NEW_DEVICE_LOGIN, userId, user.getEmail(), Map.of(
+                        "firstNames", user.getFirstNames(),
+                        "fecha", at.toString(),
+                        "dispositivo", device,
+                        "ubicacion", location)));
+    }
+
+    private GeoLocation locateSafely(String ipAddress) {
         try {
-            GeoLocation place = geo.locate(client.ipAddress());
-            history.save(LoginHistory.create(userId, at, client.ipAddress(), client.userAgent(),
-                    place.country(), place.city()));
+            GeoLocation located = geo.locate(ipAddress);
+            return located != null ? located : GeoLocation.UNKNOWN;
         } catch (RuntimeException failure) {
-            // The IP is sensitive: only the exception type is logged.
-            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+            LOG.warn("GEO_LOOKUP_FAILED cause={}", failure.getClass().getSimpleName());
+            return GeoLocation.UNKNOWN;
         }
+    }
+
+    private static String truncate(String userAgent) {
+        if (userAgent == null || userAgent.length() <= LoginHistory.USER_AGENT_MAX_LENGTH) {
+            return userAgent;
+        }
+        return userAgent.substring(0, LoginHistory.USER_AGENT_MAX_LENGTH);
     }
 
     /**
