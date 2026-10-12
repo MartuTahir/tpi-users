@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
@@ -207,8 +209,8 @@ public class AvatarService {
         String key = AvatarRules.invitationKeyToFinal(pendingKey, tokenHash, userId);
         promote(pendingKey, key);
         requireSignature(pendingKey, key, ext, length);
-        // Only now: until the bytes check out, pending/ is what a retry needs.
-        deleteQuietly(pendingKey);
+        // Keep pending/ until the registration commits, so a rollback can retry.
+        deleteAfterCommit(pendingKey);
         // Bound to the registration transaction: on rollback the promoted
         // object is removed, so nothing outlives the account that never was.
         OnRollback.run(() -> deleteQuietly(key));
@@ -320,6 +322,19 @@ public class AvatarService {
         } catch (SdkException e) {
             LOG.warn("Could not delete an avatar object: {}", e.getClass().getSimpleName());
         }
+    }
+
+    private void deleteAfterCommit(String key) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteQuietly(key);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deleteQuietly(key);
+            }
+        });
     }
 
     private void requireConfigured() {
