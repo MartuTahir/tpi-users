@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxDeliveryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxPoller;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
@@ -47,9 +49,10 @@ import static org.mockito.Mockito.when;
  * a real consumer reads it and the listener classifies it; the outbox poller
  * then delivers E2 and the E4 mail, and a redeem completes the session and
  * delivers E3 REDEEMED. The listener container stays stopped (the base class
- * disables auto-start and there is no per-test override), so the record read
- * from Kafka is handed to the listener directly, the same convention
- * {@code CourseValidationListenerIT} uses.
+ * disables auto-start), so the record read from Kafka is handed to the listener
+ * directly, the same convention {@code CourseValidationListenerIT} uses. The
+ * scheduled poller is disabled by the base test properties, and this test
+ * drains shared outbox rows until its target event is published.
  */
 class InvitationEndToEndIT extends AbstractIntegrationTest {
 
@@ -104,7 +107,10 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
             listener.consume(record.value());
         }
 
-        publishPendingEvents();
+        publishPendingEventsUntil(List.of(
+                new EventTarget(cohort, "COHORT_INVITATIONS_CLASSIFIED"),
+                new EventTarget(newEntry, "EMAIL_COURSE_INVITATION_NEW"),
+                new EventTarget(existingEntry, "EMAIL_COURSE_INVITATION_EXISTING")));
         assertThat(outbox.findAll())
                 .as("E2 must exist and be published before the consumer waits")
                 .filteredOn(e -> "COHORT_INVITATIONS_CLASSIFIED".equals(e.getEventType())
@@ -134,7 +140,7 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
         redeemService.redeem(token, GOOD_CODE, ClientContext.NONE, response);
 
         assertThat(response.getHeaders("Set-Cookie")).isNotEmpty();
-        publishPendingEvents();
+        publishPendingEventsUntil(List.of(new EventTarget(cohort, "COHORT_INVITATION_PROGRESS")));
         try (KafkaConsumer<String, String> users = consumer("e2e-redeem-")) {
             users.subscribe(List.of("users.events"));
             List<ConsumerRecord<String, String>> after = pollUntil(users, cohort.toString(),
@@ -164,12 +170,25 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
                 "value.serializer", StringSerializer.class)));
     }
 
-    private void publishPendingEvents() {
+    private void publishPendingEventsUntil(List<EventTarget> targets) {
         OutboxPoller poller = new OutboxPoller(
                 deliveryStore, new OutboxEventPublisher(deliveryStore, template()), 10);
-        for (int attempt = 0; attempt < 20; attempt++) {
+        long deadline = System.nanoTime() + Duration.ofMinutes(2).toNanos();
+        while (System.nanoTime() < deadline) {
             poller.publishPending();
+            List<OutboxEvent> events = outbox.findAll();
+            boolean published = targets.stream().allMatch(target -> events.stream()
+                    .anyMatch(event -> target.aggregateId().equals(event.getAggregateId())
+                            && target.eventType().equals(event.getEventType())
+                            && event.getStatus() == OutboxStatus.PUBLISHED));
+            if (published) {
+                return;
+            }
         }
+        throw new AssertionError("Outbox events " + targets + " were not published");
+    }
+
+    private record EventTarget(UUID aggregateId, String eventType) {
     }
 
     private KafkaConsumer<String, String> consumer(String groupPrefix) {

@@ -364,7 +364,7 @@ public class AuthService {
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
         credentials.recordLoginHistory(userId, client);
-        return issueTokenPair(userId);
+        return issueTokenPair(userId, client);
     }
 
     /**
