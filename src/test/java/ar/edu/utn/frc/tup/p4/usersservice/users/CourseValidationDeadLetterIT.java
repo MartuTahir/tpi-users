@@ -269,9 +269,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     @Test
     void anInvalidUserIdIsDeadLetteredWithoutRetries() throws Exception {
         String message = """
-                {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
-                 "payload":{"studentId":"not-a-uuid","validationType":"ROSTER_MATCH","courseCohortId":"%s"}}
+                 "payload":{"student_id":"not-a-uuid","validation_type":"ROSTER_MATCH","course_cohort_id":"%s"}}
                 """.formatted(UUID.randomUUID(), PRODUCER, COHORT_ID);
         assertPoisonOnce(message);
     }
@@ -281,9 +281,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
         User user = pendingCourse("dlq-" + UUID.randomUUID() + "@utn.edu.ar");
         String foreign = eventOfType("COURSE_ARCHIVED");
         String missingVersion = """
-                {"eventId":"%s","eventType":"STUDENT_ENROLLED",
+                {"event_id":"%s","event_type":"STUDENT_ENROLLED",
                  "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
-                 "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"%s"}}
+                 "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"%s"}}
                 """.formatted(UUID.randomUUID(), PRODUCER, user.getId(), COHORT_ID);
         String badVersion = envelope(UUID.randomUUID(), user.getId(), "ROSTER_MATCH", PRODUCER, 2);
         String notEnabling = envelope(UUID.randomUUID(), user.getId(), "UNRECOGNISED_TYPE", PRODUCER, 1);
@@ -361,45 +361,45 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
 
     private static String envelope(UUID eventId, UUID userId, String result, String producer, int version) {
         return """
-                {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":%d,
+                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":%d,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
-                 "payload":{"enrollmentId":"%s","courseCohortId":"%s","studentId":"%s",
-                            "validationType":"%s","enrolledAt":"2026-09-07T11:59:00Z"}}
+                 "payload":{"enrollment_id":"%s","course_cohort_id":"%s","student_id":"%s",
+                            "validation_type":"%s","enrolled_at":"2026-09-07T11:59:00Z"}}
                 """.formatted(eventId, version, producer, UUID.randomUUID(), COHORT_ID, userId, result);
     }
 
     private static String eventOfType(String eventType) {
         return """
-                {"eventId":"%s","eventType":"%s","eventVersion":1,
+                {"event_id":"%s","event_type":"%s","event_version":1,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
-                 "payload":{"studentId":"%s","validationType":"ARCHIVED","courseCohortId":"%s"}}
+                 "payload":{"student_id":"%s","validation_type":"ARCHIVED","course_cohort_id":"%s"}}
                 """.formatted(UUID.randomUUID(), eventType, PRODUCER, UUID.randomUUID(), COHORT_ID);
     }
 
     private static String invalidPayload(UUID eventId) {
         return """
-                {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
-                 "payload":{"validationType":"ROSTER_MATCH"}}
+                 "payload":{"validation_type":"ROSTER_MATCH"}}
                 """.formatted(eventId, PRODUCER);
     }
 
     private static String invitationEnvelope(UUID eventId, String producer) {
         return """
-                {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                  "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
-                 "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
-                            "linkTtlSeconds":604800,"resend":false,
-                            "entries":[{"rosterEntryId":"%s","email":"invitee@utn.edu.ar"}]}}
+                 "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                            "link_ttl_seconds":604800,"resend":false,
+                            "entries":[{"roster_entry_id":"%s","email":"invitee@utn.edu.ar"}]}}
                 """.formatted(eventId, producer, UUID.randomUUID(), COHORT_ID, UUID.randomUUID());
     }
 
     private static String invalidInvitationPayload(UUID eventId) {
         return """
-                {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                  "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
-                 "payload":{"courseCohortId":"%s","courseName":"Programacion IV",
-                            "linkTtlSeconds":604800,"resend":false,"entries":[]}}
+                 "payload":{"course_cohort_id":"%s","course_name":"Programacion IV",
+                            "link_ttl_seconds":604800,"resend":false,"entries":[]}}
                 """.formatted(eventId, PRODUCER, COHORT_ID);
     }
 

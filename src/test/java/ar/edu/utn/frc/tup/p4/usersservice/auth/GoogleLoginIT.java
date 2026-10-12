@@ -173,8 +173,8 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         assertThat(stored.getSecondaryEmail()).isEqualTo(newGmail);
         assertThat(stored.isSecondaryEmailVerified()).isTrue();
         JsonNode event = payload(latest(user.getId(), UPDATED));
-        assertThat(event.get("googleSub").asText()).isEqualTo(sub);
-        assertThat(event.get("previousEmail").asText()).isEqualTo(oldGmail);
+        assertThat(event.get("google_sub").asText()).isEqualTo(sub);
+        assertThat(event.get("previous_email").asText()).isEqualTo(oldGmail);
         assertThat(event.get("email").asText()).isEqualTo(newGmail);
     }
 

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseValidationContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEventMapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -27,10 +28,10 @@ public class CourseValidationListener {
     private static final Logger LOG = LoggerFactory.getLogger(CourseValidationListener.class);
 
     /** Envelope field that identifies the event. */
-    private static final String EVENT_ID = "eventId";
+    private static final String EVENT_ID = "event_id";
 
     /** Envelope field that names the event type. */
-    private static final String EVENT_TYPE = "eventType";
+    private static final String EVENT_TYPE = "event_type";
 
     /** Deserializes the raw Kafka message into an {@link EventEnvelope}. */
     private final ObjectMapper mapper;
@@ -54,7 +55,7 @@ public class CourseValidationListener {
                                    ProcessedEventRepository processedEventRepository,
                                    NotificationEventPublisher notificationPublisher,
                                    CourseValidationContractProperties contractProperties) {
-        this.mapper = objectMapper; this.repo = userRepository;
+        this.mapper = KafkaEventMapper.snakeCase(objectMapper); this.repo = userRepository;
         this.processedEvents = processedEventRepository; this.mails = notificationPublisher;
         this.contract = contractProperties;
     }
@@ -81,7 +82,7 @@ public class CourseValidationListener {
                     "KAFKA_EVENT_VERSION_UNSUPPORTED eventId={} eventType={} eventVersion={}",
                     text(root.get(EVENT_ID)),
                     text(root.get(EVENT_TYPE)),
-                    root.path("eventVersion").asText(null));
+                    root.path("event_version").asText(null));
             return;
         }
         if (!contract.producer().equals(text(root.get("producer")))) {
@@ -105,7 +106,7 @@ public class CourseValidationListener {
                     "KAFKA_EVENT_PAYLOAD_INVALID eventId={} eventType={} eventVersion={}",
                     text(root.get(EVENT_ID)),
                     text(root.get(EVENT_TYPE)),
-                    root.path("eventVersion").asText(null));
+                    root.path("event_version").asText(null));
             throw new CourseEventPoisonException("Course validation payload is invalid");
         }
 
@@ -177,7 +178,7 @@ public class CourseValidationListener {
      * @return whether {@code eventVersion} is the configured one
      */
     private boolean isConfiguredVersion(JsonNode root) {
-        JsonNode version = root.get("eventVersion");
+        JsonNode version = root.get("event_version");
         return version != null
                 && version.isIntegralNumber()
                 && version.intValue() == contract.eventVersion();

@@ -20,14 +20,21 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Golden fixtures shared with the other teams. E1/E2/E3 pin the camelCase
- * payload shape Cursos reads; the E4 mail request pins the snake_case wire
+ * Golden fixtures shared with the other teams. E1/E2/E3 pin the snake_case
+ * Kafka payload shape; the E4 mail request pins the snake_case wire
  * tpi-notifications reads with its global Jackson {@code SNAKE_CASE} strategy.
  */
 class InvitationContractTest {
 
     private static final ObjectMapper CAMEL = JsonMapper.builder()
             .addModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
+
+    /** Mirrors the wire mapper used by account events. */
+    private static final ObjectMapper KAFKA = JsonMapper.builder()
+            .addModule(new JavaTimeModule())
+            .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
 
@@ -52,7 +59,7 @@ class InvitationContractTest {
         JsonNode root = fixture("cohort-invitations-requested.json");
 
         CohortInvitationsRequestedPayload batch =
-                CAMEL.treeToValue(root.get("payload"), CohortInvitationsRequestedPayload.class);
+                KAFKA.treeToValue(root.get("payload"), CohortInvitationsRequestedPayload.class);
 
         assertThat(root.get("producer").asText()).isEqualTo("tema-02-cursos-matricula");
         assertThat(batch.batchId()).isEqualTo(UUID.fromString("b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c"));
@@ -68,8 +75,8 @@ class InvitationContractTest {
         JsonNode payload = fixture("cohort-invitations-classified.json").get("payload");
 
         CohortInvitationsClassifiedPayload classified =
-                CAMEL.treeToValue(payload, CohortInvitationsClassifiedPayload.class);
-        JsonNode serialized = CAMEL.readTree(CAMEL.writeValueAsString(classified));
+                KAFKA.treeToValue(payload, CohortInvitationsClassifiedPayload.class);
+        JsonNode serialized = KAFKA.readTree(KAFKA.writeValueAsString(classified));
 
         assertThat(classified.entries()).hasSize(3);
         assertThat(classified.entries().get(2).kind()).isEqualTo("SKIPPED");
@@ -83,7 +90,7 @@ class InvitationContractTest {
         JsonNode payload = fixture("cohort-invitation-progress.json").get("payload");
 
         CohortInvitationProgressPayload progress =
-                CAMEL.treeToValue(payload, CohortInvitationProgressPayload.class);
+                KAFKA.treeToValue(payload, CohortInvitationProgressPayload.class);
 
         assertThat(progress.step()).isEqualTo("REDEEMED");
         assertThat(progress.userId()).isNotNull();
@@ -127,13 +134,13 @@ class InvitationContractTest {
     }
 
     @Test
-    void the_Cursos_payloads_stay_camel_case() throws Exception {
-        JsonNode classified = CAMEL.readTree(CAMEL.writeValueAsString(
-                CAMEL.treeToValue(fixture("cohort-invitations-classified.json").get("payload"),
+    void the_Cursos_payloads_use_snake_case() throws Exception {
+        JsonNode classified = KAFKA.readTree(KAFKA.writeValueAsString(
+                KAFKA.treeToValue(fixture("cohort-invitations-classified.json").get("payload"),
                         CohortInvitationsClassifiedPayload.class)));
 
         assertThat(classified.toString())
-                .contains("rosterEntryId").contains("expiresAt")
-                .doesNotContain("roster_entry_id").doesNotContain("expires_at");
+                .contains("roster_entry_id").contains("expires_at")
+                .doesNotContain("rosterEntryId").doesNotContain("expiresAt");
     }
 }

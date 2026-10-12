@@ -11,6 +11,11 @@ unavailable, the account must wait in `PENDING_COURSE` until Courses publishes `
 (pending list, notification, approval) lives in Courses and Notifications; see
 `02-courses.md` and `03-courses-to-notifications.md` (shared separately).
 
+## Kafka wire
+
+Wire: snake_case for the envelope and event payload fields. Map keys inside
+payload values, such as mail template variables, keep their contracted names.
+
 ## End-to-end flow
 
 1. Student signs up (`POST /registration/student`) with `invitationCode` and `legajo`. The code is kept in Redis
@@ -21,11 +26,11 @@ unavailable, the account must wait in `PENDING_COURSE` until Courses publishes `
    `CourseRosterClient.check(invitationCode, email)`:
    - `MEMBER` → `activateAfterCourseValidation()` → `ACTIVE`.
    - `NOT_MEMBER` (404) or `UNAVAILABLE` (timeout, 5xx, 401/403) → stays `PENDING_COURSE`.
-3. In every case users publishes `STUDENT_REGISTERED` through the outbox (`userId`, `studentNumber`,
-   `invitationCode`, `institutionalEmail`).
+3. In every case users publishes `STUDENT_REGISTERED` through the outbox (`user_id`, `student_number`,
+   `invitation_code`, `institutional_email`).
 4. Courses consumes it and creates the enrollment: `VALIDATED` (publishes `STUDENT_ENROLLED`) or `PENDING`
    (a professor decides).
-5. When a professor approves, Courses publishes `STUDENT_ENROLLED` with `validationType = MANUAL_TEACHER`.
+5. When a professor approves, Courses publishes `STUDENT_ENROLLED` with `validation_type = MANUAL_TEACHER`.
    `CourseValidationListener` activates the account.
 
 The roster is queried **at email activation** (decision confirmed with Ramiro), not at sign-up. Do not move it.
@@ -75,13 +80,13 @@ Keep today's behavior: `InvalidTransitionException` → 3 retries → `courses.e
 
 ### U5 · Tests
 - `RosterActivationIT`: NOT_MEMBER and UNAVAILABLE both leave `PENDING_COURSE`; cause recorded (U1).
-- `CourseValidationListenerIT`: full `MANUAL_TEACHER` path (`PENDING_COURSE` → `ACTIVE`), including redelivery with a new `eventId`.
+- `CourseValidationListenerIT`: full `MANUAL_TEACHER` path (`PENDING_COURSE` → `ACTIVE`), including redelivery with a new `event_id`.
 - New tests for the reconciler (U3: activates on MEMBER, skips users without a code, stops after max attempts, one failure does not stop the batch) and the TTL renewal (U2).
 - Run `mvn test` and `mvn verify` (Testcontainers needs Docker).
 
 ### U6 · Docs
 - `docs/KAFKA-EVENT-CONTRACTS.md`: document the DLT and retry policy, `PENDING_COURSE` behavior, and
-  `institutionalEmail` in `STUDENT_REGISTERED` (today only mentioned in prose).
+  `institutional_email` in `STUDENT_REGISTERED` (today only mentioned in prose).
 - Add a sequence diagram of this flow to `docs/app_doc/diagrams/sequences_diagram.md`.
 
 ## Decisions taken with Ramiro (2026-10-02)

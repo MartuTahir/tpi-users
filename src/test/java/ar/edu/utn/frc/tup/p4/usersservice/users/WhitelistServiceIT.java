@@ -68,10 +68,10 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
-        assertThat(payload.get("entryId").asText()).isEqualTo(entryId.toString());
+        assertThat(payload.get("entry_id").asText()).isEqualTo(entryId.toString());
         assertThat(payload.get("email").asText()).isEqualTo("added@utn.edu.ar");
         assertThat(payload.get("role").asText()).isEqualTo(Role.PROFESSOR.name());
-        assertThat(payload.get("addedBy").asText()).isEqualTo(actor.toString());
+        assertThat(payload.get("added_by").asText()).isEqualTo(actor.toString());
     }
 
     @Test
@@ -173,8 +173,8 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
-        assertThat(payload.get("entryId").asText()).isEqualTo(entryId.toString());
-        assertThat(payload.get("removedBy").asText()).isEqualTo(actor.toString());
+        assertThat(payload.get("entry_id").asText()).isEqualTo(entryId.toString());
+        assertThat(payload.get("removed_by").asText()).isEqualTo(actor.toString());
     }
 
     @Test
@@ -202,10 +202,10 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
-        assertThat(payload.get("requestId").asText()).isEqualTo(requestId.toString());
-        assertThat(payload.get("requestedEmail").asText()).isEqualTo("resolved@utn.edu.ar");
+        assertThat(payload.get("request_id").asText()).isEqualTo(requestId.toString());
+        assertThat(payload.get("requested_email").asText()).isEqualTo("resolved@utn.edu.ar");
         assertThat(payload.get("approved").asBoolean()).isTrue();
-        assertThat(payload.get("resolvedBy").asText()).isEqualTo(admin.toString());
+        assertThat(payload.get("resolved_by").asText()).isEqualTo(admin.toString());
     }
 
     // ---- Role re-validated INSIDE the service, not only via @PreAuthorize ----

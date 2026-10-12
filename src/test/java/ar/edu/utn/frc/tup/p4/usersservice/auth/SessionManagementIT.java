@@ -75,8 +75,8 @@ class SessionManagementIT extends AbstractIntegrationTest {
         assertThat(store.findSession(user.getId(), otherSid)).isEmpty();
 
         OutboxEvent audit = findOutboxEvent(user.getId(), "SESSIONS_REMOTELY_CLOSED");
-        assertThat(outboxPayload(audit).get("closedSessionIds").toString()).contains(otherSid);
-        assertThat(outboxPayload(audit).get("currentSessionId").asText()).isEqualTo(currentSid);
+        assertThat(outboxPayload(audit).get("closed_session_ids").toString()).contains(otherSid);
+        assertThat(outboxPayload(audit).get("current_session_id").asText()).isEqualTo(currentSid);
         
         var emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_REMOTE_LOGOUT"));
         assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());

@@ -69,7 +69,7 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
-        assertThat(payload.get("userId").asText()).isEqualTo(id.toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(id.toString());
         assertThat(payload.get("email").asText()).isEqualTo(email);
     }
 

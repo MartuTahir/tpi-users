@@ -3,11 +3,15 @@
 This document registers the Kafka contracts owned or consumed by
 `tema-01-users-service`. It follows the platform Kafka contract.
 
+**Wire: snake_case.** Envelope and event payload field names use snake_case.
+Map keys inside payload values, such as mail template variables, keep their
+contracted names.
+
 ## Delivery guarantees
 
 Outbox delivery is at least once. A committed event can be delivered more than
 once after a send succeeds but its acknowledgement is not recorded, so
-consumers must deduplicate by the stable `eventId` carried by the event.
+consumers must deduplicate by the stable `event_id` carried by the event.
 
 ## Domain: Users
 
@@ -16,7 +20,7 @@ consumers must deduplicate by the stable `eventId` carried by the event.
 - Justification: all events concerning the same user must preserve their
   relative order, while different users can be distributed across partitions.
 - The Message Key is outside the JSON value.
-- Every event still has its own unique `eventId`.
+- Every event still has its own unique `event_id`.
 
 ### STUDENT_REGISTERED
 
@@ -30,35 +34,35 @@ consumers must deduplicate by the stable `eventId` carried by the event.
 - Producer: `tema-01-users-service`
 - Known consumer: Courses service
 - Payload fields:
-  - `userId`: string UUID, required. Identifies the student.
-  - `studentNumber`: string, required. Institutional student number.
-  - `invitationCode`: string, required. Course invitation code supplied during
+  - `user_id`: string UUID, required. Identifies the student.
+  - `student_number`: string, required. Institutional student number.
+  - `invitation_code`: string, required. Course invitation code supplied during
     registration.
-  - `institutionalEmail`: string, required. The verified institutional email
+  - `institutional_email`: string, required. The verified institutional email
     (PII). Courses' roster key: `roster-membership` matches on it, so the
     enrollment consumer can match on the same value.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `userId` | string UUID | yes | Identifies the student; also the Message Key. |
-| `studentNumber` | string | yes | Institutional student number. |
-| `invitationCode` | string | yes | Course invitation code supplied at registration. |
-| `institutionalEmail` | string | yes | Verified institutional email (PII). Courses' roster key. |
+| `user_id` | string UUID | yes | Identifies the student. The Kafka Message Key remains `userId`. |
+| `student_number` | string | yes | Institutional student number. |
+| `invitation_code` | string | yes | Course invitation code supplied at registration. |
+| `institutional_email` | string | yes | Verified institutional email (PII). Courses' roster key. |
 
 Example:
 
 ```json
 {
-  "eventId": "550e8400-e29b-41d4-a716-446655440000",
-  "eventType": "STUDENT_REGISTERED",
-  "eventVersion": 1,
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
+  "event_type": "STUDENT_REGISTERED",
+  "event_version": 1,
   "timestamp": "2026-09-11T17:30:25.123Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "studentNumber": "76543",
-    "invitationCode": "PROG4-2026-A1",
-    "institutionalEmail": "ana.perez@frc.utn.edu.ar"
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "student_number": "76543",
+    "invitation_code": "PROG4-2026-A1",
+    "institutional_email": "ana.perez@frc.utn.edu.ar"
   }
 }
 ```
@@ -75,24 +79,24 @@ Example:
 - Known consumer: Courses service
 - Message Key: `courseCohortId`.
 - Payload fields:
-  - `batchId`: string UUID, required. Echoes the E1 batch.
-  - `courseCohortId`: string UUID, required.
-  - `entries`: array, required. Per roster row: `rosterEntryId` (UUID),
+  - `batch_id`: string UUID, required. Echoes the E1 batch.
+  - `course_cohort_id`: string UUID, required.
+  - `entries`: array, required. Per roster row: `roster_entry_id` (UUID),
     `kind` (`NEW`, `EXISTING`, `RESUME`, `SKIPPED`), `reason`
-    (`NOT_A_STUDENT`, `DEACTIVATED`, or `null`) and `expiresAt` (the REAL
+    (`NOT_A_STUDENT`, `DEACTIVATED`, or `null`) and `expires_at` (the REAL
     link expiry, `null` for `SKIPPED`).
 
 Example (payload):
 
 ```json
 {
-  "batchId": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
-  "courseCohortId": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
+  "batch_id": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
+  "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
   "entries": [
-    {"rosterEntryId": "11111111-2222-3333-4444-555555555555",
-     "kind": "EXISTING", "reason": null, "expiresAt": "2026-10-13T12:00:05Z"},
-    {"rosterEntryId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expiresAt": null}
+    {"roster_entry_id": "11111111-2222-3333-4444-555555555555",
+     "kind": "EXISTING", "reason": null, "expires_at": "2026-10-13T12:00:05Z"},
+    {"roster_entry_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expires_at": null}
   ]
 }
 ```
@@ -102,19 +106,19 @@ Example (payload):
 - Description: one step of one student's invitation. These accounts do NOT
   publish `STUDENT_REGISTERED`: `REDEEMED` is their only enrollment path, and
   Courses reuses `StudentRegistrationEnroller` with idempotency by
-  `(courseCohortId, studentId)`.
+  `(course_cohort_id, student_id)`.
 - Event Type: `COHORT_INVITATION_PROGRESS`
 - Event Version: `1`
 - Producer: `tema-01-users-service`
 - Known consumer: Courses service
 - Message Key: `courseCohortId`.
 - Payload fields:
-  - `rosterEntryId`: string UUID, required.
-  - `courseCohortId`: string UUID, required.
+  - `roster_entry_id`: string UUID, required.
+  - `course_cohort_id`: string UUID, required.
   - `step`: `REGISTERED` (OTP verified), `REDEEMED` (code accepted) or
     `LOCKED` (wrong-code budget exhausted).
-  - `userId`: string UUID. Required (non-null) for `REDEEMED`.
-  - `occurredAt`: string ISO-8601 UTC, required.
+  - `user_id`: string UUID. Required (non-null) for `REDEEMED`.
+  - `occurred_at`: string ISO-8601 UTC, required.
 
 ### ACCOUNT_DEACTIVATED
 
@@ -129,27 +133,27 @@ Example (payload):
   `users` table: without it, a subsystem holding its own copy of a person keeps
   treating a deactivated account as valid.
 - Payload fields:
-  - `userId`: string UUID, required. The deactivated account.
+  - `user_id`: string UUID, required. The deactivated account.
   - `role`: string, required. Its role at the moment of deactivation
     (`STUDENT`, `PROFESSOR`, `GESTOR`, `ADMIN`).
-  - `deactivatedBy`: string UUID, required. The operator who performed it. This
+  - `deactivated_by`: string UUID, required. The operator who performed it. This
     is the audit trail, and the only record of who did it.
-  - `deactivatedAt`: string ISO-8601 UTC, required.
+  - `deactivated_at`: string ISO-8601 UTC, required.
 
 Example:
 
 ```json
 {
-  "eventId": "2f8a1c3e-77b1-4a4f-9a0b-1d2e3f4a5b6c",
-  "eventType": "ACCOUNT_DEACTIVATED",
-  "eventVersion": 1,
+  "event_id": "2f8a1c3e-77b1-4a4f-9a0b-1d2e3f4a5b6c",
+  "event_type": "ACCOUNT_DEACTIVATED",
+  "event_version": 1,
   "timestamp": "2026-09-18T14:05:02.881Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
     "role": "STUDENT",
-    "deactivatedBy": "a1b2c3d4-0000-4444-8888-99aabbccddee",
-    "deactivatedAt": "2026-09-18T14:05:02.877Z"
+    "deactivated_by": "a1b2c3d4-0000-4444-8888-99aabbccddee",
+    "deactivated_at": "2026-09-18T14:05:02.877Z"
   }
 }
 ```
@@ -165,8 +169,8 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service (`tema-11`)
 - Payload fields:
-  - `userId`: string UUID, required. The account whose password changed.
-  - `changedAt`: string ISO-8601 UTC, required. When the change was committed.
+  - `user_id`: string UUID, required. The account whose password changed.
+  - `changed_at`: string ISO-8601 UTC, required. When the change was committed.
   - `trigger`: string, required. `USER_CHANGE` (the user proved the current
     password) or `PASSWORD_RESET` (set through a reset link).
 - The payload never carries the password, its hash, or any link.
@@ -175,14 +179,14 @@ Example:
 
 ```json
 {
-  "eventId": "0b8f5c3e-6a3d-4a4e-9f0e-2d1c7b9a8e11",
-  "eventType": "PASSWORD_CHANGED",
-  "eventVersion": 1,
+  "event_id": "0b8f5c3e-6a3d-4a4e-9f0e-2d1c7b9a8e11",
+  "event_type": "PASSWORD_CHANGED",
+  "event_version": 1,
   "timestamp": "2026-09-27T14:05:10.123Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "changedAt": "2026-09-27T14:05:10.101Z",
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "changed_at": "2026-09-27T14:05:10.101Z",
     "trigger": "USER_CHANGE"
   }
 }
@@ -197,8 +201,8 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service (`tema-11`)
 - Payload fields:
-  - `userId`: string UUID, required. The account that finished the tour.
-  - `completedAt`: string ISO-8601 UTC, required. When it was recorded.
+  - `user_id`: string UUID, required. The account that finished the tour.
+  - `completed_at`: string ISO-8601 UTC, required. When it was recorded.
 - Published for every role. Consumers interested only in students correlate it
   with `STUDENT_REGISTERED`.
 
@@ -206,14 +210,14 @@ Example:
 
 ```json
 {
-  "eventId": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
-  "eventType": "TOUR_COMPLETED",
-  "eventVersion": 1,
+  "event_id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
+  "event_type": "TOUR_COMPLETED",
+  "event_version": 1,
   "timestamp": "2026-09-27T14:10:00.456Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "completedAt": "2026-09-27T14:10:00.440Z"
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "completed_at": "2026-09-27T14:10:00.440Z"
   }
 }
 ```
@@ -229,22 +233,22 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service (`tema-11`)
 - Payload fields:
-  - `userId`: string UUID, required. The account whose onboarding closed.
-  - `completedAt`: string ISO-8601 UTC, required. When it closed.
+  - `user_id`: string UUID, required. The account whose onboarding closed.
+  - `completed_at`: string ISO-8601 UTC, required. When it closed.
 - `TOUR_COMPLETED` is always published before it for the same account.
 
 Example:
 
 ```json
 {
-  "eventId": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
-  "eventType": "PROFILE_COMPLETED",
-  "eventVersion": 1,
+  "event_id": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+  "event_type": "PROFILE_COMPLETED",
+  "event_version": 1,
   "timestamp": "2026-09-27T14:12:30.789Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "completedAt": "2026-09-27T14:12:30.770Z"
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "completed_at": "2026-09-27T14:12:30.770Z"
   }
 }
 ```
@@ -256,7 +260,7 @@ Example:
   `requestId`, depending on the event). It is outside the JSON value.
 - Justification: records of who did what must stay ordered for the same
   record, while different records can be distributed across partitions.
-- Every event still has its own unique `eventId`.
+- Every event still has its own unique `event_id`.
 - Several payloads below carry a plain email address (PII): consumers must
   handle it under the same data-protection rules as any other place the
   platform stores or transmits an email.
@@ -270,10 +274,10 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The account whose role changed.
-  - `oldRole`: string, required. Role before the change.
-  - `newRole`: string, required. Role after the change.
-  - `changedBy`: string UUID, required. The operator who performed it.
+  - `user_id`: string UUID, required. The account whose role changed.
+  - `old_role`: string, required. Role before the change.
+  - `new_role`: string, required. Role after the change.
+  - `changed_by`: string UUID, required. The operator who performed it.
 
 ### SESSIONS_REMOTELY_CLOSED
 
@@ -287,25 +291,25 @@ Example:
 - Known consumer: none yet. The event is retained as the security audit trail
   for remote session termination.
 - Payload fields:
-  - `userId`: string UUID, required. The owner of the sessions.
-  - `currentSessionId`: string UUID, required. The session that performed the
+  - `user_id`: string UUID, required. The owner of the sessions.
+  - `current_session_id`: string UUID, required. The session that performed the
     operation.
-  - `closedSessionIds`: array of string UUIDs, required and non-empty. The
+  - `closed_session_ids`: array of string UUIDs, required and non-empty. The
     sessions that were revoked by the operation.
 
 Example:
 
 ```json
 {
-  "eventId": "3a5b7c9d-1e2f-4a6b-8c0d-2e4f6a8b0c1d",
-  "eventType": "SESSIONS_REMOTELY_CLOSED",
-  "eventVersion": 1,
+  "event_id": "3a5b7c9d-1e2f-4a6b-8c0d-2e4f6a8b0c1d",
+  "event_type": "SESSIONS_REMOTELY_CLOSED",
+  "event_version": 1,
   "timestamp": "2026-10-07T14:05:02.881Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "currentSessionId": "9eefdffb-436f-4f37-9613-2ab7afb89ced",
-    "closedSessionIds": ["a194bad9-483d-4ce5-9613-2ab7afb89ced"]
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "current_session_id": "9eefdffb-436f-4f37-9613-2ab7afb89ced",
+    "closed_session_ids": ["a194bad9-483d-4ce5-9613-2ab7afb89ced"]
   }
 }
 ```
@@ -321,10 +325,10 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The account the Google account was linked to.
-  - `googleSub`: string, required. Google's stable id for the account.
+  - `user_id`: string UUID, required. The account the Google account was linked to.
+  - `google_sub`: string, required. Google's stable id for the account.
   - `email`: string, required. The address Google reported (PII).
-  - `replacedSecondaryEmail`: string or `null`. The backup address that was
+  - `replaced_secondary_email`: string or `null`. The backup address that was
     released by the link; `null` when there was none or it was the same address.
 - The payload never carries the Google token.
 
@@ -332,21 +336,21 @@ Example:
 
 ```json
 {
-  "eventId": "c4a1f0b2-6d3e-4f7a-9b8c-1e2d3f4a5b6c",
-  "eventType": "GOOGLE_ACCOUNT_LINKED",
-  "eventVersion": 1,
+  "event_id": "c4a1f0b2-6d3e-4f7a-9b8c-1e2d3f4a5b6c",
+  "event_type": "GOOGLE_ACCOUNT_LINKED",
+  "event_version": 1,
   "timestamp": "2026-10-08T15:30:12.404Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "googleSub": "110248495921238986420",
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "google_sub": "110248495921238986420",
     "email": "ana.perez@gmail.com",
-    "replacedSecondaryEmail": "respaldo.viejo@gmail.com"
+    "replaced_secondary_email": "respaldo.viejo@gmail.com"
   }
 }
 ```
 
-When there was no backup address to release, `replacedSecondaryEmail` is `null`.
+When there was no backup address to release, `replaced_secondary_email` is `null`.
 
 ### GOOGLE_ACCOUNT_UNLINKED
 
@@ -359,22 +363,22 @@ When there was no backup address to release, `replacedSecondaryEmail` is `null`.
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The account that lost the link.
-  - `googleSub`: string, required. Google's stable id for the unlinked account.
+  - `user_id`: string UUID, required. The account that lost the link.
+  - `google_sub`: string, required. Google's stable id for the unlinked account.
   - `email`: string, required. The `google_email` that was stored (PII).
 
 Example:
 
 ```json
 {
-  "eventId": "d5b2a1c3-7e4f-4a8b-8c9d-2f3e4a5b6c7d",
-  "eventType": "GOOGLE_ACCOUNT_UNLINKED",
-  "eventVersion": 1,
+  "event_id": "d5b2a1c3-7e4f-4a8b-8c9d-2f3e4a5b6c7d",
+  "event_type": "GOOGLE_ACCOUNT_UNLINKED",
+  "event_version": 1,
   "timestamp": "2026-10-08T15:42:51.078Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "googleSub": "110248495921238986420",
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "google_sub": "110248495921238986420",
     "email": "ana.perez@gmail.com"
   }
 }
@@ -391,24 +395,24 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The account the Google account is linked to.
-  - `googleSub`: string, required. Google's stable id for the account.
-  - `previousEmail`: string, required. The address stored before (PII).
+  - `user_id`: string UUID, required. The account the Google account is linked to.
+  - `google_sub`: string, required. Google's stable id for the account.
+  - `previous_email`: string, required. The address stored before (PII).
   - `email`: string, required. The address stored now (PII).
 
 Example:
 
 ```json
 {
-  "eventId": "e6c3b2d4-8f5a-4b9c-9dae-3a4f5b6c7d8e",
-  "eventType": "GOOGLE_ACCOUNT_EMAIL_UPDATED",
-  "eventVersion": 1,
+  "event_id": "e6c3b2d4-8f5a-4b9c-9dae-3a4f5b6c7d8e",
+  "event_type": "GOOGLE_ACCOUNT_EMAIL_UPDATED",
+  "event_version": 1,
   "timestamp": "2026-10-09T09:12:33.915Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "userId": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
-    "googleSub": "110248495921238986420",
-    "previousEmail": "ana.perez@gmail.com",
+    "user_id": "5d1e09d8-98e2-4ee7-b763-3cbf096a503a",
+    "google_sub": "110248495921238986420",
+    "previous_email": "ana.perez@gmail.com",
     "email": "ana.nueva@gmail.com"
   }
 }
@@ -423,10 +427,10 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The created account.
+  - `user_id`: string UUID, required. The created account.
   - `email`: string, required. The account email.
   - `role`: string, required. Always `ADMIN` today.
-  - `createdBy`: string UUID, required. The operator who created it.
+  - `created_by`: string UUID, required. The operator who created it.
 
 ### WHITELIST_ENTRY_ADDED
 
@@ -437,10 +441,10 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `entryId`: string UUID, required. The created whitelist entry.
+  - `entry_id`: string UUID, required. The created whitelist entry.
   - `email`: string, required. The whitelisted email.
   - `role`: string, required. `PROFESSOR` or `GESTOR`.
-  - `addedBy`: string UUID, required. The operator who added it.
+  - `added_by`: string UUID, required. The operator who added it.
 
 ### WHITELIST_ENTRY_REMOVED
 
@@ -451,8 +455,8 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `entryId`: string UUID, required. The removed whitelist entry.
-  - `removedBy`: string UUID, required. The operator who removed it.
+  - `entry_id`: string UUID, required. The removed whitelist entry.
+  - `removed_by`: string UUID, required. The operator who removed it.
 
 ### WHITELIST_REQUEST_RESOLVED
 
@@ -463,10 +467,10 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `requestId`: string UUID, required. The resolved request.
-  - `requestedEmail`: string, required. The email that was requested.
+  - `request_id`: string UUID, required. The resolved request.
+  - `requested_email`: string, required. The email that was requested.
   - `approved`: boolean, required. Whether the request was approved.
-  - `resolvedBy`: string UUID, required. The operator who resolved it.
+  - `resolved_by`: string UUID, required. The operator who resolved it.
 
 ### ADMIN_BOOTSTRAP_CREATED
 
@@ -477,7 +481,7 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The created administrator account.
+  - `user_id`: string UUID, required. The created administrator account.
   - `email`: string, required. The administrator email.
 
 ### ADMIN_BREAKGLASS_RECOVERY
@@ -489,7 +493,7 @@ Example:
 - Producer: `tema-01-users-service`
 - Known consumer: none yet.
 - Payload fields:
-  - `userId`: string UUID, required. The recovered administrator account.
+  - `user_id`: string UUID, required. The recovered administrator account.
   - `email`: string, required. The administrator email.
 
 ### INVITATION_TOKEN_ISSUED
@@ -499,7 +503,7 @@ Example:
 - Event Version: `1`
 - Producer: `tema-01-users-service`
 - Message Key: `rosterEntryId`.
-- Payload fields: `rosterEntryId`, `courseCohortId`, `kind`, `expiresAt`.
+- Payload fields: `roster_entry_id`, `course_cohort_id`, `kind`, `expires_at`.
 - Never carries the token nor the link.
 
 ### INVITATION_SESSION_ISSUED
@@ -510,7 +514,7 @@ Example:
 - Event Version: `1`
 - Producer: `tema-01-users-service`
 - Message Key: `userId`.
-- Payload fields: `userId`, `rosterEntryId`, `courseCohortId`, `occurredAt`.
+- Payload fields: `user_id`, `roster_entry_id`, `course_cohort_id`, `occurred_at`.
 
 ### INVITATION_TOKEN_LOCKED
 
@@ -520,7 +524,7 @@ Example:
 - Event Version: `1`
 - Producer: `tema-01-users-service`
 - Message Key: `rosterEntryId`.
-- Payload fields: `rosterEntryId`, `courseCohortId`, `attempts`, `occurredAt`.
+- Payload fields: `roster_entry_id`, `course_cohort_id`, `attempts`, `occurred_at`.
 
 ### INVITATION_TOKEN_REVOKED
 
@@ -530,8 +534,8 @@ Example:
 - Event Version: `1`
 - Producer: `tema-01-users-service`
 - Message Key: `courseCohortId`.
-- Payload fields: `courseCohortId`, `email` (`null` when the whole cohort was
-  revoked), `revokedBy`, `occurredAt`.
+- Payload fields: `course_cohort_id`, `email` (`null` when the whole cohort was
+  revoked), `revoked_by`, `occurred_at`.
 
 ## Domain: Notifications
 
@@ -541,7 +545,7 @@ Example:
   `whitelistEntryId` for pre-registration whitelist invitations).
 - Justification: notification requests for the same aggregate must preserve their
   relative order, while notifications for different aggregates can be processed in parallel.
-- The Message Key is outside the JSON value and is not the `eventId`.
+- The Message Key is outside the JSON value and is not the `event_id`.
 - Producer: `tema-01-users-service`
 - Known consumer: Notifications service
 - **Wire: snake_case.** tpi-notifications deserializes every message of this
@@ -566,10 +570,10 @@ serialized snake_case:
 | `producer` | string | yes | Always `tema-01-users-service`. |
 | `payload.to` | string email | yes | Destination email address. |
 | `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
-| `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `rosterEntryId`; omitted when null. |
+| `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `roster_entry_id`; omitted when null. |
 
 The topic is `notifications.events` for every row. Unless a row says otherwise,
-the Kafka key and outbox aggregate id are the recipient's `userId`, and the
+the Kafka key and outbox aggregate id are the recipient's `user_id`, and the
 aggregate type is `user`.
 
 ### Mail event inventory
@@ -625,20 +629,20 @@ Example:
 - Message Key: `enrollmentId`, defined by Courses. This service does not infer
   or redefine it.
 - Payload fields read by this service:
-  - `studentId`: string UUID, required. The account to activate.
-  - `validationType`: string, required. `ROSTER_MATCH`, `INVITATION_CODE` or
+  - `student_id`: string UUID, required. The account to activate.
+  - `validation_type`: string, required. `ROSTER_MATCH`, `INVITATION_CODE` or
     `MANUAL_TEACHER`. Courses publishes the event only for a VALIDATED
     enrollment, so all three enable the account.
-  - `courseCohortId`: string UUID, required. Owned by Courses; read to
+  - `course_cohort_id`: string UUID, required. Owned by Courses; read to
     validate the payload and then discarded (DEC-09).
-- Other payload fields (`enrollmentId`, `enrolledAt`) are ignored.
+- Other payload fields (`enrollment_id`, `enrolled_at`) are ignored.
 
 Unknown event types and unknown versions are ignored safely. Invalid envelopes
 or invalid payloads are rejected before any business state is changed.
 
 Courses republishes this event on redelivery to recover lost messages, and
-every copy carries a new `eventId`. `processed_events` dedupes only a repeated
-`eventId`; what keeps a copy from resending the enabling mail is the account
+every copy carries a new `event_id`. `processed_events` dedupes only a repeated
+`event_id`; what keeps a copy from resending the enabling mail is the account
 state: the mail goes out only when the account actually moves to `ACTIVE`.
 
 ### Retry and dead-letter policy (`courses.events`)
@@ -653,13 +657,13 @@ The consumer's error handler (`KafkaConfig.kafkaErrorHandler`) applies:
   `kafka_dlt-*` headers carry the original topic, partition, consumer group
   and the exception.
 - **Poison records are not retried**: invalid JSON, a producer that does not
-  match the contract, an invalid payload or a `studentId` that is not a UUID
+  match the contract, an invalid payload or a `student_id` that is not a UUID
   throw `CourseEventPoisonException` and go straight to the DLT.
 - Transient or state failures (unknown user, database error, an invalid account
   transition such as `STUDENT_ENROLLED` for a user still in `PENDING_EMAIL`)
   are retried, then dead-lettered.
 - **Discarded, not dead-lettered**: unknown event types, unsupported versions,
-  envelopes that cannot be built, duplicate `eventId`s, results that do not
+  envelopes that cannot be built, duplicate `event_id`s, results that do not
   enable the account, and events for an account that is already `ACTIVE`.
 
 ### Behavior while a student is `PENDING_COURSE`
@@ -700,16 +704,16 @@ mail is sent.
 - Producer: `tema-02-cursos-matricula`
 - Message Key: `courseCohortId`, defined by Courses.
 - Payload fields read by this service:
-  - `batchId`: string UUID, required. Cursos derives the `eventId` from it
+  - `batch_id`: string UUID, required. Cursos derives the `event_id` from it
     (`UUID.nameUUIDFromBytes`), so a retry of the same batch is the same event.
-  - `courseCohortId`, `courseName`: required.
-  - `linkTtlSeconds`: TTL Cursos asks for; Usuarios clamps it to
+  - `course_cohort_id`, `course_name`: required.
+  - `link_ttl_seconds`: TTL Cursos asks for; Usuarios clamps it to
     `[1 h, users.invitations.max-link-ttl]` and reports the real expiry in E2.
   - `resend`: `false` keeps a live link and re-publishes E2 without a new mail;
     `true` rotates the token. The wrong-code counter is per (cohort, e-mail)
     and survives the resend (contract rule 2); only a successful redeem or the
     counter's own TTL clears it.
-  - `entries[]`: `rosterEntryId`, `email`. Up to 200 entries per message;
+  - `entries[]`: `roster_entry_id`, `email`. Up to 200 entries per message;
     a bigger roster arrives in several batches. Usuarios additionally enforces
     `users.invitations.max-entries-per-event` (default 500) as its own safety
     ceiling: a payload above it is poison and goes straight to the DLT, while
@@ -723,7 +727,7 @@ Unreadable JSON cannot be attributed to any contract: the invitation listener
 ignores it and the poison decision for `courses.events` stays with the
 course-validation listener, so no record lands twice in the DLT. A record whose
 type, version and producer match E1 but whose payload is invalid (a missing
-`batchId`, for example) is poison: the invitation listener dead-letters it with
+`batch_id`, for example) is poison: the invitation listener dead-letters it with
 no retries, even though the course-validation group discards it as unknown.
 
 Retention: the E4 mail request carries the link (`enlace`) as a secret in

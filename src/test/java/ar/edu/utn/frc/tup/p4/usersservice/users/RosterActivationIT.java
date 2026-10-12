@@ -63,8 +63,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
         return outbox.findAll().stream().anyMatch(e -> {
             try {
                 var node = mapper.readTree(e.getPayload());
-                return (eventType.equals(node.path("eventType").asText())
-                        || eventType.equals(node.path("event_type").asText()))
+                return eventType.equals(node.path("event_type").asText())
                         && u.getId().equals(e.getAggregateId());
             } catch (Exception ex) {
                 throw new IllegalStateException(ex);
@@ -109,7 +108,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
         // enrollment consumer needs the same key or the two can disagree.
         User u = registerAndVerify(RosterMembership.NOT_MEMBER);
 
-        assertThat(studentRegisteredPayload(u).path("institutionalEmail").asText())
+        assertThat(studentRegisteredPayload(u).path("institutional_email").asText())
                 .isEqualTo(u.getEmail());
     }
 

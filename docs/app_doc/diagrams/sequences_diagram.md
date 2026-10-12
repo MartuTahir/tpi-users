@@ -39,7 +39,7 @@ else 404 NOT_MEMBER or unavailable (timeout, 5xx, 401/403)
     Courses --> Users: 404 / error
     Users -> Users: PENDING_COURSE (cause logged, same mail and response)
 end
-Users -> UE: STUDENT_REGISTERED (userId, studentNumber, invitationCode, institutionalEmail)\nvia outbox
+Users -> UE: STUDENT_REGISTERED (user_id, student_number, invitation_code, institutional_email)\nvia outbox
 
 == Enrollment in Courses ==
 UE -> Courses: STUDENT_REGISTERED
@@ -55,7 +55,7 @@ end
 
 == Account activation ==
 CE -> Users: STUDENT_ENROLLED
-Users -> Users: PENDING_COURSE -> ACTIVE (a new eventId for the same user changes nothing)
+Users -> Users: PENDING_COURSE -> ACTIVE (a new event_id for the same user changes nothing)
 Users -> Student: WHITELISTING_RESOLVED mail (once)
 
 == Periodic reconciler (every 5 min, max 12 attempts) ==

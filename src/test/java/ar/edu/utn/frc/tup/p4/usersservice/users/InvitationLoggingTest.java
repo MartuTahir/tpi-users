@@ -121,11 +121,11 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         UUID entry = UUID.randomUUID();
         String event = """
-               {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+               {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
-                "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
-                           "linkTtlSeconds":604800,"resend":false,
-                           "entries":[{"rosterEntryId":"%s","email":"%s"}]}}
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                           "link_ttl_seconds":604800,"resend":false,
+                           "entries":[{"roster_entry_id":"%s","email":"%s"}]}}
                """.formatted(UUID.randomUUID(), UUID.randomUUID(), cohort, entry, email);
 
         listener.consume(event);
@@ -148,11 +148,11 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         // must never reach a log file (rule 7).
         String badValue = uniqueEmail("log-bad-entry");
         String event = """
-               {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+               {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
-                "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
-                           "linkTtlSeconds":604800,"resend":false,
-                           "entries":[{"rosterEntryId":"%s","email":"otra@utn.edu.ar"}]}}
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                           "link_ttl_seconds":604800,"resend":false,
+                           "entries":[{"roster_entry_id":"%s","email":"otra@utn.edu.ar"}]}}
                """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), badValue);
 
         assertThatThrownBy(() -> listener.consume(event)).isInstanceOf(CourseEventPoisonException.class);

@@ -153,14 +153,12 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
     }
 
     /**
-     * Reads the event type of either wire: audit events stay camelCase and the
-     * break-glass mail request travels snake_case (tpi-notifications reads the
-     * topic with Jackson SNAKE_CASE).
+     * Reads the event type of the envelope. Every wire of this service is
+     * snake_case, so a camelCase {@code eventType} must not be present.
      */
     private String eventTypeOf(ConsumerRecord<String, String> record) throws Exception {
         JsonNode envelope = mapper.readTree(record.value());
-        return envelope.has("eventType")
-                ? envelope.path("eventType").asText()
-                : envelope.path("event_type").asText();
+        assertThat(envelope.has("eventType")).isFalse();
+        return envelope.path("event_type").asText();
     }
 }
