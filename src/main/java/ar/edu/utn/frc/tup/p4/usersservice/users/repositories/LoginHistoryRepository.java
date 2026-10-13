@@ -34,19 +34,28 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
     Page<LoginHistory> findByUserIdAndDeletedAtIsNull(UUID userId, Pageable pageable);
 
     /**
-     * Checks whether the user has at least one active login history row.
+     * Checks whether the user has at least one active login history row inside
+     * the retention window.
      *
      * @param userId the user identifier
-     * @return {@code true} when at least one active row exists
+     * @param since logins earlier than this instant do not count as history
+     * @return {@code true} when at least one active row in the window exists
      */
-    boolean existsByUserIdAndDeletedAtIsNull(UUID userId);
+    @Query("""
+            select count(l) > 0
+            from LoginHistory l
+            where l.userId = :userId
+              and l.deletedAt is null
+              and l.loggedInAt >= :since
+            """)
+    boolean existsByUserIdAndDeletedAtIsNull(UUID userId, @Param("since") Instant since);
 
     /**
-     * Checks whether the user has previously logged in from the same device,
-     * matching on the normalized browser and OS family.
+     * Same-device logins inside the retention window, normalized browser+OS.
      * @param userId the user identifier
      * @param browserFamily parsed browser family
      * @param osFamily parsed OS family
+     * @param since history start instant
      * @return {@code true} when a matching active row exists
      */
     @Query("""
@@ -54,20 +63,22 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
             from LoginHistory l
             where l.userId = :userId
               and l.deletedAt is null
+              and l.loggedInAt >= :since
               and l.browserFamily = :browserFamily
               and l.osFamily = :osFamily
             """)
     boolean existsByUserIdAndDevice(
             @Param("userId") UUID userId,
             @Param("browserFamily") String browserFamily,
-            @Param("osFamily") String osFamily);
+            @Param("osFamily") String osFamily,
+            @Param("since") Instant since);
 
     /**
-     * Checks whether the user has previously logged in from the same place,
-     * matching a country and a possibly {@code null} city.
+     * Same-country logins inside the retention window; null city matches any city.
      * @param userId the user identifier
      * @param country ISO-3166-1 alpha-2 country
      * @param city the city, or {@code null}
+     * @param since history start instant
      * @return {@code true} when a matching active row exists
      */
     @Query("""
@@ -75,13 +86,15 @@ public interface LoginHistoryRepository extends JpaRepository<LoginHistory, UUID
             from LoginHistory l
             where l.userId = :userId
               and l.deletedAt is null
+              and l.loggedInAt >= :since
               and l.country = :country
-              and ((:city is null and l.city is null) or l.city = :city)
+              and (:city is null or l.city = :city)
             """)
     boolean existsByUserIdAndPlace(
             @Param("userId") UUID userId,
             @Param("country") String country,
-            @Param("city") String city);
+            @Param("city") String city,
+            @Param("since") Instant since);
 
     // #131 - a physical delete: a soft delete would keep the IP the retention exists
     // to remove. The LIMIT keeps each statement's locks short.

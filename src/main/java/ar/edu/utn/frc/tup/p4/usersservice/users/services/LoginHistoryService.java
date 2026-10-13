@@ -140,60 +140,66 @@ public class LoginHistoryService {
 
     private void recordAndPublish(UUID userId, ClientContext client, LoginAlertPolicy policy) {
         GeoLocation place = locateSafely(client.ipAddress());
-        String country = place.country();
-        String city = place.city();
-        String agent = truncate(client.userAgent());
-        String browserFamily = UserAgentNormalizer.getBrowserFamily(agent);
-        String osFamily = UserAgentNormalizer.getOsFamily(agent);
         Instant at = Instant.now();
+        String agent = truncate(client.userAgent());
+        LoginHistory row = LoginHistory.create(userId, at, client.ipAddress(), agent,
+                place.country(), place.city());
 
-        boolean isNew = evaluateIfNew(userId, browserFamily, osFamily, country, city);
+        boolean notify = policy == LoginAlertPolicy.NOTIFY_IF_NEW && properties.alertsEnabled();
+        boolean isNew = notify && evaluateIfNew(userId, row, at.minus(properties.retention()));
 
-        history.save(LoginHistory.create(userId, at, client.ipAddress(), agent, country, city));
+        history.save(row);
 
-        if (policy == LoginAlertPolicy.NOTIFY_IF_NEW && isNew && properties.alertsEnabled()) {
-            publishAlert(userId, at, browserFamily, osFamily, country, city);
+        if (notify && isNew) {
+            publishAlert(userId, at, row);
         }
     }
 
     /**
      * Whether this login is from a device or place the user has not used inside
-     * the retention window. A user with no history at all gets a silent
-     * baseline: the first login ever is never an alert. Rows written before the
-     * families existed are backfilled by the V102 migration, so the family
-     * comparison always applies.
+     * the retention window. A user with no history inside the window gets a
+     * silent baseline: no alert. An unrecognized user agent (Other/Unknown) is
+     * treated as a new device, never as a known one.
      *
      * @param userId the user who logged in
-     * @param browserFamily the parsed browser family
-     * @param osFamily the parsed OS family
-     * @param country the parsed country, or {@code null}
-     * @param city the parsed city, or {@code null}
+     * @param row the login about to be recorded, whose derived families and
+     *            place are compared
+     * @param since logins earlier than this instant do not count as history
      * @return {@code true} when the device or the place is new
      */
-    private boolean evaluateIfNew(UUID userId, String browserFamily, String osFamily,
-                                  String country, String city) {
-        if (!history.existsByUserIdAndDeletedAtIsNull(userId)) {
-            return false; // first login ever, silent baseline
+    private boolean evaluateIfNew(UUID userId, LoginHistory row, Instant since) {
+        if (!history.existsByUserIdAndDeletedAtIsNull(userId, since)) {
+            return false; // no login inside the retention window: silent baseline
         }
-        boolean isNewDevice = browserFamily != null
-                && !history.existsByUserIdAndDevice(userId, browserFamily, osFamily);
-        return isNewDevice || (country != null && !history.existsByUserIdAndPlace(userId, country, city));
+        String browserFamily = row.getBrowserFamily();
+        String osFamily = row.getOsFamily();
+        boolean recognized = browserFamily != null
+                && !UserAgentNormalizer.UNKNOWN.equals(browserFamily)
+                && !UserAgentNormalizer.OTHER.equals(browserFamily);
+        boolean isNewDevice = !recognized
+                || !history.existsByUserIdAndDevice(userId, browserFamily, osFamily, since);
+        boolean isNewPlace = row.getCountry() != null
+                && !history.existsByUserIdAndPlace(userId, row.getCountry(), row.getCity(), since);
+        return isNewDevice || isNewPlace;
     }
 
-    private void publishAlert(UUID userId, Instant at, String browserFamily, String osFamily,
-                              String country, String city) {
+    private void publishAlert(UUID userId, Instant at, LoginHistory row) {
+        String country = row.getCountry();
+        String city = row.getCity();
         String location = country != null ? country + (city != null ? ", " + city : "") : "";
+        String browserFamily = row.getBrowserFamily();
         boolean known = browserFamily != null
                 && !UserAgentNormalizer.UNKNOWN.equals(browserFamily)
                 && !UserAgentNormalizer.OTHER.equals(browserFamily);
-        String device = known ? browserFamily + " en " + osFamily : "Dispositivo desconocido";
+        String device = known ? browserFamily + " en " + row.getOsFamily() : "Dispositivo desconocido";
 
-        users.findByIdAndDeletedAtIsNull(userId).ifPresent(user ->
-                notifications.send(EmailType.NEW_DEVICE_LOGIN, userId, user.getEmail(), Map.of(
+        users.findByIdAndDeletedAtIsNull(userId).ifPresentOrElse(
+                user -> notifications.send(EmailType.NEW_DEVICE_LOGIN, userId, user.getEmail(), Map.of(
                         "firstNames", user.getFirstNames(),
                         "fecha", at.toString(),
                         "dispositivo", device,
-                        "ubicacion", location)));
+                        "ubicacion", location)),
+                () -> LOG.warn("LOGIN_ALERT_NOT_SENT userId={} cause=user-not-found", userId));
     }
 
     private GeoLocation locateSafely(String ipAddress) {

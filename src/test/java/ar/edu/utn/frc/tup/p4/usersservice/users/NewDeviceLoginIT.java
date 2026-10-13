@@ -25,6 +25,8 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -182,6 +184,35 @@ class NewDeviceLoginIT extends AbstractIntegrationTest {
         OutboxEvent event = findOutboxEvent(user.getId(), "EMAIL_NEW_DEVICE_LOGIN");
         assertThat(variables(event).get("ubicacion").asText()).isEqualTo("");
         assertThat(variables(event).get("dispositivo").asText()).contains("Chrome");
+    }
+
+    @Test
+    void a_null_city_counts_as_known_within_the_same_country() {
+        User user = activeUser("ndl-nullcity" + SUF);
+        when(geo.locate(HOME_IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        when(geo.locate(ELSEWHERE_IP)).thenReturn(new GeoLocation("AR", null));
+
+        login("ndl-nullcity" + SUF, HOME_IP, BROWSER);
+        login("ndl-nullcity" + SUF, ELSEWHERE_IP, BROWSER);
+
+        assertThat(countOutboxEvents(user.getId(), "EMAIL_NEW_DEVICE_LOGIN")).isZero();
+    }
+
+    @Test
+    void a_legacy_row_outside_the_retention_window_does_not_count_as_history() {
+        User user = activeUser("ndl-retention" + SUF);
+        when(geo.locate(HOME_IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
+        Instant old = Instant.now().minus(Duration.ofDays(35));
+        history.saveAndFlush(LoginHistory.create(user.getId(), old, HOME_IP, BROWSER, "AR", "Córdoba"));
+
+        // The only row is older than the 30-day window: this login is a silent
+        // baseline, so the same device does not alert…
+        login("ndl-retention" + SUF, HOME_IP, BROWSER);
+        assertThat(countOutboxEvents(user.getId(), "EMAIL_NEW_DEVICE_LOGIN")).isZero();
+
+        // …and a device last seen outside the window is not known either.
+        login("ndl-retention" + SUF, HOME_IP, OTHER_BROWSER);
+        assertThat(countOutboxEvents(user.getId(), "EMAIL_NEW_DEVICE_LOGIN")).isEqualTo(1);
     }
 
     @Test

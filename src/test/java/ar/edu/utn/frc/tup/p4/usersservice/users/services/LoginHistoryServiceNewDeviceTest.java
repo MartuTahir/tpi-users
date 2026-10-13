@@ -59,9 +59,9 @@ class LoginHistoryServiceNewDeviceTest {
     }
 
     private void known(UUID userId, boolean hasHistory, boolean sameDevice, boolean samePlace) {
-        when(repo.existsByUserIdAndDeletedAtIsNull(userId)).thenReturn(hasHistory);
-        when(repo.existsByUserIdAndDevice(eq(userId), any(), any())).thenReturn(sameDevice);
-        when(repo.existsByUserIdAndPlace(eq(userId), any(), any())).thenReturn(samePlace);
+        when(repo.existsByUserIdAndDeletedAtIsNull(eq(userId), any())).thenReturn(hasHistory);
+        when(repo.existsByUserIdAndDevice(eq(userId), any(), any(), any())).thenReturn(sameDevice);
+        when(repo.existsByUserIdAndPlace(eq(userId), any(), any(), any())).thenReturn(samePlace);
     }
 
     private Map<String, Object> publishedVariables() {
@@ -152,6 +152,20 @@ class LoginHistoryServiceNewDeviceTest {
                 LoginAlertPolicy.NOTIFY_IF_NEW);
 
         verify(notifications, never()).send(any(), any(), any(), any());
+        // The device/place check is skipped entirely when alerts are off.
+        verify(repo, never()).existsByUserIdAndDeletedAtIsNull(any(), any());
+    }
+
+    @Test
+    void an_unrecognized_user_agent_counts_as_a_new_device() {
+        UUID userId = UUID.randomUUID();
+        known(userId, true, true, true);
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
+
+        service.recordLoginHistory(userId, new ClientContext(IP, "curl/8.7.1"), LoginAlertPolicy.NOTIFY_IF_NEW);
+
+        Map<String, Object> payload = publishedVariables();
+        assertThat((String) payload.get("dispositivo")).isEqualTo("Dispositivo desconocido");
     }
 
     @Test
