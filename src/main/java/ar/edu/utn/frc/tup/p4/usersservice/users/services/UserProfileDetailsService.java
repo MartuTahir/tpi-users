@@ -12,8 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * HU #4075 - the caller's own extended profile: country, city, time zone,
@@ -26,10 +26,7 @@ public class UserProfileDetailsService {
 
     /** Default response for a user who never touched their extended profile. */
     private static final UserProfileDetailsResponse EMPTY =
-            new UserProfileDetailsResponse(null, null, null, null, false, null, null);
-
-    /** A "&lt;" that opens a tag or comment; "&lt;3" and "1 &lt; 2" do not match. */
-    private static final Pattern HTML_TAG = Pattern.compile("<(?:/?[A-Za-z]|[!?])");
+            new UserProfileDetailsResponse(null, null, null, null, false, null, null, null, List.of());
 
     /** Stores the extended profile rows. */
     private final UserProfileDetailsRepository details;
@@ -77,11 +74,14 @@ public class UserProfileDetailsService {
         String city = normalizeText(request.city(), "city", UserProfileDetails.CITY_MAX_LENGTH);
         String description = normalizeText(request.description(), "description",
                 UserProfileDetails.DESCRIPTION_MAX_LENGTH);
+        String workplace = normalizeText(request.workplace(), "workplace",
+                UserProfileDetails.WORKPLACE_MAX_LENGTH);
+        List<String> socialLinks = SocialLinks.normalize(request.socialLinks());
 
         UserProfileDetails row = details.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseGet(() -> UserProfileDetails.create(userId));
         row.updateDetails(request.country(), city, request.timeZone(),
-                description, request.emailVisibleToCourse());
+                description, request.emailVisibleToCourse(), workplace, socialLinks);
         details.save(row);
         return toResponse(row);
     }
@@ -127,7 +127,7 @@ public class UserProfileDetailsService {
         if (normalized.length() > maxLength) {
             throw ApiException.validation("The " + field + " cannot exceed " + maxLength + " characters.");
         }
-        if (HTML_TAG.matcher(normalized).find()) {
+        if (SocialLinks.HTML_TAG.matcher(normalized).find()) {
             throw ApiException.validation("The " + field + " cannot contain HTML.");
         }
         return normalized;
@@ -143,6 +143,7 @@ public class UserProfileDetailsService {
 
     private static UserProfileDetailsResponse toResponse(UserProfileDetails row) {
         return new UserProfileDetailsResponse(row.getCountry(), row.getCity(), row.getTimeZone(),
-                row.getDescription(), row.isEmailVisibleToCourse(), row.getFirstAccessAt(), row.getLastAccessAt());
+                row.getDescription(), row.isEmailVisibleToCourse(), row.getFirstAccessAt(),
+                row.getLastAccessAt(), row.getWorkplace(), row.getSocialLinks());
     }
 }

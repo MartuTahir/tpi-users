@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * HU #4075 - the caller's extended profile. Defaulted until set (or, for the
@@ -15,6 +16,8 @@ import java.time.Instant;
  * @param emailVisibleToCourse whether the e-mail is exposed to the course
  * @param firstAccessAt first successful login, or {@code null}
  * @param lastAccessAt most recent successful login, or {@code null}
+ * @param workplace free-text workplace, or {@code null}
+ * @param socialLinks absolute profile URLs; empty when none are set
  */
 // One @param per record component, unavoidably over PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
@@ -23,4 +26,6 @@ public record UserProfileDetailsResponse(String country, String city,
                                         String description,
                                         @JsonProperty("email_visible_to_course") boolean emailVisibleToCourse,
                                         @JsonProperty("first_access_at") Instant firstAccessAt,
-                                        @JsonProperty("last_access_at") Instant lastAccessAt) { }
+                                        @JsonProperty("last_access_at") Instant lastAccessAt,
+                                        String workplace,
+                                        @JsonProperty("social_links") List<String> socialLinks) { }
