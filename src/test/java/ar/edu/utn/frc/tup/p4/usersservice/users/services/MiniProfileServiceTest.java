@@ -46,7 +46,7 @@ class MiniProfileServiceTest {
         MiniProfileResponse result = service.find(user.getId());
 
         assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), "Ana", "Perez",
-                "ana-dev", avatar, "https://storage/avatar", banner, "https://storage/banner",
+                "ana-dev", "https://storage/avatar", "https://storage/banner",
                 "Backend and coffee"));
         verify(images).readUrl(avatar);
         verify(images).readUrl(banner);
@@ -61,16 +61,14 @@ class MiniProfileServiceTest {
         MiniProfileResponse result = service.find(user.getId());
 
         assertThat(result.githubUsername()).isNull();
-        assertThat(result.avatarRef()).isNull();
         assertThat(result.avatarUrl()).isNull();
-        assertThat(result.bannerRef()).isNull();
         assertThat(result.bannerUrl()).isNull();
         assertThat(result.description()).isNull();
         verify(images, org.mockito.Mockito.times(2)).readUrl(null);
     }
 
     @Test
-    void storage_url_failure_is_represented_by_null_urls_without_hiding_the_references() {
+    void storage_url_failure_is_represented_by_null_urls_without_exposing_internal_references() {
         User user = activeUser();
         user.changeAvatar("avatars/a.png");
         user.changeBanner("banners/b.png");
@@ -79,8 +77,6 @@ class MiniProfileServiceTest {
 
         MiniProfileResponse result = service.find(user.getId());
 
-        assertThat(result.avatarRef()).isEqualTo("avatars/a.png");
-        assertThat(result.bannerRef()).isEqualTo("banners/b.png");
         assertThat(result.avatarUrl()).isNull();
         assertThat(result.bannerUrl()).isNull();
     }

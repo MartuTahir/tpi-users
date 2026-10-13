@@ -58,7 +58,7 @@ public class MiniProfileService {
                 .map(UserProfileDetails::getDescription)
                 .orElse(null);
         return new MiniProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
-                u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
-                u.getBannerRef(), images.readUrl(u.getBannerRef()), description);
+                u.getGithubUsername(), images.readUrl(u.getAvatarRef()),
+                images.readUrl(u.getBannerRef()), description);
     }
 }

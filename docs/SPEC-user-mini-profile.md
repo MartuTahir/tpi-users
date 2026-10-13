@@ -152,15 +152,14 @@ Response:
   "first_names": "Santiago",
   "last_names": "Palacios",
   "github_username": "santitup",
-  "avatar_ref": "avatars/uuid/avatar.webp",
   "avatar_url": "https://storage.example/...",
-  "banner_ref": "banners/uuid/banner.webp",
   "banner_url": "https://storage.example/...",
   "description": "Short description of the user"
 }
 ```
 
-- `github_username`, `avatar_ref`, `avatar_url`, `banner_ref`, `banner_url` and `description` may be `null`.
+- `github_username`, `avatar_url`, `banner_url` and `description` may be `null`.
+- Storage object keys are internal and are not exposed by the mini-profile endpoint.
 - `description` comes from `user_profile_details`; no other field of that entity is exposed.
 - `avatar_url` and `banner_url` are presigned URLs valid for one hour. The frontend must not persist or cache them beyond that.
 - Only an `ACTIVE` account is returned. A missing, deactivated or not-yet-active (`PENDING_EMAIL`, `PENDING_COURSE`) account answers the same `404` `route-not-found`.
@@ -225,6 +224,7 @@ Flyway migration `V102__users_banner_ref.sql` adds a nullable `banner_ref VARCHA
 - Temporary prefix: `pending/banner/{userId}/`.
 - Final prefix: `banners/{userId}/`.
 - Same presigned-URL mechanism and temporary-object cleanup. The bucket's lifecycle rule expires the `pending/` prefix, which also covers `pending/banner/`; infrastructure only has to confirm it.
+- Every confirmation attempt promotes to a different final key. The pending object is removed only after the user update succeeds, so an optimistic-concurrency conflict neither deletes a concurrent winner's live banner nor prevents retrying the failed attempt.
 - When a banner is replaced, the previous object is deleted after the new one is confirmed.
 
 ### 6.3 Validation

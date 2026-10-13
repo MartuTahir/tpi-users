@@ -57,8 +57,11 @@ class BannerServiceTest {
         return "pending/banner/" + id + "/" + UUID.randomUUID() + "." + ext;
     }
 
-    private static String promotedKeyOf(String pendingKey) {
-        return "banners/" + pendingKey.substring("pending/banner/".length());
+    private static String promotedKeyPatternOf(String pendingKey) {
+        String relative = pendingKey.substring("pending/banner/".length());
+        String owner = relative.substring(0, relative.indexOf('/'));
+        String extension = relative.substring(relative.lastIndexOf('.') + 1);
+        return "banners/" + owner + "/[0-9a-f-]{36}\\." + extension;
     }
 
     private void headReturns(String contentType, Long length) {
@@ -123,19 +126,19 @@ class BannerServiceTest {
         String old = "banners/" + userId + "/" + UUID.randomUUID() + ".jpg";
         user.changeBanner(old);
         String pending = pendingKeyFor(userId, "png");
-        String expectedKey = promotedKeyOf(pending);
         userExists();
         headReturns("image/png", 1000L);
         storedBytesAre(PNG);
 
         service.confirm(userId, pending);
 
-        assertThat(user.getBannerRef()).isEqualTo(expectedKey);
+        String finalKey = user.getBannerRef();
+        assertThat(finalKey).matches(promotedKeyPatternOf(pending));
         verify(users).save(user);
         ArgumentCaptor<CopyObjectRequest> copy = ArgumentCaptor.forClass(CopyObjectRequest.class);
         verify(s3).copyObject(copy.capture());
         assertThat(copy.getValue().sourceKey()).isEqualTo(pending);
-        assertThat(copy.getValue().destinationKey()).isEqualTo(expectedKey);
+        assertThat(copy.getValue().destinationKey()).isEqualTo(finalKey);
         ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
         verify(s3, times(2)).deleteObject(del.capture());
         assertThat(del.getAllValues().stream().map(DeleteObjectRequest::key))
@@ -143,19 +146,30 @@ class BannerServiceTest {
     }
 
     @Test
-    void confirm_does_not_delete_the_new_object_when_it_was_already_the_current_banner() {
+    void confirming_the_same_pending_key_twice_never_deletes_the_live_banner() {
         String pending = pendingKeyFor(userId, "png");
-        String expectedKey = promotedKeyOf(pending);
-        user.changeBanner(expectedKey);
         userExists();
         headReturns("image/png", 1000L);
         storedBytesAre(PNG);
+        when(users.save(user)).thenReturn(user)
+                .thenThrow(new ObjectOptimisticLockingFailureException(User.class, userId));
 
         service.confirm(userId, pending);
+        String liveKey = user.getBannerRef();
+        assertThatThrownBy(() -> service.confirm(userId, pending))
+                .satisfies(t -> assertApi(t, 409, ErrorTypes.BANNER_CONFLICT));
+        String losingKey = user.getBannerRef();
 
+        assertThat(losingKey).isNotEqualTo(liveKey);
+        ArgumentCaptor<CopyObjectRequest> copies = ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3, times(2)).copyObject(copies.capture());
+        assertThat(copies.getAllValues().stream().map(CopyObjectRequest::destinationKey))
+                .containsExactly(liveKey, losingKey);
         ArgumentCaptor<DeleteObjectRequest> deletion = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(s3).deleteObject(deletion.capture());
-        assertThat(deletion.getValue().key()).isEqualTo(pending);
+        verify(s3, times(2)).deleteObject(deletion.capture());
+        assertThat(deletion.getAllValues().stream().map(DeleteObjectRequest::key))
+                .containsExactlyInAnyOrder(pending, losingKey)
+                .doesNotContain(liveKey);
     }
 
     @Test
@@ -170,7 +184,7 @@ class BannerServiceTest {
         service.confirm(userId, pending);
 
         assertThat(user.getAvatarRef()).isEqualTo(avatar);
-        assertThat(user.getBannerRef()).isEqualTo(promotedKeyOf(pending));
+        assertThat(user.getBannerRef()).matches(promotedKeyPatternOf(pending));
     }
 
     @Test
@@ -224,16 +238,18 @@ class BannerServiceTest {
         assertThatThrownBy(() -> service.confirm(userId, pending))
                 .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_BANNER));
 
+        ArgumentCaptor<CopyObjectRequest> copy = ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3).copyObject(copy.capture());
         ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
         verify(s3, times(2)).deleteObject(del.capture());
         assertThat(del.getAllValues().stream().map(DeleteObjectRequest::key))
-                .containsExactlyInAnyOrder(pending, promotedKeyOf(pending));
+                .containsExactlyInAnyOrder(pending, copy.getValue().destinationKey());
         verify(users, never()).save(any(User.class));
         assertThat(user.getBannerRef()).isNull();
     }
 
     @Test
-    void confirm_that_loses_a_concurrent_update_deletes_its_object_and_answers_409() {
+    void confirm_that_loses_a_concurrent_update_keeps_pending_for_retry_and_deletes_only_its_final_copy() {
         String pending = pendingKeyFor(userId, "png");
         userExists();
         headReturns("image/png", 10L);
@@ -244,9 +260,9 @@ class BannerServiceTest {
                 .satisfies(t -> assertApi(t, 409, ErrorTypes.BANNER_CONFLICT));
 
         ArgumentCaptor<DeleteObjectRequest> del = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(s3, times(2)).deleteObject(del.capture());
-        assertThat(del.getAllValues().stream().map(DeleteObjectRequest::key))
-                .containsExactlyInAnyOrder(pending, promotedKeyOf(pending));
+        verify(s3).deleteObject(del.capture());
+        assertThat(del.getValue().key()).isEqualTo(user.getBannerRef());
+        assertThat(del.getValue().key()).isNotEqualTo(pending);
     }
 
     @Test

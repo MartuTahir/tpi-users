@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -56,9 +57,12 @@ public final class BannerRules {
 
     /**
      * @param pendingKey a validated pending banner key
-     * @return the final key {@code banners/{userId}/{uuid}.{ext}}
+     * @return a unique final key {@code banners/{userId}/{uuid}.{ext}}
      */
     public static String toFinalKey(String pendingKey) {
-        return FINAL_PREFIX + pendingKey.substring(PENDING_PREFIX.length());
+        String relative = pendingKey.substring(PENDING_PREFIX.length());
+        int slash = relative.indexOf('/');
+        String extension = relative.substring(relative.lastIndexOf('.'));
+        return FINAL_PREFIX + relative.substring(0, slash + 1) + UUID.randomUUID() + extension;
     }
 }

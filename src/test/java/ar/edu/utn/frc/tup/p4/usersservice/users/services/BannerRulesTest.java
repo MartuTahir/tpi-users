@@ -43,13 +43,16 @@ class BannerRulesTest {
     }
 
     @Test
-    void accepts_only_a_pending_banner_owned_by_the_caller_and_promotes_its_prefix() {
+    void accepts_only_an_owned_pending_banner_and_creates_a_unique_final_key_per_attempt() {
         UUID userId = UUID.randomUUID();
         String pending = "pending/banner/" + userId + "/" + UUID.randomUUID() + ".webp";
 
         assertThat(BannerRules.isPendingKeyFor(userId, pending)).isTrue();
-        assertThat(BannerRules.toFinalKey(pending))
-                .isEqualTo("banners/" + userId + "/" + pending.substring(pending.lastIndexOf('/') + 1));
+        String first = BannerRules.toFinalKey(pending);
+        String second = BannerRules.toFinalKey(pending);
+        assertThat(first).matches("banners/" + userId + "/[0-9a-f-]{36}\\.webp");
+        assertThat(second).matches("banners/" + userId + "/[0-9a-f-]{36}\\.webp");
+        assertThat(second).isNotEqualTo(first);
 
         assertThat(BannerRules.isPendingKeyFor(userId, null)).isFalse();
         assertThat(BannerRules.isPendingKeyFor(userId, "")).isFalse();

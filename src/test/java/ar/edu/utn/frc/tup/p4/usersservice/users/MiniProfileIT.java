@@ -95,9 +95,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         assertThat(body.get("first_names").asText()).isEqualTo("Ana");
         assertThat(body.get("last_names").asText()).isEqualTo("Perez");
         assertThat(body.get("github_username").asText()).isEqualTo("anaperez");
-        assertThat(body.get("avatar_ref").asText()).startsWith("avatars/" + target);
         assertThat(body.get("avatar_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
-        assertThat(body.get("banner_ref").asText()).startsWith("banners/" + target);
         assertThat(body.get("banner_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
         assertThat(body.get("description").asText()).isEqualTo("Backend and coffee");
     }
@@ -105,8 +103,8 @@ class MiniProfileIT extends AbstractIntegrationTest {
     @Test
     void the_card_carries_only_the_display_fields_whoever_asks() throws Exception {
         UUID admin = persist("Root", "Admin", Role.ADMIN, AccountStatus.ACTIVE);
-        List<String> expected = List.of("id", "first_names", "last_names", "github_username", "avatar_ref",
-                "avatar_url", "banner_ref", "banner_url", "description");
+        List<String> expected = List.of("id", "first_names", "last_names", "github_username",
+                "avatar_url", "banner_url", "description");
 
         for (HttpResponse<String> r : List.of(asPerson(student, "STUDENT", target),
                 asPerson(admin, "ADMIN", target))) {
@@ -124,15 +122,14 @@ class MiniProfileIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        for (String field : List.of("github_username", "avatar_ref", "avatar_url", "banner_ref", "banner_url",
-                "description")) {
+        for (String field : List.of("github_username", "avatar_url", "banner_url", "description")) {
             assertThat(body.get(field).isNull()).as(field).isTrue();
         }
         assertThat(body.get("first_names").asText()).isEqualTo("Ana");
     }
 
     @Test
-    void storage_failure_keeps_image_references_and_returns_null_urls() throws Exception {
+    void storage_failure_returns_null_urls_without_exposing_image_references() throws Exception {
         User u = users.findById(target).orElseThrow();
         u.changeAvatar("avatars/" + target + "/avatar.png");
         u.changeBanner("banners/" + target + "/banner.webp");
@@ -145,8 +142,8 @@ class MiniProfileIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        assertThat(body.get("avatar_ref").asText()).startsWith("avatars/" + target);
-        assertThat(body.get("banner_ref").asText()).startsWith("banners/" + target);
+        assertThat(body.has("avatar_ref")).isFalse();
+        assertThat(body.has("banner_ref")).isFalse();
         assertThat(body.get("avatar_url").isNull()).isTrue();
         assertThat(body.get("banner_url").isNull()).isTrue();
     }

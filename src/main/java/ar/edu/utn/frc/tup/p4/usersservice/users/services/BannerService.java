@@ -105,17 +105,19 @@ public class BannerService {
         String key = BannerRules.toFinalKey(pendingKey);
         storage.promote(pendingKey, key);
         storage.requireSignature(pendingKey, key, stored.extension(), stored.length(), ERRORS);
-        // Only now: until the bytes check out, pending/ is what a retried confirm needs.
-        storage.deleteQuietly(pendingKey);
         String previous = user.getBannerRef();
         user.changeBanner(key);
         try {
             users.save(user);
         } catch (ObjectOptimisticLockingFailureException e) {
-            // A concurrent confirm won (@Version); ours would be orphaned.
+            // Each attempt has its own final key, so this can never delete the
+            // object selected by a concurrent winner. Keep pending for retry.
             storage.deleteQuietly(key);
             throw ApiException.bannerConflict();
         }
+        // Delete pending only after persistence succeeds: a 409 can then be retried
+        // without uploading the image again.
+        storage.deleteQuietly(pendingKey);
         if (previous != null && !previous.equals(key)) {
             storage.deleteQuietly(previous);
         }
