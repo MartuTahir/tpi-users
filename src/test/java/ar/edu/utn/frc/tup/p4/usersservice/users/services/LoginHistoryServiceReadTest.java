@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.LoginHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
@@ -15,13 +16,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,14 +34,14 @@ import static org.mockito.Mockito.when;
 class LoginHistoryServiceReadTest {
 
     static final LoginHistoryProperties PROPERTIES =
-            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true);
+            new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true, false);
 
     LoginHistoryRepository repo = mock(LoginHistoryRepository.class);
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
-    /** Runs the write inline so the read test does not need a real pool. */
-    Executor inline = Runnable::run;
-    LoginHistoryService service = new LoginHistoryService(repo, geo, inline, users, PROPERTIES);
+    NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
+    PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES, transactions);
 
     @Test
     void an_empty_history_returns_an_empty_page() {

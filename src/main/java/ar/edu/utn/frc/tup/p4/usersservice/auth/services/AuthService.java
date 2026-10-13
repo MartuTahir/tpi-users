@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -251,8 +252,8 @@ public class AuthService {
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
         credentials.recordLogin(userId);
-        // HU #4068 - queued, written after this transaction commits.
-        credentials.recordLoginHistory(userId, client);
+        // HU #4068 & #4076 - recorded, with the new-device alert, in this transaction.
+        credentials.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
 
         return issueTokenPair(userId, client);
     }
@@ -296,7 +297,7 @@ public class AuthService {
 
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject());
         credentials.recordLogin(account.userId());
-        credentials.recordLoginHistory(account.userId(), client);
+        credentials.recordLoginHistory(account.userId(), client, LoginAlertPolicy.NOTIFY_IF_NEW);
         return issueTokenPair(account.userId(), client);
     }
 
@@ -363,7 +364,7 @@ public class AuthService {
     @Transactional
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
-        credentials.recordLoginHistory(userId, client);
+        credentials.recordLoginHistory(userId, client, LoginAlertPolicy.RECORD_ONLY);
         return issueTokenPair(userId, client);
     }
 

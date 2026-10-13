@@ -155,11 +155,13 @@ public interface CredentialService {
     void recordLogin(UUID userId);
 
     /**
-     * HU #4068 - adds the login to the user's access history. Fire-and-forget:
-     * the write happens off the login thread and never throws.
+     * HU #4068 & #4076 - records the login in the user's access history and, per
+     * the policy, queues a new-device/new-place alert. Runs in the caller's
+     * transaction: the history row and the alert succeed or fail together.
      *
      * @param userId the user who just completed a login
      * @param client where the request came from; no IP means nothing is recorded
+     * @param policy whether to evaluate a new device/place or only record history
      */
-    void recordLoginHistory(UUID userId, ClientContext client);
+    void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy);
 }

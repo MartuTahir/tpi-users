@@ -595,10 +595,15 @@ aggregate type is `user`.
 | `EMAIL_COURSE_INVITATION_EXISTING` | A batch invited an e-mail that already has an ACTIVE account. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
 | `EMAIL_COURSE_INVITATION_NEW` | A batch invited an e-mail with no account or a `RESUME` one. | 1 | `rosterEntryId` / `roster-entry` | `materia`: string; `enlace`: URL to `/invitation#token=...`; `vence_en_horas`: string hours |
 | `EMAIL_LOGIN_NOTICE` | A magic link emitted a session. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601 |
+| `EMAIL_NEW_DEVICE_LOGIN` | A known account logs in from a device or place it has not used inside the retention window. | 1 | `userId` / `user` | `firstNames`: string; `fecha`: string ISO-8601; `dispositivo`: string, e.g. `Chrome en Windows` or `Dispositivo desconocido`; `ubicacion`: string, e.g. `AR, Cordoba`, empty when the place is unknown |
 
 All listed variable fields are required in the producer payload. Adding,
 removing, or renaming one is a contract change and must be coordinated with the
 Notifications template catalog.
+
+Known device/place only spans the login-history retention window (30 days by
+default, DEC-53): a device or place not used for 30 days counts as new again,
+and an account with no login in that window returns to the silent baseline.
 
 Example:
 

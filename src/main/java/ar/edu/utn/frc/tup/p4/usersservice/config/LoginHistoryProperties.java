@@ -11,12 +11,12 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * #131 - how long login_history keeps a login, and how it is purged.
- *
+ * #131 - login-history retention and purge; #4076 adds the alert switch.
  * @param retention age after which a login is deleted; at least one day
  * @param purgeInterval delay between purge runs
  * @param purgeBatchSize rows deleted per statement
  * @param purgeEnabled whether the purge is scheduled
+ * @param alertsEnabled whether a new-device/new-place alert is sent
  */
 @Validated
 @ConfigurationProperties(prefix = "users.login-history")
@@ -24,7 +24,8 @@ public record LoginHistoryProperties(
         @DefaultValue("P30D") @NotNull @DurationMin(days = 1) Duration retention,
         @DefaultValue("PT24H") @NotNull @DurationMin(nanos = 1) Duration purgeInterval,
         @DefaultValue("1000") @Positive int purgeBatchSize,
-        @DefaultValue("true") boolean purgeEnabled) {
+        @DefaultValue("true") boolean purgeEnabled,
+        @DefaultValue("false") boolean alertsEnabled) {
 
     /**
      * The retention in whole days, as the access history response exposes it.
