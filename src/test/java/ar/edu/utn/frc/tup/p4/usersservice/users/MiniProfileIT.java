@@ -84,7 +84,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         u.changeBanner("banners/" + target + "/" + UUID.randomUUID() + ".webp");
         users.saveAndFlush(u);
         UserProfileDetails d = UserProfileDetails.create(target);
-        d.updateDetails(null, null, null, "Backend and coffee", null);
+        d.updateDetails(null, null, null, "Backend and coffee", null, null, null);
         details.saveAndFlush(d);
 
         HttpResponse<String> r = asPerson(student, "STUDENT", target);

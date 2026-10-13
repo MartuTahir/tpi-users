@@ -37,7 +37,7 @@ class MiniProfileServiceTest {
         user.changeAvatar(avatar);
         user.changeBanner(banner);
         UserProfileDetails profile = UserProfileDetails.create(user.getId());
-        profile.updateDetails(null, null, null, "Backend and coffee", null);
+        profile.updateDetails(null, null, null, "Backend and coffee", null, null, null);
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
         when(images.readUrl(avatar)).thenReturn("https://storage/avatar");

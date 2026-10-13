@@ -134,7 +134,7 @@ class BannerControllerIT extends AbstractIntegrationTest {
     @Test
     void confirm_saves_the_banner_and_returns_me_with_a_url() throws Exception {
         String pending = "pending/banner/" + caller + "/" + UUID.randomUUID() + ".png";
-        String key = "banners/" + pending.substring("pending/banner/".length());
+        String finalKeyPattern = "banners/" + caller + "/[0-9a-f-]{36}\\.png";
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType("image/png").contentLength(100L).build());
         when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(ResponseBytes.fromByteArray(
@@ -147,15 +147,16 @@ class BannerControllerIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        assertThat(body.get("banner_ref").asText()).isEqualTo(key);
+        assertThat(body.get("banner_ref").asText()).matches(finalKeyPattern);
         assertThat(body.get("banner_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
-        assertThat(users.findById(caller).orElseThrow().getBannerRef()).isEqualTo(key);
+        assertThat(users.findById(caller).orElseThrow().getBannerRef())
+                .isEqualTo(body.get("banner_ref").asText());
     }
 
     @Test
     void confirm_still_returns_me_when_the_banner_read_url_cannot_be_signed() throws Exception {
         String pending = "pending/banner/" + caller + "/" + UUID.randomUUID() + ".png";
-        String key = "banners/" + pending.substring("pending/banner/".length());
+        String finalKeyPattern = "banners/" + caller + "/[0-9a-f-]{36}\\.png";
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType("image/png").contentLength(100L).build());
         when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(ResponseBytes.fromByteArray(
@@ -167,7 +168,7 @@ class BannerControllerIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        assertThat(body.get("banner_ref").asText()).isEqualTo(key);
+        assertThat(body.get("banner_ref").asText()).matches(finalKeyPattern);
         assertThat(body.get("banner_url").isNull()).isTrue();
     }
 

@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -15,7 +15,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService.CourseCheck;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -45,10 +44,9 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
     @Autowired InvitationRedemptionService redemption;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
-    @Autowired OutboxRepository outbox;
+    @MockitoSpyBean OutboxRepository outbox;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean CourseRosterClient roster;
-    @MockitoSpyBean ObjectMapper mapper;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -124,13 +122,12 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         }
         when(roster.check(CODE, email)).thenReturn(RosterMembership.NOT_MEMBER);
         doAnswer(invocation -> {
-            Object value = invocation.getArgument(0);
-            if (value instanceof EventEnvelope<?> envelope
-                    && "COHORT_INVITATION_PROGRESS".equals(envelope.eventType())) {
+            OutboxEvent event = invocation.getArgument(0);
+            if ("COHORT_INVITATION_PROGRESS".equals(event.getEventType())) {
                 throw new IllegalStateException("forced outbox failure");
             }
             return invocation.callRealMethod();
-        }).when(mapper).writeValueAsString(any());
+        }).when(outbox).save(any(OutboxEvent.class));
 
         assertThatThrownBy(() -> redemption.verifyCourseCode(token, CODE))
                 .isInstanceOf(IllegalStateException.class);
