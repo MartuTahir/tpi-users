@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
 import java.util.Map;
@@ -20,9 +21,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -44,10 +47,11 @@ class LoginHistoryServiceNewDeviceTest {
     NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
 
     LoginHistoryService service;
+    PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
 
     @BeforeEach
     void setUp() {
-        service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES);
+        service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES, transactions);
         User user = mock(User.class);
         when(user.getEmail()).thenReturn("test@test.com");
         when(user.getFirstNames()).thenReturn("Ana");
@@ -139,7 +143,7 @@ class LoginHistoryServiceNewDeviceTest {
     @Test
     void a_disabled_alert_switch_never_publishes() {
         LoginHistoryService silent = new LoginHistoryService(repo, geo, users, notifications,
-                new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true, false));
+                new LoginHistoryProperties(Duration.ofDays(30), Duration.ofHours(24), 1000, true, false), transactions);
         UUID userId = UUID.randomUUID();
         known(userId, true, false, false);
         when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
@@ -162,5 +166,20 @@ class LoginHistoryServiceNewDeviceTest {
                 LoginAlertPolicy.NOTIFY_IF_NEW);
 
         verify(notifications, times(2)).send(eq(EmailType.NEW_DEVICE_LOGIN), eq(userId), eq("test@test.com"), any());
+    }
+
+    @Test
+    void a_notification_failure_does_not_fail_the_login() {
+        UUID userId = UUID.randomUUID();
+        known(userId, true, false, true);
+        when(geo.locate(IP)).thenReturn(new GeoLocation("AR", "Cordoba"));
+        doThrow(new IllegalStateException("outbox down")).when(notifications)
+                .send(eq(EmailType.NEW_DEVICE_LOGIN), any(UUID.class), anyString(), any());
+
+        assertThatCode(() -> service.recordLoginHistory(
+                userId, new ClientContext(IP, "Mozilla/5.0 (Windows NT 10.0) Chrome/140.0"),
+                LoginAlertPolicy.NOTIFY_IF_NEW)).doesNotThrowAnyException();
+
+        verify(repo).save(any(LoginHistory.class));
     }
 }

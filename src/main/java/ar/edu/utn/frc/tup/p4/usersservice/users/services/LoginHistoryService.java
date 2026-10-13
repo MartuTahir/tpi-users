@@ -20,8 +20,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -60,42 +64,81 @@ public class LoginHistoryService {
     /** Retention exposed to the caller as retention_days (#131) and the alert switch. */
     private final LoginHistoryProperties properties;
 
+    /** Runs the post-commit history/alert work in its own transaction. */
+    private final TransactionTemplate requiresNew;
+
     /**
      * @param historyRepository login history repository
      * @param geoLocator IP-to-place lookup
      * @param userRepository user lookup, used to resolve the ADMIN query target
      * @param notificationEventPublisher writes the new-device alert to the outbox
      * @param historyProperties retention policy and alert switch
+     * @param transactionManager opens the post-commit transaction for the history work
      */
     public LoginHistoryService(LoginHistoryRepository historyRepository, GeoLocator geoLocator,
                                UserRepository userRepository,
                                NotificationEventPublisher notificationEventPublisher,
-                               LoginHistoryProperties historyProperties) {
+                               LoginHistoryProperties historyProperties,
+                               PlatformTransactionManager transactionManager) {
         this.history = historyRepository;
         this.geo = geoLocator;
         this.users = userRepository;
         this.notifications = notificationEventPublisher;
         this.properties = historyProperties;
+        this.requiresNew = new TransactionTemplate(transactionManager);
+        this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
-     * Records a successful login in the caller's transaction and, when
-     * {@code policy} asks for it and the login is from a new device or place,
-     * queues a {@code NEW_DEVICE_LOGIN} alert through the transactional outbox
-     * (AGENTS.md rule 8: the event is written in the same transaction as the
-     * history row, so the two succeed or fail together). A login with no known
-     * IP is skipped: a row without an address is noise.
+     * Records a successful login, and its new-device/new-place alert, without
+     * ever failing the login. The work runs after the caller's transaction
+     * commits (or inline when there is none) inside its own {@code REQUIRES_NEW}
+     * transaction, wrapped so any failure - including a failing outbox write -
+     * is logged and never reaches the login: the second factor is already
+     * consumed when this is called and a secondary alert feature must not
+     * block it. A login with no known IP is skipped: a row without an address
+     * is noise.
      *
      * @param userId the user who logged in
      * @param client where the request came from; no IP means nothing is recorded
      * @param policy whether to evaluate a new device/place or only record history
      */
-    @Transactional(propagation = Propagation.MANDATORY)
     public void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy) {
         if (client == null || client.ipAddress() == null) {
             return;
         }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    runInNewTransaction(userId, client, policy);
+                }
+            });
+        } else {
+            runInline(userId, client, policy);
+        }
+    }
 
+    private void runInNewTransaction(UUID userId, ClientContext client, LoginAlertPolicy policy) {
+        try {
+            requiresNew.execute(status -> {
+                recordAndPublish(userId, client, policy);
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private void runInline(UUID userId, ClientContext client, LoginAlertPolicy policy) {
+        try {
+            recordAndPublish(userId, client, policy);
+        } catch (RuntimeException failure) {
+            LOG.warn("LOGIN_HISTORY_NOT_RECORDED userId={} cause={}", userId, failure.getClass().getSimpleName());
+        }
+    }
+
+    private void recordAndPublish(UUID userId, ClientContext client, LoginAlertPolicy policy) {
         GeoLocation place = locateSafely(client.ipAddress());
         String country = place.country();
         String city = place.city();

@@ -209,10 +209,10 @@ public class CredentialServiceImpl implements CredentialService {
     }
 
     /**
-     * HU #4068 & #4076 - records the login, and its new-device alert, in this
-     * same transaction. A failure here rolls the login back on purpose: the only
-     * failure path is a database failure, which fails the login anyway, and the
-     * history row and the alert must not be half-written (AGENTS.md rule 8).
+     * HU #4068 & #4076 - records the login access history and, per the policy,
+     * its new-device alert. Best-effort: the history writer swallows failures
+     * internally, so a secondary alert feature can never fail a login whose
+     * second factor is already consumed.
      */
     @Override
     public void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy) {

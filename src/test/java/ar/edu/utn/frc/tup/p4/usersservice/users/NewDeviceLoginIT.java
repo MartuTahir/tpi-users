@@ -185,7 +185,7 @@ class NewDeviceLoginIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_failed_outbox_write_rolls_back_the_login_and_leaves_no_half_state() {
+    void a_failed_outbox_write_does_not_fail_the_login() {
         User user = activeUser("ndl-outbox" + SUF);
         when(geo.locate(HOME_IP)).thenReturn(new GeoLocation("AR", "Córdoba"));
 
@@ -193,17 +193,19 @@ class NewDeviceLoginIT extends AbstractIntegrationTest {
         assertThat(history.findByUserIdAndDeletedAtIsNull(user.getId())).hasSize(1);
 
         // The 2FA email of the second challenge is written during login(), so the
-        // outbox failure simulates only the NEW_DEVICE_LOGIN write inside
-        // verifyTwoFactor. Same transaction: the history row rolls back with it.
+        // outbox failure simulates only the NEW_DEVICE_LOGIN write inside the
+        // post-commit work. Best-effort: the login succeeds; the whole
+        // post-commit transaction rolls back, so the device is not recorded
+        // and the next login from it can retry the alert.
         var challenge2 = auth.login("ndl-outbox" + SUF, PASSWORD);
         doThrow(new IllegalStateException("simulated outbox failure"))
                 .when(outbox).save(any(OutboxEvent.class));
         try {
-            assertThatThrownBy(() -> auth.verifyTwoFactor(
+            var tokens = auth.verifyTwoFactor(
                     challenge2.challengeId(), otpSpy.lastCode(),
-                    new ClientContext(HOME_IP, OTHER_BROWSER)))
-                    .isInstanceOf(IllegalStateException.class);
+                    new ClientContext(HOME_IP, OTHER_BROWSER));
 
+            assertThat(tokens.accessToken()).isNotBlank();
             assertThat(history.findByUserIdAndDeletedAtIsNull(user.getId())).hasSize(1);
             assertThat(countOutboxEvents(user.getId(), "EMAIL_NEW_DEVICE_LOGIN")).isZero();
         } finally {

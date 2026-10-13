@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -39,7 +40,8 @@ class LoginHistoryServiceReadTest {
     GeoLocator geo = mock(GeoLocator.class);
     UserRepository users = mock(UserRepository.class);
     NotificationEventPublisher notifications = mock(NotificationEventPublisher.class);
-    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES);
+    PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    LoginHistoryService service = new LoginHistoryService(repo, geo, users, notifications, PROPERTIES, transactions);
 
     @Test
     void an_empty_history_returns_an_empty_page() {
