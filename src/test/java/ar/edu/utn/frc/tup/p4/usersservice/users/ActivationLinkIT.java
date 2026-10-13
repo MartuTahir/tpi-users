@@ -139,6 +139,37 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_whitelisted_admin_activates_through_the_legacy_link() {
+        String email = "legacy-admin-" + UUID.randomUUID() + "@utn.edu.ar";
+        whitelist.saveAndFlush(EmailWhitelist.create(email, Role.ADMIN, UUID.randomUUID()));
+        User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.ADMIN, "v1"));
+        String activationToken = UUID.randomUUID().toString();
+        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+                pending.getId().toString(), Duration.ofHours(24));
+
+        registration.activate(activationToken);
+
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void an_admin_without_a_whitelist_entry_cannot_activate_through_the_legacy_link() {
+        String email = "legacy-admin-unlisted-" + UUID.randomUUID() + "@utn.edu.ar";
+        EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.ADMIN, UUID.randomUUID()));
+        User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.ADMIN, "v1"));
+        String activationToken = UUID.randomUUID().toString();
+        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+                pending.getId().toString(), Duration.ofHours(24));
+        entry.remove();
+        whitelist.saveAndFlush(entry);
+
+        assertThatThrownBy(() -> registration.activate(activationToken))
+                .isInstanceOf(ApiException.class)
+                .hasFieldOrPropertyWithValue("type", ErrorTypes.INVALID_LINK);
+        assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
+    }
+
+    @Test
     void the_link_can_be_used_only_ONCE() {
         // The second click can neither reactivate nor leak that the account exists.
         registerStudent("act2@utn.edu.ar");

@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
@@ -83,9 +82,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         u.changeAvatar("avatars/" + target + "/" + UUID.randomUUID() + ".png");
         u.changeBanner("banners/" + target + "/" + UUID.randomUUID() + ".webp");
         users.saveAndFlush(u);
-        UserProfileDetails d = UserProfileDetails.create(target);
-        d.updateDetails(null, null, null, "Backend and coffee", null, null, null);
-        details.saveAndFlush(d);
+        details.saveAndFlush(UserProfileDetailsFixtures.withDescription(target, "Backend and coffee"));
 
         HttpResponse<String> r = asPerson(student, "STUDENT", target);
 

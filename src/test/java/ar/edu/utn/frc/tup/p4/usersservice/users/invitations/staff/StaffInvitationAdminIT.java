@@ -32,6 +32,9 @@ class StaffInvitationAdminIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> whitelist.add(gestor.getId(), "another-" + UUID.randomUUID()
                 + "@utn.edu.ar", "ADMIN")).isInstanceOf(ApiException.class);
 
+        assertThatThrownBy(() -> whitelist.add(admin.getId(), "external-" + UUID.randomUUID()
+                + "@example.test", "ADMIN")).isInstanceOf(ApiException.class);
+
         UUID adminInviteId = whitelist.add(admin.getId(), "admin-invite-" + UUID.randomUUID() + "@utn.edu.ar", "ADMIN");
         assertThat(invitations.findFirstByWhitelistEntryIdAndStateIn(adminInviteId,
                 java.util.List.of(ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState.ISSUED))

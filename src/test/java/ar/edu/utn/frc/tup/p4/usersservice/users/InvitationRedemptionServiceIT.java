@@ -129,8 +129,10 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
             return invocation.callRealMethod();
         }).when(outbox).save(any(OutboxEvent.class));
 
+        // The message proves the injected failure fired, not some other IllegalStateException.
         assertThatThrownBy(() -> redemption.verifyCourseCode(token, CODE))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("forced outbox failure");
 
         assertThat(tokens.peek(token)).isPresent();
         assertThat(tokens.codeAttempts(cohort, email)).isEqualTo(5);
