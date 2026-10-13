@@ -59,8 +59,8 @@ public class UserService {
     private final String currentTermsVersion;
     /** Git provider link service. */
     private final GitProviderLinkService gitLinks;
-    /** Presigns the avatar read URL. */
-    private final AvatarService avatars;
+    /** Presigns the avatar and banner read URLs. */
+    private final ProfileImageStorage images;
 
     /**
      * Creates the service with its dependencies.
@@ -73,7 +73,7 @@ public class UserService {
      * @param topicProperties     the Kafka topic properties
      * @param termsVersion        the current terms and conditions version
      * @param gitLinkService      the service for git provider links
-     * @param avatarService       the avatar storage service
+     * @param imageStorage        the profile image storage
      */
     // 9 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
@@ -81,7 +81,7 @@ public class UserService {
                        AccountEventPublisher eventPublisher,
                        KafkaTopicsProperties topicProperties,
                        @Value("${users.legal.terms-version}") String termsVersion,
-                       GitProviderLinkService gitLinkService, AvatarService avatarService) {
+                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -90,7 +90,7 @@ public class UserService {
         this.topics = topicProperties;
         this.currentTermsVersion = termsVersion;
         this.gitLinks = gitLinkService;
-        this.avatars = avatarService;
+        this.images = imageStorage;
     }
 
     /**
@@ -134,7 +134,8 @@ public class UserService {
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
-                u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
+                u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
+                u.getBannerRef(), images.readUrl(u.getBannerRef()),
                 u.isEmailVerified(), u.getCreatedAt(),
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
@@ -169,7 +170,7 @@ public class UserService {
         boolean isAdmin = actorRole == Role.ADMIN;
         boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
-                u.getGithubUsername(), u.getAvatarRef(), avatars.avatarUrl(u.getAvatarRef()),
+                u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
                 isAdmin ? u.getAccountStatus() : null);
     }

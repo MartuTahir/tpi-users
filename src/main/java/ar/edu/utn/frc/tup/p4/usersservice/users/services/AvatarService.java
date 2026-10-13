@@ -6,27 +6,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
-import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
-import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
-import software.amazon.awssdk.services.s3.model.GetObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
-import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
-import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
-import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
-import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
-import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.time.Duration;
 import java.util.Locale;
@@ -36,29 +21,45 @@ import java.util.UUID;
  * Profile photo: the browser uploads straight to the object storage with a
  * presigned PUT, and this service only issues that URL, verifies the result
  * and keeps the object key in {@code users.avatar_ref}. Invitation uploads are
- * the same flow tied to an invitation token instead of a user id.
+ * the same flow tied to an invitation token instead of a user id. The storage
+ * plumbing is {@link ProfileImageStorage}, shared with the banner.
  */
 @Service
-@SuppressWarnings({"PMD.GodClass", "PMD.CommentSize"}) // Storage + profile + invitation share the S3 adapter.
+@SuppressWarnings("PMD.CommentSize")
 public class AvatarService {
 
     /** How long a read URL stays valid. */
-    static final Duration READ_TTL = Duration.ofHours(1);
-    /** Bytes read from the start of an upload; AssetSniffer needs 12 for images. */
-    private static final int SIGNATURE_BYTES = 12;
+    static final Duration READ_TTL = ProfileImageStorage.READ_TTL;
     /** PMD rule identifier shared by the optimistic-lock suppressions. */
     private static final String PRESERVE_STACK_TRACE_WARNING = "PMD.PreserveStackTrace";
-    /** Logger; never receives keys, URLs or credentials. */
-    private static final Logger LOG = LoggerFactory.getLogger(AvatarService.class);
 
-    /** Storage settings. */
-    private final StorageProperties props;
-    /** Client for head and delete (internal endpoint). */
-    private final S3Client s3;
-    /** Signer for URLs the browser calls (public endpoint). */
-    private final S3Presigner presigner;
+    /** How an avatar failure is worded for the client. */
+    private static final ProfileImageStorage.Errors ERRORS = new ProfileImageStorage.Errors() {
+        @Override
+        public ApiException invalid(String detail) {
+            return ApiException.invalidAvatar(detail);
+        }
+
+        @Override
+        public ApiException notUploaded() {
+            return ApiException.avatarNotUploaded();
+        }
+    };
+
+    /** Shared object-storage operations. */
+    private final ProfileImageStorage storage;
     /** User persistence. */
     private final UserRepository users;
+
+    /**
+     * @param profileImageStorage shared object-storage operations
+     * @param userRepository user persistence
+     */
+    @Autowired
+    public AvatarService(ProfileImageStorage profileImageStorage, UserRepository userRepository) {
+        this.storage = profileImageStorage;
+        this.users = userRepository;
+    }
 
     /**
      * @param storageProperties storage settings
@@ -68,10 +69,7 @@ public class AvatarService {
      */
     public AvatarService(StorageProperties storageProperties, S3Client s3Client,
                          @Qualifier("s3Presigner") S3Presigner s3Presigner, UserRepository userRepository) {
-        this.props = storageProperties;
-        this.s3 = s3Client;
-        this.presigner = s3Presigner;
-        this.users = userRepository;
+        this(new ProfileImageStorage(storageProperties, s3Client, s3Presigner), userRepository);
     }
 
     /**
@@ -86,13 +84,13 @@ public class AvatarService {
         String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
         String ext = AvatarRules.extensionFor(contentType);
         AvatarRules.requireAllowedSize(size);
-        requireConfigured();
+        storage.requireConfigured();
         // Uploads land under pending/, never avatars/: one never confirmed (or that fails
         // validation) must not need a cleanup job reasoning about the live avatar. The
         // users-avatars bucket has a Garage lifecycle rule expiring pending/ after 1 day.
         // The original file name is never used: the key is ours.
         String key = AvatarRules.PENDING_PROFILE_PREFIX + userId + "/" + UUID.randomUUID() + "." + ext;
-        return presign(key, type, size);
+        return storage.presign(key, type, size);
     }
 
     /**
@@ -110,23 +108,10 @@ public class AvatarService {
         String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
         String ext = AvatarRules.extensionFor(contentType);
         AvatarRules.requireAllowedSize(size);
-        requireConfigured();
+        storage.requireConfigured();
         String key = AvatarRules.PENDING_INVITATION_PREFIX + tokenHash + "/"
                 + UUID.randomUUID() + "." + ext;
-        return presign(key, type, size);
-    }
-
-    private AvatarUploadResponse presign(String key, String type, long size) {
-        PutObjectRequest put = PutObjectRequest.builder().bucket(props.bucket()).key(key)
-                .contentType(type)
-                .contentLength(size).build();
-        try {
-            PresignedPutObjectRequest signed = presigner.presignPutObject(PutObjectPresignRequest.builder()
-                    .signatureDuration(AvatarRules.UPLOAD_TTL).putObjectRequest(put).build());
-            return new AvatarUploadResponse(signed.url().toString(), key, signed.expiration());
-        } catch (SdkException e) {
-            throw unavailable("presign upload", e);
-        }
+        return storage.presign(key, type, size);
     }
 
     /**
@@ -140,41 +125,32 @@ public class AvatarService {
     // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
     @SuppressWarnings(PRESERVE_STACK_TRACE_WARNING)
     public void confirm(UUID userId, String pendingKey) {
-        requireConfigured();
+        storage.requireConfigured();
         if (!AvatarRules.isProfileKeyFor(userId, pendingKey)) {
             throw ApiException.accessDenied();
         }
-        HeadObjectResponse head = head(pendingKey);
-        String ext = pendingKey.substring(pendingKey.lastIndexOf('.') + 1);
-        long length = head.contentLength() == null ? -1 : head.contentLength();
-        // Map.of rejects a null lookup: an object stored without a type gets "" instead.
-        String type = head.contentType() == null ? "" : head.contentType();
-        if (length < 1 || length > AvatarRules.MAX_BYTES || !ext.equals(AvatarRules.extensionOfType(type))) {
-            // Uploaded straight to the storage, so only this check can stop it.
-            deleteQuietly(pendingKey);
-            throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");
-        }
+        ProfileImageStorage.Verified stored = storage.verifyUploaded(pendingKey, ERRORS);
         // Look the user up first: a deactivated account must fail while the object is
         // still under pending/, where the lifecycle rule expires it.
         User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::accessDenied);
         // Promote out of pending/ before saving the row: once this returns, the live
         // avatar (if the save below wins the race) is past the lifecycle rule's reach.
         String key = AvatarRules.profileKeyToFinal(pendingKey);
-        promote(pendingKey, key);
-        requireSignature(pendingKey, key, ext, length);
+        storage.promote(pendingKey, key);
+        storage.requireSignature(pendingKey, key, stored.extension(), stored.length(), ERRORS);
         // Only now: until the bytes check out, pending/ is what a retried confirm needs.
-        deleteQuietly(pendingKey);
+        storage.deleteQuietly(pendingKey);
         String previous = user.getAvatarRef();
         user.changeAvatar(key);
         try {
             users.save(user);
         } catch (ObjectOptimisticLockingFailureException e) {
             // A concurrent confirm won (@Version); ours would be orphaned.
-            deleteQuietly(key);
+            storage.deleteQuietly(key);
             throw ApiException.avatarConflict();
         }
         if (previous != null && !previous.equals(key)) {
-            deleteQuietly(previous);
+            storage.deleteQuietly(previous);
         }
     }
 
@@ -189,73 +165,24 @@ public class AvatarService {
      * @param userId the account the avatar will belong to
      * @return the final object key under {@code avatars/{userId}/}
      */
-    // A lost optimistic lock is an expected outcome, not a fault worth a stack trace.
-    @SuppressWarnings({PRESERVE_STACK_TRACE_WARNING, "PMD.CommentSize"})
+    @SuppressWarnings("PMD.CommentSize")
     public String promoteInvitation(String tokenHash, String pendingKey, UUID userId) {
-        requireConfigured();
+        storage.requireConfigured();
         if (!AvatarRules.isInvitationKeyFor(tokenHash, pendingKey)) {
             // A key of another invitation must never be promoted: the token
             // proves the mailbox, not ownership of somebody else's upload.
             throw ApiException.accessDenied();
         }
-        HeadObjectResponse head = head(pendingKey);
-        String ext = pendingKey.substring(pendingKey.lastIndexOf('.') + 1);
-        long length = head.contentLength() == null ? -1 : head.contentLength();
-        String type = head.contentType() == null ? "" : head.contentType();
-        if (length < 1 || length > AvatarRules.MAX_BYTES || !ext.equals(AvatarRules.extensionOfType(type))) {
-            deleteQuietly(pendingKey);
-            throw ApiException.invalidAvatar("The uploaded object is too large or not an allowed image type.");
-        }
+        ProfileImageStorage.Verified stored = storage.verifyUploaded(pendingKey, ERRORS);
         String key = AvatarRules.invitationKeyToFinal(pendingKey, tokenHash, userId);
-        promote(pendingKey, key);
-        requireSignature(pendingKey, key, ext, length);
+        storage.promote(pendingKey, key);
+        storage.requireSignature(pendingKey, key, stored.extension(), stored.length(), ERRORS);
         // Keep pending/ until the registration commits, so a rollback can retry.
-        deleteAfterCommit(pendingKey);
+        storage.deleteAfterCommit(pendingKey);
         // Bound to the registration transaction: on rollback the promoted
         // object is removed, so nothing outlives the account that never was.
-        OnRollback.run(() -> deleteQuietly(key));
+        OnRollback.run(() -> storage.deleteQuietly(key));
         return key;
-    }
-
-    /**
-     * Copies a validated upload to its final key. The pending object is left for
-     * the caller to remove once the bytes check out; a failed copy leaves only
-     * the pending object, which the lifecycle rule still expires.
-     *
-     * @param pendingKey validated object under {@code pending/}
-     * @param key final object key under {@code avatars/}
-     */
-    private void promote(String pendingKey, String key) {
-        try {
-            s3.copyObject(CopyObjectRequest.builder()
-                    .sourceBucket(props.bucket()).sourceKey(pendingKey)
-                    .destinationBucket(props.bucket()).destinationKey(key)
-                    .build());
-        } catch (SdkException e) {
-            throw unavailable("promote", e);
-        }
-    }
-
-    // Checks the bytes, not the client-declared type and length. It reads the PROMOTED
-    // copy: the presigned PUT can still rewrite pending/ for a minute, never avatars/.
-    // Signature only: a valid header followed by garbage still passes.
-    private void requireSignature(String pendingKey, String key, String ext, long length) {
-        byte[] first;
-        try {
-            first = s3.getObjectAsBytes(GetObjectRequest.builder().bucket(props.bucket()).key(key)
-                    .range("bytes=0-" + (SIGNATURE_BYTES - 1)).build()).asByteArray();
-        } catch (SdkException e) {
-            // Transient: keep pending/ so the user can retry confirm without re-uploading.
-            deleteQuietly(key);
-            throw unavailable("read", e);
-        }
-        String sniffed = AssetSniffer.sniff(first, length);
-        // Map.of rejects a null lookup, so an unrecognized file is caught before it.
-        if (sniffed == null || !ext.equals(AvatarRules.extensionOfType(sniffed))) {
-            deleteQuietly(key);
-            deleteQuietly(pendingKey);
-            throw ApiException.invalidAvatar("The uploaded file is not an allowed image type.");
-        }
     }
 
     /**
@@ -277,7 +204,7 @@ public class AvatarService {
         } catch (ObjectOptimisticLockingFailureException e) {
             throw ApiException.avatarConflict();
         }
-        deleteQuietly(previous);
+        storage.deleteQuietly(previous);
     }
 
     /**
@@ -287,64 +214,6 @@ public class AvatarService {
      * @return a one-hour URL, or {@code null} without an avatar or storage
      */
     public String avatarUrl(String avatarRef) {
-        if (avatarRef == null || !props.configured()) {
-            return null;
-        }
-        try {
-            return presigner.presignGetObject(GetObjectPresignRequest.builder()
-                    .signatureDuration(READ_TTL)
-                    .getObjectRequest(GetObjectRequest.builder().bucket(props.bucket()).key(avatarRef).build())
-                    .build()).url().toString();
-        } catch (SdkException e) {
-            LOG.warn("Could not presign the avatar read URL: {}", e.getClass().getSimpleName());
-            return null;
-        }
-    }
-
-    // The cause is logged by unavailable() and must not reach the client.
-    @SuppressWarnings("PMD.PreserveStackTrace")
-    private HeadObjectResponse head(String key) {
-        try {
-            return s3.headObject(HeadObjectRequest.builder().bucket(props.bucket()).key(key).build());
-        } catch (S3Exception e) {
-            if (e.statusCode() == HttpStatus.NOT_FOUND.value()) {
-                throw ApiException.avatarNotUploaded();
-            }
-            throw unavailable("head", e);
-        } catch (SdkException e) {
-            throw unavailable("head", e);
-        }
-    }
-
-    private void deleteQuietly(String key) {
-        try {
-            s3.deleteObject(DeleteObjectRequest.builder().bucket(props.bucket()).key(key).build());
-        } catch (SdkException e) {
-            LOG.warn("Could not delete an avatar object: {}", e.getClass().getSimpleName());
-        }
-    }
-
-    private void deleteAfterCommit(String key) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            deleteQuietly(key);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                deleteQuietly(key);
-            }
-        });
-    }
-
-    private void requireConfigured() {
-        if (!props.configured()) {
-            throw ApiException.storageUnavailable();
-        }
-    }
-
-    private static ApiException unavailable(String operation, SdkException e) {
-        LOG.warn("Avatar storage failed on {}: {}", operation, e.getClass().getSimpleName());
-        return ApiException.storageUnavailable();
+        return storage.readUrl(avatarRef);
     }
 }

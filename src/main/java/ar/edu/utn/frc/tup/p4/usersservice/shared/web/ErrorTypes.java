@@ -103,6 +103,12 @@ public final class ErrorTypes {
     public static final URI AVATAR_NOT_UPLOADED      = URI.create(BASE + "avatar-not-uploaded");
     /** Another avatar change for the same user was saved first. */
     public static final URI AVATAR_CONFLICT          = URI.create(BASE + "avatar-conflict");
+    /** The banner content type, size or bytes are not allowed. */
+    public static final URI INVALID_BANNER           = URI.create(BASE + "invalid-banner");
+    /** The banner object was never uploaded (or the upload URL expired). */
+    public static final URI BANNER_NOT_UPLOADED      = URI.create(BASE + "banner-not-uploaded");
+    /** Another banner change for the same user was saved first. */
+    public static final URI BANNER_CONFLICT          = URI.create(BASE + "banner-conflict");
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
     /** The asset type or size is not allowed, or its bytes do not match. */
