@@ -409,6 +409,27 @@ public final class ApiException extends RuntimeException {
                 "Avatar conflict", "Another avatar change was saved first. Reload and try again.");
     }
 
+    /**
+     * @param detail why the banner is rejected
+     * @return a 400 for a banner with a disallowed content type, size or content
+     */
+    public static ApiException invalidBanner(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_BANNER,
+                "Invalid banner", detail);
+    }
+
+    /** @return a 404 for a banner object that is not in the storage */
+    public static ApiException bannerNotUploaded() {
+        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.BANNER_NOT_UPLOADED,
+                "Banner not uploaded", "No uploaded banner was found for that key.");
+    }
+
+    /** @return a 409 for a banner change that lost to a concurrent one */
+    public static ApiException bannerConflict() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.BANNER_CONFLICT,
+                "Banner conflict", "Another banner change was saved first. Reload and try again.");
+    }
+
     /** @return a 503 for an object storage that is not configured or did not respond */
     public static ApiException storageUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,

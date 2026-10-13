@@ -1,0 +1,114 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** Unit coverage for the deliberately minimal public profile mapping. */
+class MiniProfileServiceTest {
+
+    private final UserRepository users = mock(UserRepository.class);
+    private final UserProfileDetailsRepository details = mock(UserProfileDetailsRepository.class);
+    private final ProfileImageStorage images = mock(ProfileImageStorage.class);
+    private final MiniProfileService service = new MiniProfileService(users, details, images);
+
+    @Test
+    void maps_every_public_field_and_presigns_both_images() {
+        User user = activeUser();
+        user.mirrorGithubUsername("ana-dev");
+        String avatar = "avatars/" + user.getId() + "/a.png";
+        String banner = "banners/" + user.getId() + "/b.webp";
+        user.changeAvatar(avatar);
+        user.changeBanner(banner);
+        UserProfileDetails profile = UserProfileDetails.create(user.getId());
+        profile.updateDetails(null, null, null, "Backend and coffee", null);
+        when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
+        when(images.readUrl(avatar)).thenReturn("https://storage/avatar");
+        when(images.readUrl(banner)).thenReturn("https://storage/banner");
+
+        MiniProfileResponse result = service.find(user.getId());
+
+        assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), "Ana", "Perez",
+                "ana-dev", "https://storage/avatar", "https://storage/banner",
+                "Backend and coffee"));
+        verify(images).readUrl(avatar);
+        verify(images).readUrl(banner);
+    }
+
+    @Test
+    void returns_null_optional_fields_when_the_account_has_no_profile_details_or_images() {
+        User user = activeUser();
+        when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.empty());
+
+        MiniProfileResponse result = service.find(user.getId());
+
+        assertThat(result.githubUsername()).isNull();
+        assertThat(result.avatarUrl()).isNull();
+        assertThat(result.bannerUrl()).isNull();
+        assertThat(result.description()).isNull();
+        verify(images, org.mockito.Mockito.times(2)).readUrl(null);
+    }
+
+    @Test
+    void storage_url_failure_is_represented_by_null_urls_without_exposing_internal_references() {
+        User user = activeUser();
+        user.changeAvatar("avatars/a.png");
+        user.changeBanner("banners/b.png");
+        when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.empty());
+
+        MiniProfileResponse result = service.find(user.getId());
+
+        assertThat(result.avatarUrl()).isNull();
+        assertThat(result.bannerUrl()).isNull();
+    }
+
+    @Test
+    void missing_deleted_and_non_active_accounts_share_the_same_not_found_error() {
+        UUID missing = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(missing)).thenReturn(Optional.empty());
+        assertNotFound(missing);
+
+        for (AccountStatus status : new AccountStatus[] {
+            AccountStatus.PENDING_COURSE, AccountStatus.PENDING_EMAIL, AccountStatus.DEACTIVATED}) {
+            User user = User.create("Ana", "Perez", UUID.randomUUID() + "@utn.edu.ar",
+                    "hash", Role.STUDENT, "v1");
+            user.forceStatusForTest(status);
+            when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+            assertNotFound(user.getId());
+        }
+    }
+
+    private User activeUser() {
+        User user = User.create("Ana", "Perez", UUID.randomUUID() + "@utn.edu.ar",
+                "hash", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return user;
+    }
+
+    private void assertNotFound(UUID id) {
+        assertThatThrownBy(() -> service.find(id))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getStatus().value()).isEqualTo(404);
+                    assertThat(error.getType()).isEqualTo(ErrorTypes.ROUTE_NOT_FOUND);
+                });
+    }
+}

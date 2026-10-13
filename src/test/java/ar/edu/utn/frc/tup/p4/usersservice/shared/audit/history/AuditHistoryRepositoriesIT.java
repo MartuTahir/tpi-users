@@ -58,6 +58,25 @@ class AuditHistoryRepositoriesIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void user_history_preserves_the_previous_banner_reference() {
+        User user = User.create("Banner", "History", uniqueEmail("banner"),
+                passwordEncoder.encode("password-value"), Role.STUDENT, "v1");
+        String previous = "banners/" + user.getId() + "/previous.webp";
+        user.changeBanner(previous);
+        users.saveAndFlush(user);
+
+        transactions.executeWithoutResult(status -> {
+            User managed = users.findById(user.getId()).orElseThrow();
+            managed.changeBanner("banners/" + user.getId() + "/current.webp");
+            users.saveAndFlush(managed);
+        });
+
+        List<UserAudit> history = userHistory.findByEntityIdOrderByVersionAsc(user.getId());
+        assertThat(history).hasSize(1);
+        assertThat(history.get(0).getBannerRef()).isEqualTo(previous);
+    }
+
+    @Test
     void whitelist_and_request_history_expose_the_previous_state() {
         UUID actor = UUID.randomUUID();
         EmailWhitelist entry = whitelist.saveAndFlush(

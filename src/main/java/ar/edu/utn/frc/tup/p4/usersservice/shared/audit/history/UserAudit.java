@@ -80,6 +80,10 @@ public class UserAudit extends AuditRecord {
     @Column(name = "avatar_ref")
     private String avatarRef;
 
+    /** Reference to the profile banner. */
+    @Column(name = "banner_ref")
+    private String bannerRef;
+
     /** Whether the user had not logged in yet. */
     @Column(name = "first_login")
     private boolean firstLogin;
@@ -235,6 +239,15 @@ public class UserAudit extends AuditRecord {
      */
     public String getAvatarRef() {
         return avatarRef;
+    }
+
+    /**
+     * Returns the profile banner reference.
+     *
+     * @return the reference, or {@code null} when there was none
+     */
+    public String getBannerRef() {
+        return bannerRef;
     }
 
     /**
