@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -18,6 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
@@ -134,7 +136,7 @@ class BannerControllerIT extends AbstractIntegrationTest {
     @Test
     void confirm_saves_the_banner_and_returns_me_with_a_url() throws Exception {
         String pending = "pending/banner/" + caller + "/" + UUID.randomUUID() + ".png";
-        String key = "banners/" + pending.substring("pending/banner/".length());
+        String finalKeyPattern = "banners/" + caller + "/[0-9a-f-]{36}\\.png";
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType("image/png").contentLength(100L).build());
         when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(ResponseBytes.fromByteArray(
@@ -147,15 +149,29 @@ class BannerControllerIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        assertThat(body.get("banner_ref").asText()).isEqualTo(key);
+        assertThat(body.get("banner_ref").asText()).matches(finalKeyPattern);
         assertThat(body.get("banner_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
-        assertThat(users.findById(caller).orElseThrow().getBannerRef()).isEqualTo(key);
+        String bannerRef = body.get("banner_ref").asText();
+        assertThat(users.findById(caller).orElseThrow().getBannerRef()).isEqualTo(bannerRef);
+
+        // The key is random by design, so prove it is the object the storage really holds:
+        // the pending upload was copied to it, and only then the pending object was deleted.
+        ArgumentCaptor<CopyObjectRequest> copy = ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3).copyObject(copy.capture());
+        assertThat(copy.getValue().sourceKey()).isEqualTo(pending);
+        assertThat(copy.getValue().destinationKey()).isEqualTo(bannerRef);
+        ArgumentCaptor<GetObjectRequest> signature = ArgumentCaptor.forClass(GetObjectRequest.class);
+        verify(s3).getObjectAsBytes(signature.capture());
+        assertThat(signature.getValue().key()).isEqualTo(bannerRef);
+        ArgumentCaptor<DeleteObjectRequest> deleted = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3).deleteObject(deleted.capture());
+        assertThat(deleted.getValue().key()).isEqualTo(pending);
     }
 
     @Test
     void confirm_still_returns_me_when_the_banner_read_url_cannot_be_signed() throws Exception {
         String pending = "pending/banner/" + caller + "/" + UUID.randomUUID() + ".png";
-        String key = "banners/" + pending.substring("pending/banner/".length());
+        String finalKeyPattern = "banners/" + caller + "/[0-9a-f-]{36}\\.png";
         when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(
                 HeadObjectResponse.builder().contentType("image/png").contentLength(100L).build());
         when(s3.getObjectAsBytes(any(GetObjectRequest.class))).thenReturn(ResponseBytes.fromByteArray(
@@ -167,7 +183,7 @@ class BannerControllerIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        assertThat(body.get("banner_ref").asText()).isEqualTo(key);
+        assertThat(body.get("banner_ref").asText()).matches(finalKeyPattern);
         assertThat(body.get("banner_url").isNull()).isTrue();
     }
 

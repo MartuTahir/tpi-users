@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.UserProfileDetailsFixtures;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -36,8 +37,7 @@ class MiniProfileServiceTest {
         String banner = "banners/" + user.getId() + "/b.webp";
         user.changeAvatar(avatar);
         user.changeBanner(banner);
-        UserProfileDetails profile = UserProfileDetails.create(user.getId());
-        profile.updateDetails(null, null, null, "Backend and coffee", null);
+        UserProfileDetails profile = UserProfileDetailsFixtures.withDescription(user.getId(), "Backend and coffee");
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
         when(images.readUrl(avatar)).thenReturn("https://storage/avatar");

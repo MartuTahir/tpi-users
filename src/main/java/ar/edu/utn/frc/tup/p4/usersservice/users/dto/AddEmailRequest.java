@@ -17,6 +17,6 @@ public record AddEmailRequest(@NotBlank @Email String email, String role) {
     // an explicit message), and clients that predate GESTOR (e.g.
     // scripts/regresion.sh) still send email-only payloads. The controller
     // forwards it untouched; WhitelistService.add() parses it (defaulting to
-    // PROFESSOR when absent) and validates it is PROFESSOR/GESTOR — the
-    // whitelist never grants ADMIN.
+    // PROFESSOR when absent) and validates it is ADMIN/GESTOR/PROFESSOR; the
+    // actor-to-target matrix decides who may grant each one.
 }

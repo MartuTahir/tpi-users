@@ -33,8 +33,10 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -49,6 +51,9 @@ import java.util.UUID;
 public class WhitelistService {
     /** Compatibility-constructor lifetime for legacy registration links. */
     private static final long DEFAULT_REGISTRATION_INVITATION_TTL_DAYS = 7;
+
+    /** Roles that can be authorized through the whitelist. */
+    private static final Set<Role> WHITELISTABLE_ROLES = EnumSet.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR);
 
     /** Maximum whitelist page size accepted from any caller. */
     private static final int MAX_PAGE_SIZE = 100;
@@ -211,7 +216,7 @@ public class WhitelistService {
      *
      * @param actor the admin performing the change
      * @param email the email to whitelist
-     * @param rawRole PROFESSOR or GESTOR, still raw at the boundary
+     * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
      * @return the id of the created whitelist entry
      */
     @Transactional
@@ -222,7 +227,7 @@ public class WhitelistService {
         // boundary would fail Jackson deserialization before Bean Validation
         // runs, producing a generic 400 instead of this explicit message.
         // Parsing it here - not in the controller - enforces the
-        // PROFESSOR/GESTOR restriction for every caller, HTTP or not.
+        // role restriction for every caller, HTTP or not.
         Role effectiveRole = Role.PROFESSOR;
         if (rawRole != null && !rawRole.isBlank()) {
             try {
@@ -231,8 +236,8 @@ public class WhitelistService {
                 throw ApiException.validation("Invalid staff role: '" + rawRole + "'.");
             }
         }
-        if (effectiveRole != Role.PROFESSOR && effectiveRole != Role.GESTOR) {
-            throw ApiException.validation("The whitelist accepts only PROFESSOR or GESTOR.");
+        if (!WHITELISTABLE_ROLES.contains(effectiveRole)) {
+            throw ApiException.validation("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.");
         }
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
