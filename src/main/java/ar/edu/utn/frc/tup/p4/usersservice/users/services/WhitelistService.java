@@ -211,7 +211,7 @@ public class WhitelistService {
      *
      * @param actor the admin performing the change
      * @param email the email to whitelist
-     * @param rawRole PROFESSOR or GESTOR, still raw at the boundary
+     * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
      * @return the id of the created whitelist entry
      */
     @Transactional
@@ -222,7 +222,7 @@ public class WhitelistService {
         // boundary would fail Jackson deserialization before Bean Validation
         // runs, producing a generic 400 instead of this explicit message.
         // Parsing it here - not in the controller - enforces the
-        // PROFESSOR/GESTOR restriction for every caller, HTTP or not.
+        // role restriction for every caller, HTTP or not.
         Role effectiveRole = Role.PROFESSOR;
         if (rawRole != null && !rawRole.isBlank()) {
             try {
@@ -231,8 +231,8 @@ public class WhitelistService {
                 throw ApiException.validation("Invalid staff role: '" + rawRole + "'.");
             }
         }
-        if (effectiveRole != Role.PROFESSOR && effectiveRole != Role.GESTOR) {
-            throw ApiException.validation("The whitelist accepts only PROFESSOR or GESTOR.");
+        if (effectiveRole != Role.PROFESSOR && effectiveRole != Role.GESTOR && effectiveRole != Role.ADMIN) {
+            throw ApiException.validation("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.");
         }
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
