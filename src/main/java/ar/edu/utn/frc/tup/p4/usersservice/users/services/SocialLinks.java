@@ -15,9 +15,9 @@ import java.util.regex.Pattern;
 
 /**
  * Turns social profile addresses into the absolute URLs the extended profile
- * stores. A LinkedIn, GitHub or Instagram address must be a user profile.
- * Any other http(s) address, including other pages of those sites, is a website.
- * At most one link per network: LinkedIn, GitHub, Instagram and one website.
+ * stores. A link fills the slot of its network (LinkedIn, GitHub, Instagram) when
+ * it is a user profile and that slot is free; any other http(s) address is the
+ * website. A profile can therefore also be the website. At most one link per slot.
  */
 @SuppressWarnings("PMD.GodClass")
 final class SocialLinks {
@@ -36,6 +36,9 @@ final class SocialLinks {
     /** Instagram username: 1 to 30 characters, no leading, trailing or doubled dot. */
     private static final Pattern INSTAGRAM_USER = Pattern.compile(
             "^/(?!\\.)(?!.*\\.\\.)[A-Za-z0-9._]{1,30}(?<!\\.)$");
+
+    /** A URI scheme; {@code host:8080} is a port, not a scheme. */
+    private static final Pattern SCHEME = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:(?!\\d+(?:[/?#]|$))");
 
     /** Site sections that are not a person's GitHub profile. */
     private static final Set<String> GITHUB_RESERVED = Set.of(
@@ -65,7 +68,7 @@ final class SocialLinks {
     /**
      * Turns each entry into an absolute http(s) URL. {@code null} means the field
      * was left out, so it is not the same as an empty list (which clears them).
-     * Blank entries are dropped. A value without a scheme is stored as https.
+     * Blank entries are dropped; a value without a scheme is stored as https.
      *
      * @param links the raw list, or {@code null} when not sent
      * @return the links to store, or {@code null} when not sent
@@ -76,23 +79,17 @@ final class SocialLinks {
             return null;
         }
         List<String> normalized = new ArrayList<>();
-        Set<String> networks = new HashSet<>();
+        Set<String> slots = new HashSet<>();
         for (String raw : links) {
             if (raw == null || raw.isBlank()) {
                 continue;
             }
             String url = canonical(raw.trim());
-            if (!normalized.contains(url)) {
-                normalized.add(url);
-                if (!networks.add(networkOf(url))) {
-                    throw ApiException.validation(
-                            "Only one link per network is allowed: LinkedIn, GitHub, Instagram and one website.");
-                }
+            if (!slots.add(slotOf(url, slots))) {
+                throw ApiException.validation(
+                        "Only one link per network is allowed: LinkedIn, GitHub, Instagram and one website.");
             }
-        }
-        if (normalized.size() > UserProfileDetails.SOCIAL_LINK_LIMIT) {
-            throw ApiException.validation("At most " + UserProfileDetails.SOCIAL_LINK_LIMIT
-                    + " social links are allowed.");
+            normalized.add(url);
         }
         return normalized;
     }
@@ -102,41 +99,47 @@ final class SocialLinks {
      * @return an absolute http(s) URL
      */
     private static String canonical(String raw) {
-        if (raw.length() > UserProfileDetails.SOCIAL_LINK_MAX_LENGTH) {
-            throw ApiException.validation("A social link cannot exceed "
-                    + UserProfileDetails.SOCIAL_LINK_MAX_LENGTH + " characters.");
-        }
         if (HTML_TAG.matcher(raw).find()) {
             throw ApiException.validation("A social link cannot contain HTML.");
         }
-        String withScheme = hasScheme(raw) ? raw : "https://" + raw;
+        String withScheme = SCHEME.matcher(raw).find() ? raw : "https://" + raw;
         URI uri = parse(withScheme);
         String scheme = uri.getScheme();
         if (scheme == null || uri.getHost() == null
                 || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
             throw ApiException.validation("A social link must be an http or https address.");
         }
-        if (withScheme.length() > UserProfileDetails.SOCIAL_LINK_MAX_LENGTH) {
+        if (uri.getRawUserInfo() != null) {
+            throw ApiException.validation("A social link cannot contain credentials.");
+        }
+        String canonical = lowerCaseSchemeAndHost(uri.normalize());
+        if (canonical.length() > UserProfileDetails.SOCIAL_LINK_MAX_LENGTH) {
             throw ApiException.validation("A social link cannot exceed "
                     + UserProfileDetails.SOCIAL_LINK_MAX_LENGTH + " characters.");
         }
-        requireKnownProfile(uri);
-        return lowerCaseSchemeAndHost(uri.normalize());
+        return canonical;
     }
 
     /**
-     * @param url a canonical link that already passed the profile check
-     * @return the slot it fills: linkedin, github, instagram or website
+     * @param url a canonical link
+     * @param taken the slots already filled by earlier links
+     * @return the network of a profile with a free slot, otherwise website
      */
-    private static String networkOf(String url) {
-        String host = bareHost(URI.create(url).getHost());
-        if (matchesDomain(host, "linkedin.com")) {
-            return "linkedin";
+    private static String slotOf(String url, Set<String> taken) {
+        URI uri = URI.create(url);
+        String host = bareHost(uri.getHost());
+        String path = profilePath(uri.getPath());
+        String network = null;
+        if (matchesDomain(host, "linkedin.com") && LINKEDIN_PROFILE.matcher(path).matches()) {
+            network = "linkedin";
+        } else if (GITHUB_HOST.equals(host) && GITHUB_USER.matcher(path).matches()
+                && !GITHUB_RESERVED.contains(path.substring(1).toLowerCase(Locale.ROOT))) {
+            network = "github";
+        } else if (INSTAGRAM_HOST.equals(host) && INSTAGRAM_USER.matcher(path).matches()
+                && !INSTAGRAM_RESERVED.contains(path.substring(1).toLowerCase(Locale.ROOT))) {
+            network = "instagram";
         }
-        if (GITHUB_HOST.equals(host)) {
-            return "github";
-        }
-        return INSTAGRAM_HOST.equals(host) ? "instagram" : "website";
+        return network == null || taken.contains(network) ? "website" : network;
     }
 
     /**
@@ -162,34 +165,7 @@ final class SocialLinks {
         try {
             return URI.create(value);
         } catch (IllegalArgumentException ex) {
-            ApiException failure = ApiException.validation(
-                    "A social link must be an http or https address.");
-            failure.initCause(ex);
-            throw failure;
-        }
-    }
-
-    /**
-     * Only {@code github.com} and {@code instagram.com} themselves are profile hosts;
-     * their subdomains ({@code gist.github.com}) are websites. LinkedIn also has
-     * country subdomains that hold real profiles.
-     *
-     * @param uri an absolute http(s) URI that already has a host
-     */
-    private static void requireKnownProfile(URI uri) {
-        String host = bareHost(uri.getHost());
-        String path = profilePath(uri.getPath());
-        if (matchesDomain(host, "linkedin.com") && !LINKEDIN_PROFILE.matcher(path).matches()) {
-            throw ApiException.validation(
-                    "A LinkedIn link must be a profile address (linkedin.com/in/username).");
-        }
-        if (GITHUB_HOST.equals(host) && !isGitHubProfile(host, path)) {
-            throw ApiException.validation(
-                    "A GitHub link must be a profile address (github.com/username).");
-        }
-        if (INSTAGRAM_HOST.equals(host) && !isInstagramProfile(host, path)) {
-            throw ApiException.validation(
-                    "An Instagram link must be a profile address (instagram.com/username).");
+            throw invalidAddress(ex);
         }
     }
 
@@ -236,52 +212,17 @@ final class SocialLinks {
         try {
             return URLDecoder.decode(raw, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException ex) {
-            ApiException failure = ApiException.validation(
-                    "A social link must be an http or https address.");
-            failure.initCause(ex);
-            throw failure;
+            throw invalidAddress(ex);
         }
     }
 
     /**
-     * @param host a host already passed through {@link #bareHost(String)}
-     * @param path a path already passed through {@link #profilePath(String)}
-     * @return whether this is {@code github.com/{username}}
+     * @param cause the parsing failure
+     * @return the validation error for an address that cannot be read
      */
-    private static boolean isGitHubProfile(String host, String path) {
-        return GITHUB_HOST.equals(host)
-                && GITHUB_USER.matcher(path).matches()
-                && !GITHUB_RESERVED.contains(path.substring(1).toLowerCase(Locale.ROOT));
-    }
-
-    /**
-     * @param host a host already passed through {@link #bareHost(String)}
-     * @param path a path already passed through {@link #profilePath(String)}
-     * @return whether this is {@code instagram.com/{username}}
-     */
-    private static boolean isInstagramProfile(String host, String path) {
-        return INSTAGRAM_HOST.equals(host)
-                && INSTAGRAM_USER.matcher(path).matches()
-                && !INSTAGRAM_RESERVED.contains(path.substring(1).toLowerCase(Locale.ROOT));
-    }
-
-    /**
-     * @param value a trimmed candidate
-     * @return whether it already starts with a URI scheme
-     */
-    private static boolean hasScheme(String value) {
-        int colon = value.indexOf(':');
-        if (colon <= 0) {
-            return false;
-        }
-        for (int i = 0; i < colon; i++) {
-            char c = value.charAt(i);
-            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                    || (i > 0 && ((c >= '0' && c <= '9') || c == '+' || c == '.' || c == '-'));
-            if (!ok) {
-                return false;
-            }
-        }
-        return true;
+    private static ApiException invalidAddress(IllegalArgumentException cause) {
+        ApiException failure = ApiException.validation("A social link must be an http or https address.");
+        failure.initCause(cause);
+        return failure;
     }
 }

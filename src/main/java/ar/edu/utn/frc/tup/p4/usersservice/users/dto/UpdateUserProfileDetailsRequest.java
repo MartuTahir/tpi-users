@@ -26,11 +26,14 @@ public record UpdateUserProfileDetailsRequest(String country, @Size(max = RAW_TE
                                              @Size(max = RAW_TEXT_MAX_LENGTH) String description,
                                              @JsonProperty("email_visible_to_course") Boolean emailVisibleToCourse,
                                              @Size(max = RAW_TEXT_MAX_LENGTH) String workplace,
-                                             @JsonProperty("social_links") List<String> socialLinks) {
+                                             @JsonProperty("social_links") @Size(max = RAW_LINKS_MAX_SIZE) List<String> socialLinks) {
 
     /**
      * Payload guard on the raw text only. The real limits (100 / 250) are checked
      * by the service on the whitespace-normalized value, which is what gets stored.
      */
     static final int RAW_TEXT_MAX_LENGTH = 2000;
+
+    /** Payload guard on the raw list; blanks are dropped and the slots are enforced by the service. */
+    static final int RAW_LINKS_MAX_SIZE = 20;
 }

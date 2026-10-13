@@ -67,13 +67,14 @@ public class UserProfileDetailsController {
                     + "up to 250 characters. `city` and `description` are plain text: extra "
                     + "whitespace is trimmed, HTML tags are rejected, and sending a blank value "
                     + "clears the field. `workplace` follows the same rules, up to 100 characters. "
-                    + "`social_links` replaces the list: at most 4 addresses. LinkedIn, GitHub "
-                    + "and Instagram must be a user profile. Any other http(s) address is a "
-                    + "website. A value without a scheme is stored as https. An empty list clears them.")
+                    + "`social_links` replaces the list: at most 4 addresses. One per LinkedIn, GitHub "
+                    + "and Instagram profile, plus one website of any http(s) address "
+                    + "(it may repeat a profile). A value without a scheme is stored as https. "
+                    + "An empty list clears them.")
     @ApiResponse(responseCode = "200", description = "The extended profile after the update.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation` - invalid country or time "
-            + "zone, text too long, HTML in a text field, or a LinkedIn, GitHub or Instagram "
-            + "link that is not a user profile. Nothing is saved.")
+            + "zone, text too long, HTML in a text field, or more than one link per "
+            + "network or website. Nothing is saved.")
     @PatchMapping
     public UserProfileDetailsResponse update(@AuthenticationPrincipal GatewayPrincipal p,
                                              @Valid @RequestBody UpdateUserProfileDetailsRequest body) {

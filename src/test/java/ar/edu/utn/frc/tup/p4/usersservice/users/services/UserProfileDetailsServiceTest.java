@@ -240,24 +240,14 @@ class UserProfileDetailsServiceTest {
     }
 
     @Test
-    void update_rejects_a_known_network_that_is_not_a_profile() {
+    void update_keeps_a_page_of_a_known_network_that_is_not_a_profile_as_the_website() {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://linkedin.com/company/acme"))))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("LinkedIn");
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://github.com/ana/repo"))))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("GitHub");
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://instagram.com/p/abc123"))))
-                .isInstanceOf(ApiException.class)
-                .hasMessageContaining("Instagram");
+        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("https://github.com/ana/repo")));
 
-        verify(details, org.mockito.Mockito.never()).save(any());
+        assertThat(response.socialLinks()).containsExactly("https://github.com/ana/repo");
     }
 
     @Test
@@ -274,30 +264,53 @@ class UserProfileDetailsServiceTest {
     }
 
     @Test
-    void update_stores_one_link_when_only_the_scheme_and_host_case_differ() {
+    void update_lets_the_website_repeat_a_profile_of_another_slot() {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
         when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
 
-        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null,
-                null, List.of("HTTPS://GitHub.com/Ana", "https://github.com/Ana")));
+        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("https://github.com/Ana", "HTTPS://GitHub.com/Ana")));
 
-        assertThat(response.socialLinks()).containsExactly("https://github.com/Ana");
+        assertThat(response.socialLinks()).containsExactly("https://github.com/Ana", "https://github.com/Ana");
     }
 
     @Test
-    void update_rejects_two_links_of_the_same_network() {
+    void update_rejects_a_second_website_or_a_second_profile_of_the_same_network() {
         UUID userId = UUID.randomUUID();
         when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
 
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://github.com/ana", "https://github.com/bob"))))
+        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("https://ana.dev", "https://bob.dev"))))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("one link per network");
-        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(
-                null, null, null, null, null, null, List.of("https://ana.dev", "https://bob.dev"))))
+        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("https://github.com/ana", "https://github.com/bob", "https://github.com/eve"))))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("one link per network");
+
+        verify(details, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void update_treats_host_and_port_as_an_address_without_scheme() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+        when(details.findByUserIdAndDeletedAtIsNull(userId)).thenReturn(Optional.empty());
+
+        var response = service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("example.com:8080/me")));
+
+        assertThat(response.socialLinks()).containsExactly("https://example.com:8080/me");
+    }
+
+    @Test
+    void update_rejects_an_address_with_credentials() {
+        UUID userId = UUID.randomUUID();
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(activeUser()));
+
+        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("https://github.com@evil.example/x"))))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("credentials");
+        assertThatThrownBy(() -> service.update(userId, new UpdateUserProfileDetailsRequest(null, null, null, null, null, null, List.of("https://user:pw@site.com"))))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("credentials");
 
         verify(details, org.mockito.Mockito.never()).save(any());
     }
