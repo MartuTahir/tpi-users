@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -20,6 +21,9 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "user_totp")
+// Only the columns that changed are written. last_used_step is advanced by its
+// own UPDATE, and a full-row write from a stale entity would undo it.
+@DynamicUpdate
 public class UserTotp extends BaseAuditableEntity {
 
     /** Length of the status column. */

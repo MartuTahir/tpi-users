@@ -545,6 +545,24 @@ public final class ApiException extends RuntimeException {
                 "Secondary email not verified", "There is no verified secondary email.");
     }
 
+    /** @return a 409 when the account already has TOTP active */
+    public static ApiException totpAlreadyActive() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.TOTP_ALREADY_ACTIVE,
+                "TOTP already active", "This account already uses an authenticator app.");
+    }
+
+    /** @return a 409 when the account does not have TOTP active */
+    public static ApiException totpNotActive() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.TOTP_NOT_ACTIVE,
+                "TOTP not active", "This account does not use an authenticator app.");
+    }
+
+    /** @return a 409 when a code was confirmed but no setup is pending */
+    public static ApiException totpSetupRequired() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.TOTP_SETUP_REQUIRED,
+                "TOTP setup required", "Start the setup before confirming a code.");
+    }
+
     /** @return a 409 when replacing the backup address was not accepted */
     public static ApiException replacementRequired() {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.REPLACEMENT_REQUIRED,
