@@ -108,7 +108,18 @@ public class TotpService {
      * @param secret the secret, Base32 encoded
      * @param otpauthUri the URI an authenticator app reads from a QR
      */
-    public record Enrolment(String secret, String otpauthUri) { }
+    public record Enrolment(String secret, String otpauthUri) {
+
+        /**
+         * Hides the secret, so no log line can print it by accident.
+         *
+         * @return a text with no field in it
+         */
+        @Override
+        public String toString() {
+            return "Enrolment[redacted]";
+        }
+    }
 
     /**
      * Where a user stands.

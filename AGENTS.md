@@ -7,7 +7,8 @@ gateway.
 ## Getting started
 
 ```bash
-./scripts/gen-dev-keys.sh          # RS256 keys. Required before the first run
+./scripts/gen-dev-keys.sh          # RS256 keys + the TOTP key. Required before the first run
+export TOTP_ENCRYPTION_KEY=$(cat secrets/totp.key)   # the service refuses to start without it
 mvn test                           # unit tests
 mvn verify                         # + the *IT suites (Testcontainers spins up MySQL, Redis, Kafka)
 ```
@@ -136,5 +137,7 @@ sees the `X-*` headers.
 | `docs/plans/users-service.md` | The implementation plan, task by task |
 | `docs/SPEC-users-service.md` | The decisions (`DEC-xx`) and the reasoning behind them |
 | `docs/invitations-runbook.md` | Invitation flow on-call guide: revocation, stuck outbox, TTL, secret retention |
+| `docs/SPEC-totp-second-factor.md` | The authenticator-app second factor: decisions, flows, tests |
+| `docs/runbooks/totp-lockout.md` | A user is locked out by TOTP, or the encryption key is lost |
 | `../TASK-ASSIGNMENT.md` | Who owns which files |
 | `../AGENT-SETUP.md` | Getting your agent configured |

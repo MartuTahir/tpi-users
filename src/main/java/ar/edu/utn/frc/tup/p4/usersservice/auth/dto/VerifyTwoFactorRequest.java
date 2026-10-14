@@ -9,4 +9,15 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
 
     /** Six digits, or a recovery code with or without its hyphen. */
     public static final String CODE_FORMAT = "\\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}";
+
+    /**
+     * Hides the code: it may be a recovery code, and the framework logs the
+     * objects it reads at DEBUG.
+     *
+     * @return a text with no field in it
+     */
+    @Override
+    public String toString() {
+        return "VerifyTwoFactorRequest[redacted]";
+    }
 }
