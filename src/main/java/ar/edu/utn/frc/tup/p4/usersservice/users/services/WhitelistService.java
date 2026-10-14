@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.WhitelistQuery;
+import org.springframework.util.MultiValueMap;
+
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
@@ -320,6 +324,25 @@ public class WhitelistService {
         if (page > 0 && page >= result.getTotalPages()) {
             throw ApiException.validation("Requested page is out of range.");
         }
+        return whitelistPage(result);
+    }
+
+    /**
+     * @param actor authenticated actor under existing policy
+     * @param parameters bounded filter and page parameters
+     * @return filtered database page
+     */
+    @Transactional(readOnly = true)
+    public WhitelistPageResponse list(UUID actor, MultiValueMap<String, String> parameters) {
+        requireAdminOrManager(actor);
+        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        WhitelistQuery query = WhitelistQuery.from(parameters, actorUser.getRole());
+        Page<EmailWhitelist> result = whitelist.findAll(query.predicate(), query.page());
+        QueryPaging.requireInRange(result);
+        return whitelistPage(result);
+    }
+
+    private WhitelistPageResponse whitelistPage(Page<EmailWhitelist> result) {
         List<WhitelistEntryResponse> content = result.getContent().stream()
                 .map(e -> {
                     var invitation = staffInvitationTokens == null ? null : staffInvitationTokens.findLive(e.getId())
@@ -343,11 +366,7 @@ public class WhitelistService {
     public List<WhitelistRequestResponse> listRequests(UUID actor) {
         requireAdminOrManager(actor);
         return requests.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .map(r -> new WhitelistRequestResponse(r.getId().toString(), r.getRequestedEmail(),
-                        r.getRequestedBy().toString(), r.getStatus(),
-                        r.getReason() == null ? "" : r.getReason(),
-                        r.getRejectionReason() == null ? "" : r.getRejectionReason(),
-                        r.getCreatedAt(), r.getExpiresAt()))
+                .map(WhitelistRequestResponse::from)
                 .toList();
     }
 

@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
+import java.util.Set;
 
 /**
  * Exposes the login history of the caller and, for an ADMIN, of any user.
@@ -45,11 +47,10 @@ public class AccessHistoryController {
     }
 
     /**
-     * Lists the caller's own login history, newest first.
-     *
      * @param p the authenticated caller
      * @param page zero-based page index
      * @param size page size between 1 and 100
+     * @param parameters reviewed own-history filters
      * @return the requested page of the caller's logins, without IP addresses
      */
     @Operation(summary = "My login history",
@@ -57,7 +58,10 @@ public class AccessHistoryController {
                         Returns the caller's own successful logins, newest first. Each entry
                         contains `logged_in_at`, `user_agent`, `country` and `city`. The IP
                         address is never returned here (#148); an ADMIN reads it from
-                        `/{id}/access-history`. Only the caller's own rows are ever returned.""")
+                        `/{id}/access-history`. Only the caller's own rows are ever returned.
+                        Optional `loggedFrom`/`loggedTo` are UTC inclusive/exclusive instants;
+                        `country` is an ISO alpha-2 code and `city` is literal contains text.
+                        Ordering stays loggedInAt DESC, id DESC. Unknown or repeated keys return 400.""")
     @ApiResponse(responseCode = "200", description = """
             Page with `content`, `page`, `size`, `total_elements`, `total_pages` and
             `retention_days` (days a login is kept before it is purged).""")
@@ -67,8 +71,13 @@ public class AccessHistoryController {
     public OwnAccessHistoryPageResponse myHistory(
             @AuthenticationPrincipal GatewayPrincipal p,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        return loginHistory.getOwnHistory(p.id(), page, size);
+            @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size,
+            @RequestParam MultiValueMap<String, String> parameters) {
+        if (Set.of("page", "size").containsAll(parameters.keySet())
+                && parameters.values().stream().allMatch(values -> values.size() == 1)) {
+            return loginHistory.getOwnHistory(p.id(), page, size);
+        }
+        return loginHistory.getOwnHistory(p.id(), parameters);
     }
 
     /**

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
@@ -21,7 +22,7 @@ import java.util.UUID;
 // The cursor query documents one @param per cursor argument, which takes more
 // than the six comment lines PMD allows.
 @SuppressWarnings("PMD.CommentSize")
-public interface WhitelistRequestRepository extends JpaRepository<WhitelistRequest, UUID> {
+public interface WhitelistRequestRepository extends JpaRepository<WhitelistRequest, UUID>, JpaSpecificationExecutor<WhitelistRequest> {
 
     /**
      * Lists requests in the given review status.

@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.HistoryQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.MultiValueMap;
 
 import java.time.Instant;
 import java.util.List;
@@ -252,7 +255,23 @@ public class LoginHistoryService {
      */
     @Transactional(readOnly = true)
     public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, int page, int size) {
-        Page<LoginHistory> result = readPage(userId, page, size);
+        return ownPage(readPage(userId, page, size));
+    }
+
+    /**
+     * @param userId authenticated caller
+     * @param parameters reviewed location, UTC date and paging filters
+     * @return filtered own history without IP addresses
+     */
+    @Transactional(readOnly = true)
+    public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, MultiValueMap<String, String> parameters) {
+        HistoryQuery query = HistoryQuery.from(parameters, userId);
+        Page<LoginHistory> result = history.findAll(query.predicate(), query.page());
+        QueryPaging.requireInRange(result);
+        return ownPage(result);
+    }
+
+    private OwnAccessHistoryPageResponse ownPage(Page<LoginHistory> result) {
         List<OwnAccessHistoryEntryResponse> content = result.getContent().stream()
                 .map(row -> new OwnAccessHistoryEntryResponse(
                         row.getLoggedInAt(), row.getUserAgent(), row.getCountry(), row.getCity()))

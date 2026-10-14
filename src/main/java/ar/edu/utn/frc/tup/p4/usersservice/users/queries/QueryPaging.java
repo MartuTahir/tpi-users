@@ -1,0 +1,64 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.queries;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Bounded database paging with reviewed ordering and stable ties. */
+public final class QueryPaging {
+    private QueryPaging() {
+        // Static page validation only.
+    }
+
+    /**
+     * @param input validated client keys
+     * @param defaults default and maximum sizes
+     * @param sorts reviewed public-to-property mappings
+     * @return bounded page request with an ID tie breaker
+     */
+    public static PageRequest page(QueryParameters input, Sizes defaults, Map<String, List<String>> sorts) {
+        int page = input.integer("page", 0);
+        int size = input.integer("size", defaults.defaultSize());
+        if (page < 0 || (long) page * size > Integer.MAX_VALUE) {
+            throw QueryParameters.invalid("page");
+        }
+        if (size < 1 || size > defaults.maximumSize()) {
+            throw QueryParameters.invalid("size");
+        }
+        String key = input.scalar("sort");
+        String defaultKey = sorts.containsKey("createdAt") ? "createdAt" : "loggedInAt";
+        List<String> fields = sorts.get(key == null ? defaultKey : key);
+        if (fields == null) {
+            throw QueryParameters.invalid("sort");
+        }
+        Sort.Direction order = direction(input.scalar("direction"));
+        Sort sort = Sort.by(fields.stream().map(field -> new Sort.Order(order, field)).toList()).and(Sort.by(order, "id"));
+        return PageRequest.of(page, size, sort);
+    }
+
+    private static Sort.Direction direction(String direction) {
+        try {
+            return direction == null ? Sort.Direction.DESC : Sort.Direction.valueOf(direction.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException failure) {
+            throw QueryParameters.invalid("direction", failure);
+        }
+    }
+
+    /** @param result filtered database page */
+    public static void requireInRange(Page<?> result) {
+        if (result.getNumber() > 0 && result.getNumber() >= result.getTotalPages()) {
+            throw ApiException.validation("Requested page is out of range.");
+        }
+    }
+
+    /**
+     * @param defaultSize fallback size
+     * @param maximumSize configured upper bound
+     */
+    public record Sizes(int defaultSize, int maximumSize) { }
+}

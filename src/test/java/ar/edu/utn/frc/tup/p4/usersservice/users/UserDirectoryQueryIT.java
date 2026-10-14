@@ -1,0 +1,185 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Database counts, public projection and existing directory visibility. */
+@Transactional
+class UserDirectoryQueryIT extends AbstractIntegrationTest {
+    @Autowired UserRepository users;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired WebApplicationContext context;
+    private User admin;
+    private User manager;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setup() {
+        admin = user("Directory", "Admin", Role.ADMIN, AccountStatus.ACTIVE);
+        manager = user("Directory", "Manager", Role.GESTOR, AccountStatus.ACTIVE);
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    private User user(String first, String last, Role role, AccountStatus accountStatus) {
+        User row = User.create(first, last, UUID.randomUUID() + "@example.com", "hash", role, "v1");
+        row.forceStatusForTest(accountStatus);
+        row.completeOnboarding(true);
+        row.clearFirstLogin();
+        return users.saveAndFlush(row);
+    }
+
+    private MockHttpServletRequestBuilder query(User actor, String route, String parameters) {
+        return get("/api/users" + route + "?" + parameters).header("X-Principal-Type", "user")
+                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name());
+    }
+
+    @Test
+    void full_name_accent_whitespace_and_status_filters_use_database_collation() throws Exception {
+        user("UniqueÁna", "García", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        user("UniqueÁna", "García", Role.GESTOR, AccountStatus.PENDING_COURSE);
+        user("UniqueÁna", "García", Role.STUDENT, AccountStatus.PENDING_EMAIL);
+        user("UniqueÁna", "Other", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        mvc.perform(query(manager, "/paged", "size=1&sort=name&direction=asc")
+                        .param("q", "  uniqueana\tgarcia  ").param("status", "PENDING_EMAIL,PENDING_COURSE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2))
+                .andExpect(jsonPath("$.total_pages").value(2)).andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].password_hash").doesNotExist())
+                .andExpect(jsonPath("$.content[0].email").exists());
+        mvc.perform(query(admin, "/paged", "status=PENDING_EMAIL&status=PENDING_COURSE").param("q", "uniqueana garcia"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
+        mvc.perform(query(manager, "", "")).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void exact_legajo_and_creation_boundaries_exclude_soft_deleted_rows() throws Exception {
+        User row = user("DateFixture", "Boundary", Role.PROFESSOR, AccountStatus.ACTIVE);
+        jdbc.update("UPDATE users SET legajo = ?, created_at = ? WHERE id = ?", "pager-42", "2026-09-01 00:00:00", row.getId().toString());
+        user("DateFixture", "Other", Role.PROFESSOR, AccountStatus.ACTIVE);
+        mvc.perform(query(admin, "/paged", "legajo=pager-42&createdFrom=2026-09-01T00:00:00Z&createdTo=2026-09-02T00:00:00Z"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        mvc.perform(query(admin, "/paged", "legajo=pager")).andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", row.getId().toString());
+        mvc.perform(query(admin, "/paged", "legajo=pager-42")).andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+    }
+
+    @Test
+    void literal_email_search_and_stable_ties_page_the_entire_dataset() throws Exception {
+        List<String> expected = new ArrayList<>();
+        for (int index = 0; index < 105; index++) {
+            User row = user("LargeDirectory%_!\\", "Same", Role.PROFESSOR, AccountStatus.ACTIVE);
+            expected.add(row.getId().toString());
+            jdbc.update("UPDATE users SET created_at = ? WHERE id = ?", "2026-09-01 00:00:00", row.getId().toString());
+        }
+        mvc.perform(query(manager, "/paged", "size=100").param("q", "%_!\\"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(105))
+                .andExpect(jsonPath("$.content.length()").value(100));
+        mvc.perform(query(manager, "/paged", "size=100&page=1").param("q", "%_!\\"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(5));
+        mvc.perform(query(manager, "/paged", "size=100&page=2").param("q", "%_!\\"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(query(manager, "/paged", "q=" + manager.getEmail()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1)).andExpect(jsonPath("$.size").value(20));
+        expected.sort(Comparator.reverseOrder());
+        List<String> actual = new ArrayList<>();
+        for (int page = 0; page < 2; page++) {
+            String json = mvc.perform(query(manager, "/paged", "size=100&page=" + page).param("q", "%_!\\"))
+                    .andReturn().getResponse().getContentAsString();
+            actual.addAll(com.jayway.jsonpath.JsonPath.read(json, "$.content[*].id"));
+        }
+        assertThat(actual).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void unauthorized_callers_cannot_search_or_count_hidden_users() throws Exception {
+        User student = user("Directory", "Student", Role.STUDENT, AccountStatus.ACTIVE);
+        mvc.perform(query(student, "/paged", "q=Directory")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/users/paged")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/users/paged").header("X-Principal-Type", "service").header("X-Service-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/users/paged").header("X-Principal-Type", "user")
+                .header("X-User-Id", student.getId().toString()).header("X-User-Roles", "ADMIN")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/users/paged").header("X-Principal-Type", "user")
+                .header("X-User-Id", UUID.randomUUID().toString()).header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 6, 8, 10, 20, 50, 100})
+    void all_collections_accept_reviewed_page_sizes(int size) throws Exception {
+        mvc.perform(query(admin, "/paged", "size=" + size)).andExpect(status().isOk()).andExpect(jsonPath("$.size").value(size));
+        for (String route : new String[]{"/whitelist", "/whitelist/requests/paged", "/me/access-history"}) {
+            mvc.perform(query(admin, route, "size=" + size)).andExpect(status().isOk()).andExpect(jsonPath("$.size").value(size));
+        }
+    }
+
+    @Test
+    void oversized_text_is_rejected_and_blank_text_does_not_filter() throws Exception {
+        mvc.perform(query(admin, "/paged", "").param("q", "x".repeat(201))).andExpect(status().isBadRequest());
+        mvc.perform(query(admin, "/paged", "").param("legajo", "x".repeat(21))).andExpect(status().isBadRequest());
+        mvc.perform(query(admin, "/paged", "").param("q", "\u00a0\u2003"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(
+                        users.count(ar.edu.utn.frc.tup.p4.usersservice.users.queries.CollectionPredicates.active())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"page=-1", "size=0", "size=-1", "size=101", "size=no", "page=no",
+            "page=2147483647&size=100", "size=2147483648", "page=0&page=1"})
+    void all_collections_reject_invalid_page_bounds(String parameters) throws Exception {
+        for (String route : new String[]{"/paged", "/whitelist", "/whitelist/requests/paged", "/me/access-history"}) {
+            mvc.perform(query(admin, route, parameters)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"createdAt", "email", "name", "status"})
+    void directory_sort_directions_reverse_a_stable_result(String sort) throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "A", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        user(marker, "B", Role.GESTOR, AccountStatus.PENDING_COURSE);
+        String asc = mvc.perform(query(admin, "/paged", "sort=" + sort + "&direction=asc").param("q", marker))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String desc = mvc.perform(query(admin, "/paged", "sort=" + sort + "&direction=desc").param("q", marker))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> ascending = com.jayway.jsonpath.JsonPath.read(asc, "$.content[*].id");
+        List<String> descending = com.jayway.jsonpath.JsonPath.read(desc, "$.content[*].id");
+        assertThat(ascending).hasSize(2);
+        assertThat(descending).containsExactlyElementsOf(ascending.reversed());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"role=ADMIN", "sort=passwordHash", "sort=role", "status=UNKNOWN", "status=ACTIVE,,PENDING_EMAIL",
+            "status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE", "q=a&q=b", "page=-1", "size=0", "size=101",
+            "page=2147483647&size=100", "page=oops", "createdFrom=2026-01-01", "direction=sideways", "q=missing&page=1"})
+    void invalid_parameters_are_validation_problem_details(String parameters) throws Exception {
+        mvc.perform(query(admin, "/paged", parameters)).andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+}

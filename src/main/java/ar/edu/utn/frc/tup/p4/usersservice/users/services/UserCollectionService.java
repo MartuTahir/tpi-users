@@ -1,0 +1,49 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.PaginationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CollectionPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.DirectoryQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.MultiValueMap;
+
+import java.util.UUID;
+
+/** Database-paged counterpart of the legacy user directory. */
+@Service
+public class UserCollectionService {
+    /** Account repository. */
+    private final UserRepository users;
+    /** Validated additive collection settings. */
+    private final PaginationProperties pagination;
+
+    /**
+     * @param repository account repository
+     * @param properties collection settings
+     */
+    public UserCollectionService(UserRepository repository, PaginationProperties properties) {
+        this.users = repository;
+        this.pagination = properties;
+    }
+
+    /**
+     * @param actor caller identifier
+     * @param parameters reviewed query input
+     * @return existing public directory projection in a page envelope
+     */
+    @Transactional(readOnly = true)
+    public CollectionPageResponse<UserListItemResponse> list(UUID actor, MultiValueMap<String, String> parameters) {
+        User caller = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        DirectoryQuery query = DirectoryQuery.from(parameters, caller.getRole(), pagination.sizes());
+        return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(UserCollectionService::project));
+    }
+
+    private static UserListItemResponse project(User row) {
+        return new UserListItemResponse(row.getId().toString(), row.getFirstNames(), row.getLastNames(), row.getLegajo(),
+                row.getEmail(), row.getRole(), row.getAccountStatus(), row.getCreatedAt());
+    }
+}

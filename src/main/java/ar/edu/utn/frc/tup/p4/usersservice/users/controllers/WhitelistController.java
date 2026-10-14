@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -85,26 +86,34 @@ public class WhitelistController {
     }
 
     /**
-     * Lists one page of currently authorized email addresses.
-     * Subclasses overriding this endpoint must preserve its role authorization.
      * @param p administrator or manager requesting the list
      * @param page zero-based page index, defaulting to 0
      * @param size page size between 1 and 100, defaulting to 10
+     * @param parameters optional email, creation range and reviewed sort parameters
      * @return authorized whitelist entries and pagination metadata
      */
     @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)", description = """
-            Returns a page ordered by createdAt DESC, id DESC.
+            Returns a page with default ordering createdAt DESC, id DESC.
             The page index is zero-based and defaults to 0. Size defaults to 10, with a minimum of 1
             and a maximum of 100. Invalid parameters and out-of-range pages intentionally return
-            HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.""")
+            HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.
+            Optional email is literal contains across all visible rows, before counting and paging.
+            createdFrom/createdTo are inclusive/exclusive UTC instants. sort accepts createdAt or email;
+            direction accepts asc or desc, with id in the same direction breaking ties.
+            Unknown keys and repeated scalar parameters return 400.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
-                                      @RequestParam(defaultValue = "10") int size) {
-        return whitelist.list(p.id(), page, size);
+                                      @RequestParam(defaultValue = "10") int size,
+                                      @RequestParam MultiValueMap<String, String> parameters) {
+        if (parameters.keySet().stream().allMatch(key -> "page".equals(key) || "size".equals(key))
+                && parameters.values().stream().allMatch(values -> values.size() == 1)) {
+            return whitelist.list(p.id(), page, size);
+        }
+        return whitelist.list(p.id(), parameters);
     }
 
     /**
