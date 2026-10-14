@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
@@ -78,6 +79,9 @@ public class AuthService {
     /** Checks the token Google handed to the browser. */
     private final GoogleIdentityVerifier googleVerifier;
 
+    /** Tells whether a user answers the challenge with an authenticator app. */
+    private final TotpService totp;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -91,13 +95,14 @@ public class AuthService {
      * @param otpProperties the 2FA code settings
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
+     * @param totpService tells whether a user answers with an authenticator app
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier) {
+                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -108,6 +113,7 @@ public class AuthService {
         this.otpProps = otpProperties;
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
+        this.totp = totpService;
     }
 
     /**
@@ -173,9 +179,15 @@ public class AuthService {
                 otpProps.twoFactorTtl());
         secondFactor.generateChallenge(verifiedCredentials.userId(), verifiedCredentials.email(),
                 verifiedCredentials.firstNames());
+        // With TOTP the router sent nothing: the code is already on the phone.
+        if (totp.isActive(verifiedCredentials.userId())) {
+            return new LoginResponse(challengeId, "Ingresá el código de tu app de autenticación.",
+                    null, null, false, SecondFactorMethod.TOTP);
+        }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
         return new LoginResponse(challengeId, "Te enviamos un code por email.",
-                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate);
+                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
+                SecondFactorMethod.EMAIL);
     }
 
     /**
@@ -191,6 +203,11 @@ public class AuthService {
         UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
+        // No code is mailed to an app user, so there is nothing to send elsewhere.
+        // It answers like an unknown challenge and spends none of the 2fa budget.
+        if (totp.isActive(userId)) {
+            throw ApiException.invalidCode();
+        }
         var backup = credentials.backupMailbox(userId);
         if (backup.accountEmail() == null) {
             throw ApiException.invalidCode();
