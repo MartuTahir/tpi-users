@@ -557,10 +557,10 @@ public final class ApiException extends RuntimeException {
                 "TOTP not active", "This account does not use an authenticator app.");
     }
 
-    /** @return a 409 when two setups of the same account raced and this one lost */
+    /** @return a 409 when two changes to the same enrolment raced and this one lost */
     public static ApiException totpSetupConflict() {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.TOTP_SETUP_CONFLICT,
-                "TOTP setup in progress", "Another setup of this account is in progress. Try again.");
+                "TOTP change in progress", "Another change to the authenticator app of this account is in progress. Try again.");
     }
 
     /**

@@ -221,7 +221,7 @@ public class TotpService {
         throttle(userId, BUCKET_MANAGE);
         acceptAppCode(pending, code);
         pending.activate(clock.instant());
-        totps.save(pending);
+        flushOrConflict(pending);
         List<String> codes = issueRecoveryCodes(userId);
         store.clearRateLimit(BUCKET_MANAGE, userId.toString());
         return codes;
@@ -267,7 +267,7 @@ public class TotpService {
         acceptAnyCode(active, code);
         Instant now = clock.instant();
         active.disable(now);
-        totps.save(active);
+        flushOrConflict(active);
         recoveryRepo.retireUnused(userId, now);
         store.clearRateLimit(BUCKET_MANAGE, userId.toString());
     }
@@ -297,6 +297,18 @@ public class TotpService {
 
     private UserTotp activeOrInvalid(UUID userId) {
         return active(userId).orElseThrow(ApiException::invalidCode);
+    }
+
+    // Written at once, not at commit: a second tab that changed the same row
+    // makes the optimistic lock fail here, where it is a conflict the person can
+    // retry, and not later as a server error.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private void flushOrConflict(UserTotp totp) {
+        try {
+            totps.saveAndFlush(totp);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw ApiException.totpSetupConflict();
+        }
     }
 
     private void throttle(UUID userId, String bucket) {
