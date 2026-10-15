@@ -516,4 +516,46 @@ class TotpServiceIT extends AbstractIntegrationTest {
         assertThat(recoveryCodes.findAll()).filteredOn(c -> c.getUserId().equals(user))
                 .hasSize(10).allSatisfy(c -> assertThat(c.getCreatedAt()).isEqualTo(confirmedAt));
     }
+
+    @Test
+    void aReplayedCodeIsRefusedButDoesNotCountTowardTheLoginLockout() {
+        UUID user = newUser();
+        activate(user);
+        String used = codeNow(user);
+        totp.verifySecondFactor(user, used);
+
+        for (int i = 0; i < 12; i++) {
+            assertRejectedWith(() -> totp.verifySecondFactor(user, used), ErrorTypes.INVALID_CODE);
+        }
+
+        clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
+        totp.verifySecondFactor(user, codeNow(user));
+    }
+
+    @Test
+    void aReplayedCodeDoesNotCountTowardTheManagementLockoutEither() {
+        UUID user = newUser();
+        activate(user);
+        String used = codeNow(user);
+        totp.verifySecondFactor(user, used);
+
+        for (int i = 0; i < 12; i++) {
+            assertRejectedWith(() -> totp.regenerateRecoveryCodes(user, used), ErrorTypes.INVALID_CODE);
+        }
+
+        clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
+        assertThat(totp.regenerateRecoveryCodes(user, codeNow(user))).hasSize(10);
+    }
+
+    @Test
+    void aWrongCodeStillCountsTowardTheLockout() {
+        UUID user = newUser();
+        activate(user);
+        totp.verifySecondFactor(user, codeNow(user));
+        clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
+
+        exhaust(() -> totp.verifySecondFactor(user, "000000"));
+
+        assertRejectedWith(() -> totp.verifySecondFactor(user, codeNow(user)), ErrorTypes.TOO_MANY_ATTEMPTS);
+    }
 }

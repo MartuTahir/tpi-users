@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * The TOTP second factor of a user: enrolling, proving, disabling and the
@@ -32,9 +31,6 @@ import java.util.regex.Pattern;
 // fit six lines.
 @SuppressWarnings("PMD.CommentSize")
 public class TotpService {
-
-    /** A code from an authenticator app. */
-    private static final Pattern SIX_DIGITS = Pattern.compile("\\d{6}");
 
     /** Enrolments of users. */
     private final UserTotpRepository totps;
@@ -189,9 +185,7 @@ public class TotpService {
      */
     @Transactional
     public List<String> confirm(UUID userId, String code) {
-        UserTotp pending = totps.findByUserIdAndDisabledAtIsNull(userId)
-                .filter(t -> t.getStatus() == UserTotp.Status.PENDING)
-                .orElseThrow(ApiException::totpSetupRequired);
+        UserTotp pending = withStatus(userId, UserTotp.Status.PENDING).orElseThrow(ApiException::totpSetupRequired);
         throttle.check(userId, Bucket.MANAGE);
         acceptAppCode(pending, code);
         pending.activate(clock.instant());
@@ -215,6 +209,7 @@ public class TotpService {
     @Transactional
     public void verifySecondFactor(UUID userId, String code) {
         UserTotp active = activeOrInvalid(userId);
+        rejectReplay(active, code);
         throttle.check(userId, Bucket.LOGIN);
         acceptAnyCode(active, code);
         throttle.clear(userId, Bucket.LOGIN);
@@ -232,6 +227,7 @@ public class TotpService {
     @Transactional
     public void disable(UUID userId, String password, String code) {
         UserTotp active = active(userId).orElseThrow(ApiException::totpNotActive);
+        rejectReplay(active, code);
         throttle.check(userId, Bucket.MANAGE);
         // The password is a rejection that costs nothing, so it goes before the
         // code, which is consumed.
@@ -257,6 +253,7 @@ public class TotpService {
     @Transactional
     public List<String> regenerateRecoveryCodes(UUID userId, String code) {
         UserTotp active = active(userId).orElseThrow(ApiException::totpNotActive);
+        rejectReplay(active, code);
         throttle.check(userId, Bucket.MANAGE);
         acceptAppCode(active, code);
         List<String> codes = recoveryCodes.issue(userId);
@@ -265,8 +262,11 @@ public class TotpService {
     }
 
     private Optional<UserTotp> active(UUID userId) {
-        return totps.findByUserIdAndDisabledAtIsNull(userId)
-                .filter(t -> t.getStatus() == UserTotp.Status.ACTIVE);
+        return withStatus(userId, UserTotp.Status.ACTIVE);
+    }
+
+    private Optional<UserTotp> withStatus(UUID userId, UserTotp.Status status) {
+        return totps.findByUserIdAndDisabledAtIsNull(userId).filter(t -> t.getStatus() == status);
     }
 
     private UserTotp activeOrInvalid(UUID userId) {
@@ -286,10 +286,32 @@ public class TotpService {
     }
 
     private void acceptAnyCode(UserTotp totp, String code) {
-        if (code != null && SIX_DIGITS.matcher(code).matches()) {
+        if (TotpGenerator.isSixDigits(code)) {
             acceptAppCode(totp, code);
         } else {
             recoveryCodes.accept(totp.getUserId(), code);
+        }
+    }
+
+    // A code of a step that was already used is refused before the lockout counts
+    // it. The person who logs in with a code and, a moment later, confirms a
+    // step-up with the same one did nothing wrong, and five of those must not
+    // lock them out. The answer is the same as for a wrong code, so nothing is
+    // told about which codes were used. The update below stays the authority:
+    // if two requests race with the same fresh code, the loser fails there.
+    private void rejectReplay(UserTotp totp, String code) {
+        if (!TotpGenerator.isSixDigits(code)) {
+            return;
+        }
+        byte[] secret = cipher.decrypt(totp.getUserId(), totp.sealed());
+        OptionalLong step;
+        try {
+            step = TotpGenerator.match(secret, code, clock.instant(), props.windowSteps());
+        } finally {
+            Arrays.fill(secret, (byte) 0);
+        }
+        if (step.isPresent() && step.getAsLong() <= totp.getLastUsedStep()) {
+            throw ApiException.invalidCode();
         }
     }
 
