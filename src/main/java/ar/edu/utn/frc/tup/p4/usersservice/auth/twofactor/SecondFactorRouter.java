@@ -7,7 +7,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * The {@link SecondFactorProvider} everything else injects. It picks, for each
@@ -20,9 +19,6 @@ import java.util.regex.Pattern;
 @Component
 @Primary
 public class SecondFactorRouter implements SecondFactorProvider {
-
-    /** The shape of the e-mail code. */
-    private static final Pattern EMAIL_CODE = Pattern.compile("\\d{6}");
 
     /** The e-mail code, for users without TOTP. */
     private final EmailOtpProvider email;
@@ -48,17 +44,18 @@ public class SecondFactorRouter implements SecondFactorProvider {
     }
 
     /**
-     * Sends a code by e-mail. This is the path of "send it to another mailbox",
-     * which has already refused the users with an app, so it does not ask which
-     * factor the user has: {@link #begin} is the one that chooses.
+     * Starts the challenge with the user's provider. {@link #begin} is the one
+     * that chooses, so this is not a second place where the choice is made: a
+     * caller that sends a code to another mailbox gets an app user's own
+     * factor, never a mail that nothing would validate.
      *
      * @param userId the user the challenge is for
-     * @param address the address the code is sent to
+     * @param address the address a code is sent to, when one is sent
      * @param firstNames first names used to personalize the e-mail
      */
     @Override
     public void generateChallenge(UUID userId, String address, String firstNames) {
-        email.generateChallenge(userId, address, firstNames);
+        begin(userId, address, firstNames);
     }
 
     /**
@@ -91,7 +88,7 @@ public class SecondFactorRouter implements SecondFactorProvider {
             app.verify(userId, code);
             return;
         }
-        if (code == null || !EMAIL_CODE.matcher(code).matches()) {
+        if (!TotpGenerator.isSixDigits(code)) {
             throw ApiException.invalidCode();
         }
         email.verify(userId, code);

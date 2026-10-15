@@ -51,11 +51,15 @@ class SecondFactorRouterTest {
     }
 
     @Test
-    void sendingToAnotherMailboxAlwaysMailsTheCodeAndAsksNothing() {
+    void generateChallengeChoosesLikeBeginSoThereIsNoSecondPlaceThatDecides() {
+        when(totp.isActive(user)).thenReturn(false, true);
+
+        router.generateChallenge(user, "ana@gmail.com", "Ana");
         router.generateChallenge(user, "ana@gmail.com", "Ana");
 
         verify(email).generateChallenge(user, "ana@gmail.com", "Ana");
-        verifyNoInteractions(app, totp);
+        verify(app).generateChallenge(user, "ana@gmail.com", "Ana");
+        verify(totp, times(2)).isActive(user);
     }
 
     @Test
