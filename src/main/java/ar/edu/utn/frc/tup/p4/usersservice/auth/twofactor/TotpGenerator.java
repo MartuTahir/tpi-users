@@ -7,6 +7,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.OptionalLong;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -120,7 +121,8 @@ public final class TotpGenerator {
             byte[] hash = mac.doFinal(ByteBuffer.allocate(Long.BYTES).putLong(step).array());
             int offset = hash[hash.length - 1] & OFFSET_MASK;
             int truncated = ByteBuffer.wrap(hash, offset, TRUNCATED_BYTES).getInt() & SIGN_MASK;
-            return String.format("%0" + DIGITS + "d", truncated % MODULUS);
+            // Locale.ROOT: the default locale may print the digits in another script.
+            return String.format(Locale.ROOT, "%0" + DIGITS + "d", truncated % MODULUS);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("HMAC-SHA1 is not available", e);
         }

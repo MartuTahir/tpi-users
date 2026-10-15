@@ -4,12 +4,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /** RFC 6238 vectors plus the window and URI behaviour around them. */
 class TotpGeneratorTest {
+
+    @Test
+    void theCodeIsAsciiWhateverTheDefaultLocale() {
+        Locale before = Locale.getDefault();
+        try {
+            for (String tag : new String[] {"ar-EG-u-nu-arab", "hi-IN-u-nu-deva", "fa-IR"}) {
+                Locale.setDefault(Locale.forLanguageTag(tag));
+                assertThat(TotpGenerator.code(RFC_SECRET, TotpGenerator.step(Instant.ofEpochSecond(1_111_111_109L))))
+                        .as("under %s", tag).isEqualTo("081804");
+            }
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
 
     /** The SHA-1 test secret of RFC 6238, appendix B. */
     private static final byte[] RFC_SECRET = "12345678901234567890".getBytes(StandardCharsets.US_ASCII);
