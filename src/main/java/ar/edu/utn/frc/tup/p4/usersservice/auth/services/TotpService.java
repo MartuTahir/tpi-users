@@ -1,14 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.UserRecoveryCode;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.UserTotp;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserRecoveryCodeRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.RecoveryCodes;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpThrottle.Bucket;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TotpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
@@ -19,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -35,17 +30,8 @@ import java.util.regex.Pattern;
 @Service
 // Javadoc kept whole: the ordering notes and one @param per argument do not
 // fit six lines.
-@SuppressWarnings({"PMD.CommentSize", "PMD.CouplingBetweenObjects", "PMD.GodClass"})
+@SuppressWarnings("PMD.CommentSize")
 public class TotpService {
-
-    /** Recovery codes in a set. */
-    public static final int RECOVERY_CODE_COUNT = 10;
-
-    /** Lockout of the login and step-up checks, which need no session. */
-    private static final String BUCKET_LOGIN = "totp-login";
-
-    /** Lockout of the signed-in operations on the enrolment. */
-    private static final String BUCKET_MANAGE = "totp-manage";
 
     /** A code from an authenticator app. */
     private static final Pattern SIX_DIGITS = Pattern.compile("\\d{6}");
@@ -54,22 +40,16 @@ public class TotpService {
     private final UserTotpRepository totps;
 
     /** Recovery codes of users. */
-    private final UserRecoveryCodeRepository recoveryRepo;
+    private final RecoveryCodeService recoveryCodes;
 
     /** Encrypts the secret at rest. */
     private final SecretCipher cipher;
 
-    /** Makes and hashes recovery codes. */
-    private final RecoveryCodes recovery;
-
     /** Issuer and window. */
     private final TotpProperties props;
 
-    /** Lockout counter. */
-    private final TokenStore store;
-
-    /** Lockout limits, shared with the login. */
-    private final RateLimitProperties rate;
+    /** The lockout of the checks. */
+    private final TotpThrottle throttle;
 
     /** The users side: the account email and the password check. */
     private final CredentialService credentials;
@@ -81,27 +61,21 @@ public class TotpService {
      * Wires the service.
      *
      * @param userTotpRepository enrolments
-     * @param userRecoveryCodeRepository recovery codes
+     * @param recoveryCodeService recovery codes
      * @param secretCipher encrypts the secret at rest
-     * @param recoveryCodes makes and hashes recovery codes
      * @param totpProperties issuer and window
-     * @param tokenStore lockout counter
-     * @param rateLimitProperties lockout limits
+     * @param totpThrottle the lockout of the checks
      * @param credentialService the users side
      * @param systemClock where "now" comes from
      */
-    @SuppressWarnings("PMD.ExcessiveParameterList")
-    public TotpService(UserTotpRepository userTotpRepository, UserRecoveryCodeRepository userRecoveryCodeRepository,
-                       SecretCipher secretCipher, RecoveryCodes recoveryCodes, TotpProperties totpProperties,
-                       TokenStore tokenStore, RateLimitProperties rateLimitProperties,
+    public TotpService(UserTotpRepository userTotpRepository, RecoveryCodeService recoveryCodeService,
+                       SecretCipher secretCipher, TotpProperties totpProperties, TotpThrottle totpThrottle,
                        CredentialService credentialService, Clock systemClock) {
         this.totps = userTotpRepository;
-        this.recoveryRepo = userRecoveryCodeRepository;
+        this.recoveryCodes = recoveryCodeService;
         this.cipher = secretCipher;
-        this.recovery = recoveryCodes;
         this.props = totpProperties;
-        this.store = tokenStore;
-        this.rate = rateLimitProperties;
+        this.throttle = totpThrottle;
         this.credentials = credentialService;
         this.clock = systemClock;
     }
@@ -156,7 +130,7 @@ public class TotpService {
         UserTotp current = totps.findByUserIdAndDisabledAtIsNull(userId).orElse(null);
         boolean enabled = current != null && current.getStatus() == UserTotp.Status.ACTIVE;
         boolean pending = current != null && current.getStatus() == UserTotp.Status.PENDING;
-        return new Status(enabled, pending, enabled ? recoveryRepo.countByUserIdAndUsedAtIsNull(userId) : 0);
+        return new Status(enabled, pending, enabled ? recoveryCodes.remaining(userId) : 0);
     }
 
     /**
@@ -180,7 +154,7 @@ public class TotpService {
         if (current != null && current.getStatus() == UserTotp.Status.ACTIVE) {
             throw ApiException.totpAlreadyActive();
         }
-        throttle(userId, BUCKET_MANAGE);
+        throttle.check(userId, Bucket.MANAGE);
         if (!credentials.verifyPasswordOf(userId, password)) {
             throw ApiException.invalidPassword();
         }
@@ -194,7 +168,7 @@ public class TotpService {
                 current.replaceSecret(sealed, now);
                 totps.saveAndFlush(current);
             }
-            store.clearRateLimit(BUCKET_MANAGE, userId.toString());
+            throttle.clear(userId, Bucket.MANAGE);
             String encoded = TotpGenerator.base32(secret);
             return new Enrolment(encoded, TotpGenerator.otpauthUri(props.issuer(), accountLabel(userId), encoded));
         } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {
@@ -218,12 +192,12 @@ public class TotpService {
         UserTotp pending = totps.findByUserIdAndDisabledAtIsNull(userId)
                 .filter(t -> t.getStatus() == UserTotp.Status.PENDING)
                 .orElseThrow(ApiException::totpSetupRequired);
-        throttle(userId, BUCKET_MANAGE);
+        throttle.check(userId, Bucket.MANAGE);
         acceptAppCode(pending, code);
         pending.activate(clock.instant());
         flushOrConflict(pending);
-        List<String> codes = issueRecoveryCodes(userId);
-        store.clearRateLimit(BUCKET_MANAGE, userId.toString());
+        List<String> codes = recoveryCodes.issue(userId);
+        throttle.clear(userId, Bucket.MANAGE);
         return codes;
     }
 
@@ -241,9 +215,9 @@ public class TotpService {
     @Transactional
     public void verifySecondFactor(UUID userId, String code) {
         UserTotp active = activeOrInvalid(userId);
-        throttle(userId, BUCKET_LOGIN);
+        throttle.check(userId, Bucket.LOGIN);
         acceptAnyCode(active, code);
-        store.clearRateLimit(BUCKET_LOGIN, userId.toString());
+        throttle.clear(userId, Bucket.LOGIN);
     }
 
     /**
@@ -258,7 +232,7 @@ public class TotpService {
     @Transactional
     public void disable(UUID userId, String password, String code) {
         UserTotp active = active(userId).orElseThrow(ApiException::totpNotActive);
-        throttle(userId, BUCKET_MANAGE);
+        throttle.check(userId, Bucket.MANAGE);
         // The password is a rejection that costs nothing, so it goes before the
         // code, which is consumed.
         if (!credentials.verifyPasswordOf(userId, password)) {
@@ -268,8 +242,8 @@ public class TotpService {
         Instant now = clock.instant();
         active.disable(now);
         flushOrConflict(active);
-        recoveryRepo.retireUnused(userId, now);
-        store.clearRateLimit(BUCKET_MANAGE, userId.toString());
+        recoveryCodes.retireUnused(userId, now);
+        throttle.clear(userId, Bucket.MANAGE);
     }
 
     /**
@@ -283,10 +257,10 @@ public class TotpService {
     @Transactional
     public List<String> regenerateRecoveryCodes(UUID userId, String code) {
         UserTotp active = active(userId).orElseThrow(ApiException::totpNotActive);
-        throttle(userId, BUCKET_MANAGE);
+        throttle.check(userId, Bucket.MANAGE);
         acceptAppCode(active, code);
-        List<String> codes = issueRecoveryCodes(userId);
-        store.clearRateLimit(BUCKET_MANAGE, userId.toString());
+        List<String> codes = recoveryCodes.issue(userId);
+        throttle.clear(userId, Bucket.MANAGE);
         return codes;
     }
 
@@ -311,18 +285,11 @@ public class TotpService {
         }
     }
 
-    private void throttle(UUID userId, String bucket) {
-        store.checkRateLimit(bucket, userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)
-                .ifPresent(remaining -> {
-                    throw ApiException.tooManyAttempts(remaining);
-                });
-    }
-
     private void acceptAnyCode(UserTotp totp, String code) {
         if (code != null && SIX_DIGITS.matcher(code).matches()) {
             acceptAppCode(totp, code);
         } else {
-            acceptRecoveryCode(totp.getUserId(), code);
+            recoveryCodes.accept(totp.getUserId(), code);
         }
     }
 
@@ -340,27 +307,6 @@ public class TotpService {
         if (step.isEmpty() || totps.advanceLastUsedStep(totp.getId(), step.getAsLong()) != 1) {
             throw ApiException.invalidCode();
         }
-    }
-
-    private void acceptRecoveryCode(UUID userId, String code) {
-        if (!recovery.looksLikeCode(code)
-                || recoveryRepo.consume(userId, recovery.hash(code), clock.instant()) != 1) {
-            throw ApiException.invalidCode();
-        }
-    }
-
-    private List<String> issueRecoveryCodes(UUID userId) {
-        Instant now = clock.instant();
-        recoveryRepo.retireUnused(userId, now);
-        List<String> codes = new ArrayList<>(RECOVERY_CODE_COUNT);
-        List<UserRecoveryCode> rows = new ArrayList<>(RECOVERY_CODE_COUNT);
-        for (int i = 0; i < RECOVERY_CODE_COUNT; i++) {
-            String code = recovery.generate();
-            codes.add(code);
-            rows.add(UserRecoveryCode.create(userId, recovery.hash(code), now));
-        }
-        recoveryRepo.saveAll(rows);
-        return codes;
     }
 
     private String accountLabel(UUID userId) {

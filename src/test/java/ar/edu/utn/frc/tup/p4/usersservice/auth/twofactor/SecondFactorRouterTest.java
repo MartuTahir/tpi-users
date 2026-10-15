@@ -29,7 +29,7 @@ class SecondFactorRouterTest {
     void aUserWithoutTotpGetsTheEmailCode() {
         when(totp.isActive(user)).thenReturn(false);
 
-        router.generateChallenge(user, "ana@utn.edu.ar", "Ana");
+        router.begin(user, "ana@utn.edu.ar", "Ana");
         router.verify(user, "123456");
 
         verify(email).generateChallenge(user, "ana@utn.edu.ar", "Ana");
@@ -41,13 +41,21 @@ class SecondFactorRouterTest {
     void aUserWithTotpGetsTheAuthenticatorApp() {
         when(totp.isActive(user)).thenReturn(true);
 
-        router.generateChallenge(user, "ana@utn.edu.ar", "Ana");
+        router.begin(user, "ana@utn.edu.ar", "Ana");
         router.verify(user, "123456");
 
         verify(app).generateChallenge(user, "ana@utn.edu.ar", "Ana");
         verify(app).verify(user, "123456");
         verify(email, never()).generateChallenge(user, "ana@utn.edu.ar", "Ana");
         verifyNoInteractions(email);
+    }
+
+    @Test
+    void sendingToAnotherMailboxAlwaysMailsTheCodeAndAsksNothing() {
+        router.generateChallenge(user, "ana@gmail.com", "Ana");
+
+        verify(email).generateChallenge(user, "ana@gmail.com", "Ana");
+        verifyNoInteractions(app, totp);
     }
 
     @Test

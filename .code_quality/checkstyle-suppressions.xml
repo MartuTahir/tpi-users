@@ -25,7 +25,6 @@
     <suppress files="[\\/]users[\\/]cli[\\/]AdminRecoveryCommand\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]AuthService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]PasswordService\.java$" checks="ParameterNumber" />
-    <suppress files="[\\/]auth[\\/]services[\\/]TotpService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]SecondaryEmailService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]GoogleLinkService\.java$" checks="ParameterNumber" />
 

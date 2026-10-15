@@ -48,15 +48,17 @@ public class SecondFactorRouter implements SecondFactorProvider {
     }
 
     /**
-     * Starts the challenge with the user's provider.
+     * Sends a code by e-mail. This is the path of "send it to another mailbox",
+     * which has already refused the users with an app, so it does not ask which
+     * factor the user has: {@link #begin} is the one that chooses.
      *
      * @param userId the user the challenge is for
-     * @param address the address a code is sent to, when one is sent
+     * @param address the address the code is sent to
      * @param firstNames first names used to personalize the e-mail
      */
     @Override
     public void generateChallenge(UUID userId, String address, String firstNames) {
-        providerOf(userId).generateChallenge(userId, address, firstNames);
+        email.generateChallenge(userId, address, firstNames);
     }
 
     /**
@@ -93,9 +95,5 @@ public class SecondFactorRouter implements SecondFactorProvider {
             throw ApiException.invalidCode();
         }
         email.verify(userId, code);
-    }
-
-    private SecondFactorProvider providerOf(UUID userId) {
-        return totp.isActive(userId) ? app : email;
     }
 }

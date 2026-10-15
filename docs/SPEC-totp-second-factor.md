@@ -126,7 +126,7 @@ Tests get a fixed key in `src/test/resources/application-test.properties`.
 - **The password is required on top of the session.** With a stolen session alone an attacker could enrol their own app, keep the recovery codes and lock the owner out, because disabling needs a valid code. Wrong password → `invalid-password` (400, see below). `confirm` needs no password: only whoever went through `setup` has seen the secret.
 - PENDING exists → replace its secret, nonce and `last_used_step = 0` in place.
 - None → insert PENDING.
-- Two setups of one account can race, on the insert (unique key) or on the update of the pending row (optimistic lock). The loser gets `totp-setup-conflict` (409), never a server error.
+- Two setups of one account can race, on the insert (unique key) or on the update of the pending row (optimistic lock). The loser gets `totp-setup-conflict` (409), never a server error. The same holds for `confirm` and `disable`, which write the row with `saveAndFlush` inside the method, so a lock failure surfaces there as the same 409 (and before any recovery code is issued or retired) and not at commit as a 500. Two tabs, or a double submit, end in a conflict the person can retry.
 - Returns the Base32 secret and the `otpauth://` URI. The account label is the account email. This is the **only** time the secret leaves the server.
 - Rows are stamped with the injected `Clock` (the factories take the instant), not with `Instant.now()`.
 
@@ -139,7 +139,7 @@ Tests get a fixed key in `src/test/resources/application-test.properties`.
 `disable(userId, password, code)`:
 
 - Not ACTIVE → `totp-not-active` (409).
-- Password: `credentials.verifyPasswordOf(userId, password)` (`CredentialService`, already the `auth/ → users/` boundary). Wrong → `ApiException.invalidCredentials()`, as `UserService.deactivate` does.
+- Password: `credentials.verifyPasswordOf(userId, password)` (`CredentialService`, already the `auth/ → users/` boundary). Wrong → `invalid-password` (400), not a 401: a 401 sends the person to the login screen and this is not about the session.
 - Second factor: same check as login (TOTP or recovery code), through the router path.
 - Order matters as in `UserService.deactivate`: do **every rejectable check first** and consume the second factor **last**, so a code is not burned by a request that then fails. The password check goes before the code.
 - Then: `disabled_at = now`, retire all unused recovery codes. Sessions are **not** closed.
@@ -160,7 +160,8 @@ One affected row → accepted. Zero rows → treat exactly as a wrong code (`inv
 **Recovery codes:**
 
 - 10 codes per set; each 10 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no `I L O 0 1`), shown as `XXXXX-XXXXX`. About 49 bits each.
-- Input is normalised before use: trim, uppercase, remove `-` and spaces.
+- Input is normalised before use: trim, uppercase, remove `-` and whitespace. The request validation accepts what normalisation accepts: the code is trimmed first (so a trailing line break is fine) and the two halves may be joined by a hyphen, a space or nothing.
+- The code lives in `RecoveryCodeService` (`issue`, `accept`, `retireUnused`, `remaining`), apart from `TotpService`. The two lockout counters are named in `TotpThrottle.Bucket`, so a check cannot count in or clear the wrong one.
 - Stored as hex `HMAC-SHA256(subkey, normalisedCode)`, where `subkey = HMAC-SHA256(encryptionKey, "recovery-code-v1")`. It is keyed on purpose: 49 bits is brute-forceable offline against a plain hash if the database leaks, but not without the key.
 - Consume with an atomic `UPDATE … SET used_at = now WHERE user_id = :u AND code_hash = :h AND used_at IS NULL`; one row → valid. No read-then-write.
 
