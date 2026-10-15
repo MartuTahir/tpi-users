@@ -211,6 +211,20 @@ class LoginTotpIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRecoveryCodePastedWithSpacesOrALineBreakStillWorks() throws Exception {
+        Enrolled enrolled = userWithTotp();
+        List<String> codes = enrolled.recoveryCodes();
+
+        HttpResponse<String> spaced = verify(login(enrolled.user()).get("challenge_id").asText(),
+                codes.get(0).replace("-", " "));
+        HttpResponse<String> wrapped = verify(login(enrolled.user()).get("challenge_id").asText(),
+                " " + codes.get(1) + "\\n");
+
+        assertThat(spaced.statusCode()).isEqualTo(200);
+        assertThat(wrapped.statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void aCodeThatIsNeitherSixDigitsNorARecoveryCodeFailsValidation() throws Exception {
         User user = userWithTotp().user();
         String challenge = login(user).get("challenge_id").asText();
