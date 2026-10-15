@@ -180,6 +180,10 @@ public class AuthController {
                     The session, the cookies and the access history are the same as after a
                     correct `/2fa/verify`.
 
+                    No second factor is asked here, not even when the account has TOTP active:
+                    signing in with Google is its own factor (product decision, see
+                    `docs/SPEC-totp-second-factor.md`).
+
                     If Google reports another address for the same account, the stored address
                     follows it. If that address cannot be used, the answer is `google-email-unusable`,
                     there is no session and the link is kept.""")

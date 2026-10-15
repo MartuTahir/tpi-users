@@ -225,7 +225,7 @@ Never log the secret, the `otpauth` URI, a TOTP code, a recovery code, or the en
 
 ## Open questions (do not decide silently)
 
-1. **Google sign-in skips the second factor by product decision** (`/auth/google`: "no code is sent"). A TOTP user can therefore still enter with Google and never see TOTP. This spec leaves Google login unchanged. If the product wants TOTP enforced there too, it is a separate change to `loginWithGoogle`. Raise it in the PR description.
+1. **DECIDED, kept as is: Google sign-in does not ask for a second factor.** It was an earlier product decision (`/auth/google`: "no code is sent") and this feature does not change it. A TOTP user can therefore still enter with Google and never see TOTP. It is pinned by `GoogleLoginIT` so that nobody changes it without meaning to. Enforcing TOTP there would be a separate change to `loginWithGoogle` and to the response of the route (a challenge instead of a session), and to the frontend. Original note: **Google sign-in skips the second factor by product decision** (`/auth/google`: "no code is sent"). A TOTP user can therefore still enter with Google and never see TOTP. This spec leaves Google login unchanged. If the product wants TOTP enforced there too, it is a separate change to `loginWithGoogle`. Raise it in the PR description.
 2. **Issuer name** shown inside the authenticator app. Property `users.totp.issuer`, default `UTN FRC TUP`. Confirm the product name.
 3. **Window size.** `users.totp.window-steps`, default `1` (current step ± 1). Keep unless a clock-drift test says otherwise.
 

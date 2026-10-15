@@ -2,7 +2,12 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.UserTotp;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -25,6 +30,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -56,6 +62,9 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     @Autowired UserRepository users;
     @Autowired OutboxRepository outbox;
     @Autowired WebApplicationContext context;
+    @Autowired TotpService totp;
+    @Autowired UserTotpRepository totps;
+    @Autowired SecretCipher cipher;
 
     @Test
     void aLinkedAccountSignsInWithTheSameSessionAndNoMailIsSent() {
@@ -348,5 +357,27 @@ class GoogleLoginIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(error -> ((ApiException) error).getType())
                 .isEqualTo(type);
+    }
+
+    /**
+     * A product decision, pinned here on purpose: signing in with Google is its own factor, so
+     * an account with TOTP active still gets its session. If the product wants TOTP enforced on
+     * this route, this test is the one to change, deliberately (see SPEC-totp-second-factor.md).
+     */
+    @Test
+    void anAccountWithTotpActiveStillSignsInWithGoogleByDecision() {
+        String sub = sub();
+        User user = linked("gl-totp-" + SUF + "@utn.edu.ar", sub, gmail());
+        UserTotp enrolment = UserTotp.pending(user.getId(),
+                cipher.encrypt(user.getId(), TotpGenerator.generateSecret()), Instant.now());
+        enrolment.activate(Instant.now());
+        totps.saveAndFlush(enrolment);
+        assertThat(totp.isActive(user.getId())).as("the account really has TOTP on").isTrue();
+
+        TokenResponse tokens = auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmailOf(user)),
+                ClientContext.NONE);
+
+        assertThat(tokens.accessToken()).isNotBlank();
+        assertThat(tokens.refreshToken()).isNotBlank();
     }
 }

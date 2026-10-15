@@ -282,6 +282,11 @@ public class AuthService {
      * an account and never links one. No code is sent to any mailbox: whoever
      * holds that Google account signs in without a password and without a code.
      *
+     * <p>A second factor is not asked here either, not even when the account has
+     * TOTP active: signing in with Google is its own factor, by a product
+     * decision (see {@code docs/SPEC-totp-second-factor.md}). Enforcing TOTP
+     * here is a separate change to this method and to the contract of the route.
+     *
      * <p>The attempts are counted per Google id, once for every valid token and
      * before the account is looked up. Only a sign-in that issues a session
      * clears the count, so a token that matches no account (or one whose account
