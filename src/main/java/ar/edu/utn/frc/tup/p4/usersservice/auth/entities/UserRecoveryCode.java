@@ -41,11 +41,11 @@ public class UserRecoveryCode extends BaseAuditableEntity {
      *
      * @param userId the user the code belongs to
      * @param codeHash the hex HMAC of the normalised code
+     * @param now the instant of creation, from the caller's clock
      * @return a new, unsaved recovery code
      */
-    public static UserRecoveryCode create(UUID userId, String codeHash) {
+    public static UserRecoveryCode create(UUID userId, String codeHash, Instant now) {
         UserRecoveryCode code = new UserRecoveryCode();
-        Instant now = Instant.now();
         code.setId(UUID.randomUUID());
         code.setCreatedAt(now);
         code.setUpdatedAt(now);

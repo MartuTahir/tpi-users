@@ -35,7 +35,7 @@ class TotpRepositoryIT extends AbstractIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
 
     private UserTotp pendingFor(UUID userId) {
-        return UserTotp.pending(userId, cipher.encrypt(userId, TotpGenerator.generateSecret()));
+        return UserTotp.pending(userId, cipher.encrypt(userId, TotpGenerator.generateSecret()), Instant.now());
     }
 
     @Test
@@ -52,7 +52,7 @@ class TotpRepositoryIT extends AbstractIntegrationTest {
     void storesTheSecretAsEncryptedBytesAndReadsItBack() {
         UUID user = UUID.randomUUID();
         byte[] secret = TotpGenerator.generateSecret();
-        totps.saveAndFlush(UserTotp.pending(user, cipher.encrypt(user, secret)));
+        totps.saveAndFlush(UserTotp.pending(user, cipher.encrypt(user, secret), Instant.now()));
 
         UserTotp found = totps.findByUserIdAndDisabledAtIsNull(user).orElseThrow();
 
@@ -151,7 +151,7 @@ class TotpRepositoryIT extends AbstractIntegrationTest {
     @Test
     void aRecoveryCodeIsConsumedOnce() {
         UUID user = UUID.randomUUID();
-        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "a".repeat(64)));
+        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "a".repeat(64), Instant.now()));
 
         assertThat(recoveryCodes.consume(user, "a".repeat(64), Instant.now())).isEqualTo(1);
         assertThat(recoveryCodes.consume(user, "a".repeat(64), Instant.now())).isZero();
@@ -161,7 +161,7 @@ class TotpRepositoryIT extends AbstractIntegrationTest {
     @Test
     void aRecoveryCodeBelongsToItsUser() {
         UUID owner = UUID.randomUUID();
-        recoveryCodes.saveAndFlush(UserRecoveryCode.create(owner, "c".repeat(64)));
+        recoveryCodes.saveAndFlush(UserRecoveryCode.create(owner, "c".repeat(64), Instant.now()));
 
         assertThat(recoveryCodes.consume(UUID.randomUUID(), "c".repeat(64), Instant.now())).isZero();
         assertThat(recoveryCodes.countByUserIdAndUsedAtIsNull(owner)).isEqualTo(1);
@@ -170,8 +170,8 @@ class TotpRepositoryIT extends AbstractIntegrationTest {
     @Test
     void retiringKeepsTheRowsAndLeavesNothingUsable() {
         UUID user = UUID.randomUUID();
-        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "d".repeat(64)));
-        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "e".repeat(64)));
+        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "d".repeat(64), Instant.now()));
+        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "e".repeat(64), Instant.now()));
         recoveryCodes.consume(user, "d".repeat(64), Instant.now());
 
         assertThat(recoveryCodes.retireUnused(user, Instant.now())).isEqualTo(1);
@@ -185,9 +185,9 @@ class TotpRepositoryIT extends AbstractIntegrationTest {
     @Test
     void theSameHashCannotBeStoredTwiceForOneUser() {
         UUID user = UUID.randomUUID();
-        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "f".repeat(64)));
+        recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "f".repeat(64), Instant.now()));
 
-        assertThatThrownBy(() -> recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "f".repeat(64))))
+        assertThatThrownBy(() -> recoveryCodes.saveAndFlush(UserRecoveryCode.create(user, "f".repeat(64), Instant.now())))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 

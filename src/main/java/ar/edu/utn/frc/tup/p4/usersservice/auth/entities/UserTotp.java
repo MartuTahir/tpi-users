@@ -81,11 +81,11 @@ public class UserTotp extends BaseAuditableEntity {
      *
      * @param userId the user the secret belongs to
      * @param sealed the encrypted secret
+     * @param now the instant of creation, from the caller's clock
      * @return a new, unsaved enrolment in {@link Status#PENDING}
      */
-    public static UserTotp pending(UUID userId, SecretCipher.Sealed sealed) {
+    public static UserTotp pending(UUID userId, SecretCipher.Sealed sealed, Instant now) {
         UserTotp totp = new UserTotp();
-        Instant now = Instant.now();
         totp.setId(UUID.randomUUID());
         totp.setCreatedAt(now);
         totp.setUpdatedAt(now);
@@ -100,11 +100,12 @@ public class UserTotp extends BaseAuditableEntity {
      * The step counter starts over with the new secret.
      *
      * @param sealed the new encrypted secret
+     * @param now the instant of the change, from the caller's clock
      */
-    public void replaceSecret(SecretCipher.Sealed sealed) {
+    public void replaceSecret(SecretCipher.Sealed sealed, Instant now) {
         store(sealed);
         this.lastUsedStep = 0;
-        setUpdatedAt(Instant.now());
+        setUpdatedAt(now);
     }
 
     /**

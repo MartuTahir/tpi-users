@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.TotpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,8 +41,11 @@ public class TotpService {
     /** Recovery codes in a set. */
     public static final int RECOVERY_CODE_COUNT = 10;
 
-    /** The bucket the lockout counts failed checks in. */
-    private static final String BUCKET = "totp";
+    /** Lockout of the login and step-up checks, which need no session. */
+    private static final String BUCKET_LOGIN = "totp-login";
+
+    /** Lockout of the signed-in operations on the enrolment. */
+    private static final String BUCKET_MANAGE = "totp-manage";
 
     /** A code from an authenticator app. */
     private static final Pattern SIX_DIGITS = Pattern.compile("\\d{6}");
@@ -156,36 +160,45 @@ public class TotpService {
     }
 
     /**
-     * Issues a secret. It stays pending until a code proves it, and a repeated
-     * setup before that replaces it. This is the only time the secret leaves
+     * Issues a secret. The session alone is not enough, it needs the password
+     * too: with a stolen session an attacker could enrol their own app and lock
+     * the owner out. The secret stays pending until a code proves it, and a
+     * repeated setup before that replaces it. This is the only time it leaves
      * the server.
      *
      * @param userId the signed-in user
+     * @param password the current password
      * @return the secret and the URI for the QR
      */
-    // The unique-key violation only means a concurrent setup won; there is
-    // nothing in its cause worth keeping.
+    // Two setups of one account can race, on the first insert or on the update
+    // of the pending row. The loser gets a domain error, and nothing in those
+    // causes is worth keeping.
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional
-    public Enrolment setup(UUID userId) {
+    public Enrolment setup(UUID userId, String password) {
         UserTotp current = totps.findByUserIdAndDisabledAtIsNull(userId).orElse(null);
         if (current != null && current.getStatus() == UserTotp.Status.ACTIVE) {
             throw ApiException.totpAlreadyActive();
         }
+        throttle(userId, BUCKET_MANAGE);
+        if (!credentials.verifyPasswordOf(userId, password)) {
+            throw ApiException.invalidPassword();
+        }
         byte[] secret = TotpGenerator.generateSecret();
         try {
+            Instant now = clock.instant();
             SecretCipher.Sealed sealed = cipher.encrypt(userId, secret);
             if (current == null) {
-                totps.saveAndFlush(UserTotp.pending(userId, sealed));
+                totps.saveAndFlush(UserTotp.pending(userId, sealed, now));
             } else {
-                current.replaceSecret(sealed);
+                current.replaceSecret(sealed, now);
                 totps.saveAndFlush(current);
             }
+            store.clearRateLimit(BUCKET_MANAGE, userId.toString());
             String encoded = TotpGenerator.base32(secret);
             return new Enrolment(encoded, TotpGenerator.otpauthUri(props.issuer(), accountLabel(userId), encoded));
-        } catch (DataIntegrityViolationException e) {
-            // Two setups raced for the same user: the other one won.
-            throw ApiException.totpAlreadyActive();
+        } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {
+            throw ApiException.totpSetupConflict();
         } finally {
             Arrays.fill(secret, (byte) 0);
         }
@@ -193,7 +206,8 @@ public class TotpService {
 
     /**
      * Proves the pending secret with its first code, activates it and returns
-     * the recovery codes, in clear, for the only time.
+     * the recovery codes, in clear, for the only time. It needs no password:
+     * only whoever went through {@link #setup} has seen the secret.
      *
      * @param userId the signed-in user
      * @param code the code the app shows
@@ -204,12 +218,12 @@ public class TotpService {
         UserTotp pending = totps.findByUserIdAndDisabledAtIsNull(userId)
                 .filter(t -> t.getStatus() == UserTotp.Status.PENDING)
                 .orElseThrow(ApiException::totpSetupRequired);
-        throttle(userId);
+        throttle(userId, BUCKET_MANAGE);
         acceptAppCode(pending, code);
         pending.activate(clock.instant());
         totps.save(pending);
         List<String> codes = issueRecoveryCodes(userId);
-        store.clearRateLimit(BUCKET, userId.toString());
+        store.clearRateLimit(BUCKET_MANAGE, userId.toString());
         return codes;
     }
 
@@ -217,7 +231,9 @@ public class TotpService {
      * Checks the second factor of a user whose TOTP is active: an app code, or
      * a recovery code when the value is not six digits. Every check that can
      * reject comes before the one that consumes, so a request that fails does
-     * not burn a code.
+     * not burn a code. Its lockout is the login's, apart from the one of the
+     * signed-in operations: whoever only knows the password can fail here, and
+     * that must not stop the owner from managing their enrolment.
      *
      * @param userId the user proving the second factor
      * @param code an app code or a recovery code
@@ -225,9 +241,9 @@ public class TotpService {
     @Transactional
     public void verifySecondFactor(UUID userId, String code) {
         UserTotp active = activeOrInvalid(userId);
-        throttle(userId);
+        throttle(userId, BUCKET_LOGIN);
         acceptAnyCode(active, code);
-        store.clearRateLimit(BUCKET, userId.toString());
+        store.clearRateLimit(BUCKET_LOGIN, userId.toString());
     }
 
     /**
@@ -242,18 +258,18 @@ public class TotpService {
     @Transactional
     public void disable(UUID userId, String password, String code) {
         UserTotp active = active(userId).orElseThrow(ApiException::totpNotActive);
-        throttle(userId);
+        throttle(userId, BUCKET_MANAGE);
         // The password is a rejection that costs nothing, so it goes before the
         // code, which is consumed.
         if (!credentials.verifyPasswordOf(userId, password)) {
-            throw ApiException.invalidCredentials();
+            throw ApiException.invalidPassword();
         }
         acceptAnyCode(active, code);
         Instant now = clock.instant();
         active.disable(now);
         totps.save(active);
         recoveryRepo.retireUnused(userId, now);
-        store.clearRateLimit(BUCKET, userId.toString());
+        store.clearRateLimit(BUCKET_MANAGE, userId.toString());
     }
 
     /**
@@ -267,10 +283,10 @@ public class TotpService {
     @Transactional
     public List<String> regenerateRecoveryCodes(UUID userId, String code) {
         UserTotp active = active(userId).orElseThrow(ApiException::totpNotActive);
-        throttle(userId);
+        throttle(userId, BUCKET_MANAGE);
         acceptAppCode(active, code);
         List<String> codes = issueRecoveryCodes(userId);
-        store.clearRateLimit(BUCKET, userId.toString());
+        store.clearRateLimit(BUCKET_MANAGE, userId.toString());
         return codes;
     }
 
@@ -283,8 +299,8 @@ public class TotpService {
         return active(userId).orElseThrow(ApiException::invalidCode);
     }
 
-    private void throttle(UUID userId) {
-        store.checkRateLimit(BUCKET, userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)
+    private void throttle(UUID userId, String bucket) {
+        store.checkRateLimit(bucket, userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
@@ -322,13 +338,14 @@ public class TotpService {
     }
 
     private List<String> issueRecoveryCodes(UUID userId) {
-        recoveryRepo.retireUnused(userId, clock.instant());
+        Instant now = clock.instant();
+        recoveryRepo.retireUnused(userId, now);
         List<String> codes = new ArrayList<>(RECOVERY_CODE_COUNT);
         List<UserRecoveryCode> rows = new ArrayList<>(RECOVERY_CODE_COUNT);
         for (int i = 0; i < RECOVERY_CODE_COUNT; i++) {
             String code = recovery.generate();
             codes.add(code);
-            rows.add(UserRecoveryCode.create(userId, recovery.hash(code)));
+            rows.add(UserRecoveryCode.create(userId, recovery.hash(code), now));
         }
         recoveryRepo.saveAll(rows);
         return codes;

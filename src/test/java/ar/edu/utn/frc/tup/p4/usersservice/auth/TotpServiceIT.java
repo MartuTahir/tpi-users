@@ -26,9 +26,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,7 +92,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
 
     /** Enrols and confirms, then moves to the next step so the confirming code is behind us. */
     private List<String> activate(UUID userId) {
-        totp.setup(userId);
+        totp.setup(userId, PASSWORD);
         List<String> codes = totp.confirm(userId, codeNow(userId));
         clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
         return codes;
@@ -101,7 +107,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
     void setupIssuesAPendingSecretAndTheUriForTheQr() {
         UUID user = newUser();
 
-        TotpService.Enrolment enrolment = totp.setup(user);
+        TotpService.Enrolment enrolment = totp.setup(user, PASSWORD);
 
         assertThat(enrolment.secret()).matches("[A-Z2-7]{32}");
         assertThat(enrolment.otpauthUri()).startsWith("otpauth://totp/UTN%20FRC%20TUP:totp")
@@ -114,7 +120,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
     void theSecretIsStoredEncryptedAndMatchesWhatTheClientGot() {
         UUID user = newUser();
 
-        TotpService.Enrolment enrolment = totp.setup(user);
+        TotpService.Enrolment enrolment = totp.setup(user, PASSWORD);
 
         assertThat(TotpGenerator.base32(secretOf(user))).isEqualTo(enrolment.secret());
         byte[] raw = jdbc.queryForObject("select secret_ciphertext from user_totp where user_id = ?",
@@ -125,9 +131,9 @@ class TotpServiceIT extends AbstractIntegrationTest {
     @Test
     void aSecondSetupBeforeConfirmingReplacesTheSecret() {
         UUID user = newUser();
-        String first = totp.setup(user).secret();
+        String first = totp.setup(user, PASSWORD).secret();
 
-        String second = totp.setup(user).secret();
+        String second = totp.setup(user, PASSWORD).secret();
 
         assertThat(second).isNotEqualTo(first);
         Integer rows = jdbc.queryForObject("select count(*) from user_totp where user_id = ?",
@@ -138,7 +144,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
     @Test
     void aWrongCodeDoesNotConfirmAndWritesNothing() {
         UUID user = newUser();
-        totp.setup(user);
+        totp.setup(user, PASSWORD);
 
         assertRejectedWith(() -> totp.confirm(user, "000000"), ErrorTypes.INVALID_CODE);
 
@@ -154,7 +160,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
     @Test
     void confirmingActivatesAndReturnsTenRecoveryCodesOnce() {
         UUID user = newUser();
-        totp.setup(user);
+        totp.setup(user, PASSWORD);
 
         List<String> codes = totp.confirm(user, codeNow(user));
 
@@ -167,7 +173,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
     @Test
     void theStoredStepSurvivesTheEntityBeingSavedAfterwards() {
         UUID user = newUser();
-        totp.setup(user);
+        totp.setup(user, PASSWORD);
         long step = TotpGenerator.step(clock.instant());
 
         totp.confirm(user, codeNow(user));
@@ -180,7 +186,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
     @Test
     void theCodeThatConfirmedCannotBeReplayedAtLogin() {
         UUID user = newUser();
-        totp.setup(user);
+        totp.setup(user, PASSWORD);
         String code = codeNow(user);
         totp.confirm(user, code);
 
@@ -192,7 +198,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
         UUID user = newUser();
         activate(user);
 
-        assertRejectedWith(() -> totp.setup(user), ErrorTypes.TOTP_ALREADY_ACTIVE);
+        assertRejectedWith(() -> totp.setup(user, PASSWORD), ErrorTypes.TOTP_ALREADY_ACTIVE);
     }
 
     @Test
@@ -284,7 +290,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
         activate(user);
         String code = codeNow(user);
 
-        assertRejectedWith(() -> totp.disable(user, "wrong-password", code), ErrorTypes.INVALID_CREDENTIALS);
+        assertRejectedWith(() -> totp.disable(user, "wrong-password", code), ErrorTypes.INVALID_PASSWORD);
 
         assertThat(totp.isActive(user)).isTrue();
         totp.verifySecondFactor(user, code);
@@ -314,7 +320,7 @@ class TotpServiceIT extends AbstractIntegrationTest {
                 Integer.class, user.toString());
         assertThat(rows).isEqualTo(1);
         assertThat(recoveryCodes.countByUserIdAndUsedAtIsNull(user)).isZero();
-        assertThat(totp.setup(user).secret()).isNotEqualTo(before);
+        assertThat(totp.setup(user, PASSWORD).secret()).isNotEqualTo(before);
     }
 
     @Test
@@ -380,5 +386,134 @@ class TotpServiceIT extends AbstractIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private void exhaust(Runnable attempt) {
+        for (int i = 0; i < 12; i++) {
+            try {
+                attempt.run();
+            } catch (ApiException e) {
+                if (ErrorTypes.TOO_MANY_ATTEMPTS.equals(e.getType())) {
+                    return;
+                }
+            }
+        }
+        throw new AssertionError("no lock appeared after repeated failures");
+    }
+
+    /** Runs the same call from several threads at once and returns what each one got or threw. */
+    private List<Object> concurrently(int threads, Callable<Object> call) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<Object>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    try {
+                        return call.call();
+                    } catch (Exception e) {
+                        return e;
+                    }
+                }));
+            }
+            start.countDown();
+            List<Object> results = new ArrayList<>();
+            for (Future<Object> future : futures) {
+                results.add(future.get());
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private void assertOnlyDomainConflicts(List<Object> results) {
+        assertThat(results.stream().filter(r -> r instanceof TotpService.Enrolment).count())
+                .as("one setup wins").isGreaterThanOrEqualTo(1);
+        results.stream().filter(r -> !(r instanceof TotpService.Enrolment)).forEach(r ->
+                assertThat(r).as("a loser gets a domain error, never a server error")
+                        .isInstanceOfSatisfying(ApiException.class,
+                                e -> assertThat(e.getType()).isEqualTo(ErrorTypes.TOTP_SETUP_CONFLICT)));
+    }
+
+    @Test
+    void setupNeedsThePasswordAndStoresNothingWithoutIt() {
+        UUID user = newUser();
+
+        assertRejectedWith(() -> totp.setup(user, "wrong-password"), ErrorTypes.INVALID_PASSWORD);
+
+        assertThat(totp.status(user)).isEqualTo(new TotpService.Status(false, false, 0));
+        Integer rows = jdbc.queryForObject("select count(*) from user_totp where user_id = ?",
+                Integer.class, user.toString());
+        assertThat(rows).isZero();
+    }
+
+    @Test
+    void repeatedWrongPasswordsAtSetupLockTheSignedInOperationsOut() {
+        UUID user = newUser();
+
+        exhaust(() -> totp.setup(user, "wrong-password"));
+
+        assertRejectedWith(() -> totp.setup(user, PASSWORD), ErrorTypes.TOO_MANY_ATTEMPTS);
+    }
+
+    @Test
+    void theLoginLockoutDoesNotBlockTheOwnerManagingTheEnrolment() {
+        UUID user = newUser();
+        activate(user);
+
+        exhaust(() -> totp.verifySecondFactor(user, "000000"));
+
+        assertRejectedWith(() -> totp.verifySecondFactor(user, codeNow(user)), ErrorTypes.TOO_MANY_ATTEMPTS);
+        assertThat(totp.regenerateRecoveryCodes(user, codeNow(user))).hasSize(10);
+    }
+
+    @Test
+    void theManagementLockoutDoesNotBlockTheLogin() {
+        UUID user = newUser();
+        activate(user);
+
+        exhaust(() -> totp.regenerateRecoveryCodes(user, "000000"));
+
+        assertRejectedWith(() -> totp.regenerateRecoveryCodes(user, codeNow(user)), ErrorTypes.TOO_MANY_ATTEMPTS);
+        totp.verifySecondFactor(user, codeNow(user));
+    }
+
+    @Test
+    void concurrentFirstSetupsNeverEndInAServerError() throws Exception {
+        UUID user = newUser();
+
+        assertOnlyDomainConflicts(concurrently(4, () -> totp.setup(user, PASSWORD)));
+
+        Integer rows = jdbc.queryForObject("select count(*) from user_totp where user_id = ?",
+                Integer.class, user.toString());
+        assertThat(rows).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentSetupsOverAPendingRowNeverEndInAServerError() throws Exception {
+        UUID user = newUser();
+        totp.setup(user, PASSWORD);
+
+        assertOnlyDomainConflicts(concurrently(4, () -> totp.setup(user, PASSWORD)));
+
+        assertThat(totp.status(user)).isEqualTo(new TotpService.Status(false, true, 0));
+        assertThat(secretOf(user)).hasSize(20);
+    }
+
+    @Test
+    void rowsAreStampedWithTheInjectedClock() {
+        UUID user = newUser();
+        totp.setup(user, PASSWORD);
+        assertThat(totps.findByUserIdAndDisabledAtIsNull(user).orElseThrow().getCreatedAt()).isEqualTo(START);
+
+        clock.advance(Duration.ofMinutes(7));
+        Instant confirmedAt = clock.instant();
+        totp.confirm(user, codeNow(user));
+
+        assertThat(totps.findByUserIdAndDisabledAtIsNull(user).orElseThrow().getConfirmedAt()).isEqualTo(confirmedAt);
+        assertThat(recoveryCodes.findAll()).filteredOn(c -> c.getUserId().equals(user))
+                .hasSize(10).allSatisfy(c -> assertThat(c.getCreatedAt()).isEqualTo(confirmedAt));
     }
 }

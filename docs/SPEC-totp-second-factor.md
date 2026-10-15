@@ -120,12 +120,15 @@ Tests get a fixed key in `src/test/resources/application-test.properties`.
 
 `isActive(userId)`: true when a non-disabled `ACTIVE` row exists.
 
-`setup(userId, accountLabel)`:
+`setup(userId, password)`:
 
 - ACTIVE exists → `ApiException` `totp-already-active` (409).
-- PENDING exists → replace its secret, nonce, `created_at`, and `last_used_step = 0` in place.
+- **The password is required on top of the session.** With a stolen session alone an attacker could enrol their own app, keep the recovery codes and lock the owner out, because disabling needs a valid code. Wrong password → `invalid-password` (400, see below). `confirm` needs no password: only whoever went through `setup` has seen the secret.
+- PENDING exists → replace its secret, nonce and `last_used_step = 0` in place.
 - None → insert PENDING.
-- Returns the Base32 secret and the `otpauth://` URI. `accountLabel` is the account email. This is the **only** time the secret leaves the server.
+- Two setups of one account can race, on the insert (unique key) or on the update of the pending row (optimistic lock). The loser gets `totp-setup-conflict` (409), never a server error.
+- Returns the Base32 secret and the `otpauth://` URI. The account label is the account email. This is the **only** time the secret leaves the server.
+- Rows are stamped with the injected `Clock` (the factories take the instant), not with `Instant.now()`.
 
 `confirm(userId, code)`:
 
@@ -163,8 +166,9 @@ One affected row → accepted. Zero rows → treat exactly as a wrong code (`inv
 
 **Rate limiting.** There is no stored code with an attempts counter here (the OTP engine's budget does not apply), so use the existing progressive lockout:
 
-- Before every TOTP or recovery verification (login, step-up, confirm, disable, regenerate): `tokens.checkRateLimit("totp", userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)`. If it returns a duration → `ApiException.tooManyAttempts(remaining)` (429).
-- On success: `tokens.clearRateLimit("totp", userId.toString())`.
+- **Two buckets, not one.** `totp-login` covers the checks that need no session (`/2fa/verify` and the step-ups through `EphemeralTokenService`); `totp-manage` covers the signed-in operations (`setup`, `confirm`, `disable`, `regenerate`). Whoever only knows the password can spend the first one, and that must not stop the owner from managing their enrolment. (The login bucket can still lock the owner's *login*, as any lockout does.)
+- Before every TOTP or recovery verification: `tokens.checkRateLimit(<bucket>, userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)`. If it returns a duration → `ApiException.tooManyAttempts(remaining)` (429).
+- On success: `tokens.clearRateLimit(<bucket>, userId.toString())`.
 - Read the `checkRateLimit` / `clearRateLimit` contract in `TokenStore` before relying on this: `login()` uses the same shape and is the model.
 - Reuse the login window/max values. Add no new rate-limit property unless a test shows they do not fit.
 
@@ -180,7 +184,7 @@ One affected row → accepted. Zero rows → treat exactly as a wrong code (`inv
 
 `AuthService.sendAlternateCode` (`POST /auth/2fa/alternate`): if the challenge's user has ACTIVE TOTP, answer `ApiException.invalidCode()` and do not spend the `2fa` budget. Same answer as an unknown challenge, so it reveals nothing.
 
-`VerifyTwoFactorRequest.code`: the `@Pattern` becomes `\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}`. Everything else about `/auth/2fa/verify` (cookies, `recordLogin`, history, `SessionResponse`) is untouched, and the failure for a wrong, replayed, expired or unknown code stays the same `invalid-code` (non-negotiable 5).
+`VerifyTwoFactorRequest.code`: the `@Pattern` becomes `\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}`. The DTO cannot know the user, so `SecondFactorRouter.verify` refuses, with `invalid-code` and **without touching the e-mail code**, anything that is not six digits for a user without TOTP: a recovery-code shaped typo must not spend one of the attempts of the real code. The router also exposes `begin(...)`, which starts the challenge and returns the factor it chose, so `AuthService.login` asks once and what it reports is what was started. Everything else about `/auth/2fa/verify` (cookies, `recordLogin`, history, `SessionResponse`) is untouched, and the failure for a wrong, replayed, expired or unknown code stays the same `invalid-code` (non-negotiable 5).
 
 `loginWithGoogle` is **not** changed. See open question 1.
 
@@ -191,15 +195,17 @@ New `TotpController` in `auth/controllers/`, `@RequestMapping("${app.api.private
 | Method and path | Body | Success | Errors (`type`) |
 |---|---|---|---|
 | `GET /me/totp` | none | 200 `{enabled, pending, recovery_codes_remaining}` | |
-| `POST /me/totp/setup` | none | 200 `{secret, otpauth_uri}` | `totp-already-active` 409 |
+| `POST /me/totp/setup` | `{password}` | 200 `{secret, otpauth_uri}` | `invalid-password` 400, `totp-already-active` 409, `totp-setup-conflict` 409, `too-many-attempts` 429 |
 | `POST /me/totp/confirm` | `{code}` | 200 `{recovery_codes: [10 strings]}` | `totp-setup-required` 409, `invalid-code` 400, `too-many-attempts` 429 |
-| `DELETE /me/totp` | `{password, code}` | 204 | `totp-not-active` 409, `invalid-credentials` 401, `invalid-code` 400, `too-many-attempts` 429 |
-| `POST /me/totp/recovery-codes` | `{code}` | 200 `{recovery_codes: [10 strings]}` | `totp-not-active` 409, `invalid-code` 400, `too-many-attempts` 429 |
+| `DELETE /me/totp` | `{password, code}` | 204 | `totp-not-active` 409, `invalid-password` 400, `invalid-code` 400, `too-many-attempts` 429 |
+| `POST /me/totp/recovery-codes` | `{code}` (six digits) | 200 `{recovery_codes: [10 strings]}` | `totp-not-active` 409, `invalid-code` 400, `validation` 400, `too-many-attempts` 429 |
 
 Notes:
 
 - `DELETE` with a body has precedent here (the admin deactivation).
-- `code` in `confirm`, `DELETE` and `recovery-codes` validates as 6 digits, except `DELETE` which also accepts the recovery-code format.
+- `code` in `confirm` and `recovery-codes` validates as exactly 6 digits (a recovery code cannot mint recovery codes, so it is refused as `validation` before it counts as an attempt); `DELETE` also accepts the recovery-code format.
+- A wrong password is **`invalid-password`, a 400, never a 401**: a 401 sends the person to the login screen (non-negotiable 3), and a frontend that treats it as an expired session would log them out in the middle of the flow.
+- `users.totp.window-steps` is validated at start-up (0 to 2); a negative value would refuse every code and a wide one makes replay and guessing easier.
 - Responses that carry a secret or recovery codes set `Cache-Control: no-store`.
 - Register the new `type` values wherever `ErrorTypes` lives, and make sure 404/405/validation for the new paths still come out as `problem+json` (`OpenApiIT`, error-contract tests).
 - The gateway is the only way in. No new route is needed in this service; if the gateway has an allowlist for `/me/*`, say so in the PR so the owner of that repo can add the path.
@@ -236,7 +242,7 @@ Integration (`*IT`, Testcontainers like the rest). Obtain the secret from the se
 - `TotpEnrollmentIT`: setup → PENDING; second setup replaces the secret; confirm with a wrong code writes nothing; confirm with a good code → ACTIVE and 10 recovery codes; setup when ACTIVE → 409; confirm with no PENDING → 409; the response has `Cache-Control: no-store`.
 - `LoginTotpIT`: a user without TOTP logs in exactly as before (`second_factor: EMAIL`, email queued); a TOTP user gets `second_factor: TOTP`, **no row in `outbox_events`** for the code, and `/2fa/verify` with the app code returns the cookies; the same code twice → second is `invalid-code`; the code that confirmed enrolment is rejected at login inside its own window; ±1 step accepted, ±2 rejected; wrong code response is identical to an unknown challenge's; repeated failures → 429; `/2fa/alternate` for a TOTP challenge → `invalid-code`; two concurrent verifications with the same code → exactly one succeeds.
 - `RecoveryCodeIT`: a recovery code logs in once and not twice; format variants accepted; regenerating invalidates the previous set; a recovery code cannot regenerate codes.
-- `TotpDisableIT`: wrong password → 401, TOTP still ACTIVE, code **not** consumed; good password + wrong code → 400; good both → 204, `disabled_at` set, the row still exists, unused recovery codes retired, next login is back to email; a fresh setup afterwards works and produces a different secret; sessions stay open.
+- `TotpDisableIT`: wrong password → `invalid-password` (400), TOTP still ACTIVE, code **not** consumed; good password + wrong code → 400; good both → 204, `disabled_at` set, the row still exists, unused recovery codes retired, next login is back to email; a fresh setup afterwards works and produces a different secret; sessions stay open.
 - `TotpStepUpIT`: with TOTP active, `DELETE /api/users/{id}` (admin deactivation) and the Git unlink succeed with the app code instead of the email code, with no change to those controllers.
 - `TotpLoggingTest`: a request that carries a secret or code leaves none of them in the log output.
 - Existing suites: `LoginIT`, `AccountStateLoginIT`, `GoogleLoginIT`, `AdminRulesIT` and `SessionManagementIT` pass unmodified. `ArchitectureTest`, `SnakeCaseContractTest` and `OpenApiIT` pass.

@@ -105,7 +105,7 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
     }
 
     private void setup(User user) throws Exception {
-        mvc.perform(as(post(BASE + "/setup"), user)).andExpect(status().isOk());
+        mvc.perform(json(as(post(BASE + "/setup"), user), "{\"password\":\"" + PASSWORD + "\"}")).andExpect(status().isOk());
     }
 
     /** Sets up and confirms; returns the recovery codes. */
@@ -143,7 +143,7 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
     void setupReturnsTheSecretAndTheUriAndIsNotCached() throws Exception {
         User user = newUser();
 
-        mvc.perform(as(post(BASE + "/setup"), user))
+        mvc.perform(json(as(post(BASE + "/setup"), user), "{\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")))
                 .andExpect(jsonPath("$.secret").value(org.hamcrest.Matchers.matchesPattern("[A-Z2-7]{32}")))
@@ -204,7 +204,7 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
         User user = newUser();
         activate(user);
 
-        mvc.perform(as(post(BASE + "/setup"), user))
+        mvc.perform(json(as(post(BASE + "/setup"), user), "{\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.TOTP_ALREADY_ACTIVE.toString()));
     }
@@ -233,7 +233,7 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
         mvc.perform(json(as(post(BASE + "/recovery-codes"), user),
                         "{\"code\":\"" + codes.get(0).asText() + "\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.type").value(ErrorTypes.INVALID_CODE.toString()));
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }
 
     @Test
@@ -260,8 +260,8 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
 
         mvc.perform(json(as(delete(BASE), user),
                         "{\"password\":\"wrong-password\",\"code\":\"" + codeNow(user) + "\"}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.type").value(ErrorTypes.INVALID_CREDENTIALS.toString()));
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.INVALID_PASSWORD.toString()));
 
         mvc.perform(as(get(BASE), user)).andExpect(jsonPath("$.enabled").value(true));
     }
@@ -303,5 +303,23 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
         mvc.perform(json(as(delete(BASE), user),
                         "{\"password\":\"" + PASSWORD + "\",\"code\":\"" + codes.get(0).asText() + "\"}"))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void setupWithoutAPasswordFailsValidation() throws Exception {
+        mvc.perform(json(as(post(BASE + "/setup"), newUser()), "{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @Test
+    void setupWithAWrongPasswordIsRefusedAndIsNotAnAuthenticationError() throws Exception {
+        User user = newUser();
+
+        mvc.perform(json(as(post(BASE + "/setup"), user), "{\"password\":\"wrong-password\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.INVALID_PASSWORD.toString()));
+
+        mvc.perform(as(get(BASE), user)).andExpect(jsonPath("$.pending").value(false));
     }
 }

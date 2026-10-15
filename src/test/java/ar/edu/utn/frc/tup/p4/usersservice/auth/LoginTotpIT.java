@@ -97,7 +97,7 @@ class LoginTotpIT extends AbstractIntegrationTest {
 
     private Enrolled userWithTotp() {
         User user = newUser();
-        totp.setup(user.getId());
+        totp.setup(user.getId(), PASSWORD);
         List<String> codes = totp.confirm(user.getId(), codeNow(user.getId()));
         clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
         return new Enrolled(user, codes);

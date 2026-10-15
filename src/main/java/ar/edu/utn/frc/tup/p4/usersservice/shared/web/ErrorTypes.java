@@ -169,6 +169,10 @@ public final class ErrorTypes {
     public static final URI TOTP_NOT_ACTIVE          = URI.create(BASE + "totp-not-active");
     /** A TOTP code was confirmed but no setup is waiting for it. */
     public static final URI TOTP_SETUP_REQUIRED      = URI.create(BASE + "totp-setup-required");
+    /** Two setups of the same account raced and this one lost. */
+    public static final URI TOTP_SETUP_CONFLICT      = URI.create(BASE + "totp-setup-conflict");
+    /** The password given to confirm an identity-sensitive action is wrong. */
+    public static final URI INVALID_PASSWORD         = URI.create(BASE + "invalid-password");
 
     private ErrorTypes() { }
 }

@@ -24,6 +24,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Duration;
@@ -64,6 +65,7 @@ class SecondFactorRoutingIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired EphemeralTokenService boundary;
     @Autowired SecondFactorProvider injected;
+    @Autowired StringRedisTemplate redis;
 
     @BeforeEach
     void resetClock() {
@@ -85,7 +87,7 @@ class SecondFactorRoutingIT extends AbstractIntegrationTest {
     /** Enrols, confirms and moves on a step so the confirming code is behind us. */
     private User userWithTotp() {
         User user = newUser();
-        totp.setup(user.getId());
+        totp.setup(user.getId(), PASSWORD);
         totp.confirm(user.getId(), codeNow(user.getId()));
         clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
         return user;
@@ -163,5 +165,21 @@ class SecondFactorRoutingIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> boundary.verifySecondFactor(user.getId(), "123456"))
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getType()).isEqualTo(ErrorTypes.INVALID_CODE));
+    }
+
+    @Test
+    void aRecoveryShapedTypoDoesNotSpendAnAttemptOfTheEmailCode() {
+        User user = newUser();
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+        String attempts = "2fa:" + user.getId() + ":intentos";
+
+        assertThatThrownBy(() -> auth.verifyTwoFactor(challenge.challengeId(), "ABCDE-FGHIJ"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.INVALID_CODE));
+        assertThat(redis.hasKey(attempts)).as("the typo is not an attempt").isFalse();
+
+        assertThatThrownBy(() -> auth.verifyTwoFactor(challenge.challengeId(), "000000"))
+                .isInstanceOf(ApiException.class);
+        assertThat(redis.hasKey(attempts)).as("a wrong six-digit code is").isTrue();
     }
 }

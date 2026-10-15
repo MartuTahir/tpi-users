@@ -131,7 +131,7 @@ class TotpLoggingIT extends AbstractIntegrationTest {
     void nothingSensitiveIsLoggedAcrossTheWholeLifecycle() throws Exception {
         User user = newUser();
 
-        JsonNode setup = JSON.readTree(send("POST", "/api/users/me/totp/setup", user, null).body());
+        JsonNode setup = JSON.readTree(send("POST", "/api/users/me/totp/setup", user, "{\"password\":\"" + PASSWORD + "\"}").body());
         String secret = setup.get("secret").asText();
         String uri = setup.get("otpauth_uri").asText();
         byte[] raw = cipher.decrypt(user.getId(),

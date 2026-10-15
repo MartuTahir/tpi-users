@@ -1,12 +1,18 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -53,5 +59,51 @@ class SecondFactorRouterTest {
 
         verify(email).verify(user, "111111");
         verify(app).verify(user, "222222");
+    }
+
+    @Test
+    void beginStartsTheAppAndSaysSoWithASingleLookup() {
+        when(totp.isActive(user)).thenReturn(true);
+
+        SecondFactorMethod method = router.begin(user, "ana@utn.edu.ar", "Ana");
+
+        assertThat(method).isEqualTo(SecondFactorMethod.TOTP);
+        verify(app).generateChallenge(user, "ana@utn.edu.ar", "Ana");
+        verifyNoInteractions(email);
+        verify(totp, times(1)).isActive(user);
+    }
+
+    @Test
+    void beginStartsTheEmailCodeAndSaysSoWithASingleLookup() {
+        when(totp.isActive(user)).thenReturn(false);
+
+        SecondFactorMethod method = router.begin(user, "ana@utn.edu.ar", "Ana");
+
+        assertThat(method).isEqualTo(SecondFactorMethod.EMAIL);
+        verify(email).generateChallenge(user, "ana@utn.edu.ar", "Ana");
+        verifyNoInteractions(app);
+        verify(totp, times(1)).isActive(user);
+    }
+
+    @Test
+    void anEmailUserTypingSomethingThatIsNotSixDigitsNeverReachesTheEmailCode() {
+        when(totp.isActive(user)).thenReturn(false);
+
+        for (String typo : new String[] {"ABCDE-FGHIJ", "12345", "1234567", "12345a", "", null}) {
+            assertThatThrownBy(() -> router.verify(user, typo)).isInstanceOfSatisfying(ApiException.class,
+                    e -> assertThat(e.getType()).as("for %s", typo).isEqualTo(ErrorTypes.INVALID_CODE));
+        }
+
+        verifyNoInteractions(email);
+        verifyNoInteractions(app);
+    }
+
+    @Test
+    void anAppUserMayTypeARecoveryCode() {
+        when(totp.isActive(user)).thenReturn(true);
+
+        router.verify(user, "ABCDE-FGHIJ");
+
+        verify(app).verify(user, "ABCDE-FGHIJ");
     }
 }

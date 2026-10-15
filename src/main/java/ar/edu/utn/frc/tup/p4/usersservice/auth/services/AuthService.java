@@ -177,10 +177,11 @@ public class AuthService {
                 otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
-        secondFactor.generateChallenge(verifiedCredentials.userId(), verifiedCredentials.email(),
-                verifiedCredentials.firstNames());
-        // With TOTP the router sent nothing: the code is already on the phone.
-        if (totp.isActive(verifiedCredentials.userId())) {
+        // The router decides once and says which factor it started. With TOTP it
+        // sent nothing: the code is already on the phone.
+        SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
+                verifiedCredentials.email(), verifiedCredentials.firstNames());
+        if (method == SecondFactorMethod.TOTP) {
             return new LoginResponse(challengeId, "Ingresá el código de tu app de autenticación.",
                     null, null, false, SecondFactorMethod.TOTP);
         }

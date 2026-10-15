@@ -557,6 +557,23 @@ public final class ApiException extends RuntimeException {
                 "TOTP not active", "This account does not use an authenticator app.");
     }
 
+    /** @return a 409 when two setups of the same account raced and this one lost */
+    public static ApiException totpSetupConflict() {
+        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.TOTP_SETUP_CONFLICT,
+                "TOTP setup in progress", "Another setup of this account is in progress. Try again.");
+    }
+
+    /**
+     * A wrong password on a signed-in action. It is a 400 and not a 401 on purpose: a 401 sends
+     * the person to the login screen, and this one is not about the session.
+     *
+     * @return a 400 for the wrong current password
+     */
+    public static ApiException invalidPassword() {
+        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_PASSWORD,
+                "Invalid password", "The password is wrong.");
+    }
+
     /** @return a 409 when a code was confirmed but no setup is pending */
     public static ApiException totpSetupRequired() {
         return new ApiException(HttpStatus.CONFLICT, ErrorTypes.TOTP_SETUP_REQUIRED,

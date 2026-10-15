@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.RecoveryCodesResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpCodeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpDisableRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpProofRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpSetupRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpSetupResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpStatusResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
@@ -47,6 +47,9 @@ public class TotpController {
     /** Status code of a caller that is over a limit. */
     private static final String TOO_MANY = "429";
 
+    /** What every operation that can be locked out says about it. */
+    private static final String TOO_MANY_ATTEMPTS = "`type`: `too-many-attempts`.";
+
     /** Secrets and recovery codes must never sit in a cache. */
     private static final CacheControl NO_STORE = CacheControl.noStore();
 
@@ -82,19 +85,26 @@ public class TotpController {
      * Issues a secret and the URI for its QR. TOTP stays off until the first code.
      *
      * @param principal the signed-in account
+     * @param body the current password
      * @return the secret and the {@code otpauth://} URI, shown only here
      */
     @Operation(summary = "Starts the TOTP setup",
             description = """
-                    Returns the secret and the `otpauth://` URI to draw as a QR. This is the only
-                    time the secret leaves the server. TOTP is NOT active yet: login keeps using
-                    the e-mail code until `/confirm` proves the first code. Repeating this before
-                    confirming replaces the pending secret. The response is `no-store`.""")
+                    Needs the current password on top of the session: with a stolen session alone
+                    an attacker could enrol their own app and lock the owner out. Returns the secret
+                    and the `otpauth://` URI to draw as a QR. This is the only time the secret leaves
+                    the server. TOTP is NOT active yet: login keeps using the e-mail code until
+                    `/confirm` proves the first code. Repeating this before confirming replaces the
+                    pending secret. The response is `no-store`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The secret and the URI.")
-    @ApiResponse(responseCode = CONFLICT, description = "`type`: `totp-already-active`.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-password`, or `validation`.")
+    @ApiResponse(responseCode = CONFLICT,
+            description = "`type`: `totp-already-active`, or `totp-setup-conflict` when two setups raced.")
+    @ApiResponse(responseCode = TOO_MANY, description = TOO_MANY_ATTEMPTS)
     @PostMapping("/setup")
-    public ResponseEntity<TotpSetupResponse> setup(@AuthenticationPrincipal GatewayPrincipal principal) {
-        TotpService.Enrolment enrolment = totp.setup(principal.id());
+    public ResponseEntity<TotpSetupResponse> setup(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                   @Valid @RequestBody TotpSetupRequest body) {
+        TotpService.Enrolment enrolment = totp.setup(principal.id(), body.password());
         return ResponseEntity.ok().cacheControl(NO_STORE)
                 .body(new TotpSetupResponse(enrolment.secret(), enrolment.otpauthUri()));
     }
@@ -114,7 +124,7 @@ public class TotpController {
     @ApiResponse(responseCode = HTTP_OK, description = "TOTP is active. The recovery codes.")
     @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`, or `validation`.")
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `totp-setup-required`.")
-    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+    @ApiResponse(responseCode = TOO_MANY, description = TOO_MANY_ATTEMPTS)
     @PostMapping("/confirm")
     public ResponseEntity<RecoveryCodesResponse> confirm(@AuthenticationPrincipal GatewayPrincipal principal,
                                                          @Valid @RequestBody TotpCodeRequest body) {
@@ -134,10 +144,10 @@ public class TotpController {
                     recovery code. Nothing is deleted; the unused recovery codes stop working and
                     the next login goes back to the e-mail code. Sessions stay open.""")
     @ApiResponse(responseCode = "204", description = "TOTP is off.")
-    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`, or `validation`.")
-    @ApiResponse(responseCode = "401", description = "`type`: `invalid-credentials`, the password is wrong.")
+    @ApiResponse(responseCode = BAD_REQUEST,
+            description = "`type`: `invalid-password` (not a 401: the session is fine), `invalid-code`, or `validation`.")
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `totp-not-active`.")
-    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+    @ApiResponse(responseCode = TOO_MANY, description = TOO_MANY_ATTEMPTS)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @DeleteMapping
     public void disable(@AuthenticationPrincipal GatewayPrincipal principal,
@@ -155,15 +165,15 @@ public class TotpController {
     @Operation(summary = "Replaces the recovery codes",
             description = """
                     Returns a new set of ten and invalidates the previous one. Needs a code from the
-                    app: a recovery code cannot be used to make more recovery codes.
-                    The response is `no-store`.""")
+                    app, six digits: a recovery code cannot be used to make more recovery codes and is
+                    refused as `validation` before it counts as an attempt. The response is `no-store`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The new recovery codes.")
     @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`, or `validation`.")
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `totp-not-active`.")
-    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+    @ApiResponse(responseCode = TOO_MANY, description = TOO_MANY_ATTEMPTS)
     @PostMapping("/recovery-codes")
     public ResponseEntity<RecoveryCodesResponse> regenerate(@AuthenticationPrincipal GatewayPrincipal principal,
-                                                            @Valid @RequestBody TotpProofRequest body) {
+                                                            @Valid @RequestBody TotpCodeRequest body) {
         return ResponseEntity.ok().cacheControl(NO_STORE)
                 .body(new RecoveryCodesResponse(totp.regenerateRecoveryCodes(principal.id(), body.code())));
     }
