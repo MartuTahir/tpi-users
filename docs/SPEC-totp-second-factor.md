@@ -135,6 +135,7 @@ Tests get a fixed key in `src/test/resources/application-test.properties`.
 - No PENDING row → `totp-setup-required` (409).
 - Rate limit (below), then `match`. No match → `invalid-code` (400), nothing written.
 - On match: one transaction does the replay guard (below), sets `status = ACTIVE`, `confirmed_at`, and generates the recovery codes. Returns them in clear, once.
+- Then the controller closes **every other session** of the account (`SessionManagementService.closeOthers`: sessions deleted, refresh families revoked, security e-mail sent) and keeps the one that confirmed. Someone who turns TOTP on because they suspect the account may have a stolen refresh token out there, and gating only new logins would leave it working. A confirm that fails closes nothing.
 
 `disable(userId, password, code)`:
 
@@ -155,7 +156,9 @@ UPDATE user_totp SET last_used_step = :s
 WHERE id = :id AND status = 'ACTIVE' AND disabled_at IS NULL AND last_used_step < :s
 ```
 
-One affected row → accepted. Zero rows → treat exactly as a wrong code (`invalid-code`). That makes the second of two concurrent requests with the same code fail. Do it as a single `@Modifying` query, not read-then-write. During `confirm` the same update applies to the PENDING row, so the code that confirmed enrolment cannot be replayed at the next login inside the same 30 s window (the user waits for the next code; mention it in the OpenAPI text).
+One affected row → accepted. Zero rows → treat exactly as a wrong code (`invalid-code`).
+
+**A replay does not count toward the lockout.** Before the lockout counts the attempt, a six-digit code that matches a step at or below `last_used_step` is refused with `invalid-code` and nothing is counted. The person who logs in with a code and, a moment later, confirms a step-up with the same one did nothing wrong, and five of those must not lock them out. The answer is the one a wrong code gets, so nothing is told about which codes were used. A wrong code still counts, and the update above stays the authority when two requests race with the same fresh code. That makes the second of two concurrent requests with the same code fail. Do it as a single `@Modifying` query, not read-then-write. During `confirm` the same update applies to the PENDING row, so the code that confirmed enrolment cannot be replayed at the next login inside the same 30 s window (the user waits for the next code; mention it in the OpenAPI text).
 
 **Recovery codes:**
 
