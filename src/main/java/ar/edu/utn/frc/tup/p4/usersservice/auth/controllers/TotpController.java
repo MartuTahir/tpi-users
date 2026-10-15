@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpDisableRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpSetupRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpSetupResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TotpStatusResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionManagementService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,6 +25,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Signed-in management of the authenticator-app second factor: status, setup,
@@ -56,13 +59,18 @@ public class TotpController {
     /** The TOTP flows. */
     private final TotpService totp;
 
+    /** The sessions of the caller. */
+    private final SessionManagementService sessions;
+
     /**
      * Wires the controller to the TOTP service.
      *
      * @param totpService the TOTP flows
+     * @param sessionManagement closes the other sessions when TOTP is turned on
      */
-    public TotpController(TotpService totpService) {
+    public TotpController(TotpService totpService, SessionManagementService sessionManagement) {
         this.totp = totpService;
+        this.sessions = sessionManagement;
     }
 
     /**
@@ -120,7 +128,9 @@ public class TotpController {
             description = """
                     Activates TOTP and returns ten recovery codes, the only time they are shown.
                     The code that confirms is spent: wait for the next one to log in.
-                    The response is `no-store`.""")
+                    Every other session of the account is closed and its refresh tokens are
+                    revoked, so a session opened before TOTP does not outlive it; the current
+                    one stays open. The response is `no-store`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "TOTP is active. The recovery codes.")
     @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`, or `validation`.")
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `totp-setup-required`.")
@@ -128,8 +138,14 @@ public class TotpController {
     @PostMapping("/confirm")
     public ResponseEntity<RecoveryCodesResponse> confirm(@AuthenticationPrincipal GatewayPrincipal principal,
                                                          @Valid @RequestBody TotpCodeRequest body) {
-        return ResponseEntity.ok().cacheControl(NO_STORE)
-                .body(new RecoveryCodesResponse(totp.confirm(principal.id(), body.code())));
+        List<String> codes = totp.confirm(principal.id(), body.code());
+        // Someone who turns TOTP on because they suspect the account may have a
+        // stolen refresh token out there; gating only new logins would leave it
+        // working. The session that is confirming stays.
+        if (principal.sessionId() != null) {
+            sessions.closeOthers(principal.id(), principal.sessionId());
+        }
+        return ResponseEntity.ok().cacheControl(NO_STORE).body(new RecoveryCodesResponse(codes));
     }
 
     /**

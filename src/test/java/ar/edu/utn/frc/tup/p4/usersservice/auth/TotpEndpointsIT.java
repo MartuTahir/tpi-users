@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -66,6 +67,7 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
     @Autowired UserTotpRepository totps;
     @Autowired SecretCipher cipher;
     @Autowired MutableClock clock;
+    @Autowired TokenStore store;
 
     private MockMvc mvc;
 
@@ -321,5 +323,52 @@ class TotpEndpointsIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.type").value(ErrorTypes.INVALID_PASSWORD.toString()));
 
         mvc.perform(as(get(BASE), user)).andExpect(jsonPath("$.pending").value(false));
+    }
+
+    @Test
+    void confirmClosesTheOtherSessionsAndKeepsTheCurrentOne() throws Exception {
+        User user = newUser();
+        store.saveSession(user.getId(), "other-sid", Duration.ofMinutes(10));
+        store.saveSession(user.getId(), "current-sid", Duration.ofMinutes(10));
+        setup(user);
+
+        mvc.perform(json(as(post(BASE + "/confirm"), user).header("X-Session-Id", "current-sid"),
+                        "{\"code\":\"" + codeNow(user) + "\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(store.findSessions(user.getId())).extracting(TokenStore.SessionData::sid)
+                .containsExactly("current-sid");
+    }
+
+    @Test
+    void aFailedConfirmLeavesTheOtherSessionsAlone() throws Exception {
+        User user = newUser();
+        store.saveSession(user.getId(), "other-sid", Duration.ofMinutes(10));
+        setup(user);
+
+        mvc.perform(json(as(post(BASE + "/confirm"), user).header("X-Session-Id", "current-sid"),
+                        "{\"code\":\"000000\"}"))
+                .andExpect(status().isBadRequest());
+
+        assertThat(store.findSessions(user.getId())).extracting(TokenStore.SessionData::sid)
+                .contains("other-sid");
+    }
+
+    @Test
+    void codesPastedAsTheAppShowsThemAreRead() throws Exception {
+        User user = newUser();
+        setup(user);
+        String code = codeNow(user);
+
+        mvc.perform(json(as(post(BASE + "/confirm"), user),
+                        "{\"code\":\" " + code.substring(0, 3) + " " + code.substring(3) + "\\n\"}"))
+                .andExpect(status().isOk());
+
+        nextStep();
+        String next = codeNow(user);
+        mvc.perform(json(as(post(BASE + "/recovery-codes"), user),
+                        "{\"code\":\"" + next.substring(0, 3) + " " + next.substring(3) + " \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.recovery_codes.length()").value(10));
     }
 }
