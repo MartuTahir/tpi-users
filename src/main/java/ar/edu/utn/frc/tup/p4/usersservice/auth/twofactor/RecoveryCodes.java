@@ -30,6 +30,9 @@ public final class RecoveryCodes {
     /** What a typed code looks like once normalised. */
     private static final Pattern NORMALISED = Pattern.compile("[2-9A-HJKMNP-Z]{" + LENGTH + "}");
 
+    /** What is dropped from a typed code: hyphens and any whitespace. */
+    private static final Pattern SEPARATORS = Pattern.compile("[\\s-]");
+
     /** Source of the characters. */
     private final SecureRandom random = new SecureRandom();
 
@@ -79,7 +82,7 @@ public final class RecoveryCodes {
      * @return the normalised text
      */
     public String normalise(String input) {
-        return input.replaceAll("[\\s-]", "").toUpperCase(Locale.ROOT);
+        return SEPARATORS.matcher(input).replaceAll("").toUpperCase(Locale.ROOT);
     }
 
     /**

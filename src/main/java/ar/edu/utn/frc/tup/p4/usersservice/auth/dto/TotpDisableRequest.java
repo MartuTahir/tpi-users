@@ -15,13 +15,13 @@ public record TotpDisableRequest(
         @NotBlank @Pattern(regexp = VerifyTwoFactorRequest.CODE_FORMAT) String code) {
 
     /**
-     * Trims the code, so one pasted with a trailing line break is still read.
+     * Tidies the code, so one pasted as it is printed is still read.
      *
      * @param password the current password
      * @param code six digits, or a recovery code
      */
     public TotpDisableRequest {
-        code = VerifyTwoFactorRequest.trimmed(code);
+        code = VerifyTwoFactorRequest.tidy(code);
     }
 
     /**

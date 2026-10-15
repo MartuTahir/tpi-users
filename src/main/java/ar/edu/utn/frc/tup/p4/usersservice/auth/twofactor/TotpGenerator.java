@@ -9,6 +9,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.OptionalLong;
+import java.util.regex.Pattern;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -26,6 +27,12 @@ public final class TotpGenerator {
 
     /** Digits of a code. */
     public static final int DIGITS = 6;
+
+    /** What a code looks like, as a regular expression for the request validation. */
+    public static final String CODE_REGEX = "\\d{" + DIGITS + "}";
+
+    /** The same shape, compiled once. */
+    private static final Pattern CODE_PATTERN = Pattern.compile(CODE_REGEX);
 
     /** Bytes of a freshly generated secret (160 bits, as RFC 4226 advises). */
     private static final int SECRET_BYTES = 20;
@@ -56,6 +63,16 @@ public final class TotpGenerator {
 
     /** Source of the secret bytes. */
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    /**
+     * Whether a value is exactly the digits of a code, with nothing around them.
+     *
+     * @param value what the user typed, already tidied
+     * @return {@code true} for {@value #DIGITS} digits
+     */
+    public static boolean isSixDigits(String value) {
+        return value != null && CODE_PATTERN.matcher(value).matches();
+    }
 
     private TotpGenerator() {
         // Static functions only.

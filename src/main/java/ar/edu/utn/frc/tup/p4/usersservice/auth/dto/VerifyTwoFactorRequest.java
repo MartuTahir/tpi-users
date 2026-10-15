@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -8,31 +9,34 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
                                     @NotBlank @Pattern(regexp = VerifyTwoFactorRequest.CODE_FORMAT) String code) {
 
     /**
-     * Six digits, or a recovery code with a hyphen, a space or nothing between
-     * its halves: it is typed or pasted from a printed page, and the service
-     * normalises it afterwards.
+     * What is left of a code once {@link #tidy} has run: six digits, or ten
+     * letters or digits of a recovery code.
      */
-    public static final String CODE_FORMAT = "\\d{6}|[A-Za-z0-9]{5}[\\s-]?[A-Za-z0-9]{5}";
+    public static final String CODE_FORMAT = TotpGenerator.CODE_REGEX + "|[A-Za-z0-9]{10}";
+
+    /** What is dropped from a pasted code: hyphens and any whitespace. */
+    private static final java.util.regex.Pattern SEPARATORS = java.util.regex.Pattern.compile("[\\s-]");
 
     /**
-     * Trims the code, so one pasted with a trailing line break is still read.
+     * Tidies the code, so one pasted as it is printed is still read.
      *
      * @param challengeId the open challenge
      * @param code six digits, or a recovery code
      */
     public VerifyTwoFactorRequest {
-        code = trimmed(code);
+        code = tidy(code);
     }
 
     /**
-     * Strips the whitespace around a code. A {@code null} stays {@code null}
-     * so that {@code @NotBlank} answers for it.
+     * Drops the hyphens and whitespace of a code, wherever they are: an app
+     * shows {@code 123 456}, a recovery code is {@code XXXXX-XXXXX}, a paste adds
+     * line breaks. A {@code null} stays {@code null} for {@code @NotBlank}.
      *
      * @param code what the client sent
-     * @return the code without surrounding whitespace
+     * @return the code without separators
      */
-    public static String trimmed(String code) {
-        return code == null ? null : code.strip();
+    public static String tidy(String code) {
+        return code == null ? null : SEPARATORS.matcher(code).replaceAll("");
     }
 
     /**
