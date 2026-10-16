@@ -77,6 +77,9 @@ public class AuthService {
     /** Checks the token Google handed to the browser. */
     private final GoogleIdentityVerifier googleVerifier;
 
+    /** Remembers which browser each login came from. */
+    private final DeviceHistoryService deviceHistory;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -90,13 +93,15 @@ public class AuthService {
      * @param otpProperties the 2FA code settings
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
+     * @param deviceHistoryService remembers which browser each login came from
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier) {
+                       GoogleIdentityVerifier googleIdentityVerifier,
+                       DeviceHistoryService deviceHistoryService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -107,6 +112,7 @@ public class AuthService {
         this.otpProps = otpProperties;
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
+        this.deviceHistory = deviceHistoryService;
     }
 
     /**
@@ -350,7 +356,11 @@ public class AuthService {
                 client == null ? null : client.userAgent(),
                 client == null ? null : client.ipAddress(),
                 place.country(), place.city(), now, now), jwt.refreshTtl());
-        return issueWithSessionId(userId, sid, familyId);
+        TokenResponse issued = issueWithSessionId(userId, sid, familyId);
+        // After the session is stored: the pair is then never older than its session, which is
+        // how the attendance rules tell a device this login introduced from one already known.
+        deviceHistory.recordLogin(userId, client == null ? null : client.deviceId());
+        return issued;
     }
 
     /**
@@ -364,7 +374,7 @@ public class AuthService {
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
         credentials.recordLoginHistory(userId, client);
-        return issueTokenPair(userId);
+        return issueTokenPair(userId, client);
     }
 
     /**
