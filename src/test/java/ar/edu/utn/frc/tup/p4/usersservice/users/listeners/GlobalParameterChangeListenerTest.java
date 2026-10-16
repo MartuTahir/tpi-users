@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.kafka.annotation.KafkaListener;
 
 import java.time.Duration;
 import java.util.List;
@@ -113,6 +114,17 @@ class GlobalParameterChangeListenerTest {
         listener.consume(keyOnly);
 
         assertThat(provider.domains()).containsExactly("utn.edu.ar");
+    }
+
+    @Test
+    void every_instance_gets_its_own_consumer_group_starting_at_the_latest_offset() throws Exception {
+        KafkaListener annotation = GlobalParameterChangeListener.class
+                .getMethod("consume", String.class).getAnnotation(KafkaListener.class);
+
+        assertThat(annotation.groupId())
+                .startsWith("users-service-parameters-")
+                .contains("#{T(java.util.UUID).randomUUID()}");
+        assertThat(annotation.properties()).containsExactly("auto.offset.reset=latest");
     }
 
     @Test

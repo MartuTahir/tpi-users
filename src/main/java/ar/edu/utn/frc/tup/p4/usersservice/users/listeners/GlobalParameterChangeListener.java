@@ -18,7 +18,9 @@ import org.springframework.stereotype.Component;
  * invalidation hint only. The broker does not authenticate producers, so the
  * event's value is never applied: a matching event triggers the authenticated
  * Backoffice read, and only that answer changes the domains. A forged event
- * can at most cause one extra read.
+ * can at most cause one extra read. Each instance has its own consumer group,
+ * so every replica gets the hint, and it starts from the latest offset because
+ * the startup read already covers what happened before.
  */
 @SuppressWarnings("PMD.CommentSize") // The trust boundary needs the lines.
 @Component
@@ -27,8 +29,8 @@ public class GlobalParameterChangeListener {
     /** Logs contract decisions; never the value, the token or an e-mail. */
     private static final Logger LOG = LoggerFactory.getLogger(GlobalParameterChangeListener.class);
 
-    /** Consumer group of this listener, apart from the course listeners. */
-    private static final String GROUP_ID = "users-service-parameters";
+    /** Consumer group of this instance: a fixed prefix plus a random suffix. */
+    static final String GROUP_ID = "users-service-parameters-#{T(java.util.UUID).randomUUID()}";
 
     /** Deserializes the raw Kafka record in snake_case. */
     private final ObjectMapper mapper;
@@ -65,7 +67,8 @@ public class GlobalParameterChangeListener {
      *
      * @param message the raw Kafka record value, a JSON-encoded envelope
      */
-    @KafkaListener(topics = "${users.kafka.topics.administration-events}", groupId = GROUP_ID)
+    @KafkaListener(topics = "${users.kafka.topics.administration-events}", groupId = GROUP_ID,
+                   properties = "auto.offset.reset=latest")
     public void consume(String message) {
         JsonNode root = readRoot(message);
         if (root == null) {
