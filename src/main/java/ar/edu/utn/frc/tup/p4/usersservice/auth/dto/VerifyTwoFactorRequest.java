@@ -10,9 +10,10 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
 
     /**
      * What is left of a code once {@link #tidy} has run: six digits, or ten
-     * letters or digits of a recovery code.
+     * letters or digits of a recovery code, or a prefixed emergency code.
      */
-    public static final String CODE_FORMAT = TotpGenerator.CODE_REGEX + "|[A-Za-z0-9]{10}";
+    public static final String CODE_FORMAT = TotpGenerator.CODE_REGEX + "|[A-Za-z0-9]{10}"
+            + "|[Ee][Mm][23456789ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz]{20}";
 
     /** What is dropped from a pasted code: hyphens and any whitespace. */
     private static final java.util.regex.Pattern SEPARATORS = java.util.regex.Pattern.compile("[\\s-]");

@@ -1,0 +1,585 @@
+package ar.edu.utn.frc.tup.p4.usersservice.auth;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyRecoveryService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.AdminEmergencyCodeRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import io.micrometer.core.instrument.MeterRegistry;
+import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.Duration;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.argThat;
+
+/** Real SQL issuance, expiry and audit boundaries for administrator recovery. */
+@Import(AdminEmergencyRecoveryIT.TestClock.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
+
+    private static final String SECRET = "installation-test-secret";
+    private static final String HASH = new BCryptPasswordEncoder(4).encode(SECRET);
+    private static final Instant START = Instant.parse("2026-10-16T12:00:00Z");
+    private final List<UUID> created = new ArrayList<>();
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
+    private static final ObjectMapper JSON = new ObjectMapper();
+    @LocalServerPort int port;
+
+    @TestConfiguration
+    static class TestClock {
+        @Bean
+        @Primary
+        MutableClock emergencyClock() {
+            return new MutableClock(START);
+        }
+    }
+
+    @DynamicPropertySource
+    static void recoverySecret(DynamicPropertyRegistry registry) {
+        registry.add("users.breakglass.secret-hash", () -> HASH);
+    }
+
+    @Autowired AdminEmergencyRecoveryService recovery;
+    @Autowired UserRepository users;
+    @Autowired PasswordEncoder encoder;
+    @Autowired JdbcTemplate jdbc;
+    @MockitoSpyBean OutboxRepository outbox;
+    @MockitoSpyBean AdminEmergencyCodeRepository codeStore;
+    @MockitoSpyBean TokenStore sessions;
+    @MockitoSpyBean EphemeralTokenService ephemeral;
+    @Autowired MutableClock clock;
+    @Autowired TotpService totp;
+    @Autowired UserTotpRepository totps;
+    @Autowired SecretCipher cipher;
+    @MockitoSpyBean CredentialService credentials;
+    @MockitoSpyBean TokenService signer;
+    @Autowired MeterRegistry meters;
+
+    @AfterEach
+    void retireFixtures() {
+        reset(outbox, codeStore, sessions, ephemeral, credentials, signer);
+        for (UUID id : created) {
+            jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
+                    id.toString());
+        }
+        clock.set(START);
+    }
+
+    private User account(Role role, AccountStatus status) {
+        User user = User.create("Emergency", "Test", "em" + UUID.randomUUID() + "@utn.edu.ar",
+                encoder.encode("validpassword1"), role, "v1");
+        user.forceStatusForTest(status);
+        users.saveAndFlush(user);
+        created.add(user.getId());
+        return user;
+    }
+
+    @Test
+    void issuesOnlyAHashAndCommitsItsAuditWithAnExactFifteenMinuteLifetime() {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+
+        assertThat(issued.expiresAt()).isEqualTo(START.plus(Duration.ofMinutes(15)));
+        assertThat(issued.code()).matches("EM-[2-9A-HJKMNP-Z]{5}(-[2-9A-HJKMNP-Z]{5}){3}");
+        assertThat(issued.toString()).doesNotContain(issued.code(), SECRET);
+        String hash = jdbc.queryForObject("SELECT code_hash FROM admin_emergency_code WHERE id = ?", String.class,
+                issued.reference().toString());
+        assertThat(hash).matches("[0-9a-f]{64}").doesNotContain(issued.code().replace("-", ""));
+        assertThat(outbox.findAll()).filteredOn(e -> admin.getId().equals(e.getAggregateId()))
+                .anySatisfy(e -> assertThat(e.getEventType()).isEqualTo("ADMIN_MFA_EMERGENCY_ISSUED"))
+                .allSatisfy(e -> assertThat(e.getPayload()).doesNotContain(issued.code(), hash, SECRET));
+    }
+
+    @Test
+    void deniesAnInvalidInstallationSecretWithoutIssuingAnything() {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        assertThatThrownBy(() -> recovery.issue(admin.getId(), "wrong")).isInstanceOf(SecurityException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_emergency_code WHERE user_id = ?", Long.class,
+                admin.getId().toString())).isZero();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(1);
+    }
+
+    @Test
+    void refusesNonAdminsPendingDeletedAndUnknownAccounts() {
+        User student = account(Role.STUDENT, AccountStatus.ACTIVE);
+        User pending = account(Role.ADMIN, AccountStatus.PENDING_EMAIL);
+        User deleted = account(Role.ADMIN, AccountStatus.ACTIVE);
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", deleted.getId().toString());
+        for (UUID id : List.of(student.getId(), pending.getId(), deleted.getId(), UUID.randomUUID())) {
+            assertThatThrownBy(() -> recovery.issue(id, SECRET)).isInstanceOf(SecurityException.class);
+        }
+    }
+
+    @Test
+    void reissuanceRetiresEveryPreviousOutstandingCode() {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var first = recovery.issue(admin.getId(), SECRET);
+        var second = recovery.issue(admin.getId(), SECRET);
+        assertThat(second.code()).isNotEqualTo(first.code());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_emergency_code WHERE user_id = ?"
+                + " AND used_at IS NULL AND retired_at IS NULL", Long.class, admin.getId().toString())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT retired_at IS NOT NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, first.reference().toString())).isTrue();
+    }
+
+    private HttpResponse<String> post(String path, String body) throws Exception {
+        return CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/users/public/auth/" + path))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String challenge(User user) throws Exception {
+        var response = post("login", "{\"email\":\"" + user.getEmail() + "\",\"password\":\"validpassword1\"}");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        return JSON.readTree(response.body()).get("challenge_id").asText();
+    }
+
+    private HttpResponse<String> verify(String challenge, String code) throws Exception {
+        return post("2fa/verify", "{\"challenge_id\":\"" + challenge + "\",\"code\":\"" + code + "\"}");
+    }
+
+    private void invalid(HttpResponse<String> response) throws Exception {
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(response.body()).get("type").asText()).endsWith("invalid-code");
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+    }
+
+    @Test
+    void consumesOnlyAfterPasswordAndCommitsSafeRecipientIntentBeforeReturningNormalCookies() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        User recipient = account(Role.ADMIN, AccountStatus.ACTIVE);
+        User pending = account(Role.ADMIN, AccountStatus.PENDING_EMAIL);
+        User deactivated = account(Role.ADMIN, AccountStatus.DEACTIVATED);
+        User deleted = account(Role.ADMIN, AccountStatus.ACTIVE);
+        User student = account(Role.STUDENT, AccountStatus.ACTIVE);
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", deleted.getId().toString());
+        var issued = recovery.issue(admin.getId(), SECRET);
+        invalid(verify(UUID.randomUUID().toString(), issued.code()));
+        assertThat(post("login", "{\"email\":\"" + admin.getEmail() + "\",\"password\":\"wrong\"}").statusCode())
+                .isEqualTo(401);
+        var response = verify(challenge(admin), issued.code());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactly("expires_in");
+        assertThat(response.headers().allValues("Set-Cookie")).anyMatch(s -> s.startsWith("fu_at=") && s.contains("HttpOnly"))
+                .anyMatch(s -> s.startsWith("fu_rt=") && s.contains("HttpOnly"));
+        assertThat(jdbc.queryForObject("SELECT used_at IS NOT NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+        var event = findOutboxEvent(admin.getId(), "ADMIN_MFA_EMERGENCY_USED");
+        assertThat(event.getPayload()).contains(recipient.getId().toString(), "DELIVERY_DISABLED")
+                .doesNotContain(issued.code(), SECRET, pending.getId().toString(), deactivated.getId().toString(),
+                        deleted.getId().toString(), student.getId().toString());
+        assertThat(outboxPayload(event).path("recipient_ids")).noneSatisfy(id ->
+                assertThat(id.asText()).isEqualTo(admin.getId().toString()));
+        invalid(verify(challenge(admin), issued.code()));
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        assertThat(outbox.findAll()).noneSatisfy(e -> {
+            assertThat(e.getEventType()).isEqualTo("EMAIL_ADMIN_MFA_EMERGENCY_USED");
+            assertThat(e.getPayload()).contains(issued.reference().toString());
+        });
+    }
+
+    @Test
+    void expiryIsExclusiveAndUsesServerTime() throws Exception {
+        for (Duration elapsed : List.of(Duration.ofMinutes(15).minusMillis(1), Duration.ofMinutes(15),
+                Duration.ofMinutes(15).plusMillis(1))) {
+            clock.set(START);
+            User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+            var issued = recovery.issue(admin.getId(), SECRET);
+            clock.advance(elapsed);
+            var response = verify(challenge(admin), issued.code());
+            if (elapsed.compareTo(Duration.ofMinutes(15)) < 0) {
+                assertThat(response.statusCode()).isEqualTo(200);
+            } else {
+                invalid(response);
+            }
+        }
+    }
+
+    @Test
+    void wrongOwnerRetiredCodesAndChangedEligibilityFailUniformly() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        User other = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var first = recovery.issue(admin.getId(), SECRET);
+        invalid(verify(challenge(other), first.code()));
+        var next = recovery.issue(admin.getId(), SECRET);
+        invalid(verify(challenge(admin), first.code()));
+        String challenge = challenge(admin);
+        jdbc.update("UPDATE users SET account_status = 'DEACTIVATED' WHERE id = ?", admin.getId().toString());
+        invalid(verify(challenge, next.code()));
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(2);
+    }
+
+    @Test
+    void mandatoryAuditFailureRollsBackUseAndFailsClosedThenAllowsAFreshPasswordChallenge() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        doThrow(new IllegalStateException("Injected mandatory-audit failure")).when(outbox)
+                .save(argThat(event -> event.getEventType().equals("ADMIN_MFA_EMERGENCY_USED")));
+        var response = verify(challenge(admin), issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(1);
+        reset(outbox);
+        assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void sqlCommitBoundaryFailureRollsBackCodeAndAuditWithoutCreatingASession() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void beforeCommit(boolean readOnly) {
+                    throw new IllegalStateException("Injected SQL pre-commit failure");
+                }
+            });
+            return result;
+        }).when(codeStore).consume(eq(admin.getId()), any(), any());
+        var response = verify(challenge(admin), issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+    }
+
+    @Test
+    void sessionFailureAfterCommitBurnsTheCodeAndPreservesMandatoryEvidence() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        doThrow(new IllegalStateException("Injected Redis session failure"))
+                .when(sessions).saveSession(eq(admin.getId()), any(TokenStore.SessionData.class), any());
+        var response = verify(challenge(admin), issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT used_at IS NOT NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+        invalid(verify(challenge(admin), issued.code()));
+    }
+
+    @Test
+    void redisChallengeFailureRollsBackConsumptionAndCreatesNoSession() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        doThrow(new IllegalStateException("Injected Redis challenge failure"))
+                .when(ephemeral).consume("desafio:" + challenge);
+        var response = verify(challenge, issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+    }
+
+    @Test
+    void concurrentSameAndDifferentPasswordChallengesCreateExactlyOneSessionAndUseEvent() throws Exception {
+        for (boolean sameChallenge : List.of(true, false)) {
+            User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+            var issued = recovery.issue(admin.getId(), SECRET);
+            String first = challenge(admin);
+            String second = sameChallenge ? first : challenge(admin);
+            CountDownLatch start = new CountDownLatch(1);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var a = pool.submit(() -> { start.await(); return verify(first, issued.code()).statusCode(); });
+                var b = pool.submit(() -> { start.await(); return verify(second, issued.code()).statusCode(); });
+                start.countDown();
+                assertThat(List.of(a.get(), b.get())).containsExactlyInAnyOrder(200, 400);
+            }
+            assertThat(sessions.findSessions(admin.getId())).hasSize(1);
+            assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void issuanceAuditFailurePreservesTheOldCodeAndRecordsTheRejectedOperation() {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var first = recovery.issue(admin.getId(), SECRET);
+        doThrow(new IllegalStateException("Injected issuance-audit failure")).when(outbox)
+                .save(argThat(event -> event.getEventType().equals("ADMIN_MFA_EMERGENCY_ISSUED")));
+        assertThatThrownBy(() -> recovery.issue(admin.getId(), SECRET)).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT retired_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, first.reference().toString())).isTrue();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_ISSUED")).isEqualTo(1);
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentIssuanceLeavesExactlyOneUsableCode() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        CountDownLatch start = new CountDownLatch(1);
+        AdminEmergencyRecoveryService.Issued first;
+        AdminEmergencyRecoveryService.Issued second;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> { start.await(); return recovery.issue(admin.getId(), SECRET); });
+            var b = pool.submit(() -> { start.await(); return recovery.issue(admin.getId(), SECRET); });
+            start.countDown();
+            first = a.get();
+            second = b.get();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM admin_emergency_code WHERE user_id = ?"
+                + " AND used_at IS NULL AND retired_at IS NULL", Long.class, admin.getId().toString())).isEqualTo(1);
+        assertThat(List.of(verify(challenge(admin), first.code()).statusCode(),
+                verify(challenge(admin), second.code()).statusCode())).containsExactlyInAnyOrder(200, 400);
+    }
+
+    @Test
+    void reissuanceRacingConsumptionNeverResurrectsTheOldCode() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var old = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        CountDownLatch start = new CountDownLatch(1);
+        AdminEmergencyRecoveryService.Issued next;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var use = pool.submit(() -> { start.await(); return verify(challenge, old.code()).statusCode(); });
+            var issue = pool.submit(() -> { start.await(); return recovery.issue(admin.getId(), SECRET); });
+            start.countDown();
+            assertThat(use.get()).isIn(200, 400);
+            next = issue.get();
+        }
+        invalid(verify(challenge(admin), old.code()));
+        assertThat(verify(challenge(admin), next.code()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void attemptsUseTheExistingLoginFactorBudgetAndEmitCredentialFreeRejections() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        String wrong = "EM-22222-22222-22222-22222";
+        for (int attempt = 0; attempt < 5; attempt++) {
+            invalid(verify(challenge, wrong));
+        }
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(5);
+        long before = totalOutboxEvents();
+        double rejected = transientRejections("LOGIN_BUDGET_REJECTED");
+        for (int attempt = 0; attempt < 12; attempt++) {
+            var limited = verify(challenge, issued.code());
+            assertThat(limited.statusCode()).isEqualTo(429);
+            assertThat(JSON.readTree(limited.body()).path("type").asText()).endsWith("too-many-attempts");
+            assertThat(limited.headers().allValues("Set-Cookie")).isEmpty();
+        }
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+        assertThat(transientRejections("LOGIN_BUDGET_REJECTED")).isEqualTo(rejected + 12);
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+    }
+
+    private double transientRejections(String reason) {
+        var counter = meters.find("users.auth.emergency.rejections").tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    @Test
+    void repeatedUnknownChallengesDoNotGrowTheOutboxOrLockOutLegitimateRecovery() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String validChallenge = challenge(admin);
+        String repeated = UUID.randomUUID().toString();
+        long before = totalOutboxEvents();
+        double rejected = transientRejections("MISSING_PASSWORD_CHALLENGE");
+        for (int attempt = 0; attempt < 32; attempt++) {
+            invalid(verify(attempt % 2 == 0 ? repeated : UUID.randomUUID().toString(), issued.code()));
+        }
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+        assertThat(transientRejections("MISSING_PASSWORD_CHALLENGE")).isEqualTo(rejected + 32);
+        assertThat(meters.find("users.auth.emergency.rejections").counters()).hasSize(3).allSatisfy(counter ->
+                assertThat(counter.getId().getTags()).hasSize(1).allSatisfy(tag -> assertThat(tag.getKey()).isEqualTo("reason")));
+        assertThat(verify(validChallenge, issued.code()).statusCode()).isEqualTo(200);
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_ISSUED")).isEqualTo(1);
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+    }
+
+    @Test
+    void unknownChallengeRejectionDoesNotDependOnAuditPersistence() throws Exception {
+        long before = totalOutboxEvents();
+        doThrow(new IllegalStateException("Injected outbox failure")).when(outbox).save(any());
+        invalid(verify(UUID.randomUUID().toString(), "EM-22222-22222-22222-22222"));
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+    }
+
+    @Test
+    void rejectionPersistenceFailurePreservesTheInvalidCodeErrorAndUnspentCredential() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        doThrow(new IllegalStateException("Injected rejection-audit failure")).when(outbox)
+                .save(argThat(event -> event.getEventType().equals("ADMIN_MFA_EMERGENCY_REJECTED")));
+        assertThatThrownBy(() -> recovery.consume(challenge, "EM-22222-22222-22222-22222"))
+                .isInstanceOf(ApiException.class).satisfies(exception -> {
+                    assertThat(((ApiException) exception).getStatus().value()).isEqualTo(400);
+                    assertThat(exception.getSuppressed()).hasSize(1);
+                });
+        assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        reset(outbox);
+        assertThat(verify(challenge, issued.code()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void recoveryPreservesTotpOrdinaryCodesAndExistingSessionsAndCannotAuthorizeManagement() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        totp.setup(admin.getId(), "validpassword1");
+        byte[] secret = cipher.decrypt(admin.getId(), totps.findByUserIdAndDisabledAtIsNull(admin.getId()).orElseThrow().sealed());
+        var ordinary = totp.confirm(admin.getId(), TotpGenerator.code(secret, TotpGenerator.step(clock.instant())));
+        java.util.Arrays.fill(secret, (byte) 0);
+        var before = totp.status(admin.getId());
+        clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
+        assertThat(verify(challenge(admin), ordinary.getFirst()).statusCode()).isEqualTo(200);
+        var oldSession = sessions.findSessions(admin.getId()).getFirst();
+        var issued = recovery.issue(admin.getId(), SECRET);
+        assertThatThrownBy(() -> totp.disable(admin.getId(), "validpassword1", issued.code())).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> totp.regenerateRecoveryCodes(admin.getId(), issued.code())).isInstanceOf(RuntimeException.class);
+        assertThat(verify(challenge(admin), issued.code().toLowerCase().replace("-", " ")).statusCode()).isEqualTo(200);
+        assertThat(sessions.findSessions(admin.getId())).hasSize(2).contains(oldSession);
+        assertThat(totp.status(admin.getId()).enabled()).isTrue();
+        assertThat(totp.status(admin.getId()).recoveryCodesRemaining()).isEqualTo(before.recoveryCodesRemaining() - 1);
+    }
+
+    @Test
+    void deletionAndRoleChangesAfterThePasswordChallengePreventUse() throws Exception {
+        for (String change : List.of("deleted_at = CURRENT_TIMESTAMP", "role = 'STUDENT'")) {
+            User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+            var issued = recovery.issue(admin.getId(), SECRET);
+            String challenge = challenge(admin);
+            jdbc.update("UPDATE users SET " + change + " WHERE id = ?", admin.getId().toString());
+            invalid(verify(challenge, issued.code()));
+            assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        }
+    }
+
+    @Test
+    void noEligibleRecipientsDoesNotPreventRecoveryAndIsExplicitInTheAudit() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        doReturn(List.of()).when(credentials).emergencyAlertRecipients(admin.getId());
+        var issued = recovery.issue(admin.getId(), SECRET);
+        assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+        var payload = outboxPayload(findOutboxEvent(admin.getId(), "ADMIN_MFA_EMERGENCY_USED"));
+        assertThat(payload.path("recipient_ids").isEmpty()).isTrue();
+        assertThat(payload.path("alert_status").asText()).isEqualTo("NO_ELIGIBLE_RECIPIENTS");
+    }
+
+    @Test
+    void signingFailureReturnsNoCredentialsAndCannotResurrectTheCommittedCode() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        doThrow(new IllegalStateException("Injected signing failure")).when(signer).signPersonToken(any());
+        var response = verify(challenge(admin), issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        invalid(verify(challenge(admin), issued.code()));
+    }
+
+    @Test
+    void challengeLookupFailureFailsClosedWithBoundedTelemetryAndNoOutboxWrite() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        long before = totalOutboxEvents();
+        double rejected = transientRejections("CHALLENGE_LOOKUP_FAILURE");
+        doThrow(new IllegalStateException("Injected Redis lookup failure")).when(ephemeral).find("desafio:" + challenge);
+        var response = verify(challenge, issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+        assertThat(transientRejections("CHALLENGE_LOOKUP_FAILURE")).isEqualTo(rejected + 1);
+    }
+
+    @Test
+    void challengeDisappearingOrChangingOwnerBeforeAtomicConsumeRollsBackTheCode() throws Exception {
+        for (Optional<String> value : List.of(Optional.<String>empty(), Optional.of(UUID.randomUUID().toString()))) {
+            User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+            var issued = recovery.issue(admin.getId(), SECRET);
+            String challenge = challenge(admin);
+            doReturn(value).when(ephemeral).consume("desafio:" + challenge);
+            invalid(verify(challenge, issued.code()));
+            assertThat(sessions.findSessions(admin.getId())).isEmpty();
+            assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+            assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                    Boolean.class, issued.reference().toString())).isTrue();
+            reset(ephemeral);
+            assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+        }
+    }
+
+    @Test
+    void loginBudgetInfrastructureFailureDoesNotWriteDurableRejectionsOrSpendTheCode() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        long before = totalOutboxEvents();
+        double rejected = transientRejections("LOGIN_BUDGET_REJECTED");
+        doThrow(new IllegalStateException("Injected rate-store failure")).when(sessions)
+                .checkRateLimit(eq("totp-login"), eq(admin.getId().toString()), any(), any(Integer.class), eq(true));
+        var response = verify(challenge, issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(totalOutboxEvents()).isEqualTo(before);
+        assertThat(transientRejections("LOGIN_BUDGET_REJECTED")).isEqualTo(rejected + 1);
+        reset(sessions);
+        assertThat(verify(challenge, issued.code()).statusCode()).isEqualTo(200);
+    }
+}

@@ -1,0 +1,213 @@
+package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.AdminEmergencyCodeRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyAudit.TransientRejection;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import org.springframework.stereotype.Service;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Restricted issuance and login-only consumption of an administrator's emergency factor. */
+@Service
+@SuppressWarnings("PMD.CommentSize")
+public final class AdminEmergencyRecoveryService {
+
+    /** Exact server-clock lifetime. */
+    private static final Duration LIFETIME = Duration.ofMinutes(15);
+    /** Existing password challenge namespace. */
+    private static final String CHALLENGE_KEY = "desafio:";
+    /** Isolated credential storage. */
+    private final AdminEmergencyCodeRepository codes;
+    /** Restricted authority and emergency credential primitives. */
+    private final AdminEmergencyCredentials material;
+    /** Narrow account boundary. */
+    private final CredentialService credentials;
+    /** Commits mandatory security evidence independently of session creation. */
+    private final AdminEmergencyAudit audit;
+    /** Deterministic server clock. */
+    private final Clock clock;
+    /** Existing atomic challenge operations. */
+    private final EphemeralTokenService ephemeral;
+    /** Existing login-factor attempt budget. */
+    private final TotpThrottle throttle;
+
+    /**
+     * Wires the existing security and transaction infrastructure.
+     * @param repository isolated emergency persistence
+     * @param credentialMaterial existing authority and secure code primitives
+     * @param credentialService narrow account boundary
+     * @param securityAudit mandatory audit and commit boundary
+     * @param serverClock server time
+     * @param ephemeralTokens existing challenge store
+     * @param loginThrottle existing login-factor throttle
+     */
+    public AdminEmergencyRecoveryService(AdminEmergencyCodeRepository repository, AdminEmergencyCredentials credentialMaterial,
+            CredentialService credentialService, AdminEmergencyAudit securityAudit,
+            Clock serverClock, EphemeralTokenService ephemeralTokens, TotpThrottle loginThrottle) {
+        this.codes = repository;
+        this.material = credentialMaterial;
+        this.credentials = credentialService;
+        this.audit = securityAudit;
+        this.clock = serverClock;
+        this.ephemeral = ephemeralTokens;
+        this.throttle = loginThrottle;
+    }
+
+    /**
+     * A once-revealed credential; never log this value or its code accessor.
+     * @param reference non-secret recovery reference
+     * @param code once-revealed plaintext
+     * @param expiresAt exclusive validity boundary
+     */
+    public record Issued(UUID reference, String code, Instant expiresAt) {
+        /** @return a credential-free representation */
+        @Override
+        public String toString() {
+            return "Issued[redacted]";
+        }
+    }
+
+    /**
+     * Issues after the authorized operator independently verifies the identity.
+     * @param userId existing administrator
+     * @param secret installation recovery secret
+     * @return a code revealed only after its issuance audit commits
+     */
+    public Issued issue(UUID userId, String secret) {
+        Objects.requireNonNull(userId, "userId");
+        if (!material.authorized(secret)) {
+            reject(userId, "INSTALLATION_SECRET_REJECTED");
+            throw new SecurityException("Emergency recovery denied.");
+        }
+        Issued issued;
+        try {
+            issued = audit.commit(status -> {
+                if (!credentials.lockEmergencyAdministrator(userId)) {
+                    return null;
+                }
+                Instant now = clock.instant();
+                UUID reference = UUID.randomUUID();
+                String code = material.generate();
+                codes.retire(userId, now);
+                codes.insert(reference, userId, material.digest(userId, code), now, now.plus(LIFETIME));
+                audit.write(userId, "ADMIN_MFA_EMERGENCY_ISSUED", Map.of("recovery_reference", reference,
+                        "issued_at", now, "expires_at", now.plus(LIFETIME), "method", "INSTALLATION_OPERATOR_CLI"));
+                return new Issued(reference, code, now.plus(LIFETIME));
+            });
+        } catch (RuntimeException exception) {
+            recordFailure(userId, exception);
+            throw exception;
+        }
+        if (issued == null) {
+            reject(userId, "INELIGIBLE_ACCOUNT");
+            throw new SecurityException("Emergency recovery denied.");
+        }
+        return issued;
+    }
+
+    /**
+     * Identifies the isolated login credential namespace.
+     * @param code supplied factor
+     * @return whether it uses the emergency format
+     */
+    public boolean accepts(String code) {
+        return material.accepts(code);
+    }
+
+    /**
+     * Commits consumption and mandatory evidence before any session is created.
+     * @param challengeId existing password-authenticated challenge
+     * @param code supplied emergency factor
+     * @return the authenticated owner
+     */
+    public UUID consume(String challengeId, String code) {
+        UUID userId = challengeOwner(challengeId);
+        checkLoginBudget(userId);
+        try {
+            audit.commit(status -> {
+                if (!credentials.lockEmergencyAdministrator(userId)) {
+                    throw ApiException.invalidCode();
+                }
+                Instant now = clock.instant();
+                UUID reference = codes.consume(userId, material.digest(userId, code), now).orElseThrow(ApiException::invalidCode);
+                if (!ephemeral.consume(CHALLENGE_KEY + challengeId).filter(userId.toString()::equals).isPresent()) {
+                    throw ApiException.invalidCode();
+                }
+                ephemeral.consume("desafio-canal:" + challengeId);
+                var recipients = credentials.emergencyAlertRecipients(userId);
+                audit.used(userId, reference, now, recipients);
+                return userId;
+            });
+        } catch (RuntimeException exception) {
+            recordFailure(userId, exception);
+            throw exception;
+        }
+        throttle.clear(userId, TotpThrottle.Bucket.LOGIN);
+        return userId;
+    }
+
+    /**
+     * Resolves the password proof without attributing untrusted input to an account.
+     * @param challengeId existing password challenge
+     * @return its owner; absent proof is rejected without durable amplification
+     */
+    private UUID challengeOwner(String challengeId) {
+        UUID userId;
+        try {
+            userId = ephemeral.find(CHALLENGE_KEY + challengeId).map(UUID::fromString).orElse(null);
+        } catch (RuntimeException exception) {
+            audit.observeRejection(TransientRejection.CHALLENGE_LOOKUP_FAILURE);
+            throw exception;
+        }
+        if (userId == null) {
+            audit.observeRejection(TransientRejection.MISSING_PASSWORD_CHALLENGE);
+            throw ApiException.invalidCode();
+        }
+        return userId;
+    }
+
+    /**
+     * Refuses blocked requests before any durable recovery work or rejection event.
+     * @param userId password-authenticated owner; no anonymous shared lockout
+     */
+    private void checkLoginBudget(UUID userId) {
+        try {
+            throttle.check(userId, TotpThrottle.Bucket.LOGIN);
+        } catch (RuntimeException exception) {
+            audit.observeRejection(TransientRejection.LOGIN_BUDGET_REJECTED);
+            throw exception;
+        }
+    }
+
+    /**
+     * Attempts independent rejection evidence while preserving the original failure.
+     * @param userId known owner
+     * @param exception operation failure
+     */
+    private void recordFailure(UUID userId, RuntimeException exception) {
+        try {
+            reject(userId, exception instanceof ApiException ? "LOGIN_FACTOR_REJECTED" : "INFRASTRUCTURE_FAILURE");
+        } catch (RuntimeException auditFailure) {
+            exception.addSuppressed(auditFailure);
+        }
+    }
+
+    /**
+     * Rejection evidence survives the failed operation without credentials.
+     * @param userId attributable recovery account
+     * @param reason fixed internal reason
+     */
+    private void reject(UUID userId, String reason) {
+        audit.commit(status -> {
+            audit.write(userId, "ADMIN_MFA_EMERGENCY_REJECTED", Map.of("reason", reason, "occurred_at", clock.instant()));
+            return userId;
+        });
+    }
+}

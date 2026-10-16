@@ -81,6 +81,8 @@ public class AuthService {
 
     /** Tells whether a user answers the challenge with an authenticator app. */
     private final TotpService totp;
+    /** Login-only recovery of an existing administrator's second factor. */
+    private final AdminEmergencyRecoveryService emergencyRecovery;
 
     /**
      * Creates the service with its collaborators.
@@ -96,13 +98,15 @@ public class AuthService {
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
      * @param totpService tells whether a user answers with an authenticator app
+     * @param adminEmergencyRecoveryService isolated emergency login factor
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService) {
+                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
+                       AdminEmergencyRecoveryService adminEmergencyRecoveryService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -114,6 +118,7 @@ public class AuthService {
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
         this.totp = totpService;
+        this.emergencyRecovery = adminEmergencyRecoveryService;
     }
 
     /**
@@ -259,13 +264,17 @@ public class AuthService {
      */
     @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
-        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
-                .map(UUID::fromString)
-                .orElseThrow(ApiException::invalidCode);
-
-        secondFactor.verify(userId, code);
-        ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
-        ephemeralTokens.consume(channelKey(challengeId));
+        UUID userId;
+        if (emergencyRecovery.accepts(code)) {
+            userId = emergencyRecovery.consume(challengeId, code);
+        } else {
+            userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
+                    .map(UUID::fromString)
+                    .orElseThrow(ApiException::invalidCode);
+            secondFactor.verify(userId, code);
+            ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
+            ephemeralTokens.consume(channelKey(challengeId));
+        }
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
