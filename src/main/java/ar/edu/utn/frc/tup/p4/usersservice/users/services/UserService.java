@@ -13,16 +13,21 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -61,6 +66,10 @@ public class UserService {
     private final GitProviderLinkService gitLinks;
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
+    /** The terms-acceptance event log (DEC-T13). */
+    private final TermsAcceptanceRepository termsAcceptances;
+    /** Clock used to stamp acceptance/revocation events, for testability. */
+    private final Clock clock;
 
     /**
      * Creates the service with its dependencies.
@@ -74,14 +83,17 @@ public class UserService {
      * @param termsVersionService reads the current ACTIVE terms version
      * @param gitLinkService      the service for git provider links
      * @param imageStorage        the profile image storage
+     * @param termsAcceptanceRepository the terms-acceptance event log
+     * @param systemClock clock used to stamp acceptance/revocation events
      */
-    // 9 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
+    // 11 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher,
                        KafkaTopicsProperties topicProperties,
                        TermsVersionService termsVersionService,
-                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage) {
+                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
+                       TermsAcceptanceRepository termsAcceptanceRepository, Clock systemClock) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -91,6 +103,8 @@ public class UserService {
         this.termsVersions = termsVersionService;
         this.gitLinks = gitLinkService;
         this.images = imageStorage;
+        this.termsAcceptances = termsAcceptanceRepository;
+        this.clock = systemClock;
     }
 
     /**
@@ -131,6 +145,15 @@ public class UserService {
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
         User u = find(id);
+        TermsVersion active = termsVersions.getActiveVersion().orElse(null);
+        boolean reacceptanceRequired = active != null
+                && active.getEnforcementDate() != null
+                && !active.getEnforcementDate().isAfter(clock.instant())
+                && !active.getVersionCode().equals(u.getAcceptedTermsVersion());
+        boolean newerTermsAvailable = active != null
+                && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
+                && !active.getVersionCode().equals(u.getTermsLastSeenVersion())
+                && !reacceptanceRequired;
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -139,7 +162,10 @@ public class UserService {
                 u.isEmailVerified(), u.getCreatedAt(),
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
-                u.isGoogleLinked(), u.getGoogleEmail());
+                u.isGoogleLinked(), u.getGoogleEmail(),
+                active == null ? null : active.getVersionCode(),
+                active == null ? null : active.getEnforcementDate(),
+                reacceptanceRequired, newerTermsAvailable);
     }
 
     /**
@@ -427,6 +453,68 @@ public class UserService {
                 ephemeral.deleteSession(targetId);
             }
         });
+    }
+
+    /**
+     * Accepts a terms version: the gate, a non-blocking notice turning into a
+     * re-acceptance, or any time from the profile (DEC-T01). The version must
+     * be the live one; an old or unknown version is rejected.
+     *
+     * @param userId the user accepting
+     * @param versionCode the version being accepted
+     */
+    @Transactional
+    public void acceptTerms(UUID userId, String versionCode) {
+        TermsVersion live = termsVersions.requireLiveByVersionCode(versionCode);
+        User u = find(userId);
+        u.acceptTerms(live.getVersionCode());
+        repo.save(u);
+        termsAcceptances.save(TermsAcceptance.accepted(userId, live.getVersionCode(), clock.instant()));
+    }
+
+    /**
+     * Records that the caller was shown the non-blocking notice for the
+     * current ACTIVE version (DEC-T15, scenario 4a): an "entendido", not a
+     * formal acceptance, so no event is logged.
+     *
+     * @param userId the user who saw the notice
+     */
+    @Transactional
+    public void dismissTermsNotice(UUID userId) {
+        TermsVersion active = termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound);
+        find(userId).markTermsNoticeSeen(active.getVersionCode());
+    }
+
+    /**
+     * Voluntarily withdraws the caller's acceptance (DEC-T10): clears it,
+     * logs a REVOKED event, and ends the session immediately so the next
+     * request falls into the TERMS gate (same loop as a forced rejection).
+     *
+     * @param userId the user revoking
+     */
+    @Transactional
+    public void revokeTerms(UUID userId) {
+        User u = find(userId);
+        String previous = u.getAcceptedTermsVersion();
+        if (previous == null) {
+            throw ApiException.validation("There is no accepted terms version to revoke.");
+        }
+        u.revokeTerms();
+        repo.save(u);
+        termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
+        deleteSessionAfterCommit(userId);
+    }
+
+    /**
+     * The caller's own ACCEPTED/REVOKED history, newest first (DEC-T13/T14).
+     *
+     * @param userId the user whose history is read
+     * @param pageable paging parameters
+     * @return the requested page of that user's events
+     */
+    @Transactional(readOnly = true)
+    public Page<TermsAcceptance> myTermsHistory(UUID userId, Pageable pageable) {
+        return termsAcceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(userId, pageable);
     }
 
     /**

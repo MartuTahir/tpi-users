@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -236,6 +237,82 @@ public class TermsVersionService {
     @Transactional(readOnly = true)
     public Page<TermsVersion> retiredHistory(Pageable pageable) {
         return versions.findByStatusAndDeletedAtIsNullOrderByRetiredAtDesc(TermsVersionStatus.RETIRED, pageable);
+    }
+
+    /**
+     * @return every live version, any status, newest first (ADMIN panel)
+     */
+    @Transactional(readOnly = true)
+    public List<TermsVersion> listAll() {
+        return versions.findByDeletedAtIsNullOrderByCreatedAtDesc();
+    }
+
+    /**
+     * The raw, per-locale sections of a version (ADMIN only sees every locale at once).
+     *
+     * @param termsVersionId the version to read
+     * @return every section row of that version
+     */
+    @Transactional(readOnly = true)
+    public List<TermsVersionSection> rawSections(UUID termsVersionId) {
+        return sections.findByTermsVersionId(termsVersionId);
+    }
+
+    /**
+     * The raw, per-locale summaries of a version (ADMIN only sees every locale at once).
+     *
+     * @param termsVersionId the version to read
+     * @return every summary row of that version
+     */
+    @Transactional(readOnly = true)
+    public List<TermsVersionSummary> rawSummaries(UUID termsVersionId) {
+        return summaries.findByTermsVersionId(termsVersionId);
+    }
+
+    /**
+     * DEC-T16 - resolves every role's section in one locale, falling back to
+     * the configured fallback locale when a role has no content in it.
+     *
+     * @param termsVersionId the version to read
+     * @param locale the requested locale
+     * @return the resolved content, keyed by role
+     */
+    @Transactional(readOnly = true)
+    public Map<Role, String> resolveSections(UUID termsVersionId, String locale) {
+        String fallback = settings.current().getFallbackLocale();
+        List<TermsVersionSection> rows = sections.findByTermsVersionId(termsVersionId);
+        Map<Role, String> resolved = new EnumMap<>(Role.class);
+        for (Role role : Role.values()) {
+            resolved.put(role, contentFor(rows, role, locale, fallback));
+        }
+        return resolved;
+    }
+
+    /**
+     * DEC-T16 - resolves the change summary in one locale, falling back to
+     * the configured fallback locale when it has no content in it.
+     *
+     * @param termsVersionId the version to read
+     * @param locale the requested locale
+     * @return the resolved summary
+     */
+    @Transactional(readOnly = true)
+    public String resolveSummary(UUID termsVersionId, String locale) {
+        String fallback = settings.current().getFallbackLocale();
+        List<TermsVersionSummary> rows = summaries.findByTermsVersionId(termsVersionId);
+        return rows.stream().filter(r -> r.getLocale().equals(locale)).map(TermsVersionSummary::getSummary)
+                .findFirst()
+                .or(() -> rows.stream().filter(r -> r.getLocale().equals(fallback))
+                        .map(TermsVersionSummary::getSummary).findFirst())
+                .orElse("");
+    }
+
+    private String contentFor(List<TermsVersionSection> rows, Role role, String locale, String fallback) {
+        return rows.stream().filter(r -> r.getRole() == role && r.getLocale().equals(locale))
+                .map(TermsVersionSection::getContent).findFirst()
+                .or(() -> rows.stream().filter(r -> r.getRole() == role && r.getLocale().equals(fallback))
+                        .map(TermsVersionSection::getContent).findFirst())
+                .orElse("");
     }
 
     private TermsVersion requireDraft(UUID id) {

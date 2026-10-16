@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -697,6 +698,31 @@ public class User extends BaseSoftDeletableEntity {
      */
     public String getAcceptedTermsVersion() {
         return acceptedTermsVersion;
+    }
+
+    /**
+     * Records acceptance of a terms version: the gate (first acceptance or
+     * re-acceptance after enforcement), or a voluntary re-acceptance from
+     * the profile (DEC-T01/T10).
+     *
+     * @param versionCode the version accepted
+     */
+    public void acceptTerms(String versionCode) {
+        this.acceptedTermsVersion = Objects.requireNonNull(versionCode, "versionCode is required");
+        this.termsAcceptedAt = Instant.now();
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Withdraws the current acceptance (DEC-T10). The caller is responsible
+     * for ending the session immediately, same as the forced rejection path.
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void revokeTerms() {
+        // PMD NullAssignment: intentional - revoking means no accepted version.
+        this.acceptedTermsVersion = null;
+        this.termsAcceptedAt = null;
+        setUpdatedAt(Instant.now());
     }
 
     /**
