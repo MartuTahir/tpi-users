@@ -97,7 +97,7 @@ public class AuthPrivateController {
             "The Gateway did not provide a current session identity.")
     @PostMapping("/logout")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-                      SkipAccountGate.Gate.ONBOARDING})
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     public void logout(@AuthenticationPrincipal GatewayPrincipal p,
                        @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,
                        HttpServletResponse response) {

@@ -56,7 +56,7 @@ public class UserController {
     }
 
     /**
-     * Exempt from all three gates. This route tells the person WHY access is
+     * Exempt from all four gates. This route tells the person WHY access is
      * blocked: if a gate intercepted it, the account would be a black box and
      * the frontend could not explain the block.
      * @param p the authenticated caller
@@ -64,7 +64,7 @@ public class UserController {
      */
     @Operation(summary = "The complete current account",
                description = """
-                        Exempt from all THREE gates, and the only route exempt for this reason: it
+                        Exempt from all FOUR gates, and the only route exempt for this reason: it
                         tells the person WHY access is blocked. If a gate intercepted it, the
                         account would be a black box and the frontend could not explain the block.
 
@@ -82,8 +82,10 @@ public class UserController {
                         the address Google reported. While linked, that address is also the backup
                         address. Google's own account id is never returned.""")
     @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
+    // DEC-T04/B4: exempt from TERMS too - it is how the frontend discovers
+    // that the gate is pending in the first place (non-negotiable 4).
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-                      SkipAccountGate.Gate.ONBOARDING})
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
         return users.me(p.id());
