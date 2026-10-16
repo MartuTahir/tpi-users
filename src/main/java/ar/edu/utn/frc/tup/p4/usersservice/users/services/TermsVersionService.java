@@ -1,0 +1,293 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSection;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSummary;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionSectionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionSummaryRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Creates, edits, schedules, cancels and deletes {@link TermsVersion} drafts
+ * (DEC-T01/T05/T08/T09/T14/T16). The activation job (B3) and the TERMS gate
+ * (B4) read versions straight from {@link TermsVersionRepository}: this
+ * service is only for the admin-authored lifecycle.
+ */
+@Service
+@SuppressWarnings("PMD.CommentSize")
+public class TermsVersionService {
+
+    /** Persistence for the version rows themselves. */
+    private final TermsVersionRepository versions;
+
+    /** Persistence for the per-role, per-locale legal text. */
+    private final TermsVersionSectionRepository sections;
+
+    /** Persistence for the per-locale change summary. */
+    private final TermsVersionSummaryRepository summaries;
+
+    /** Reads the configured cooldown and fallback locale. */
+    private final LegalSettingsService settings;
+
+    /** Clock used for every "now" comparison, for testability. */
+    private final Clock clock;
+
+    /**
+     * @param versionRepository persistence for the version rows
+     * @param sectionRepository persistence for the per-role, per-locale legal text
+     * @param summaryRepository persistence for the per-locale change summary
+     * @param legalSettingsService reads the configured cooldown and fallback locale
+     * @param systemClock clock used for every "now" comparison
+     */
+    public TermsVersionService(TermsVersionRepository versionRepository,
+                               TermsVersionSectionRepository sectionRepository,
+                               TermsVersionSummaryRepository summaryRepository,
+                               LegalSettingsService legalSettingsService,
+                               Clock systemClock) {
+        this.versions = versionRepository;
+        this.sections = sectionRepository;
+        this.summaries = summaryRepository;
+        this.settings = legalSettingsService;
+        this.clock = systemClock;
+    }
+
+    /**
+     * Creates a new DRAFT with its content.
+     *
+     * @param versionCode the admin-chosen public identifier; must not already be live
+     * @param sectionsByRoleAndLocale legal text, keyed by role then locale
+     * @param summaryByLocale the change summary, keyed by locale
+     * @return the id of the new draft
+     * @throws ApiException 400 if {@code versionCode} is already live, or content is
+     *         missing for the fallback locale (DEC-T16)
+     */
+    @Transactional
+    public UUID createDraft(String versionCode, Map<Role, Map<String, String>> sectionsByRoleAndLocale,
+                            Map<String, String> summaryByLocale) {
+        if (versions.findByVersionCodeAndDeletedAtIsNull(versionCode).isPresent()) {
+            throw ApiException.validation("versionCode \"" + versionCode + "\" is already in use.");
+        }
+        validateContent(sectionsByRoleAndLocale, summaryByLocale);
+        TermsVersion draft = TermsVersion.draft(versionCode);
+        versions.saveAndFlush(draft);
+        writeContent(draft.getId(), sectionsByRoleAndLocale, summaryByLocale);
+        return draft.getId();
+    }
+
+    /**
+     * Replaces the content of an existing DRAFT wholesale.
+     *
+     * @param id the draft to edit
+     * @param sectionsByRoleAndLocale legal text, keyed by role then locale
+     * @param summaryByLocale the change summary, keyed by locale
+     * @throws ApiException 404 if no live version matches, 409 if it is not a DRAFT,
+     *         400 if content is missing for the fallback locale
+     */
+    @Transactional
+    public void editDraft(UUID id, Map<Role, Map<String, String>> sectionsByRoleAndLocale,
+                          Map<String, String> summaryByLocale) {
+        TermsVersion draft = requireDraft(id);
+        validateContent(sectionsByRoleAndLocale, summaryByLocale);
+        sections.deleteByTermsVersionId(draft.getId());
+        summaries.deleteByTermsVersionId(draft.getId());
+        writeContent(draft.getId(), sectionsByRoleAndLocale, summaryByLocale);
+    }
+
+    /**
+     * DRAFT -> SCHEDULED. Locks the ACTIVE/SCHEDULED rows so the cooldown and
+     * at-most-one-SCHEDULED invariants (scenarios 7a/7c) are checked atomically
+     * against a concurrent admin.
+     *
+     * @param id the draft to schedule
+     * @param effectiveFrom when the activation job should promote this version
+     * @param enforcementDate when it starts blocking non-acceptors, or {@code null} to never block
+     * @throws ApiException 404 if no live version matches, 409 if another version is
+     *         already SCHEDULED or the cooldown has not elapsed, 400 if the dates are invalid
+     */
+    // The entity's own IllegalState/IllegalArgumentException is a validation
+    // signal, not a failure worth chaining as a cause on the ApiException.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional
+    public void schedule(UUID id, Instant effectiveFrom, Instant enforcementDate) {
+        List<TermsVersion> liveNow = versions.findByStatusInForUpdate(
+                EnumSet.of(TermsVersionStatus.ACTIVE, TermsVersionStatus.SCHEDULED));
+
+        boolean anotherAlreadyScheduled = liveNow.stream()
+                .anyMatch(v -> v.getStatus() == TermsVersionStatus.SCHEDULED && !v.getId().equals(id));
+        if (anotherAlreadyScheduled) {
+            throw ApiException.termsVersionAlreadyScheduled();
+        }
+
+        int minDays = settings.current().getMinDaysBetweenVersions();
+        liveNow.stream()
+                .filter(v -> v.getStatus() == TermsVersionStatus.ACTIVE)
+                .findFirst()
+                .ifPresent(active -> {
+                    Instant nextAllowed = active.getEffectiveFrom().plus(Duration.ofDays(minDays));
+                    if (effectiveFrom.isBefore(nextAllowed)) {
+                        throw ApiException.termsCooldownNotElapsed(nextAllowed);
+                    }
+                });
+
+        TermsVersion draft = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
+        try {
+            draft.schedule(clock.instant(), effectiveFrom, enforcementDate);
+        } catch (IllegalStateException notADraft) {
+            throw ApiException.termsVersionNotDraft();
+        } catch (IllegalArgumentException invalidDates) {
+            throw ApiException.validation(invalidDates.getMessage());
+        }
+    }
+
+    /**
+     * SCHEDULED -> DRAFT.
+     *
+     * @param id the scheduled version to cancel
+     * @throws ApiException 404 if no live version matches, 409 if it is not SCHEDULED
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional
+    public void cancelSchedule(UUID id) {
+        TermsVersion version = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
+        try {
+            version.cancelSchedule();
+        } catch (IllegalStateException notScheduled) {
+            throw ApiException.termsVersionNotScheduled();
+        }
+    }
+
+    /**
+     * Withdraws a DRAFT that never reached SCHEDULED (administrative hygiene).
+     * Logical deletion only (DEC-T14); see {@link TermsVersion#deleteDraft(Instant)}.
+     *
+     * @param id the draft to withdraw
+     * @throws ApiException 404 if no live version matches, 409 if it is not a DRAFT
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional
+    public void deleteDraft(UUID id) {
+        TermsVersion draft = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
+        try {
+            draft.deleteDraft(clock.instant());
+        } catch (IllegalStateException notADraft) {
+            throw ApiException.termsVersionNotDeletable();
+        }
+    }
+
+    /**
+     * @return the current ACTIVE version, if any (there is at most one)
+     */
+    @Transactional(readOnly = true)
+    public Optional<TermsVersion> getActiveVersion() {
+        return versions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE);
+    }
+
+    /**
+     * @return the current SCHEDULED version, if any (there is at most one)
+     */
+    @Transactional(readOnly = true)
+    public Optional<TermsVersion> getScheduledVersion() {
+        return versions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.SCHEDULED);
+    }
+
+    /**
+     * @param id the version id
+     * @return the matching live version
+     * @throws ApiException 404 if no live version matches
+     */
+    @Transactional(readOnly = true)
+    public TermsVersion requireLive(UUID id) {
+        return versions.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::termsVersionNotFound);
+    }
+
+    /**
+     * @param versionCode the public version identifier
+     * @return the matching live version
+     * @throws ApiException 404 if no live version matches
+     */
+    @Transactional(readOnly = true)
+    public TermsVersion requireLiveByVersionCode(String versionCode) {
+        return versions.findByVersionCodeAndDeletedAtIsNull(versionCode)
+                .orElseThrow(ApiException::termsVersionNotFound);
+    }
+
+    /**
+     * DEC-T14 - the public, nothing-ever-deleted history, newest-retired first.
+     *
+     * @param pageable paging parameters
+     * @return a page of RETIRED versions
+     */
+    @Transactional(readOnly = true)
+    public Page<TermsVersion> retiredHistory(Pageable pageable) {
+        return versions.findByStatusAndDeletedAtIsNullOrderByRetiredAtDesc(TermsVersionStatus.RETIRED, pageable);
+    }
+
+    private TermsVersion requireDraft(UUID id) {
+        TermsVersion version = versions.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::termsVersionNotFound);
+        if (version.getStatus() != TermsVersionStatus.DRAFT) {
+            throw ApiException.termsVersionNotDraft();
+        }
+        return version;
+    }
+
+    /**
+     * DEC-T16 - the fallback locale is mandatory for the 4 role sections and
+     * the change summary; every other locale is optional.
+     *
+     * @param sectionsByRoleAndLocale legal text, keyed by role then locale
+     * @param summaryByLocale the change summary, keyed by locale
+     */
+    private void validateContent(Map<Role, Map<String, String>> sectionsByRoleAndLocale,
+                                 Map<String, String> summaryByLocale) {
+        String fallback = settings.current().getFallbackLocale();
+        for (Role role : Role.values()) {
+            Map<String, String> byLocale = sectionsByRoleAndLocale == null
+                    ? null : sectionsByRoleAndLocale.get(role);
+            if (byLocale == null || isBlank(byLocale.get(fallback))) {
+                throw ApiException.validation(
+                        "Section content for role " + role + " must include the fallback locale (" + fallback + ").");
+            }
+        }
+        if (summaryByLocale == null || isBlank(summaryByLocale.get(fallback))) {
+            throw ApiException.validation(
+                    "The change summary must include the fallback locale (" + fallback + ").");
+        }
+    }
+
+    private void writeContent(UUID termsVersionId, Map<Role, Map<String, String>> sectionsByRoleAndLocale,
+                              Map<String, String> summaryByLocale) {
+        for (Map.Entry<Role, Map<String, String>> byRole : sectionsByRoleAndLocale.entrySet()) {
+            for (Map.Entry<String, String> byLocale : byRole.getValue().entrySet()) {
+                if (!isBlank(byLocale.getValue())) {
+                    sections.save(TermsVersionSection.create(
+                            termsVersionId, byRole.getKey(), byLocale.getKey(), byLocale.getValue()));
+                }
+            }
+        }
+        for (Map.Entry<String, String> byLocale : summaryByLocale.entrySet()) {
+            if (!isBlank(byLocale.getValue())) {
+                summaries.save(TermsVersionSummary.create(termsVersionId, byLocale.getKey(), byLocale.getValue()));
+            }
+        }
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+}

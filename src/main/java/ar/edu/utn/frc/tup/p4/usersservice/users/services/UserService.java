@@ -13,10 +13,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,8 +55,8 @@ public class UserService {
     private final AccountEventPublisher events;
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
-    /** Current terms and conditions version. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
     /** Git provider link service. */
     private final GitProviderLinkService gitLinks;
     /** Presigns the avatar and banner read URLs. */
@@ -71,7 +71,7 @@ public class UserService {
      * @param ephemeralTokenService the service for ephemeral tokens
      * @param eventPublisher      the account event publisher
      * @param topicProperties     the Kafka topic properties
-     * @param termsVersion        the current terms and conditions version
+     * @param termsVersionService reads the current ACTIVE terms version
      * @param gitLinkService      the service for git provider links
      * @param imageStorage        the profile image storage
      */
@@ -80,7 +80,7 @@ public class UserService {
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher,
                        KafkaTopicsProperties topicProperties,
-                       @Value("${users.legal.terms-version}") String termsVersion,
+                       TermsVersionService termsVersionService,
                        GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage) {
         this.repo = repository;
         this.credentials = credentialService;
@@ -88,7 +88,7 @@ public class UserService {
         this.ephemeral = ephemeralTokenService;
         this.events = eventPublisher;
         this.topics = topicProperties;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
         this.gitLinks = gitLinkService;
         this.images = imageStorage;
     }
@@ -448,6 +448,8 @@ public class UserService {
             throw ApiException.duplicateEmail();
         }
 
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
         repo.saveAndFlush(u);
 
