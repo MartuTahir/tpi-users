@@ -1,0 +1,199 @@
+package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
+
+import org.springframework.http.HttpStatus;
+
+import java.net.URI;
+
+/**
+ * Every {@code code} this service puts in an error body (issue #159).
+ *
+ * <p>The front picks its text by {@code code}, so a constant is never renamed
+ * or reused: if it stops being emitted it is marked {@link Deprecated}. Only
+ * codes the service actually emits belong here. Each constant keeps the
+ * {@code type} URI that was already public, so adding a code changes nothing
+ * the front reads today.
+ */
+// One documented constant per code exceeds the CommentSize and GodClass limits.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
+public enum UsersErrorCode {
+
+    /** Bean Validation, unreadable body, bad parameter, input rules. */
+    VALIDATION_ERROR(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The Accept header cannot be satisfied. */
+    NOT_ACCEPTABLE(ErrorTypes.NOT_ACCEPTABLE, HttpStatus.NOT_ACCEPTABLE),
+    /** The request Content-Type is not supported. */
+    UNSUPPORTED_MEDIA_TYPE(ErrorTypes.UNSUPPORTED_MEDIA_TYPE, HttpStatus.UNSUPPORTED_MEDIA_TYPE),
+    /** The request body is bigger than the configured limit. */
+    PAYLOAD_TOO_LARGE(ErrorTypes.VALIDATION, HttpStatus.PAYLOAD_TOO_LARGE),
+    /** The HTTP verb is not supported on the route. */
+    METHOD_NOT_ALLOWED(ErrorTypes.ROUTE_NOT_FOUND, HttpStatus.METHOD_NOT_ALLOWED),
+    /** The route does not exist. */
+    ROUTE_NOT_FOUND(ErrorTypes.ROUTE_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** The request carries no validated identity. */
+    UNAUTHENTICATED(ErrorTypes.NOT_AUTHENTICATED, HttpStatus.UNAUTHORIZED),
+    /** The caller is known but not allowed to do this. */
+    FORBIDDEN(ErrorTypes.ACCESS_DENIED, HttpStatus.FORBIDDEN),
+    /** A write conflicts with existing data (not e-mail, not legajo). */
+    CONFLICT(ErrorTypes.CONFLICT, HttpStatus.CONFLICT),
+    /** Unexpected failure; the body carries no internal detail. */
+    INTERNAL_ERROR(ErrorTypes.INTERNAL_ERROR, HttpStatus.INTERNAL_SERVER_ERROR),
+    /** A dependency did not answer; {@code params.dependency} names it. */
+    SERVICE_UNAVAILABLE(ErrorTypes.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE),
+    /** A dependency answered something unusable; {@code params.dependency}. */
+    BAD_GATEWAY(ErrorTypes.BAD_GATEWAY, HttpStatus.BAD_GATEWAY),
+
+    /** A whitelist request is past its deadline. */
+    USERS_WHITELIST_REQUEST_EXPIRED(ErrorTypes.WHITELIST_REQUEST_EXPIRED, HttpStatus.BAD_REQUEST),
+    /** Wrong username or password. */
+    USERS_INVALID_CREDENTIALS(ErrorTypes.INVALID_CREDENTIALS, HttpStatus.UNAUTHORIZED),
+    /** The session is no longer active (the gateway emits it too). */
+    USERS_SESSION_CLOSED(ErrorTypes.SESSION_CLOSED, HttpStatus.UNAUTHORIZED),
+    /** Another device signed in (legacy single-session contract). */
+    USERS_SESSION_SUPERSEDED(ErrorTypes.SESSION_SUPERSEDED, HttpStatus.UNAUTHORIZED),
+    /** The account is not active; {@code params.accountStatus}. */
+    USERS_PENDING_ACCOUNT(ErrorTypes.PENDING_ACCOUNT, HttpStatus.FORBIDDEN),
+    /** The password must be changed before continuing. */
+    USERS_PASSWORD_CHANGE_REQUIRED(ErrorTypes.PASSWORD_CHANGE_REQUIRED, HttpStatus.FORBIDDEN),
+    /** The onboarding is not complete. */
+    USERS_ONBOARDING_PENDING(ErrorTypes.ONBOARDING_PENDING, HttpStatus.FORBIDDEN),
+    /** The e-mail is not institutional or not enabled. */
+    USERS_EMAIL_NOT_WHITELISTED(ErrorTypes.EMAIL_NOT_WHITELISTED, HttpStatus.FORBIDDEN),
+    /** Staff registration without an invitation was removed. */
+    USERS_ENDPOINT_REMOVED(ErrorTypes.ENDPOINT_REMOVED, HttpStatus.GONE),
+    /** The operation would leave the platform without an ADMIN. */
+    USERS_LAST_ADMIN(ErrorTypes.LAST_ADMIN, HttpStatus.CONFLICT),
+    /** The account-state change is not allowed; {@code from}, {@code to}. */
+    USERS_INVALID_TRANSITION(ErrorTypes.INVALID_TRANSITION, HttpStatus.CONFLICT),
+    /** An active account already has that e-mail. */
+    USERS_DUPLICATE_EMAIL(ErrorTypes.DUPLICATE_EMAIL, HttpStatus.CONFLICT),
+    /** The e-mail is already registered with the requested role. */
+    USERS_ALREADY_REGISTERED(ErrorTypes.ALREADY_REGISTERED, HttpStatus.CONFLICT),
+    /** The e-mail is registered with another role; {@code currentRole}. */
+    USERS_ALREADY_REGISTERED_OTHER_ROLE(ErrorTypes.ALREADY_REGISTERED_OTHER_ROLE, HttpStatus.CONFLICT),
+    /** The legajo is already used. */
+    USERS_DUPLICATE_LEGAJO(ErrorTypes.DUPLICATE_LEGAJO, HttpStatus.CONFLICT),
+    /** The one-time code is wrong or expired. */
+    USERS_INVALID_CODE(ErrorTypes.INVALID_CODE, HttpStatus.BAD_REQUEST),
+    /** The single-use link is invalid or expired. */
+    USERS_INVALID_LINK(ErrorTypes.INVALID_LINK, HttpStatus.BAD_REQUEST),
+    /** Locked out by attempts; {@code retryAfterSeconds}. */
+    USERS_TOO_MANY_ATTEMPTS(ErrorTypes.TOO_MANY_ATTEMPTS, HttpStatus.TOO_MANY_REQUESTS),
+    /** The git hosting provider is not available. */
+    USERS_PROVIDER_NOT_SUPPORTED(ErrorTypes.PROVIDER_NOT_SUPPORTED, HttpStatus.BAD_REQUEST),
+    /** The OAuth link state is invalid or expired. */
+    USERS_INVALID_LINK_STATE(ErrorTypes.INVALID_LINK_STATE, HttpStatus.BAD_REQUEST),
+    /** The authorization was started by another session. */
+    USERS_LINK_USER_MISMATCH(ErrorTypes.LINK_USER_MISMATCH, HttpStatus.CONFLICT),
+    /** The user already linked that provider; {@code provider}. */
+    USERS_PROVIDER_ALREADY_LINKED(ErrorTypes.PROVIDER_ALREADY_LINKED, HttpStatus.CONFLICT),
+    /** The provider account belongs to another user; {@code provider}. */
+    USERS_PROVIDER_ACCOUNT_TAKEN(ErrorTypes.PROVIDER_ACCOUNT_TAKEN, HttpStatus.CONFLICT),
+    /** There is no active link with that provider. */
+    USERS_PROVIDER_NOT_LINKED(ErrorTypes.PROVIDER_NOT_LINKED, HttpStatus.NOT_FOUND),
+    /** The provider returned an invalid identity. */
+    USERS_PROVIDER_INVALID_IDENTITY(ErrorTypes.PROVIDER_INVALID_IDENTITY, HttpStatus.BAD_GATEWAY),
+    /** GitHub returned no verified primary e-mail. */
+    USERS_GITHUB_EMAIL_UNAVAILABLE(ErrorTypes.GITHUB_EMAIL_UNAVAILABLE, HttpStatus.BAD_GATEWAY),
+    /** The GitHub e-mail permission was not granted. */
+    USERS_GITHUB_EMAIL_PERMISSION_REQUIRED(ErrorTypes.GITHUB_EMAIL_PERMISSION_REQUIRED, HttpStatus.BAD_GATEWAY),
+    /** The provider e-mail differs from the account e-mail. */
+    USERS_GITHUB_EMAIL_MISMATCH(ErrorTypes.GITHUB_EMAIL_MISMATCH, HttpStatus.CONFLICT),
+    /** The avatar has a disallowed type, size or content. */
+    USERS_INVALID_AVATAR(ErrorTypes.INVALID_AVATAR, HttpStatus.BAD_REQUEST),
+    /** No avatar was uploaded for that key. */
+    USERS_AVATAR_NOT_UPLOADED(ErrorTypes.AVATAR_NOT_UPLOADED, HttpStatus.BAD_REQUEST),
+    /** Another avatar change was saved first. */
+    USERS_AVATAR_CONFLICT(ErrorTypes.AVATAR_CONFLICT, HttpStatus.CONFLICT),
+    /** The banner has a disallowed type, size or content. */
+    USERS_INVALID_BANNER(ErrorTypes.INVALID_BANNER, HttpStatus.BAD_REQUEST),
+    /** No banner was uploaded for that key. */
+    USERS_BANNER_NOT_UPLOADED(ErrorTypes.BANNER_NOT_UPLOADED, HttpStatus.NOT_FOUND),
+    /** Another banner change was saved first. */
+    USERS_BANNER_CONFLICT(ErrorTypes.BANNER_CONFLICT, HttpStatus.CONFLICT),
+    /** The asset has a disallowed type, size or content. */
+    USERS_INVALID_ASSET(ErrorTypes.INVALID_ASSET, HttpStatus.BAD_REQUEST),
+    /** No asset was uploaded for that key. */
+    USERS_ASSET_NOT_UPLOADED(ErrorTypes.ASSET_NOT_UPLOADED, HttpStatus.BAD_REQUEST),
+    /** No asset exists for that hash. */
+    USERS_ASSET_NOT_FOUND(ErrorTypes.ASSET_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** No such user. */
+    USERS_USER_NOT_FOUND(ErrorTypes.USER_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** Asset processing is saturated; {@code retryAfterSeconds}. */
+    USERS_ASSET_BUSY(ErrorTypes.ASSET_BUSY, HttpStatus.TOO_MANY_REQUESTS),
+    /** The asset storage is full. */
+    USERS_STORAGE_QUOTA_EXCEEDED(ErrorTypes.STORAGE_QUOTA_EXCEEDED, HttpStatus.INSUFFICIENT_STORAGE),
+    /** The invitation is invalid, expired, used or revoked. */
+    USERS_INVALID_INVITATION(ErrorTypes.INVALID_INVITATION, HttpStatus.NOT_FOUND),
+    /** Too many wrong course codes burned the invitation. */
+    USERS_INVITATION_LOCKED(ErrorTypes.INVITATION_LOCKED, HttpStatus.CONFLICT),
+    /** The backup address belongs to another account. */
+    USERS_SECONDARY_EMAIL_TAKEN(ErrorTypes.SECONDARY_EMAIL_TAKEN, HttpStatus.CONFLICT),
+    /** The backup address must be a personal e-mail. */
+    USERS_INSTITUTIONAL_EMAIL(ErrorTypes.INSTITUTIONAL_EMAIL, HttpStatus.BAD_REQUEST),
+    /** The backup address is already verified. */
+    USERS_SECONDARY_ALREADY_VERIFIED(ErrorTypes.SECONDARY_ALREADY_VERIFIED, HttpStatus.CONFLICT),
+    /** The account has no backup address. */
+    USERS_SECONDARY_NOT_FOUND(ErrorTypes.SECONDARY_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** The e-mail is not the one waiting for the code. */
+    USERS_PENDING_MISMATCH(ErrorTypes.PENDING_MISMATCH, HttpStatus.BAD_REQUEST),
+    /** The backup address is not verified. */
+    USERS_SECONDARY_NOT_VERIFIED(ErrorTypes.SECONDARY_NOT_VERIFIED, HttpStatus.CONFLICT),
+    /** The backup replacement was not accepted. */
+    USERS_REPLACEMENT_REQUIRED(ErrorTypes.REPLACEMENT_REQUIRED, HttpStatus.CONFLICT),
+    /** Saving the address unlinks Google and was not accepted. */
+    USERS_GOOGLE_UNLINK_REQUIRED(ErrorTypes.GOOGLE_UNLINK_REQUIRED, HttpStatus.CONFLICT),
+    /** The account already has Google linked. */
+    USERS_GOOGLE_ALREADY_LINKED(ErrorTypes.GOOGLE_ALREADY_LINKED, HttpStatus.CONFLICT),
+    /** The Google account belongs to another user. */
+    USERS_GOOGLE_SUBJECT_TAKEN(ErrorTypes.GOOGLE_SUBJECT_TAKEN, HttpStatus.CONFLICT),
+    /** The Google credential could not be validated. */
+    USERS_INVALID_GOOGLE_CREDENTIAL(ErrorTypes.INVALID_GOOGLE_CREDENTIAL, HttpStatus.BAD_REQUEST),
+    /** No Google link: 401 on sign-in, 404 on unlink. */
+    USERS_GOOGLE_NOT_LINKED(ErrorTypes.GOOGLE_NOT_LINKED, HttpStatus.UNAUTHORIZED),
+    /** Google reports an address that cannot be used. */
+    USERS_GOOGLE_EMAIL_UNUSABLE(ErrorTypes.GOOGLE_EMAIL_UNUSABLE, HttpStatus.CONFLICT),
+    /** TOTP is already active on the account. */
+    USERS_TOTP_ALREADY_ACTIVE(ErrorTypes.TOTP_ALREADY_ACTIVE, HttpStatus.CONFLICT),
+    /** TOTP is not active on the account. */
+    USERS_TOTP_NOT_ACTIVE(ErrorTypes.TOTP_NOT_ACTIVE, HttpStatus.CONFLICT),
+    /** A TOTP code was confirmed with no setup pending. */
+    USERS_TOTP_SETUP_REQUIRED(ErrorTypes.TOTP_SETUP_REQUIRED, HttpStatus.CONFLICT),
+    /** Two TOTP changes raced and this one lost. */
+    USERS_TOTP_SETUP_CONFLICT(ErrorTypes.TOTP_SETUP_CONFLICT, HttpStatus.CONFLICT),
+    /** The password confirming a sensitive action is wrong. */
+    USERS_INVALID_PASSWORD(ErrorTypes.INVALID_PASSWORD, HttpStatus.BAD_REQUEST),
+
+    /** Field code: a required field is missing or blank. */
+    VALIDATION_REQUIRED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: shorter than allowed; {@code min}. */
+    VALIDATION_TOO_SHORT(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: longer than allowed; {@code max}. */
+    VALIDATION_TOO_LONG(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: outside the allowed range; {@code min}, {@code max}. */
+    VALIDATION_OUT_OF_RANGE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the format is wrong. */
+    VALIDATION_INVALID_FORMAT(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the value is not acceptable for another reason. */
+    VALIDATION_INVALID_VALUE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
+
+    /** The public {@code type} URI that goes with this code by default. */
+    private final URI problemType;
+
+    /** The HTTP status this code is normally answered with. */
+    private final HttpStatus status;
+
+    UsersErrorCode(URI defaultType, HttpStatus defaultStatus) {
+        this.problemType = defaultType;
+        this.status = defaultStatus;
+    }
+
+    /** @return the {@code type} URI that already identified this error */
+    public URI type() {
+        return problemType;
+    }
+
+    /** @return the HTTP status this code is normally answered with */
+    public HttpStatus defaultStatus() {
+        return status;
+    }
+}
