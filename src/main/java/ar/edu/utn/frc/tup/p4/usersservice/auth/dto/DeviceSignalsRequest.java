@@ -15,6 +15,7 @@ import java.util.UUID;
  * @param deviceId the {@code fu_did} cookie of the request, or {@code null} when the browser sent none
  * @param sessionId the student's session, from {@code X-Session-Id}
  * @param otherStudentIdsInClass students who already confirmed in the same class
+ * @param cohortStudentIds students of the class cohort, or {@code null} when the caller does not send them
  */
 @SuppressWarnings("PMD.CommentSize")
 public record DeviceSignalsRequest(
@@ -22,11 +23,16 @@ public record DeviceSignalsRequest(
         @Size(max = DeviceSignalsRequest.MAX_ID_LENGTH) @JsonProperty("device_id") String deviceId,
         @NotBlank @Size(max = DeviceSignalsRequest.MAX_ID_LENGTH) @JsonProperty("session_id") String sessionId,
         @NotNull @Size(max = DeviceSignalsRequest.MAX_OTHERS)
-        @JsonProperty("other_student_ids_in_class") List<@NotNull UUID> otherStudentIdsInClass) {
+        @JsonProperty("other_student_ids_in_class") List<@NotNull UUID> otherStudentIdsInClass,
+        @Size(max = DeviceSignalsRequest.MAX_COHORT) @JsonProperty("cohort_student_ids")
+        List<@NotNull UUID> cohortStudentIds) {
 
     /** Longest device or session id the caller may send. */
     public static final int MAX_ID_LENGTH = 64;
 
     /** Most students of a class the caller may list. */
     public static final int MAX_OTHERS = 1000;
+
+    /** Most students of a cohort the caller may list. */
+    public static final int MAX_COHORT = 5000;
 }

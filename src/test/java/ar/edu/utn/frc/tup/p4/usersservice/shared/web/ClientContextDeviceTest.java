@@ -57,10 +57,10 @@ class ClientContextDeviceTest {
     }
 
     @Test
-    void the_cookie_is_written_once_with_the_flags_the_spec_asks_for() {
+    void the_cookie_is_written_with_the_flags_the_spec_asks_for() {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        cookies.writeIfIssued(response, new ClientContext("1.1.1.1", "ua", DEVICE, true));
+        cookies.write(response, new ClientContext("1.1.1.1", "ua", DEVICE, true));
 
         String header = response.getHeader(HttpHeaders.SET_COOKIE);
         assertThat(header).contains("fu_did=" + DEVICE)
@@ -69,11 +69,21 @@ class ClientContextDeviceTest {
     }
 
     @Test
-    void a_browser_that_already_has_the_cookie_is_not_given_another() {
+    void a_browser_that_already_has_the_cookie_gets_the_same_id_with_a_renewed_life() {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        cookies.writeIfIssued(response, new ClientContext("1.1.1.1", "ua", DEVICE, false));
-        cookies.writeIfIssued(response, ClientContext.NONE);
+        cookies.write(response, new ClientContext("1.1.1.1", "ua", DEVICE, false));
+
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).contains("fu_did=" + DEVICE)
+                .contains("Max-Age=" + Duration.ofDays(730).toSeconds());
+    }
+
+    @Test
+    void a_caller_without_origin_is_given_no_cookie() {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        cookies.write(response, ClientContext.NONE);
+        cookies.write(response, null);
 
         assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
     }

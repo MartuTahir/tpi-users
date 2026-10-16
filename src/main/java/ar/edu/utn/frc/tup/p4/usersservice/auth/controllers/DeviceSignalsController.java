@@ -50,9 +50,12 @@ public class DeviceSignalsController {
                         (student, device) created by the login of the session in `session_id` does not
                         count as known: the answer says what was known BEFORE that login.
 
+                        The device id is a random value the browser sends back, not signed: the signals
+                        are hints for the professor, never proof of fraud.
+
                         **Wire fields (`snake_case`):** `known_devices_count`, `device_known_for_student`,
                         `device_used_by_other_student_ids`, `device_shared_in_class_with`,
-                        `session_started_at` (`null` when the session is unknown).""")
+                        `device_used_by_cohort_student`, `session_started_at` (`null` when the session is unknown).""")
     @ApiResponse(responseCode = "200", description = "The signals. An unknown device or session is not an error.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`.")

@@ -71,7 +71,7 @@ public class AuthController {
     private final SessionCookieService cookies;
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
-    /** Hands the browser its device id the first time it logs in. */
+    /** Hands the browser its device id on every login. */
     private final DeviceCookieService deviceCookies;
 
     /**
@@ -169,7 +169,7 @@ public class AuthController {
         ClientContext client = clientContext.resolve(request);
         TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), client);
         cookies.writeTo(response, tokens);
-        deviceCookies.writeIfIssued(response, client);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 
@@ -205,7 +205,7 @@ public class AuthController {
         ClientContext client = clientContext.resolve(request);
         TokenResponse tokens = auth.loginWithGoogle(req.credential(), client);
         cookies.writeTo(response, tokens);
-        deviceCookies.writeIfIssued(response, client);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 

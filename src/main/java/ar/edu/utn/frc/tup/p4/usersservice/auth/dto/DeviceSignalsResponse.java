@@ -15,6 +15,8 @@ import java.util.UUID;
  * @param deviceKnownForStudent whether the presented device was among them
  * @param deviceUsedByOtherStudentIds other users who logged in from the presented device
  * @param deviceSharedInClassWith students of the class list who logged in from the presented device
+ * @param deviceUsedByCohortStudent whether any student of the cohort list logged in from the presented
+ *                                  device; computed on all its users, so the lookup limit never hides one
  * @param sessionStartedAt when the current session began, or {@code null} when it is unknown
  */
 @SuppressWarnings("PMD.CommentSize")
@@ -23,5 +25,6 @@ public record DeviceSignalsResponse(
         @JsonProperty("device_known_for_student") boolean deviceKnownForStudent,
         @JsonProperty("device_used_by_other_student_ids") List<UUID> deviceUsedByOtherStudentIds,
         @JsonProperty("device_shared_in_class_with") List<UUID> deviceSharedInClassWith,
+        @JsonProperty("device_used_by_cohort_student") boolean deviceUsedByCohortStudent,
         @JsonProperty("session_started_at") Instant sessionStartedAt) {
 }

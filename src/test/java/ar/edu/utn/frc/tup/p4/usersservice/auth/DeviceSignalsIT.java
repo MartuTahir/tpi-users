@@ -82,7 +82,7 @@ class DeviceSignalsIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(json.fieldNames()).toIterable().containsExactlyInAnyOrder(
                 "known_devices_count", "device_known_for_student", "device_used_by_other_student_ids",
-                "device_shared_in_class_with", "session_started_at");
+                "device_shared_in_class_with", "device_used_by_cohort_student", "session_started_at");
         assertThat(json.get("device_used_by_other_student_ids").get(0).asText()).isEqualTo(other.toString());
         assertThat(json.get("session_started_at").isNull()).isTrue();
     }

@@ -40,6 +40,17 @@ public final class RedisDeviceHistoryStore implements DeviceHistoryStore {
             """
             local now = tonumber(ARGV[3])
             local ttl = tonumber(ARGV[4])
+            local function purge(key)
+              local all = redis.call('HGETALL', key)
+              for i = 1, #all, 2 do
+                local sep = string.find(all[i + 1], ':', 1, true)
+                if tonumber(string.sub(all[i + 1], sep + 1)) <= now then
+                  redis.call('HDEL', key, all[i])
+                end
+              end
+            end
+            purge(KEYS[1])
+            purge(KEYS[2])
             local first = now
             local current = redis.call('HGET', KEYS[1], ARGV[1])
             if current then

@@ -34,7 +34,7 @@ public class StaffInvitationSessionController {
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
 
-    /** Hands the browser its device id the first time it logs in. */
+    /** Hands the browser its device id on every login. */
     private final DeviceCookieService deviceCookies;
 
     /**
@@ -70,7 +70,7 @@ public class StaffInvitationSessionController {
                                               HttpServletResponse httpResponse) {
         ClientContext client = clientContext.resolve(httpRequest);
         StaffInvitationStepResponse step = sessions.verify(request.token(), request.code(), client, httpResponse);
-        deviceCookies.writeIfIssued(httpResponse, client);
+        deviceCookies.write(httpResponse, client);
         return step;
     }
 }

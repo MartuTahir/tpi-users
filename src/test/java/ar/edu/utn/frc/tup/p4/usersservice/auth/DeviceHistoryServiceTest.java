@@ -75,7 +75,11 @@ class DeviceHistoryServiceTest {
     }
 
     private DeviceSignalsResponse ask(String device, List<UUID> inClass) {
-        return service.signals(new DeviceSignalsRequest(student, device, SID, inClass));
+        return service.signals(new DeviceSignalsRequest(student, device, SID, inClass, null));
+    }
+
+    private DeviceSignalsResponse askWithCohort(String device, List<UUID> cohort) {
+        return service.signals(new DeviceSignalsRequest(student, device, SID, List.of(), cohort));
     }
 
     @Test
@@ -156,6 +160,47 @@ class DeviceHistoryServiceTest {
 
         assertThat(response.deviceUsedByOtherStudentIds()).hasSize(2);
         assertThat(response.deviceSharedInClassWith()).containsExactly(inClass);
+    }
+
+    @Test
+    void a_cohort_student_beyond_the_limit_is_still_reported() {
+        sessionStartedAt(SESSION_START);
+        UUID cohortStudent = UUID.randomUUID();
+        store.byUser.put(student, new HashMap<>(Map.of(DEVICE, SESSION_START.plusSeconds(1))));
+        for (int i = 0; i < 5; i++) {
+            store.byUser.put(UUID.randomUUID(), new HashMap<>(Map.of(DEVICE, NOW.minus(Duration.ofDays(1)))));
+        }
+        store.byUser.put(cohortStudent, new HashMap<>(Map.of(DEVICE, NOW.minus(Duration.ofDays(400)))));
+
+        DeviceSignalsResponse response = askWithCohort(DEVICE, List.of(cohortStudent));
+
+        assertThat(response.deviceUsedByOtherStudentIds()).hasSize(2).doesNotContain(cohortStudent);
+        assertThat(response.deviceUsedByCohortStudent()).isTrue();
+    }
+
+    @Test
+    void the_device_is_not_used_by_the_cohort_when_none_of_its_users_belongs_to_it() {
+        sessionStartedAt(SESSION_START);
+        store.byUser.put(student, new HashMap<>(Map.of(DEVICE, SESSION_START.plusSeconds(1))));
+        store.byUser.put(UUID.randomUUID(), new HashMap<>(Map.of(DEVICE, NOW.minus(Duration.ofDays(1)))));
+
+        assertThat(askWithCohort(DEVICE, List.of(UUID.randomUUID())).deviceUsedByCohortStudent()).isFalse();
+        assertThat(ask(DEVICE, List.of()).deviceUsedByCohortStudent()).isFalse();
+    }
+
+    @Test
+    void the_users_kept_by_the_limit_are_always_the_most_recent_ones() {
+        sessionStartedAt(SESSION_START);
+        UUID newest = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        store.byUser.put(student, new HashMap<>(Map.of(DEVICE, SESSION_START.plusSeconds(1))));
+        store.byUser.put(newest, new HashMap<>(Map.of(DEVICE, NOW.minus(Duration.ofDays(1)))));
+        store.byUser.put(second, new HashMap<>(Map.of(DEVICE, NOW.minus(Duration.ofDays(2)))));
+        for (int i = 0; i < 5; i++) {
+            store.byUser.put(UUID.randomUUID(), new HashMap<>(Map.of(DEVICE, NOW.minus(Duration.ofDays(50)))));
+        }
+
+        assertThat(ask(DEVICE, List.of()).deviceUsedByOtherStudentIds()).containsExactly(newest, second);
     }
 
     @Test

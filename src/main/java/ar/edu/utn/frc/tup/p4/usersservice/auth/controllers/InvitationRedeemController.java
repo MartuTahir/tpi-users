@@ -34,7 +34,7 @@ public class InvitationRedeemController {
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
 
-    /** Hands the browser its device id the first time it logs in. */
+    /** Hands the browser its device id on every login. */
     private final DeviceCookieService deviceCookies;
 
     /**
@@ -74,7 +74,7 @@ public class InvitationRedeemController {
                                   HttpServletRequest request, HttpServletResponse response) {
         ClientContext client = clientContext.resolve(request);
         SessionResponse session = invitations.redeem(req.token(), req.invitationCode(), client, response);
-        deviceCookies.writeIfIssued(response, client);
+        deviceCookies.write(response, client);
         return session;
     }
 }

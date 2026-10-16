@@ -93,14 +93,23 @@ public class DeviceHistoryService {
 
         List<UUID> others = List.of();
         List<UUID> sharedInClass = List.of();
+        boolean usedByCohort = false;
         if (deviceId != null) {
-            List<UUID> users = store.usersOf(deviceId, now).keySet().stream()
-                    .filter(id -> !id.equals(request.studentId())).toList();
+            // Most recent first, so the limit always drops the same, oldest users.
+            List<UUID> users = store.usersOf(deviceId, now).entrySet().stream()
+                    .filter(entry -> !entry.getKey().equals(request.studentId()))
+                    .sorted(Map.Entry.<UUID, Instant>comparingByValue().reversed()
+                            .thenComparing(Map.Entry.comparingByKey()))
+                    .map(Map.Entry::getKey).toList();
             Set<UUID> inClass = Set.copyOf(request.otherStudentIdsInClass());
+            usedByCohort = request.cohortStudentIds() != null
+                    && users.stream().anyMatch(Set.copyOf(request.cohortStudentIds())::contains);
             others = users.stream().limit(props.maxIdsPerLookup()).toList();
-            // Computed on the whole list, so the limit never hides someone who confirmed in this class.
+            // Both computed on the whole list, so the limit never hides someone who confirmed in this
+            // class or who belongs to the cohort.
             sharedInClass = users.stream().filter(inClass::contains).limit(props.maxIdsPerLookup()).toList();
         }
-        return new DeviceSignalsResponse((int) known, knownForStudent, others, sharedInClass, startedAt);
+        return new DeviceSignalsResponse((int) known, knownForStudent, others, sharedInClass, usedByCohort,
+                startedAt);
     }
 }

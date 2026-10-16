@@ -10,9 +10,8 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
 /**
- * Hands the browser its device id. The cookie is only set when the browser did not have one,
- * and Path=/api/ so that it reaches every service behind the gateway (the attendance service
- * reads it when a student confirms).
+ * Hands the browser its device id on every successful login, with Path=/api/ so that it reaches
+ * every service behind the gateway (the attendance service reads it when a student confirms).
  */
 @SuppressWarnings("PMD.CommentSize")
 @Component
@@ -37,13 +36,14 @@ public class DeviceCookieService {
     }
 
     /**
-     * Sets the device cookie when the login minted a new device id.
+     * Sets the device cookie on a successful login. A valid id the browser already had is sent
+     * again, not replaced, so each login renews its lifetime like it renews the history.
      *
      * @param response the response of a successful login
      * @param client the origin of the login
      */
-    public void writeIfIssued(HttpServletResponse response, ClientContext client) {
-        if (client == null || !client.deviceIssued() || client.deviceId() == null) {
+    public void write(HttpServletResponse response, ClientContext client) {
+        if (client == null || client.deviceId() == null) {
             return;
         }
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie
