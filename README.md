@@ -103,7 +103,23 @@ naming the keys, when one is missing or blank.
 | `JWT_ACTIVE_KID` | Id of the signing key; the matching key files must be mounted |
 | `ADMIN_BOOTSTRAP_EMAIL` | Email of the initial ADMIN, created only when no active ADMIN exists |
 
+Optional, deliberately not enforced by the guard:
+
+| Variable | Default | Note |
+|---|---|---|
+| `DB_USER` | `users_service` | A platform constant: the database user is provisioned with that name in every environment |
+| `ADMIN_BREAKGLASS_SECRET_HASH` | empty | Empty **disables** the break-glass recovery (recreating an ADMIN when none is left). Set it before you need it: if the last ADMIN is deleted and no hash is configured, recovery is not possible |
+
 Off by default in prod: Swagger UI and the OpenAPI spec (`OPENAPI_ENABLED=true`
 switches them on) and the geolocation database download
 (`APP_GEO_AUTO_DOWNLOAD=true`). If `ADMIN_BOOTSTRAP_PASSWORD` is not set, a
 password is generated and logged once; the ADMIN must change it on first login.
+
+### Operator decisions before launch
+
+Not enforced by the guard; each one is a deployment policy, not a default the service picks for you.
+
+- **Storage credentials.** `S3_ENDPOINT` is required, but `S3_ACCESS_KEY` / `S3_SECRET_KEY` (or the Vault files `s3-access-key` / `s3-secret-key`) may stay blank. Without them avatar, banner and asset operations fail at runtime while the service still starts. Set them in every real environment.
+- **Bootstrap password in logs.** With `ADMIN_BOOTSTRAP_PASSWORD` unset, the generated ADMIN password is logged once in clear text. Either set the variable from your secret store, or restrict access to and retention of the first-boot logs and rotate the password at first login.
+- **Signing key id.** The guard only checks that `JWT_ACTIVE_KID` is non-blank, so `dev` would be accepted. Use the id of a production key; rejecting `dev` in the guard is a separate decision.
+- **Break-glass recovery.** See `ADMIN_BREAKGLASS_SECRET_HASH` above: empty means no emergency recovery.

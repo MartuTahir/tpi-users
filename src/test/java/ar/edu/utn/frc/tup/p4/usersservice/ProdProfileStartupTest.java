@@ -20,7 +20,10 @@ class ProdProfileStartupTest {
                 .profiles("prod")
                 .web(org.springframework.boot.WebApplicationType.NONE)
                 .properties("spring.config.import=", "spring.main.lazy-initialization=false")
-                .run())
+                // Command-line arguments outrank the host's environment variables, so blank
+                // values here mask whatever the machine exports; the guard reports blank keys too.
+                .run("--DB_URL=", "--DB_PASSWORD=", "--db-password=", "--REDIS_HOST=", "--KAFKA_SERVERS=",
+                        "--EUREKA_URL=", "--S3_ENDPOINT=", "--JWT_ACTIVE_KID=", "--ADMIN_BOOTSTRAP_EMAIL="))
                 .satisfies(failure -> assertThat(rootMessage(failure))
                         .contains("The prod profile requires a non-blank value for")
                         .contains("spring.datasource.url", "users.jwt.active-kid"));
