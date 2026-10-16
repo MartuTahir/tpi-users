@@ -1,0 +1,86 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminBootstrap;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The prod profile against a real context and an empty database: exactly one
+ * ADMIN with the configured email that must change its password, no second one
+ * after a restart, and no API docs.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("prod")
+class ProdProfileBootstrapIT extends AbstractIntegrationTest {
+
+    private static final String ADMIN_EMAIL = "prod-admin@example.org";
+
+    // The environment variables the prod profile requires. The base class already
+    // points the datasource, Redis and the JWT keys at the containers.
+    @DynamicPropertySource
+    static void prodEnvironment(DynamicPropertyRegistry registry) {
+        registry.add("DB_URL", MYSQL::getJdbcUrl);
+        registry.add("DB_PASSWORD", MYSQL::getPassword);
+        registry.add("REDIS_HOST", REDIS::getHost);
+        registry.add("KAFKA_SERVERS", () -> "kafka.invalid:9092");
+        registry.add("EUREKA_URL", () -> "http://eureka.invalid:8761/eureka/");
+        registry.add("S3_ENDPOINT", () -> "http://s3.invalid:3900");
+        registry.add("JWT_ACTIVE_KID", () -> "dev");
+        registry.add("ADMIN_BOOTSTRAP_EMAIL", () -> ADMIN_EMAIL);
+        registry.add("users.bootstrap.enabled", () -> "true");
+    }
+
+    @LocalServerPort int port;
+    @Autowired AdminBootstrap bootstrap;
+    @Autowired UserRepository repo;
+
+    @BeforeEach
+    void startFromAnEmptyAdminTable() {
+        List<User> admins = repo.findByDeletedAtIsNullOrderByCreatedAtDesc().stream()
+                .filter(user -> user.getRole() == Role.ADMIN)
+                .toList();
+        admins.forEach(User::deactivate);
+        repo.saveAllAndFlush(admins);
+    }
+
+    @Test
+    void leavesExactlyOneAdminAndARestartDoesNotCreateAnother() {
+        bootstrap.run(null);
+        bootstrap.run(null);
+
+        List<User> admins = repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List.of(Role.ADMIN));
+        assertThat(admins).hasSize(1);
+        assertThat(admins.getFirst().getEmail()).isEqualTo(ADMIN_EMAIL);
+        assertThat(admins.getFirst().mustChangePassword()).isTrue();
+    }
+
+    @Test
+    void apiDocsAreNotServed() throws IOException, InterruptedException {
+        for (String path : List.of("/api/users/public/v3/api-docs", "/api/users/public/docs",
+                "/api/users/public/swagger-ui/index.html")) {
+            HttpResponse<String> response = HttpClient.newHttpClient().send(
+                    HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(path).isEqualTo(404);
+        }
+    }
+}

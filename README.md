@@ -85,3 +85,25 @@ only when the request really comes from a trusted proxy, judged by the TCP peer
 Geolocation by [DB-IP](https://db-ip.com), licensed
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Keep this
 attribution in the docs and next to any screen that shows the location.
+
+## Production profile (`SPRING_PROFILES_ACTIVE=prod`)
+
+`application.properties` is the development configuration. The `prod` profile
+(`application-prod.properties`) has **no defaults** for anything that depends on
+the environment, and `ProdConfigurationGuard` stops the service at startup,
+naming the keys, when one is missing or blank.
+
+| Variable | Purpose |
+|---|---|
+| `DB_URL`, `DB_PASSWORD` (or the Vault file `db-password`) | MySQL |
+| `REDIS_HOST` | Redis |
+| `KAFKA_SERVERS` | Kafka bootstrap servers |
+| `EUREKA_URL` | Service registry |
+| `S3_ENDPOINT` | Object storage (`S3_PUBLIC_ENDPOINT` and `ASSETS_UPLOAD_ENDPOINT` default to it) |
+| `JWT_ACTIVE_KID` | Id of the signing key; the matching key files must be mounted |
+| `ADMIN_BOOTSTRAP_EMAIL` | Email of the initial ADMIN, created only when no active ADMIN exists |
+
+Off by default in prod: Swagger UI and the OpenAPI spec (`OPENAPI_ENABLED=true`
+switches them on) and the geolocation database download
+(`APP_GEO_AUTO_DOWNLOAD=true`). If `ADMIN_BOOTSTRAP_PASSWORD` is not set, a
+password is generated and logged once; the ADMIN must change it on first login.
