@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Generates a development RSA key pair under ./secrets (DEC-18).
+# Generates the development keys under ./secrets: the RSA key pair (DEC-18) and
+# the key that encrypts TOTP secrets.
 #
 # You only need this to RUN the service locally. The test suite does NOT: it
 # generates its own throwaway keys (see AbstractIntegrationTest), so
@@ -22,10 +23,18 @@ mkdir -p secrets/jwks
 
 if [ -f "secrets/jwt-private.pem" ]; then
   echo "secrets/jwt-private.pem already exists; it will not be overwritten."
-  exit 0
+else
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt-private.pem
+  openssl rsa -in secrets/jwt-private.pem -pubout -out "secrets/jwks/${KID}.pem"
+  echo "Key pair generated. Export JWT_ACTIVE_KID=${KID}"
 fi
 
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out secrets/jwt-private.pem
-openssl rsa -in secrets/jwt-private.pem -pubout -out "secrets/jwks/${KID}.pem"
-
-echo "Key pair generated. Export JWT_ACTIVE_KID=${KID}"
+# TOTP second factor: 32 random bytes, base64. The service refuses to start
+# without it. Losing or changing it makes every stored TOTP secret unreadable.
+if [ -f "secrets/totp.key" ]; then
+  echo "secrets/totp.key already exists; it will not be overwritten."
+else
+  openssl rand -base64 32 | tr -d '\n' > secrets/totp.key
+  echo "TOTP key generated."
+fi
+echo "Export TOTP_ENCRYPTION_KEY=\$(cat secrets/totp.key)"
