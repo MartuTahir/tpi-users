@@ -24,6 +24,9 @@ public class InstitutionalDomainsProvider {
     /** Version of the value currently applied; 0 means the seed only. */
     private volatile int currentVersion;
 
+    /** The previous reconcile read a version lower than the applied one. */
+    private boolean lowerVersionSeen;
+
     /**
      * @param properties launch configuration holding the seed domains
      */
@@ -63,8 +66,36 @@ public class InstitutionalDomainsProvider {
         if (normalized.isEmpty()) {
             return;
         }
+        apply(normalized, nextVersion);
+    }
+
+    /**
+     * Aligns the cache with Backoffice, the source of truth. A lower version
+     * (a read that raced an event, or a reset Backoffice) applies only when
+     * the next read confirms it, so a race heals and a reset never sticks.
+     *
+     * @param fetchedDomains the domains Backoffice answered
+     * @param fetchedVersion the version Backoffice answered
+     */
+    public synchronized void reconcile(List<String> fetchedDomains, int fetchedVersion) {
+        List<String> normalized = normalize(fetchedDomains);
+        if (normalized.isEmpty()) {
+            return;
+        }
+        if (fetchedVersion < currentVersion && !lowerVersionSeen) {
+            lowerVersionSeen = true;
+            return;
+        }
+        if (fetchedVersion != currentVersion || !normalized.equals(currentDomains)) {
+            apply(normalized, fetchedVersion);
+        }
+        lowerVersionSeen = false;
+    }
+
+    private void apply(List<String> normalized, int version) {
         this.currentDomains = normalized;
-        this.currentVersion = nextVersion;
+        this.currentVersion = version;
+        this.lowerVersionSeen = false;
     }
 
     /**
