@@ -164,7 +164,10 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
         assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(laterExpiry)).statusCode())
                 .isEqualTo(200);
         assertThat(redis.opsForValue().get(key)).isEqualTo(Long.toString(laterExpiry.getEpochSecond()));
-        assertThat(redis.getExpire(key)).isBetween(1498L, 1500L);
+        // 900 s from the first expiry plus 600 s: about 1500. The three requests above take
+        // a few seconds on a loaded machine, so the lower bound leaves room for that without
+        // letting the 900 s or the 1200 s of a marker that did not extend pass.
+        assertThat(redis.getExpire(key)).isBetween(1470L, 1500L);
     }
 
     @Test

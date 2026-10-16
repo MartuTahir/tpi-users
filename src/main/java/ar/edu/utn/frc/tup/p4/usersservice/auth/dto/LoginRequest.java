@@ -10,4 +10,15 @@ import jakarta.validation.constraints.NotBlank;
  * @param password the account password
  */
 public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {
+
+    /**
+     * Hides the password: Spring MVC prints the objects it reads at DEBUG, and
+     * a record's own text lists every field.
+     *
+     * @return the email and a placeholder for the password
+     */
+    @Override
+    public String toString() {
+        return "LoginRequest[email=" + email + ", password=<redacted>]";
+    }
 }

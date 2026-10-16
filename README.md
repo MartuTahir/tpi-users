@@ -6,6 +6,27 @@ de la asignatura Programación IV y Metodología de Sistemas II de la carrera
 "Universidad Tecnológica Nacional - Facultad Regional Córdoba".
 
 
+## Required before the service starts: the TOTP encryption key
+
+The authenticator-app second factor stores each secret encrypted, and the service
+**refuses to start without the key**, in every environment, even where nobody uses
+TOTP: a missing key is found at start-up, not on the day someone enrols. There is
+deliberately no default.
+
+| Source (first one found wins) | Meaning |
+|---|---|
+| file `totp-encryption-key` | Vault Config Tree, how production gets it. Secret `secret/tpi/identity/totp`. |
+| `TOTP_ENCRYPTION_KEY` | Environment variable, for a local run or a server without Vault. |
+
+- The value is **base64 of 32 random bytes**. `./scripts/gen-dev-keys.sh` makes one for
+  development in `secrets/totp.key`.
+- Production: it has to be in Vault before this version is released, and
+  `vault-agent-users` has to be recreated. The wiring lives in `tpi-system-compose`
+  (tpi-system-compose#231, tracked in tpi-system-compose#230). This repo's
+  `.compose/docker-compose.yml` is an empty placeholder and holds nothing.
+- Do not rotate it by replacing the value: the stored secrets are encrypted with it and
+  would stop decrypting. See `docs/runbooks/totp-lockout.md`.
+
 ## Access history: location of a login (HU #4068)
 
 Every successful login is recorded in `login_history` (date, IP, user agent).
