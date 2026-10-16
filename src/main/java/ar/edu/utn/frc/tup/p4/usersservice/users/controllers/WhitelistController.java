@@ -172,7 +172,8 @@ public class WhitelistController {
                         remain visible: without them there is no way to see what was rejected or why.""")
     @ApiResponse(responseCode = HTTP_OK, description = """
             Each row contains `id`, `email`, `requested_by`, `status`, `reason`, `rejection_reason`,
-            `created_at`, and `expires_at`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
+            `created_at`, `expires_at`, and additive nullable `resolved_at` (approval/rejection timestamp).
+            Status is PENDING, APPROVED, REJECTED, or EXPIRED. The response remains a complete array.""")
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {

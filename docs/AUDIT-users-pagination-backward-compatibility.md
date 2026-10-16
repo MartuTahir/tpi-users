@@ -1,0 +1,140 @@
+# Users pagination backward-compatibility audit
+
+## Scope and evidence
+
+This audit finalizes the additive collection feature on
+`feature/users-pagination-filtering-sorting`. The original feature commit is
+`0b8d899a76702a7a8091e85ee4a5dd028ddd695a`; the integration baseline fetched on
+2026-10-16 is `origin/develop` at `0bafc7d35e79d6718f8835d6f50495c58a13b642`.
+`origin/main` at `792ed3a22fbcd1a5914cf1e6b472cc92bf301d9f` is an ancestor of
+that develop baseline (87 commits behind). No main-only integration is needed.
+
+The [technical specification](SPEC-users-pagination-filtering-sorting.md) defines
+the parameters, sort allowlists, response formats and deferred work. This audit
+records actual source inspection and automated regression evidence. Earlier
+uncommitted notes referred to a missing audit and historical test/coverage totals;
+those claims are not used to establish the updated branch's verification.
+
+## Legacy contract comparison
+
+| Existing route | Preserved contract | Regression evidence |
+|---|---|---|
+| `GET /api/users` | Complete array, existing projection and role-dependent nondeleted population, newest first; paging/filter keys remain ignored | 105+ account fixtures for ADMIN/GESTOR/PROFESSOR; exact fields and population; all opt-in pages reconstruct the array |
+| `GET /api/users/whitelist` | Existing flat page, page 0 / size 10, size 1–100, existing invitation metadata including null; GESTOR visibility retained | Default, blank and explicit paging; unchanged effective no-filter path; filtered search beyond first 100 rows |
+| `GET /api/users/whitelist/requests` | Complete array, existing stored statuses and strings; reads do not expire requests | 108 request fixtures including overdue PENDING and APPROVED/REJECTED/EXPIRED; reconstruction at sizes 20 and 100 |
+| `GET /api/users/me/access-history` | Existing flat page, page 0 / size 10, retention metadata, owner isolation and no IP field | 25+ fixtures, explicit/default/blank paging, null locations, exact field set and validation Problem Details |
+| `GET /api/users/auth/sessions` | Complete array, last-use ordering, current-session marker, no read-side revocation | 25 Redis sessions remain present even when page/size keys are supplied; fixture sessions cleaned up |
+
+`resolved_at` is an additive nullable request-row property: approval/rejection set
+it, while pending/expired rows keep null. Existing request arrays are neither
+wrapped nor truncated. Strict external clients rejecting additional JSON fields
+were not inspected and may need an explicit schema update.
+
+### Observable validation extensions
+
+Whitelist and own-history enhanced query handlers reject unknown keys and repeated
+scalar keys with HTTP 400 `application/problem+json`, type `validation`. The old
+handlers ignored unknown keys. Newly supported filters now have an effect instead
+of being ignored. This is an intentional documented compatibility qualification:
+arbitrary formerly ignored query strings are not guaranteed identical behavior.
+Legacy directory/request/session array handlers still ignore these parameters.
+
+## New and extended query contracts
+
+- `/api/users/paged`: existing directory rows in a flat database page; `q`, exact
+  `legajo`, statuses and creation bounds; fixed created/name/email/status ordering.
+- `/api/users/whitelist/requests/paged`: email, persisted statuses, requester UUID,
+  creation/expiration/resolution ranges; fixed created/email/status/expiry/resolution
+  ordering. Nullable resolution ordering follows MySQL.
+- `/api/users/whitelist/requests/summary`: the same filtered population counted by
+  persisted state, including status filters; no pagination or sorting parameters.
+- Whitelist adds literal email contains, creation bounds and reviewed sorting.
+- Own history adds login bounds, ISO country and literal city contains, retaining
+  fixed newest-first order and the original privacy boundary.
+
+New pages default to page 0 / size 20; configuration constrains default/max sizes
+to `1 <= default <= max <= 100`. Existing pages retain size 10. Stable unique-ID
+tie breakers prevent ambiguous equal-key ordering. Counts and content use the same
+typed JPA predicates, before database offset/limit. Empty page 0 has zero totals;
+later out-of-range pages, negative/overflow offsets, invalid dates/enums, unlisted
+sort keys and unsupported keys produce validation errors. Literal `%`, `_`, escape
+characters and Unicode whitespace are covered by query regressions.
+
+## Architecture and access-control preservation
+
+`UserCollectionController` and `RequestCollectionController` expose the additive
+routes. Their services enforce existing persisted-actor boundaries and use
+`JpaSpecificationExecutor` repositories. `users/queries` contains bounded parsing,
+typed predicates, public-to-entity sort mappings and page-range validation.
+`CollectionPageResponse` and `RequestSummaryResponse` retain snake_case JSON.
+Existing whitelist/history controllers retain their original no-filter service
+paths. No role/permission, authentication or authorization policy is redesigned.
+
+The fetched develop delta introduces TOTP second-factor functionality. Source
+comparison of that delta found no changes to the feature's users controllers,
+services, DTOs or repositories. Its authentication implementation must be retained
+by normal merge and exercised by the final complete regression suite.
+
+## Read-only frontend consumer inspection
+
+Paths below are relative to the frontend reference `src/app/`; no frontend files
+were modified or frontend tests executed.
+
+| Consumer | Observed request/expectation |
+|---|---|
+| `features/admin/data-access/admin-users.service.ts` | `listUsers()` expects an array; whitelist sends only page/size; request queue expects an array |
+| `features/admin/pages/users-list-page/users-list-page.component.ts` | Filters/sorts locally and slices the full directory; migration must replace those operations together |
+| `features/admin/pages/whitelist-admin-page/whitelist-admin-page.component.ts` | Search uses an initial 100-entry pool; requests and pending/resolved counts are filtered locally |
+| `features/profile/data-access/access-history.service.ts` | Sends only page/size and consumes the existing own-history page |
+| `features/profile/data-access/active-sessions.service.ts` | Reads the complete session array and retains global close-other-sessions behavior |
+
+These inspected consumers do not send unknown/repeated scalar keys. This is scoped
+source evidence, not an exhaustive guarantee for every external consumer. Future
+frontend migration must reset page on filter changes, preserve selections across
+pages, use server counts/summary, handle stale out-of-range pages, and preserve
+case conversion and existing access boundaries.
+
+## Automated verification
+
+### Pre-integration focused execution
+
+Executed on 2026-10-16, finishing at 10:46:35Z:
+
+```bash
+./mvnw -Dtest=CollectionQueryContractTest,WhitelistPaginationTest,UserDirectoryServiceTest,LoginHistoryServiceReadTest -Dit.test=LegacyHttpCompatibilityIT,PaginatedCollectionCompatibilityIT,WhitelistSearchIT,UserDirectoryQueryIT,RequestCollectionIT,AccessHistoryQueryIT,CollectionQueryPlanIT,OpenApiIT verify
+```
+
+- Unit tests: 55 passed, 0 failures/errors/skips.
+- Integration tests: 136 passed, 0 failures/errors/skips.
+- Includes `LegacyHttpCompatibilityIT` (19) and
+  `PaginatedCollectionCompatibilityIT` (10), all passing.
+- MySQL 8.4 and Redis Testcontainers executed; Flyway validated 73 migrations.
+- Checkstyle: 0 violations. PMD: passed. Build: **SUCCESS**.
+
+### Post-integration verification
+
+Final results will be recorded after merging the fetched develop baseline and
+running the focused regressions followed by the exact `./mvnw clean verify`.
+Generated reports remain under ignored `target/`; they are not committed.
+The tracked build has no JaCoCo execution, so no coverage percentage is claimed.
+
+## Known limitations and review focus
+
+- Session pagination is deferred: Redis's expiration-scored index cannot correctly
+  page the existing last-use ordering without a storage/index contract change.
+- Invitation-derived state/expiry filters are deferred pending live-versus-history
+  semantics and a count-safe join/batch design. Existing page-bounded metadata
+  lookups retain their N+1 cost.
+- Contains and concatenated-name searches can scan eligible rows. EXPLAIN tests
+  provide diagnostics, not production latency guarantees; no speculative migration
+  or index was added. Stable offset pages are not immutable concurrent snapshots.
+- Optional GeoIP database-dependent tests may be skipped by the existing suite;
+  final skips and reasons must be reported from the new execution.
+- Manual application/browser and gateway end-to-end tests are follow-up work;
+  none are claimed here.
+- `Code checks CI` currently targets only `main` and `release/**`, not `develop`.
+  A successful local build must not be presented as a successful GitHub Maven job.
+
+Review API compatibility, persisted-actor visibility, predicate/count equivalence,
+sort allowlists and ties, page metadata, SQL cost, regression assertions and the
+consistency between this audit, the SPEC and OpenAPI descriptions.

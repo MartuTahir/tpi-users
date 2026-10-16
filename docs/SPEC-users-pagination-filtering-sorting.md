@@ -1,7 +1,8 @@
 # Users pagination, filtering and sorting
 
 **Status:** finalized implementation contract; verification evidence is recorded below.
-**Baseline:** `develop`, `c4fc3d5e8bed63d25a021ad9dc2577bcfc5c7b78`.
+**Original implementation baseline:** `develop`, `c4fc3d5e8bed63d25a021ad9dc2577bcfc5c7b78`.
+**Integration baseline:** `origin/develop`, `0bafc7d35e79d6718f8835d6f50495c58a13b642`.
 **Branch:** `feature/users-pagination-filtering-sorting`.
 **Source:** `SPEC-tpi-users-paginacion-busqueda-filtros-ordenamiento.md`.
 
@@ -14,18 +15,22 @@ account gates, role management and course eligibility are outside its scope.
 New routes reuse both the existing controller authorization and persisted-actor
 checks. No client-controlled role filter is provided. M2M directory APIs are unchanged.
 
-The completed frontend investigation is supporting evidence, not a new audit task.
+The backward-compatibility audit and frontend consumer evidence are recorded in
+[the compatibility audit](AUDIT-users-pagination-backward-compatibility.md).
 Mutations, individual resources, registration and identity-enrichment APIs are unchanged.
 
 ## 2. Final routes and wire format
 
 | Route | Response | Default size | Compatibility |
 |---|---|---:|---|
+| `GET /api/users` | Complete existing directory array | N/A | Unchanged population and newest-first ordering |
 | `GET /api/users/whitelist` | Existing `WhitelistPageResponse` | 10 | Add optional search, dates and sort |
+| `GET /api/users/whitelist/requests` | Complete existing request array | N/A | Add nullable `resolved_at`; no truncation |
 | `GET /api/users/paged` | Flat page of existing `UserListItemResponse` | 20 | Additive; original directory stays an array |
 | `GET /api/users/whitelist/requests/paged` | Flat page of request rows | 20 | Additive; original request queue stays an array |
 | `GET /api/users/whitelist/requests/summary` | Counts by persisted state plus total | N/A | Same access checks and filters as request pages |
 | `GET /api/users/me/access-history` | Existing own-history page including retention | 10 | Optional dates and locations; never returns IP |
+| `GET /api/users/auth/sessions` | Complete existing own-session array | N/A | Unchanged; pagination is deferred |
 
 Multi-word **JSON response fields are snake_case**, as in existing DTOs:
 
@@ -69,6 +74,23 @@ for pending and expired requests; existing properties and the legacy array remai
   with parameter-attributable details and no sensitive values.
 - Stable offset ordering does not provide an immutable snapshot across requests
   when rows are concurrently inserted, removed or updated.
+
+### Compatibility qualification
+
+Legacy directory, request and session arrays remain complete even if page/filter
+keys are sent to their unchanged handlers; those keys are still ignored there.
+Whitelist and own history were already paginated on `develop`: absent or blank
+`page`/`size` retain page 0 and size 10 through their original service paths.
+Supplying only valid paging parameters preserves their original ordering, fields,
+nulls, totals, errors and accessible population.
+
+The enhanced whitelist/history parsers deliberately reject unknown keys and
+repeated scalar keys. `develop` ignored unknown keys; newly supported filter keys
+also previously had no effect. Thus these requests are not behaviorally identical
+for every possible query string. No traced frontend consumer supplies such keys.
+This accepted validation/filter extension is a documented compatibility limitation,
+not a guarantee that arbitrary formerly ignored parameters continue to succeed.
+New paginated routes are opt-in; no legacy array is capped or wrapped.
 
 ## 4. Whitelist
 
@@ -200,8 +222,9 @@ refactoring. Do not weaken assertions or skip tests. Finally run `./mvnw clean v
 
 ### 10.1 Executed Red–Green–Refactor evidence
 
-All dates below are 2026-10-14, UTC. RED was executed before the corresponding
-production implementation. Subsequent quality refactoring kept the behavior green.
+The following implementation record was inherited from the original feature
+commit and describes 2026-10-14, UTC. It is historical evidence, not a rerun on the
+integrated branch. Current verification is recorded in section 10.8.
 
 | Unit | Executed RED | GREEN and refactoring/regressions |
 |---|---|---|
@@ -257,7 +280,7 @@ above with normal logging. These failed attempts are not counted as successful
 verification.
 
 Reports are generated under `target/surefire-reports/`, `target/failsafe-reports/`,
-`target/checkstyle-result.xml`, `target/pmd.xml`, and `target/site/jacoco/`.
+`target/checkstyle-result.xml`, and `target/pmd.xml`.
 The build output was retained by the execution harness as
 `tool_139d4c514001v3Xb0STXo2aTQA`.
 
@@ -274,17 +297,10 @@ This focused run refreshes the aggregate Failsafe summary to 24 tests; the full
 
 ### 10.3 Coverage
 
-JaCoCo 0.8.14 was added to `pom.xml`, combining unit and integration execution
-data. The final report covers 403 classes and reports **91% instruction coverage**
-and **78% branch coverage** service-wide (HTML rounded percentages).
-
-All newly added classes in `users.queries` have **100% instruction, line and branch
-coverage**, including parsing failures, bounds, allowlists and nullable predicates.
-The new `UserCollectionController`, `RequestCollectionController`,
-`UserCollectionService`, `RequestCollectionService`, `PaginationProperties` and
-`CollectionPageResponse` also have 100% instructions/lines and all applicable
-branches covered. This does not imply 100% coverage of the existing service or
-all existing classes modified by this feature. No arbitrary coverage gate was added.
+The tracked `pom.xml` has no JaCoCo execution or coverage gate. The earlier
+implementation notes claimed coverage percentages, but those are not reproducible
+with the committed build configuration and are not used as acceptance evidence.
+Current verification reports test outcomes and the configured Checkstyle/PMD gates.
 
 ### 10.4 Query plans and remaining performance work
 
@@ -340,7 +356,6 @@ Production paths below are relative to
   `WhitelistRequestResponse.java` and the stored-timestamp getter in
   `users/entities/WhitelistRequest.java`.
 - `users/repositories/{EmailWhitelistRepository,UserRepository,WhitelistRequestRepository,LoginHistoryRepository}.java`.
-- `pom.xml` enables combined JaCoCo reporting.
 
 All six added test files are under
 `src/test/java/ar/edu/utn/frc/tup/p4/usersservice/users/` and are named in section
@@ -368,7 +383,18 @@ was performed during this backend delivery.
 - [ ] Confirm the full session list and revoke-one/revoke-others behavior remain
   intact; session pagination is not part of this delivery.
 
-No commits or pushes were performed. The supplied source SPEC and its download
-metadata were preserved. The backend P0/P1 and own-history work is verified;
-the complete source scope is **PARTIALLY COMPLETE** because the explicitly
+The complete source scope is **PARTIALLY COMPLETE** because the explicitly
 dependent invitation filters and conditional session pagination are deferred.
+Publication and synchronization evidence belongs to the final compatibility audit.
+
+### 10.8 Final compatibility audit
+
+On **2026-10-16**, before integration, the focused Maven `verify` passed 55 unit
+tests and 136 integration tests, with zero failures, errors or skips. This includes
+19 legacy HTTP contract cases and 10 complete-collection reconstruction cases.
+Checkstyle reported zero violations and PMD passed; MySQL validated 73 migrations.
+Frontend service contracts were inspected read-only. No baseline test rerun or
+manual application/browser tests are claimed by this finalization.
+
+Post-integration results and limitations are maintained in
+[the compatibility audit](AUDIT-users-pagination-backward-compatibility.md).
