@@ -9,8 +9,8 @@ import java.util.Locale;
 /**
  * Single source of truth for the institutional email domains. Seeded from the
  * launch property {@code users.registration.allowed-domains}, then overlaid
- * from the Backoffice parameter once it is fetched or changed. The seed is a
- * bootstrap only: the parameter wins when it is known.
+ * only with values read from the Backoffice parameter, never from an event.
+ * The seed is a bootstrap only: the parameter wins when it is known.
  */
 @Component
 public class InstitutionalDomainsProvider {
@@ -24,8 +24,8 @@ public class InstitutionalDomainsProvider {
     /** Version of the value currently applied; 0 means the seed only. */
     private volatile int currentVersion;
 
-    /** The previous reconcile read a version lower than the applied one. */
-    private boolean lowerVersionSeen;
+    /** A lower read waiting for a matching read to confirm it. */
+    private LowerRead pending = LowerRead.NONE;
 
     /**
      * @param properties launch configuration holding the seed domains
@@ -51,28 +51,9 @@ public class InstitutionalDomainsProvider {
     }
 
     /**
-     * Applies a newer value. Older or equal versions are ignored, and an empty
-     * value never replaces the current one, so a stale, redelivered or
-     * malformed event cannot roll the cache back or disable registration.
-     *
-     * @param nextDomains the new domains
-     * @param nextVersion the version they belong to
-     */
-    public synchronized void refresh(List<String> nextDomains, int nextVersion) {
-        if (nextVersion <= currentVersion) {
-            return;
-        }
-        List<String> normalized = normalize(nextDomains);
-        if (normalized.isEmpty()) {
-            return;
-        }
-        apply(normalized, nextVersion);
-    }
-
-    /**
      * Aligns the cache with Backoffice, the source of truth. A lower version
-     * (a read that raced an event, or a reset Backoffice) applies only when
-     * the next read confirms it, so a race heals and a reset never sticks.
+     * (a raced read or a reset Backoffice) applies only when the next read
+     * answers the same version and domains. Empty values never apply.
      *
      * @param fetchedDomains the domains Backoffice answered
      * @param fetchedVersion the version Backoffice answered
@@ -82,20 +63,28 @@ public class InstitutionalDomainsProvider {
         if (normalized.isEmpty()) {
             return;
         }
-        if (fetchedVersion < currentVersion && !lowerVersionSeen) {
-            lowerVersionSeen = true;
+        LowerRead read = new LowerRead(fetchedVersion, normalized);
+        if (fetchedVersion < currentVersion && !read.equals(pending)) {
+            pending = read;
             return;
         }
         if (fetchedVersion != currentVersion || !normalized.equals(currentDomains)) {
-            apply(normalized, fetchedVersion);
+            this.currentDomains = normalized;
+            this.currentVersion = fetchedVersion;
         }
-        lowerVersionSeen = false;
+        pending = LowerRead.NONE;
     }
 
-    private void apply(List<String> normalized, int version) {
-        this.currentDomains = normalized;
-        this.currentVersion = version;
-        this.lowerVersionSeen = false;
+    /**
+     * A read whose version is lower than the applied one.
+     *
+     * @param version the version Backoffice answered
+     * @param domains the normalized domains Backoffice answered
+     */
+    private record LowerRead(int version, List<String> domains) {
+
+        /** No lower read is waiting; never equal to a real read. */
+        static final LowerRead NONE = new LowerRead(-1, List.of());
     }
 
     /**

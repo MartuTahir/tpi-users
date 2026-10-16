@@ -27,58 +27,27 @@ class InstitutionalDomainsProviderTest {
     void a_newer_version_replaces_the_value() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
 
-        domains.refresh(List.of("utn.edu.ar"), 1);
+        domains.reconcile(List.of(" @UTN.EDU.AR "), 1);
 
         assertThat(domains.domains()).containsExactly("utn.edu.ar");
         assertThat(domains.version()).isEqualTo(1);
     }
 
     @Test
-    void an_equal_or_older_version_is_ignored() {
+    void the_same_version_and_value_is_a_no_op() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+        domains.reconcile(List.of("utn.edu.ar"), 2);
 
-        domains.refresh(List.of("utn.edu.ar"), 2);
-        domains.refresh(List.of("gmail.com"), 2);
-        domains.refresh(List.of("gmail.com"), 1);
+        domains.reconcile(List.of("utn.edu.ar"), 2);
 
         assertThat(domains.domains()).containsExactly("utn.edu.ar");
         assertThat(domains.version()).isEqualTo(2);
     }
 
     @Test
-    void a_null_value_never_replaces_the_current_domains() {
+    void a_different_value_under_the_same_version_is_applied() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-
-        domains.refresh(null, 3);
-
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
-        assertThat(domains.version()).isZero();
-    }
-
-    @Test
-    void an_empty_value_never_replaces_the_current_domains() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-
-        domains.refresh(List.of(), 1);
-
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
-        assertThat(domains.version()).isZero();
-    }
-
-    @Test
-    void reconcile_applies_a_newer_version() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-
         domains.reconcile(List.of("utn.edu.ar"), 1);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(1);
-    }
-
-    @Test
-    void reconcile_applies_a_different_value_under_the_same_version() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.refresh(List.of("utn.edu.ar"), 1);
 
         domains.reconcile(List.of("frc.utn.edu.ar"), 1);
 
@@ -87,9 +56,9 @@ class InstitutionalDomainsProviderTest {
     }
 
     @Test
-    void reconcile_ignores_a_single_lower_read_that_raced_a_newer_event() {
+    void a_single_lower_read_that_raced_a_change_is_ignored() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.refresh(List.of("utn.edu.ar"), 3);
+        domains.reconcile(List.of("utn.edu.ar"), 3);
 
         domains.reconcile(List.of("frc.utn.edu.ar"), 2);
         domains.reconcile(List.of("utn.edu.ar"), 3);
@@ -100,9 +69,9 @@ class InstitutionalDomainsProviderTest {
     }
 
     @Test
-    void reconcile_follows_a_reset_backoffice_once_a_second_read_confirms_it() {
+    void a_reset_backoffice_is_followed_once_a_matching_second_read_confirms_it() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.refresh(List.of("utn.edu.ar"), 5);
+        domains.reconcile(List.of("utn.edu.ar"), 5);
 
         domains.reconcile(List.of("frc.utn.edu.ar"), 1);
         assertThat(domains.version()).isEqualTo(5);
@@ -111,12 +80,41 @@ class InstitutionalDomainsProviderTest {
         assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
         assertThat(domains.version()).isEqualTo(1);
 
-        domains.refresh(List.of("frc.utn.edu.ar", "utn.edu.ar"), 2);
+        domains.reconcile(List.of("frc.utn.edu.ar", "utn.edu.ar"), 2);
         assertThat(domains.domains()).containsExactly("frc.utn.edu.ar", "utn.edu.ar");
     }
 
     @Test
-    void reconcile_never_applies_an_empty_value() {
+    void two_lower_reads_that_disagree_do_not_confirm_a_reset() {
+        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+        domains.reconcile(List.of("utn.edu.ar"), 5);
+
+        domains.reconcile(List.of("a.edu.ar"), 2);
+        domains.reconcile(List.of("b.edu.ar"), 4);
+
+        assertThat(domains.domains()).containsExactly("utn.edu.ar");
+        assertThat(domains.version()).isEqualTo(5);
+    }
+
+    @Test
+    void the_same_lower_version_with_other_domains_does_not_confirm_a_reset() {
+        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+        domains.reconcile(List.of("utn.edu.ar"), 5);
+
+        domains.reconcile(List.of("a.edu.ar"), 2);
+        domains.reconcile(List.of("b.edu.ar"), 2);
+
+        assertThat(domains.domains()).containsExactly("utn.edu.ar");
+        assertThat(domains.version()).isEqualTo(5);
+
+        domains.reconcile(List.of("b.edu.ar"), 2);
+
+        assertThat(domains.domains()).containsExactly("b.edu.ar");
+        assertThat(domains.version()).isEqualTo(2);
+    }
+
+    @Test
+    void an_empty_or_null_value_never_replaces_the_current_domains() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
 
         domains.reconcile(List.of(), 1);
