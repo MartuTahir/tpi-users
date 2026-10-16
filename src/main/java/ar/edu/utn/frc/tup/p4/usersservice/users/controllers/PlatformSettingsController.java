@@ -1,0 +1,83 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSetting;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformSettingsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Lets an ADMIN change platform-wide settings without a redeploy.
+ */
+@Tag(name = "Platform settings",
+     description = "Switches an ADMIN changes at runtime. Every change is audited.")
+@SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+@RestController
+@RequestMapping("${app.api.private-path}/admin/settings")
+public class PlatformSettingsController {
+
+    /** Successful response code shared by the operations. */
+    private static final String HTTP_OK = "200";
+
+    /** Reads and changes the settings. */
+    private final PlatformSettingsService settings;
+
+    /**
+     * Creates the controller with its settings service.
+     *
+     * @param platformSettingsService settings application service
+     */
+    public PlatformSettingsController(PlatformSettingsService platformSettingsService) {
+        this.settings = platformSettingsService;
+    }
+
+    /**
+     * Returns whether students must link a Git provider to finish onboarding.
+     * Subclasses overriding this endpoint must preserve its role authorization.
+     *
+     * @return the stored switch
+     */
+    @Operation(summary = "Reads the git-link requirement (ADMIN)",
+               description = """
+                        The stored switch. A student's own `git_link_required` on `/me` is the
+                        effective value: it is also false while no Git provider is configured.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Returns `git_link_required`.")
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
+    @GetMapping("/git-link")
+    @PreAuthorize("hasRole('ADMIN')")
+    public GitLinkSetting gitLink() {
+        return new GitLinkSetting(settings.gitLinkRequired());
+    }
+
+    /**
+     * Changes whether students must link a Git provider to finish onboarding.
+     * Subclasses overriding this endpoint must preserve its role authorization.
+     *
+     * @param r the new value
+     * @return the stored switch after the change
+     */
+    @Operation(summary = "Changes the git-link requirement (ADMIN)",
+               description = """
+                        Takes effect immediately, no redeploy. When it turns off, a student who
+                        finished the tour but never linked leaves onboarding on their next `/me`.
+                        Students who already finished onboarding are not affected either way.
+                        The change is recorded in the audit log (`PLATFORM_SETTINGS`).""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Changed. Returns `git_link_required`.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. `git_link_required` is missing or null.")
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
+    @PutMapping("/git-link")
+    @PreAuthorize("hasRole('ADMIN')")
+    public GitLinkSetting changeGitLink(@Valid @RequestBody GitLinkSetting r) {
+        settings.setGitLinkRequired(r.gitLinkRequired());
+        return r;
+    }
+}
