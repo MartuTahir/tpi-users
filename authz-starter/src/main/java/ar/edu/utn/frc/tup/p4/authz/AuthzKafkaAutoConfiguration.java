@@ -13,7 +13,7 @@ import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 
-@AutoConfiguration(after = AuthzAutoConfiguration.class)
+@AutoConfiguration(after = {AuthzAutoConfiguration.class, AuthzJsonAutoConfiguration.class})
 @ConditionalOnClass(KafkaListener.class)
 @org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication(
         type = org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type.SERVLET)

@@ -140,6 +140,47 @@ class PermissionCacheTest {
         }
     }
 
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void oldResponseFinishingAfterNewVersionCannotReplaceIt(boolean all) throws Exception {
+        var oldStarted = new CountDownLatch(1);
+        var newStarted = new CountDownLatch(1);
+        var releaseOld = new CountDownLatch(1);
+        var releaseNew = new CountDownLatch(1);
+        var loads = new AtomicInteger();
+        var race = new PermissionCache(user -> {
+            int call = loads.incrementAndGet();
+            if (call == 1) {
+                oldStarted.countDown();
+                await(releaseOld);
+                return new PermissionSnapshot(user, ORG, 17, java.util.Set.of(PERMISSION));
+            }
+            newStarted.countDown();
+            await(releaseNew);
+            return new PermissionSnapshot(user, ORG, 18, java.util.Set.of());
+        }, clock, properties.getCache());
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var old = executor.submit(() -> race.get(USER));
+            try {
+                assertThat(oldStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                if (all) { race.invalidateAll(); } else { race.invalidate(USER); }
+                var fresh = executor.submit(() -> race.get(USER));
+                assertThat(newStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                releaseNew.countDown();
+                assertThat(fresh.get(5, TimeUnit.SECONDS).snapshot().version()).isEqualTo(18);
+                assertThat(old.isDone()).isFalse();
+                releaseOld.countDown();
+                var discarded = old.get(5, TimeUnit.SECONDS);
+                assertThat(discarded.available()).isFalse();
+                assertThat(discarded.reasonCode()).isEqualTo("cache_invalidated");
+                var retained = race.get(USER);
+                assertThat(retained.source()).isEqualTo("cache");
+                assertThat(retained.snapshot().version()).isEqualTo(18);
+                assertThat(retained.snapshot().permissions()).isEmpty();
+                assertThat(loads).hasValue(2);
+            } finally { releaseNew.countDown(); releaseOld.countDown(); }
+        }
+    }
+
     private static void await(CountDownLatch latch) {
         try {
             if (!latch.await(5, TimeUnit.SECONDS)) { throw new IllegalStateException("Test timed out"); }

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -16,7 +17,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 class AutoConfigurationTest {
     final WebApplicationContextRunner runner = new WebApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(AuthzAutoConfiguration.class, AuthzKafkaAutoConfiguration.class));
+            .withConfiguration(AutoConfigurations.of(AuthzAutoConfiguration.class, AuthzJsonAutoConfiguration.class, AuthzKafkaAutoConfiguration.class));
 
     @AfterEach void cleanup() { RequestContextHolder.resetRequestAttributes(); }
 
@@ -64,6 +65,50 @@ class AutoConfigurationTest {
     }
     @Test void invalidDurationsFailBinding() {
         runner.withPropertyValues("authz.cache.ttl=0s").run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test void localAuthorizationWorksWithoutJacksonAndWithKafkaDisabled() {
+        runner.withClassLoader(new FilteredClassLoader("tools.jackson"))
+                .withPropertyValues("authz.mode=on", "authz.kafka.enabled=false")
+                .withUserConfiguration(LocalConfig.class).run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(PermissionCache.class)
+                            .hasSingleBean(ResourceOrgGuard.class).doesNotHaveBean("authzPermissionInvalidator")
+                            .doesNotHaveBean("authzPermissionEventListener");
+                    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request()));
+                    assertThat(context.getBean(SampleService.class).read()).isEqualTo("read");
+                    assertThatThrownBy(context.getBean(SampleService.class)::write).isInstanceOf(PermissionDeniedException.class);
+                    context.getBean(ResourceOrgGuard.class).require(ORG);
+                });
+    }
+
+    @Test void configuredHttpSourceRequiresJacksonExplicitly() {
+        runner.withClassLoader(new FilteredClassLoader("tools.jackson"))
+                .withPropertyValues("authz.mode=on", "authz.users-base-url=http://users.test")
+                .withBean(ServiceTokenProvider.class, () -> () -> "test-service-token")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).hasRootCauseMessage("The HTTP permission source requires Jackson 3 JsonMapper");
+                });
+    }
+
+    @Test void enableAutoConfigurationDiscoversStarterFromImports() {
+        new WebApplicationContextRunner().withUserConfiguration(DiscoveredHost.class)
+                .withPropertyValues("authz.mode=on", "authz.kafka.enabled=false").run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(PermissionCache.class)
+                            .hasSingleBean(PermissionEvaluator.class).hasSingleBean(ResourceOrgGuard.class)
+                            .hasSingleBean(PermissionInvalidator.class).hasSingleBean(AuthzExceptionHandler.class);
+                    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request()));
+                    var service = context.getBean(SampleService.class);
+                    assertThat(AopUtils.isAopProxy(service)).isTrue();
+                    assertThat(service.read()).isEqualTo("read");
+                });
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableAutoConfiguration
+    static class DiscoveredHost {
+        @Bean PermissionSource source() { return TestFixtures::snapshot; }
+        @Bean SampleService service() { return new SampleService(); }
     }
 
     @Configuration(proxyBeanMethods = false)

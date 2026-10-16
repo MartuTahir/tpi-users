@@ -4,11 +4,14 @@ import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 public final class HttpPermissionSource implements PermissionSource {
     private final RestClient client;
     private final ServiceTokenProvider tokens;
     private final AuthzProperties.Headers headers;
+    private final JsonMapper json = JsonMapper.builder().build();
 
     public HttpPermissionSource(RestClient client, ServiceTokenProvider tokens, AuthzProperties.Headers headers) {
         this.client = client;
@@ -29,10 +32,16 @@ public final class HttpPermissionSource implements PermissionSource {
             if (identity.requestId() != null) {
                 request.header(headers.getRequestId(), identity.requestId());
             }
-            var snapshot = request.retrieve()
+            var body = request.retrieve()
                     .onStatus(status -> status.is4xxClientError(), (outgoing, response) -> {
                         throw new PermissionSourceRejectedException();
-                    }).body(PermissionSnapshot.class);
+                    }).body(JsonNode.class);
+            if (body == null || !body.isObject() || !body.path("version").isIntegralNumber()
+                    || !body.path("version").canConvertToLong() || body.path("version").longValue() < 0) {
+                throw new UsersUnavailableException();
+            }
+            // A primitive long would otherwise coerce null/missing or fractional versions.
+            var snapshot = json.treeToValue(body, PermissionSnapshot.class);
             if (snapshot == null || !userId.equals(snapshot.userId())) {
                 throw new UsersUnavailableException();
             }

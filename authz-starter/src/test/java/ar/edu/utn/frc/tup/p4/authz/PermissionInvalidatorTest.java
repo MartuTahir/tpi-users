@@ -10,38 +10,63 @@ import tools.jackson.databind.json.JsonMapper;
 class PermissionInvalidatorTest {
     final PermissionCache cache = new PermissionCache(TestFixtures::snapshot, new MutableClock(), new AuthzProperties.Cache());
     final PermissionInvalidator invalidator = new PermissionInvalidator(cache);
-    final JsonMapper json = JsonMapper.builder().build();
 
-    @Test void userScopeEvictsOnlyTargetAndIsIdempotent() {
-        cache.get(USER);
-        cache.get(OTHER_USER);
-        var payload = json.readTree("{\"scope\":\"user\",\"user_id\":\"" + USER + "\"}");
-        invalidator.acceptPayload(payload);
-        invalidator.acceptPayload(payload);
+    @Test void userEnvelopeEvictsOnlyTargetAndIsIdempotent() {
+        prime();
+        String message = envelope("PERMISSIONS_CHANGED", "{\"scope\":\"user\",\"user_id\":\"" + USER + "\",\"organization_id\":\"" + ORG + "\"}");
+        invalidator.acceptEnvelope(message);
+        invalidator.acceptEnvelope(message);
+        assertThat(cache.size()).isEqualTo(1);
         assertThat(cache.get(OTHER_USER).source()).isEqualTo("cache");
         assertThat(cache.get(USER).source()).isEqualTo("users");
     }
     @ParameterizedTest @ValueSource(strings = {"pack", "organization", "all"})
-    void broadScopesEvictEveryUser(String scope) {
-        cache.get(USER);
-        cache.get(OTHER_USER);
-        invalidator.acceptEnvelope("{\"eventType\":\"PERMISSIONS_CHANGED\",\"payload\":{\"scope\":\"" + scope + "\"}}");
+    void broadEnvelopesEvictEveryUser(String scope) {
+        prime();
+        invalidator.acceptEnvelope(envelope("PERMISSIONS_CHANGED", "{\"scope\":\"" + scope
+                + "\",\"organization_id\":\"" + ORG + "\",\"pack_id\":\"" + OTHER_ORG + "\"}"));
         assertThat(cache.size()).isZero();
     }
-    @Test void unrelatedEventDoesNotEvict() {
-        cache.get(USER);
-        invalidator.acceptEnvelope("{\"eventType\":\"ACCOUNT_UPDATED\",\"payload\":{}}");
+    @Test void unrelatedEnvelopeDoesNotInspectScopeOrEvictAnyUser() {
+        prime();
+        invalidator.acceptEnvelope(envelope("ACCOUNT_UPDATED", "{\"scope\":\"all\"}"));
+        invalidator.acceptEnvelope(envelope("ACCOUNT_CREATED", "null"));
+        assertThat(cache.size()).isEqualTo(2);
+        assertThat(cache.get(USER).source()).isEqualTo("cache");
+        assertThat(cache.get(OTHER_USER).source()).isEqualTo("cache");
+    }
+    @Test void camelCaseDiscriminatorIsInvalidAndNeverAppliesSelectiveInvalidation() {
+        prime();
+        invalidator.acceptEnvelope(envelope("PERMISSIONS_CHANGED", "{\"scope\":\"user\",\"user_id\":\"" + USER + "\"}")
+                .replace("event_type", "eventType"));
+        // Missing canonical discriminator invokes the safe invalid-envelope policy, not user scope.
+        assertThat(cache.size()).isZero();
+    }
+    @ParameterizedTest @ValueSource(strings = {"{}", "null", "[]", "{\"event_type\":null}",
+            "{\"event_type\":42}", "{\"event_type\":\"\"}", "{\"event_type\":\"bad type\"}", "private invalid JSON"})
+    void invalidEnvelopeConservativelyClearsWithoutThrowing(String message) {
+        prime();
+        assertThatCode(() -> invalidator.acceptEnvelope(message)).doesNotThrowAnyException();
+        assertThat(cache.size()).isZero();
+    }
+    @ParameterizedTest @ValueSource(strings = {"null", "{}", "{\"scope\":\"unknown\"}", "{\"scope\":\"user\"}",
+            "{\"scope\":\"user\",\"user_id\":\"invalid\"}"})
+    void malformedPermissionPayloadConservativelyClears(String payload) {
+        prime();
+        invalidator.acceptEnvelope(envelope("PERMISSIONS_CHANGED", payload));
+        assertThat(cache.size()).isZero();
+    }
+    @Test void standalonePayloadStillSupportsSelectiveInvalidation() {
+        prime();
+        invalidator.acceptPayload(JsonMapper.builder().build().readTree("{\"scope\":\"user\",\"user_id\":\"" + USER + "\"}"));
         assertThat(cache.size()).isEqualTo(1);
+        assertThat(cache.get(OTHER_USER).source()).isEqualTo("cache");
     }
-    @Test void malformedPermissionEventConservativelyClearsWithoutThrowing() {
-        cache.get(USER);
-        invalidator.acceptEnvelope("{\"eventType\":\"PERMISSIONS_CHANGED\",\"payload\":{\"scope\":\"user\"}}");
-        assertThat(cache.size()).isZero();
-        cache.get(USER);
-        invalidator.acceptPayload(json.readTree("{\"scope\":\"unknown\"}"));
-        assertThat(cache.size()).isZero();
-        cache.get(USER);
-        invalidator.acceptEnvelope("invalid JSON with private contents");
-        assertThat(cache.size()).isZero();
+    private void prime() { cache.get(USER); cache.get(OTHER_USER); }
+    private static String envelope(String eventType, String payload) {
+        return """
+                {"event_id":"44444444-4444-4444-8444-444444444444","event_type":"%s","event_version":1,
+                 "timestamp":"2026-10-16T12:00:00Z","producer":"tema-01-users-service","payload":%s}
+                """.formatted(eventType, payload);
     }
 }

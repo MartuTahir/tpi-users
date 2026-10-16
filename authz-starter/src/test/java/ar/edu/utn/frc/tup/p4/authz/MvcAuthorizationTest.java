@@ -4,16 +4,23 @@ import static ar.edu.utn.frc.tup.p4.authz.TestFixtures.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.net.URI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 class MvcAuthorizationTest {
     final AuthzProperties properties = new AuthzProperties();
@@ -22,6 +29,9 @@ class MvcAuthorizationTest {
     final ExampleController controller = new ExampleController(guard);
 
     MockMvc mvc(AuthzProperties.Mode mode) {
+        return mvc(mode, new AuthzProblemFactory());
+    }
+    MockMvc mvc(AuthzProperties.Mode mode, AuthzProblemFactory problems) {
         properties.setMode(mode);
         var evaluator = new PermissionEvaluator(properties,
                 new PermissionCache(TestFixtures::snapshot, new MutableClock(), properties.getCache()),
@@ -30,7 +40,7 @@ class MvcAuthorizationTest {
         factory.setProxyTargetClass(true);
         factory.addAdvisor(new PermissionAdvisor(evaluator, properties.getHeaders()));
         return MockMvcBuilders.standaloneSetup(factory.getProxy())
-                .setControllerAdvice(new AuthzExceptionHandler(new AuthzProblemFactory())).build();
+                .setControllerAdvice(new AuthzExceptionHandler(problems), new HostExceptionHandler()).build();
     }
     @AfterEach void cleanup() { RequestContextHolder.resetRequestAttributes(); }
 
@@ -40,6 +50,37 @@ class MvcAuthorizationTest {
         mvc.perform(get("/resources/write").headers(headers())).andExpect(status().isForbidden())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/access-denied"));
+        assertThat(controller.writeExecutions).isZero();
+    }
+    @Test void hostMissingRowAndAdaptedOrganization404HaveIdenticalCompleteProblems() throws Exception {
+        var mvc = mvc(AuthzProperties.Mode.ON, new AuthzProblemFactory() {
+            @Override public ProblemDetail notFound() { return hostNotFound(); }
+        });
+        controller.hostMissingRow = true;
+        var missing = mvc.perform(get("/resources/other").headers(headers())).andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Registro no encontrado"))
+                .andExpect(jsonPath("$.detail").value("El registro solicitado no existe."))
+                .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/route-not-found"))
+                .andExpect(jsonPath("$.instance").value("/resources/other"))
+                .andExpect(jsonPath("$.request_id").value(REQUEST_ID))
+                .andExpect(jsonPath("$.trace_id").value(TRACE)).andReturn().getResponse();
+        controller.hostMissingRow = false;
+        var mismatch = mvc.perform(get("/resources/other").headers(headers())).andExpect(status().isNotFound())
+                .andReturn().getResponse();
+        assertThat(mismatch.getStatus()).isEqualTo(missing.getStatus());
+        assertThat(mismatch.getContentType()).isEqualTo(missing.getContentType());
+        assertThat(mismatch.getContentAsString()).isEqualTo(missing.getContentAsString());
+        assertThat(mismatch.getContentAsString()).doesNotContain(OTHER_ORG.toString());
+    }
+
+    @Test void shadowDenialDoesNotExecuteAndShadowAllowExecutesExactlyOnce() throws Exception {
+        var mvc = mvc(AuthzProperties.Mode.SHADOW);
+        mvc.perform(get("/resources/write").headers(headers())).andExpect(status().isForbidden());
+        assertThat(controller.writeExecutions).isZero();
+        var admin = headers(); admin.set("X-User-Roles", "ADMIN");
+        mvc.perform(get("/resources/write").headers(admin)).andExpect(status().isOk());
+        assertThat(controller.writeExecutions).isEqualTo(1);
     }
     @Test void missingRowAndOrganizationMismatchHaveIdenticalGeneric404() throws Exception {
         var mvc = mvc(AuthzProperties.Mode.ON);
@@ -71,6 +112,8 @@ class MvcAuthorizationTest {
         headers.set("X-User-Id", USER.toString());
         headers.set("X-Organization-Id", ORG.toString());
         headers.set("X-User-Roles", "STUDENT");
+        headers.set("X-Request-Id", REQUEST_ID);
+        headers.set("traceparent", PARENT);
         return headers;
     }
 
@@ -78,15 +121,42 @@ class MvcAuthorizationTest {
     public static class ExampleController {
         private final ResourceOrgGuard guard;
         boolean missingRow;
+        boolean hostMissingRow;
+        int writeExecutions;
         public ExampleController(ResourceOrgGuard guard) { this.guard = guard; }
         @GetMapping("/resources/{id}") @RequirePermission(value = "course.cohort.read", legacyRoles = "STUDENT")
         public String read(@PathVariable("id") String id) {
+            if (hostMissingRow) { throw new HostMissingRowException(); }
             if (missingRow || id.equals("missing")) { throw new ResourceNotFoundException(); }
             guard.require(id.equals("other") ? OTHER_ORG : ORG);
             return "ok";
         }
         @GetMapping("/resources/write") @RequirePermission(value = "course.cohort.write", legacyRoles = "ADMIN")
-        public String write() { return "ok"; }
+        public String write() { writeExecutions++; return "ok"; }
         @GetMapping("/guard-only") public String guardOnly() { guard.require(ORG); return "ok"; }
+    }
+
+    static final class HostMissingRowException extends RuntimeException { }
+
+    @RestControllerAdvice
+    static class HostExceptionHandler {
+        @ExceptionHandler(HostMissingRowException.class)
+        ResponseEntity<ProblemDetail> missingRow() {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                    .body(hostNotFound());
+        }
+    }
+
+    // Represents an existing host contract shared by its handler and the integration adapter.
+    private static ProblemDetail hostNotFound() {
+        var request = ((ServletRequestAttributes) RequestContextHolder.currentRequestAttributes()).getRequest();
+        var identity = AuthzIdentity.current(new AuthzProperties.Headers());
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "El registro solicitado no existe.");
+        problem.setTitle("Registro no encontrado");
+        problem.setType(URI.create("https://tpi.utn.frc/errors/route-not-found"));
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("request_id", identity.requestId());
+        problem.setProperty("trace_id", identity.traceId());
+        return problem;
     }
 }

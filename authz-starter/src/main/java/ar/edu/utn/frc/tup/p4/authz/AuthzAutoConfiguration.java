@@ -21,12 +21,16 @@ public class AuthzAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(PermissionSource.class)
     PermissionSource authzPermissionSource(AuthzProperties properties, ObjectProvider<ServiceTokenProvider> tokens,
-                                          ObjectProvider<RestClient.Builder> builders) {
+                                          ObjectProvider<RestClient.Builder> builders, org.springframework.core.io.ResourceLoader resources) {
         if (properties.getUsersBaseUrl() == null || properties.getUsersBaseUrl().isBlank() || tokens.getIfAvailable() == null) {
             if (properties.getMode() != AuthzProperties.Mode.OFF) {
                 throw new IllegalStateException("Supply PermissionSource or authz.users-base-url and ServiceTokenProvider");
             }
             return userId -> { throw new UsersUnavailableException(); };
+        }
+        if (!org.springframework.util.ClassUtils.isPresent("tools.jackson.databind.json.JsonMapper",
+                resources.getClassLoader())) {
+            throw new IllegalStateException("The HTTP permission source requires Jackson 3 JsonMapper");
         }
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(properties.getConnectTimeout());
@@ -65,9 +69,6 @@ public class AuthzAutoConfiguration {
     ResourceOrgGuard authzResourceOrgGuard(AuthzProperties properties, SupportAccessChecker support, DecisionLogger logger) {
         return new ResourceOrgGuard(properties, support, logger);
     }
-    @Bean
-    @ConditionalOnMissingBean
-    PermissionInvalidator authzPermissionInvalidator(PermissionCache cache) { return new PermissionInvalidator(cache); }
     @Bean
     @ConditionalOnMissingBean
     AuthzProblemFactory authzProblemFactory() { return new AuthzProblemFactory(); }

@@ -28,10 +28,15 @@ In a consuming Spring Boot application:
 ```
 
 The host must already supply Spring Boot autoconfiguration, Spring MVC/AOP,
-Jakarta Servlet, Jackson 3 and SLF4J 2. All library dependencies are provided and
-optional: the starter does not bring framework versions into the host. Spring
-Kafka is needed only for the optional listener. No Spring Security dependency,
-JWT decoder, database, Redis, broker or HTTP call is required by the unit suite.
+Jakarta Servlet and SLF4J 2. All library dependencies are provided and optional:
+the starter does not bring framework versions into the host. Jackson 3
+(`tools.jackson.databind.json.JsonMapper`) is required for HTTP JSON and the
+invalidation parser, and Spring Kafka is needed only for the optional listener.
+A local `PermissionSource` with Kafka disabled needs no Jackson parser. An
+explicit HTTP configuration fails startup without Jackson; an enabled Kafka
+listener requires the JSON invalidator bean and fails startup if it is absent.
+No Spring Security dependency, JWT decoder, database, Redis, broker or HTTP call
+is required by the unit suite.
 
 Provide a `ServiceTokenProvider` bean whose `token()` returns a raw service token
 with Users audience and scope `users.authz.read`. Token acquisition, secure
@@ -150,23 +155,67 @@ generic 404. Platform accounts require a `SupportAccessChecker` bean that
 validates a current, justified, audited support grant for the target organization;
 the default checker denies. Merely holding an ADMIN role never bypasses isolation.
 
-Throw `ResourceNotFoundException` for absent rows as in the example. The same
-handler produces `application/problem+json` for missing rows and organization
-mismatches, without exposing the resource organization. Permission denials return
-403, never 401. Default types are the platform's
+**Required integration step:** align the organization guard's 404 with the host's
+missing-row handler before enabling protected resource routes. Status, type,
+content type and the complete JSON (title, detail, instance and correlation fields)
+must match for the same URL and request id. A different body can reveal that a row
+exists. Keep the host's missing-row exception if it already has one, and provide
+an `AuthzProblemFactory` bean that delegates to the **same problem builder** as
+that handler. For example, this shared builder includes correlation fields:
+
+```java
+@Bean
+AuthzProblemFactory authzProblemFactory(AuthzProperties properties) {
+    return new AuthzProblemFactory() {
+        @Override public ProblemDetail notFound() {
+            return hostMissingRowProblem(properties);
+        }
+    };
+}
+
+// The host's existing missing-row exception handler must also call this builder.
+ProblemDetail hostMissingRowProblem(AuthzProperties properties) {
+    var request = ((ServletRequestAttributes)
+            RequestContextHolder.currentRequestAttributes()).getRequest();
+    var identity = AuthzIdentity.current(properties.getHeaders());
+    var problem = ProblemDetail.forStatusAndDetail(
+            HttpStatus.NOT_FOUND, "El registro solicitado no existe.");
+    problem.setTitle("Registro no encontrado");
+    problem.setType(URI.create("https://tpi.utn.frc/errors/route-not-found"));
+    problem.setInstance(URI.create(request.getRequestURI()));
+    if (identity.requestId() != null) { problem.setProperty("request_id", identity.requestId()); }
+    if (identity.traceId() != null) { problem.setProperty("trace_id", identity.traceId()); }
+    return problem;
+}
+```
+
+Use the host's exact type, copy and correlation policy in that shared builder,
+and return `application/problem+json` from its missing-row handler. Add an MVC
+regression comparing both complete responses for the same URL and request id.
+If the host uses the starter defaults for missing rows, it can throw
+`ResourceNotFoundException` as in the controller example and use the same starter
+handler for both cases; verifying equality is still mandatory.
+
+Permission denials return 403, never 401. Default types are the platform's
 `https://tpi.utn.frc/errors/route-not-found` and
-`https://tpi.utn.frc/errors/access-denied`. A host `AuthzProblemFactory` bean can
-reuse its existing generic problems; keep missing and inaccessible responses
-identical. Problem messages are user-facing Spanish text. The handler only
-handles starter exceptions and leaves other host errors to the host.
+`https://tpi.utn.frc/errors/access-denied`. Problem messages are user-facing
+Spanish text. The handler handles starter exceptions and leaves other host
+errors to the host.
 
 ## Cache, invalidation and logs
 
 Cache entries are keyed by user UUID. At exactly TTL they refresh. If the source
 fails, a prior snapshot can be used only while `age < TTL + stale-grace`. At the
 exact grace boundary it denies. Failed lookups never extend freshness. HTTP 4xx
-responses are definitive rejection: they discard the prior snapshot and deny
-without stale fallback. Local sources may signal that with
+responses (including 401/403/404/429) are definitive rejection: they discard the
+prior snapshot and deny without stale fallback. I/O errors, read timeouts, HTTP
+5xx, empty/malformed JSON and invalid snapshots are availability failures: they
+deny with an empty cache and may use stale permissions within grace. A version
+must be a present, non-negative JSON integer representable as a Java `long`;
+null, missing, string and fractional versions are invalid. Only the organization
+may be null for a platform account; the user and permission set must be present
+and non-null, with no null permission elements. Local sources may signal
+rejection with
 `PermissionSourceRejectedException`; availability failures can throw
 `UsersUnavailableException`. Snapshots must match both the requested user and the
 caller's organization before their permissions can allow anything.
@@ -178,11 +227,29 @@ response superseded by invalidation or eviction denies with `cache_invalidated`;
 the next request reloads. Failures are not negatively cached. A host `Clock` bean
 is used when present, otherwise UTC system time is used.
 
-The broker-independent `PermissionInvalidator` accepts an envelope with
-`eventType=PERMISSIONS_CHANGED` and `payload`. `user` evicts one user;
+The broker-independent `PermissionInvalidator` reads the existing Users
+snake_case envelope, for example:
+
+```json
+{
+  "event_id": "44444444-4444-4444-8444-444444444444",
+  "event_type": "PERMISSIONS_CHANGED",
+  "event_version": 1,
+  "timestamp": "2026-10-16T12:00:00Z",
+  "producer": "tema-01-users-service",
+  "payload": { "scope": "user", "user_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" }
+}
+```
+
+Only the canonical `event_type` discriminator selects `PERMISSIONS_CHANGED`;
+`eventType` is not an alias. `user` evicts one user;
 `pack`, `organization`, `all` evict everything. Duplicate events are harmless.
-Other event types are ignored. Malformed JSON or invalid permission payloads
-conservatively clear everything and log only `authz.invalidation.malformed`.
+Other valid event types are ignored before inspecting their payload or scope,
+preserving every cached user. Malformed JSON, a non-object envelope, a missing,
+non-string or invalid `event_type` (including a camelCase-only envelope), or an
+invalid permission payload conservatively clear everything and log only
+`authz.invalidation.malformed`. This safe invalid-envelope policy does not accept
+camelCase as a permission event or impose a new producer/schema-version contract.
 Kafka correlation headers are restored in MDC during handling and then restored
 to their previous values.
 
@@ -217,7 +284,7 @@ They require neither Docker nor external services.
 
 | Java | Spring Boot | Result |
 |---|---|---|
-| 21 | 4.0.0 (compile baseline) | 54 tests passed; `verify` passed |
-| 21 | 4.1.1 | 54 tests passed |
+| 21 | 4.0.0 (compile baseline) | 127 tests passed; `verify` passed |
+| 21 | 4.1.1 | 127 tests passed |
 
 See [docs/NOTES.md](docs/NOTES.md) for contract decisions, limitations and evidence.

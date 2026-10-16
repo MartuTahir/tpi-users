@@ -13,7 +13,7 @@ import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 
 class KafkaAutoConfigurationTest {
     final WebApplicationContextRunner runner = new WebApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(AuthzAutoConfiguration.class, AuthzKafkaAutoConfiguration.class))
+            .withConfiguration(AutoConfigurations.of(AuthzAutoConfiguration.class, AuthzJsonAutoConfiguration.class, AuthzKafkaAutoConfiguration.class))
             .withUserConfiguration(KafkaConfig.class)
             .withPropertyValues("authz.kafka.enabled=true", "authz.kafka.auto-startup=false");
 

@@ -17,7 +17,15 @@ public final class PermissionInvalidator {
     public void acceptEnvelope(String message) {
         try {
             var root = json.readTree(message);
-            if (!"PERMISSIONS_CHANGED".equals(root.path("eventType").asString())) { return; }
+            if (root == null || !root.isObject() || !root.path("event_type").isString()) {
+                throw new IllegalArgumentException("Missing or invalid event_type");
+            }
+            String eventType = root.path("event_type").asString();
+            if (!eventType.matches("[A-Z0-9]+(?:_[A-Z0-9]+)*")) {
+                throw new IllegalArgumentException("Invalid event_type");
+            }
+            // Filter before inspecting the payload: other event contracts do not carry a scope.
+            if (!"PERMISSIONS_CHANGED".equals(eventType)) { return; }
             apply(root.path("payload"));
         } catch (RuntimeException exception) { malformed(); }
     }
