@@ -51,6 +51,19 @@ class SecondFactorRouterTest {
     }
 
     @Test
+    void everyCallerGetsItsCodeTidiedBeforeItReachesAProvider() {
+        when(totp.isActive(user)).thenReturn(false, true, true);
+
+        router.verify(user, "123 456");
+        router.verify(user, " 654321" + System.lineSeparator());
+        router.verify(user, "abcde - fghij");
+
+        verify(email).verify(user, "123456");
+        verify(app).verify(user, "654321");
+        verify(app).verify(user, "abcdefghij");
+    }
+
+    @Test
     void generateChallengeChoosesLikeBeginSoThereIsNoSecondPlaceThatDecides() {
         when(totp.isActive(user)).thenReturn(false, true);
 
@@ -116,6 +129,7 @@ class SecondFactorRouterTest {
 
         router.verify(user, "ABCDE-FGHIJ");
 
-        verify(app).verify(user, "ABCDE-FGHIJ");
+        // The router hands the provider the tidied form; the hyphen is not part of the code.
+        verify(app).verify(user, "ABCDEFGHIJ");
     }
 }

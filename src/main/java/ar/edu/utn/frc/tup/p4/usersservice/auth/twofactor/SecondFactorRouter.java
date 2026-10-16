@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.context.annotation.Primary;
@@ -75,22 +76,26 @@ public class SecondFactorRouter implements SecondFactorProvider {
     }
 
     /**
-     * Verifies a code with the user's provider. The e-mail code is six digits,
-     * so anything else is refused here without touching it: a recovery-code
-     * shaped typo must not spend one of the attempts of the real code.
+     * Verifies a code with the user's provider. The code is tidied first, for
+     * every caller (login, admin deactivation, Git unlink): an admin who pastes
+     * {@code 123 456} must not fall into the recovery-code branch and spend an
+     * attempt. The e-mail code is six digits, so anything else is refused here
+     * without touching it: a recovery-code shaped typo must not spend one of the
+     * attempts of the real code.
      *
      * @param userId the user proving the second factor
      * @param code the code typed by the user
      */
     @Override
     public void verify(UUID userId, String code) {
+        String tidy = VerifyTwoFactorRequest.tidy(code);
         if (totp.isActive(userId)) {
-            app.verify(userId, code);
+            app.verify(userId, tidy);
             return;
         }
-        if (!TotpGenerator.isSixDigits(code)) {
+        if (!TotpGenerator.isSixDigits(tidy)) {
             throw ApiException.invalidCode();
         }
-        email.verify(userId, code);
+        email.verify(userId, tidy);
     }
 }
