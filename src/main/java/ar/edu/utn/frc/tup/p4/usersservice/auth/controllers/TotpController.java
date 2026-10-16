@@ -13,6 +13,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -37,6 +39,9 @@ import java.util.List;
 @RequestMapping("${app.api.private-path}/me/totp")
 @PreAuthorize("principal.isPerson()")
 public class TotpController {
+
+    /** Where a failure to close the other sessions is reported. */
+    private static final Logger LOG = LoggerFactory.getLogger(TotpController.class);
 
     /** Status code of a successful answer. */
     private static final String HTTP_OK = "200";
@@ -139,12 +144,7 @@ public class TotpController {
     public ResponseEntity<RecoveryCodesResponse> confirm(@AuthenticationPrincipal GatewayPrincipal principal,
                                                          @Valid @RequestBody TotpCodeRequest body) {
         List<String> codes = totp.confirm(principal.id(), body.code());
-        // Someone who turns TOTP on because they suspect the account may have a
-        // stolen refresh token out there; gating only new logins would leave it
-        // working. The session that is confirming stays.
-        if (principal.sessionId() != null) {
-            sessions.closeOthers(principal.id(), principal.sessionId());
-        }
+        closeOtherSessions(principal);
         return ResponseEntity.ok().cacheControl(NO_STORE).body(new RecoveryCodesResponse(codes));
     }
 
@@ -192,5 +192,22 @@ public class TotpController {
                                                             @Valid @RequestBody TotpCodeRequest body) {
         return ResponseEntity.ok().cacheControl(NO_STORE)
                 .body(new RecoveryCodesResponse(totp.regenerateRecoveryCodes(principal.id(), body.code())));
+    }
+
+    // Someone who turns TOTP on because they suspect the account may have a stolen
+    // refresh token out there: gating only new logins would leave it working, so
+    // the other sessions are closed and the one that confirms stays. This runs
+    // after the activation committed, and the recovery codes are shown only once,
+    // so a failure here must not eat the response that carries them: it is logged
+    // and the person can close their sessions by hand.
+    private void closeOtherSessions(GatewayPrincipal principal) {
+        if (principal.sessionId() == null) {
+            return;
+        }
+        try {
+            sessions.closeOthers(principal.id(), principal.sessionId());
+        } catch (RuntimeException e) {
+            LOG.error("TOTP_OTHER_SESSIONS_NOT_CLOSED user={}", principal.id(), e);
+        }
     }
 }
