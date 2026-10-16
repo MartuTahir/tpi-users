@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
@@ -34,6 +35,8 @@ public class CredentialServiceImpl implements CredentialService {
 
     /** Repository used to look up and persist accounts. */
     private final UserRepository repo;
+    /** Resolves organization slugs for public authentication routes. */
+    private final OrganizationRepository organizations;
     /** Encodes and matches password hashes. */
     private final PasswordEncoder encoder;
     /** Verifies passwords in constant time, account-exists or not. */
@@ -47,8 +50,9 @@ public class CredentialServiceImpl implements CredentialService {
     /** Writes the Google link events to the outbox. */
     private final GoogleAccountEvents googleEvents;
 
-    /**
-     * @param userRepository used to look up and persist accounts
+    /** Creates the credential service with its repositories and account collaborators.
+     *
+     * @param repositories user and organization repositories
      * @param passwordEncoder encodes and matches password hashes
      * @param passwordVerifier verifies passwords in constant time
      * @param userProfileDetailsService records the first/last successful login
@@ -56,19 +60,38 @@ public class CredentialServiceImpl implements CredentialService {
      * @param secondaryDomainPolicy rejects institutional addresses as the Google backup address
      * @param googleAccountEvents writes the Google link events to the outbox
      */
-    public CredentialServiceImpl(UserRepository userRepository, PasswordEncoder passwordEncoder,
+    public CredentialServiceImpl(CredentialRepositories repositories, PasswordEncoder passwordEncoder,
                                  UniformCostPasswordVerifier passwordVerifier,
                                  UserProfileDetailsService userProfileDetailsService,
                                  LoginHistoryService loginHistoryService,
                                  SecondaryEmailDomainPolicy secondaryDomainPolicy,
                                  GoogleAccountEvents googleAccountEvents) {
-        this.repo = userRepository;
+        this.repo = repositories.users();
+        this.organizations = repositories.organizations();
         this.encoder = passwordEncoder;
         this.passwords = passwordVerifier;
         this.profileDetails = userProfileDetailsService;
         this.loginHistory = loginHistoryService;
         this.domainPolicy = secondaryDomainPolicy;
         this.googleEvents = googleAccountEvents;
+    }
+
+    /** Resolves an active organization for public authentication.
+     *
+     * @implSpec Overrides must hide unknown and suspended slugs behind the same 404 response.
+     * @param slug public organization slug
+     * @return the active organization's stable identity and slug
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public OrganizationContext requireActiveOrganization(String slug) {
+        if (slug == null || slug.isBlank()) {
+            throw ApiException.routeNotFound();
+        }
+        return organizations.findBySlugAndStatus(slug,
+                        ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization.Status.ACTIVE)
+                .map(organization -> new OrganizationContext(organization.getId(), organization.getSlug()))
+                .orElseThrow(ApiException::routeNotFound);
     }
 
     /**
@@ -88,7 +111,7 @@ public class CredentialServiceImpl implements CredentialService {
         }
         return new VerifiedCredentials(
                 u.getId(), List.of(u.getRole()), u.getAccountStatus(),
-                u.mustChangePassword(), u.getEmail(), u.getFirstNames());
+                u.mustChangePassword(), u.getEmail(), u.getFirstNames(), u.getOrganizationId());
     }
 
     /** Validates the new password ({@link PasswordPolicy}) and persists it. */
@@ -117,7 +140,7 @@ public class CredentialServiceImpl implements CredentialService {
         User u = repo.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(ApiException::invalidCredentials);
         return new TokenData(List.of(u.getRole()), u.getAccountStatus(),
-                u.mustChangePassword(), u.isFirstLogin());
+                u.mustChangePassword(), u.isFirstLogin(), u.getOrganizationId());
     }
 
     /** Data to start a password reset, or null if the email is unknown. */

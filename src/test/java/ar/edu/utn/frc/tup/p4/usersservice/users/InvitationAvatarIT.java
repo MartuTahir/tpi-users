@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationFlowService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -65,6 +67,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
     @Autowired InvitationTokenService tokens;
     @Autowired InvitationFlowService flow;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired PlatformTransactionManager transactions;
     @Autowired ObjectMapper mapper;
     @MockitoBean S3Client s3;
@@ -72,6 +75,10 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     private String issue(String email) {
@@ -97,7 +104,8 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
 
     private JsonNode upload(String token) throws Exception {
         presigned();
-        String body = "{\"token\":\"" + token + "\",\"content_type\":\"image/png\",\"size\":2048}";
+        String body = "{\"token\":\"" + token + "\",\"content_type\":\"image/png\",\"size\":2048,"
+                + "\"organization_slug\":\"tup\"}";
         HttpResponse<String> response = post(BASE + "/avatar-upload", body);
         assertThat(response.statusCode()).isEqualTo(200);
         return mapper.readTree(response.body());
@@ -114,7 +122,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
     private String registerBody(String token, String legajo, String avatarKey) {
         return """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"v1","avatar_key":"%s"}
+                "password":"%s","terms_version":"v1","avatar_key":"%s","organization_slug":"tup"}
                """.formatted(token, legajo, PASSWORD, avatarKey);
     }
 
@@ -145,7 +153,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
         HttpResponse<String> response = post(BASE + "/register", registerBody(token, uniqueLegajo(), pendingKey));
 
         assertThat(response.statusCode()).isEqualTo(200);
-        User created = repo.findByOrganizationIdAndEmailIn(null, List.of(email)).stream().findFirst().orElseThrow();
+        User created = repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email)).stream().findFirst().orElseThrow();
         assertThat(created.getAvatarRef()).matches("avatars/" + created.getId() + "/[0-9a-f-]{36}\\.png");
         verify(s3).copyObject(argThat((CopyObjectRequest request) ->
                 pendingKey.equals(request.sourceKey())
@@ -166,7 +174,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat(response.body()).contains("/errors/access-denied");
-        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).isEmpty();
     }
 
     @Test
@@ -176,14 +184,14 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
         String pendingKey = upload(token).get("key").asText();
         headIsPng(2048);
         InvitationRegisterRequest request = new InvitationRegisterRequest(token, "Ana", "Perez",
-                uniqueLegajo(), PASSWORD, "v1", pendingKey);
+                uniqueLegajo(), PASSWORD, "v1", pendingKey, "tup");
 
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
-            flow.register(request);
+            flow.register(request, tup().getId());
             throw new IllegalStateException("forced failure after the promotion");
         })).isInstanceOf(IllegalStateException.class);
 
-        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).isEmpty();
         verify(s3).deleteObject(argThat((DeleteObjectRequest request1) ->
                 request1.key().startsWith("avatars/")));
     }

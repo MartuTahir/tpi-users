@@ -14,8 +14,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -67,19 +69,23 @@ public class UserService {
     @Autowired
     private UserEmailScopeGuard emailScopeGuard;
 
+    /** Resolves the public slug projected by /me. */
+    @Autowired
+    private OrganizationRepository organizationRepository;
+
     /**
-     * Creates the service with its dependencies.
-     *
-     * @param repository          the user repository
-     * @param credentialService   the credential service
-     * @param passwordEncoder     the password encoder
-     * @param ephemeralTokenService the service for ephemeral tokens
-     * @param eventPublisher      the account event publisher
-     * @param topicProperties     the Kafka topic properties
-     * @param termsVersion        the current terms and conditions version
-     * @param gitLinkService      the service for git provider links
-     * @param imageStorage        the profile image storage
-     */
+ * Creates the service with its dependencies.
+ *
+ * @param repository          the user repository
+ * @param credentialService   the credential service
+ * @param passwordEncoder     the password encoder
+ * @param ephemeralTokenService the service for ephemeral tokens
+ * @param eventPublisher      the account event publisher
+ * @param topicProperties     the Kafka topic properties
+ * @param termsVersion        the current terms and conditions version
+ * @param gitLinkService      the service for git provider links
+ * @param imageStorage        the profile image storage
+ */
     // 9 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
@@ -99,25 +105,25 @@ public class UserService {
     }
 
     /**
-     * RF-ROL-06 step 4 - the audit event of a deactivation, on the topic this
-     * service owns. Nobody else reads the users table, so without this event
-     * the rest of the platform never learns that an account is gone.
-     *
-     * @param userId        the id of the deactivated account
-     * @param role          the account role at the time of deactivation
-     * @param deactivatedBy the id of the operator who performed it
-     * @param deactivatedAt when the deactivation was committed
-     */
+ * RF-ROL-06 step 4 - the audit event of a deactivation, on the topic this
+ * service owns. Nobody else reads the users table, so without this event
+ * the rest of the platform never learns that an account is gone.
+ *
+ * @param userId        the id of the deactivated account
+ * @param role          the account role at the time of deactivation
+ * @param deactivatedBy the id of the operator who performed it
+ * @param deactivatedAt when the deactivation was committed
+ */
     public record AccountDeactivatedPayload(String userId, String role, String deactivatedBy,
                                             String deactivatedAt) {
         /**
-         * Validates that no field is null.
-         *
-         * @param userId        the id of the deactivated account
-         * @param role          the account role at the time of deactivation
-         * @param deactivatedBy the id of the operator who performed it
-         * @param deactivatedAt when the deactivation was committed
-         */
+ * Validates that no field is null.
+ *
+ * @param userId        the id of the deactivated account
+ * @param role          the account role at the time of deactivation
+ * @param deactivatedBy the id of the operator who performed it
+ * @param deactivatedAt when the deactivation was committed
+ */
         // 4 components: one @param per component exceeds PMD's 6-line cap.
         public AccountDeactivatedPayload {
             Objects.requireNonNull(userId, "userId is required");
@@ -128,14 +134,16 @@ public class UserService {
     }
 
     /**
-     * Returns the full profile of the current user.
-     *
-     * @param id the user id
-     * @return the current user data
-     */
+ * Returns the full profile of the current user.
+ *
+ * @param id the user id
+ * @return the current user data
+ */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
         User u = find(id);
+        Organization organization = u.getOrganizationId() == null ? null
+                : organizationRepository.findById(u.getOrganizationId()).orElse(null);
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -144,27 +152,29 @@ public class UserService {
                 u.isEmailVerified(), u.getCreatedAt(),
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
-                u.isGoogleLinked(), u.getGoogleEmail());
+                u.isGoogleLinked(), u.getGoogleEmail(),
+                u.getOrganizationId() == null ? null : u.getOrganizationId().toString(),
+                organization == null ? null : organization.getSlug());
     }
 
     /**
-     * Returns another user's profile. PROFESSOR and GESTOR see the public
-     * fields only; ADMIN also sees {@code email}, {@code legajo} and
-     * {@code accountStatus}. A service caller with the dedicated scope may
-     * see only {@code legajo} in addition to the public fields.
-     *
-     * <p>CA2: a STUDENT never reaches this — not even for their own id, which
-     * is what {@link #me} is for — so it is rejected before the target is
-     * even looked up. {@code actorId} is {@code null} for a service caller;
-     * its scope was already checked in the controller, and services have no
-     * row in this table to look a role up on, so a service caller gets the
-     * public fields only.
-     *
-     * @param actorId the id of the caller, or {@code null} for a service caller
-     * @param id      the target user id
-     * @param serviceCanReadLegajo whether the service caller has the dedicated legajo scope
-     * @return the profile data, scoped to the caller's role
-     */
+ * Returns another user's profile. PROFESSOR and GESTOR see the public
+ * fields only; ADMIN also sees {@code email}, {@code legajo} and
+ * {@code accountStatus}. A service caller with the dedicated scope may
+ * see only {@code legajo} in addition to the public fields.
+ *
+ * <p>CA2: a STUDENT never reaches this — not even for their own id, which
+ * is what {@link #me} is for — so it is rejected before the target is
+ * even looked up. {@code actorId} is {@code null} for a service caller;
+ * its scope was already checked in the controller, and services have no
+ * row in this table to look a role up on, so a service caller gets the
+ * public fields only.
+ *
+ * @param actorId the id of the caller, or {@code null} for a service caller
+ * @param id      the target user id
+ * @param serviceCanReadLegajo whether the service caller has the dedicated legajo scope
+ * @return the profile data, scoped to the caller's role
+ */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo) {
         Role actorRole = actorId != null ? find(actorId).getRole() : null;
@@ -181,23 +191,23 @@ public class UserService {
     }
 
     /**
-     * Returns the GitHub author identity for a service caller.
-     *
-     * @param id id of the account whose GitHub author identity is requested
-     * @return username and stored GitHub author email, if linked
-     */
+ * Returns the GitHub author identity for a service caller.
+ *
+ * @param id id of the account whose GitHub author identity is requested
+ * @return username and stored GitHub author email, if linked
+ */
     @Transactional(readOnly = true)
     public GitAuthorResponse gitAuthor(UUID id) {
         return gitLinks.gitAuthor(id);
     }
 
     /**
-     * Active accounts, newest first. ADMIN sees every account. GESTOR and
-     * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
-     *
-     * @param actorId the id of the operator requesting the list
-     * @return the directory rows, newest first
-     */
+ * Active accounts, newest first. ADMIN sees every account. GESTOR and
+ * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
+ *
+ * @param actorId the id of the operator requesting the list
+ * @return the directory rows, newest first
+ */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
         Role actorRole = find(actorId).getRole();
@@ -215,12 +225,12 @@ public class UserService {
     }
 
     /**
-     * DEC-GL-11: marks the guided tour only. first_login is cleared by
-     * closeOnboardingIfReady (DEC-GL-14) when the account is ready.
-     *
-     * @param id     the user id
-     * @param tourOk whether the guided tour was completed
-     */
+ * DEC-GL-11: marks the guided tour only. first_login is cleared by
+ * closeOnboardingIfReady (DEC-GL-14) when the account is ready.
+ *
+ * @param id     the user id
+ * @param tourOk whether the guided tour was completed
+ */
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
         User u = find(id);
@@ -239,44 +249,44 @@ public class UserService {
     }
 
     /**
-     * It crosses both modules with NO network in between: the reinforced confirmation
-     * (password again + 2FA) belongs to auth/, the business rules to users/.
-     *
-     * <p>SPEC §16.3 writes the reinforcement under "baja reforzada de ADMIN",
-     * and it used to be applied only when the TARGET was an ADMIN. It applies
-     * to every target now. What the reinforcement protects against is a stolen
-     * session, and a stolen session deactivating fifty STUDENT accounts is not
-     * a smaller incident than one deactivating a single ADMIN — the deletion is
-     * logical, but every one of those people is locked out until somebody
-     * notices. The target's role changes what is at stake for the PLATFORM
-     * (hence the last-ADMIN lock, which stays ADMIN-only); it does not change
-     * how sure we have to be about WHO is asking.
-     *
-     * <p>It costs nothing to widen: the screen already ran the three-step flow
-     * for every target and already collected a real code, so this only makes
-     * the service check what the UI was always sending.
-     *
-     * <p>The second factor is verified HERE and not in a filter: the code is
-     * single-use, so consuming it has to happen in the same transaction that
-     * performs the deactivation. Verifying it earlier would burn the code on a
-     * request that then fails a business rule — which is why it goes LAST, after
-     * every check that can reject: the role checks, the written confirmation,
-     * the password and the last-ADMIN lock.
-     *
-     * <p>That ordering is not cosmetic. The consume happens in Redis, which
-     * {@code @Transactional} does not roll back, so any rejection placed after
-     * it costs the operator a valid code and a fresh challenge for an operation
-     * that never took place.
-     *
-     * <p>It reaches {@code auth/} through {@link EphemeralTokenService} and not
-     * through {@code SecondFactorProvider} or {@code TokenStore} directly: SPEC
-     * §5.3 rule U4 makes that interface the only one {@code users/} may import
-     * from {@code auth/}.
-     *
-     * @param actorId  the id of the operator performing the deactivation
-     * @param targetId the id of the account being deactivated
-     * @param req      the reinforced confirmation (username, password and 2FA code)
-     */
+ * It crosses both modules with NO network in between: the reinforced confirmation
+ * (password again + 2FA) belongs to auth/, the business rules to users/.
+ *
+ * <p>SPEC §16.3 writes the reinforcement under "baja reforzada de ADMIN",
+ * and it used to be applied only when the TARGET was an ADMIN. It applies
+ * to every target now. What the reinforcement protects against is a stolen
+ * session, and a stolen session deactivating fifty STUDENT accounts is not
+ * a smaller incident than one deactivating a single ADMIN — the deletion is
+ * logical, but every one of those people is locked out until somebody
+ * notices. The target's role changes what is at stake for the PLATFORM
+ * (hence the last-ADMIN lock, which stays ADMIN-only); it does not change
+ * how sure we have to be about WHO is asking.
+ *
+ * <p>It costs nothing to widen: the screen already ran the three-step flow
+ * for every target and already collected a real code, so this only makes
+ * the service check what the UI was always sending.
+ *
+ * <p>The second factor is verified HERE and not in a filter: the code is
+ * single-use, so consuming it has to happen in the same transaction that
+ * performs the deactivation. Verifying it earlier would burn the code on a
+ * request that then fails a business rule — which is why it goes LAST, after
+ * every check that can reject: the role checks, the written confirmation,
+ * the password and the last-ADMIN lock.
+ *
+ * <p>That ordering is not cosmetic. The consume happens in Redis, which
+ * {@code @Transactional} does not roll back, so any rejection placed after
+ * it costs the operator a valid code and a fresh challenge for an operation
+ * that never took place.
+ *
+ * <p>It reaches {@code auth/} through {@link EphemeralTokenService} and not
+ * through {@code SecondFactorProvider} or {@code TokenStore} directly: SPEC
+ * §5.3 rule U4 makes that interface the only one {@code users/} may import
+ * from {@code auth/}.
+ *
+ * @param actorId  the id of the operator performing the deactivation
+ * @param targetId the id of the account being deactivated
+ * @param req      the reinforced confirmation (username, password and 2FA code)
+ */
     // Security ordering rationale exceeds PMD's 6-line CommentSize cap.
     @Transactional
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req) {
@@ -360,13 +370,13 @@ public class UserService {
     }
 
     /**
-     * Changes the role of an account, enforcing the GESTOR scope and the
-     * last-ADMIN lock.
-     *
-     * @param actorId  the id of the operator performing the change
-     * @param targetId the id of the account whose role changes
-     * @param newRole  the new role
-     */
+ * Changes the role of an account, enforcing the GESTOR scope and the
+ * last-ADMIN lock.
+ *
+ * @param actorId  the id of the operator performing the change
+ * @param targetId the id of the account whose role changes
+ * @param newRole  the new role
+ */
     @Transactional
     public void changeRole(UUID actorId, UUID targetId, Role newRole) {
         User target = find(targetId);
@@ -412,15 +422,15 @@ public class UserService {
     }
 
     /**
-     * Deletes all sessions once the enclosing transaction commits,
-     * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
-     * change the row that {@code AccountStateGuard} would otherwise still read
-     * as authoritative if a login raced in before the commit; running the
-     * deletion after commit means every session in existence once this returns
-     * reflects the new state, not the one being replaced.
-     *
-     * @param targetId the id of the account whose session is deleted
-     */
+ * Deletes all sessions once the enclosing transaction commits,
+ * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
+ * change the row that {@code AccountStateGuard} would otherwise still read
+ * as authoritative if a login raced in before the commit; running the
+ * deletion after commit means every session in existence once this returns
+ * reflects the new state, not the one being replaced.
+ *
+ * @param targetId the id of the account whose session is deleted
+ */
     private void deleteSessionAfterCommit(UUID targetId) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             ephemeral.deleteSession(targetId);
@@ -435,15 +445,15 @@ public class UserService {
     }
 
     /**
-     * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
-     *
-     * @param actorId    the id of the operator creating the account
-     * @param firstNames the account holder's first names
-     * @param lastNames  the account holder's last names
-     * @param email      the account email
-     * @param password   the account password
-     * @return the id of the created account
-     */
+ * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
+ *
+ * @param actorId    the id of the operator creating the account
+ * @param firstNames the account holder's first names
+ * @param lastNames  the account holder's last names
+ * @param email      the account email
+ * @param password   the account password
+ * @return the id of the created account
+ */
     @Transactional
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);

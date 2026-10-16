@@ -38,11 +38,11 @@ public class InvitationRedeemService {
     private final TransactionTemplate tx;
 
     /**
-     * @param invitationRedemptionService the users/ door to the invitation state
-     * @param authService issues the session for the redeemed account
-     * @param sessionCookieService writes the session cookies
-     * @param transactionManager opens the shared transaction
-     */
+ * @param invitationRedemptionService the users/ door to the invitation state
+ * @param authService issues the session for the redeemed account
+ * @param sessionCookieService writes the session cookies
+ * @param transactionManager opens the shared transaction
+ */
     public InvitationRedeemService(InvitationRedemptionService invitationRedemptionService,
                                    AuthService authService,
                                    SessionCookieService sessionCookieService,
@@ -54,20 +54,36 @@ public class InvitationRedeemService {
     }
 
     /**
-     * Redeems the invitation and answers with a session. The course code is
-     * checked before the transaction; {@code UNAVAILABLE} is retryable and
-     * consumes nothing, every other failure leaves the token alive for its
-     * own error semantics.
-     *
-     * @param token the plaintext invitation token
-     * @param invitationCode the course code the student typed
-     * @param client where the request came from, for the access history
-     * @param response the response that carries the session cookies
-     * @return the session response (tokens travel in the cookies)
-     */
+ * Redeems the invitation and answers with a session. The course code is
+ * checked before the transaction; {@code UNAVAILABLE} is retryable and
+ * consumes nothing, every other failure leaves the token alive for its
+ * own error semantics.
+ *
+ * @param token the plaintext invitation token
+ * @param invitationCode the course code the student typed
+ * @param client where the request came from, for the access history
+ * @param response the response that carries the session cookies
+ * @return the session response (tokens travel in the cookies)
+ */
     public SessionResponse redeem(String token, String invitationCode, ClientContext client,
                                   HttpServletResponse response) {
-        CourseCheck check = redemption.verifyCourseCode(token, invitationCode);
+        return redeem(token, invitationCode, null, client, response);
+    }
+
+    /**
+     * Redeems an invitation only in the organization selected by the public slug.
+     * @param token the invitation token.
+     * @param invitationCode the code supplied by the invitee.
+     * @param organizationId the selected organization identifier.
+     * @param client the client address and user agent.
+     * @param response the HTTP response used to set cookies.
+     * @return the authenticated session response.
+ */
+    public SessionResponse redeem(String token, String invitationCode, UUID organizationId,
+                                  ClientContext client, HttpServletResponse response) {
+        CourseCheck check = organizationId == null
+                ? redemption.verifyCourseCode(token, invitationCode)
+                : redemption.verifyCourseCode(token, invitationCode, organizationId);
         if (check == CourseCheck.UNAVAILABLE) {
             throw ApiException.courseUnavailable();
         }
@@ -82,7 +98,8 @@ public class InvitationRedeemService {
         }
 
         TokenResponse tokens = Objects.requireNonNull(tx.execute(status -> {
-            UUID userId = redemption.redeem(token);
+            UUID userId = organizationId == null
+                    ? redemption.redeem(token) : redemption.redeem(token, organizationId);
             return auth.issueInvitationSession(userId, client);
         }), "the redeem transaction must return a token pair");
         cookies.writeTo(response, tokens);

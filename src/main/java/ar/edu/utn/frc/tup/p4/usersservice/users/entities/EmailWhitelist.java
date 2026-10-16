@@ -44,25 +44,32 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
     private UUID addedBy;
 
     /**
-     * JPA only: entities are created through {@link #create}.
-     */
+ * JPA only: entities are created through {@link #create}.
+ */
     protected EmailWhitelist() {
         // Empty: JPA instantiates entities through this constructor.
     }
 
     /**
-     * Creates a whitelist entry for the given email and role.
-     *
-     * @param email the authorized email, stored in lowercase
-     * @param role the role granted to that email
-     * @param addedBy the admin who authorized it
-     * @return the new whitelist entry
-     */
+ * Creates a whitelist entry for the given email and role.
+ *
+ * @param email the authorized email, stored in lowercase
+ * @param role the role granted to that email
+ * @param addedBy the admin who authorized it
+ * @return the new whitelist entry
+ */
     public static EmailWhitelist create(String email, Role role, UUID addedBy) {
         return createForOrganization(null, email, role, addedBy);
     }
 
-    /** Creates an authorized email in the supplied organization. */
+    /**
+ * Creates an authorized email in the supplied organization.
+ * @param addedBy account that authorized the email
+ * @param email the account email address.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @param role role granted by the whitelist entry
+ * @return the newly created whitelist entry
+ */
     public static EmailWhitelist createForOrganization(UUID organizationId, String email, Role role, UUID addedBy) {
         EmailWhitelist w = new EmailWhitelist();
         w.setId(UUID.randomUUID());
@@ -77,31 +84,34 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Marks the entry as deleted, keeping the row for the audit trail.
-     */
+ * Marks the entry as deleted, keeping the row for the audit trail.
+ */
     public void remove() {
         setDeletedAt(Instant.now());
     }
 
     /**
-     * Returns the authorized email.
-     *
-     * @return the email, in lowercase
-     */
+ * Returns the authorized email.
+ *
+ * @return the email, in lowercase
+ */
     public String getEmail() {
         return email;
     }
 
-    /** Returns the owning organization, or null for a platform entry. */
+    /**
+ * Returns the owning organization, or null for a platform entry.
+ * @return the owning organization identifier, or null for a platform entry
+ */
     public UUID getOrganizationId() {
         return organizationId;
     }
 
     /**
-     * Returns the role granted to the email.
-     *
-     * @return the authorized role
-     */
+ * Returns the role granted to the email.
+ *
+ * @return the authorized role
+ */
     public Role getRole() {
         return role;
     }

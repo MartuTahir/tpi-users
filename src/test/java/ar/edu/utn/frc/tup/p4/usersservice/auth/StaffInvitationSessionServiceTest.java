@@ -28,7 +28,7 @@ class StaffInvitationSessionServiceTest {
         StaffInvitationHandler invitations = mock(StaffInvitationHandler.class);
         AuthService auth = mock(AuthService.class);
         SessionCookieService cookies = mock(SessionCookieService.class);
-        when(invitations.verifyOtp("token", "code")).thenReturn(null);
+        when(invitations.verifyOtp("token", "code", null)).thenReturn(null);
         StaffInvitationSessionService service = service(invitations, auth, cookies);
 
         assertThat(service.verify("token", "code", null, mock(HttpServletResponse.class)).nextStep())
@@ -46,14 +46,14 @@ class StaffInvitationSessionServiceTest {
         AuthService auth = mock(AuthService.class);
         SessionCookieService cookies = mock(SessionCookieService.class);
         UUID userId = UUID.randomUUID();
-        when(invitations.verifyOtp("token", "code")).thenReturn(userId);
+        when(invitations.verifyOtp("token", "code", null)).thenReturn(userId);
         when(auth.issueInvitationSession(userId, null)).thenThrow(new IllegalStateException("session"));
         StaffInvitationSessionService service = service(invitations, auth, cookies);
 
         assertThatThrownBy(() -> service.verify("token", "code", null, mock(HttpServletResponse.class)))
                 .isInstanceOf(IllegalStateException.class);
 
-        verify(invitations).verifyOtp("token", "code");
+        verify(invitations).verifyOtp("token", "code", null);
         verify(cookies, never()).writeTo(org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any());
     }
@@ -66,7 +66,7 @@ class StaffInvitationSessionServiceTest {
         HttpServletResponse response = mock(HttpServletResponse.class);
         UUID userId = UUID.randomUUID();
         TokenResponse tokens = new TokenResponse("access", "refresh", 3600);
-        when(invitations.verifyOtp("token", "code")).thenReturn(userId);
+        when(invitations.verifyOtp("token", "code", null)).thenReturn(userId);
         when(auth.issueInvitationSession(userId, null)).thenReturn(tokens);
         StaffInvitationSessionService service = service(invitations, auth, cookies);
 

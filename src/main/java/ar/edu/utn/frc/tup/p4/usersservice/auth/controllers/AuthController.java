@@ -1,19 +1,15 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.GoogleLoginRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.OrganizationAuthRequests;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,7 +25,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Public authentication endpoints: two-phase login, refresh, and password
@@ -52,14 +47,8 @@ public class AuthController {
     /** HTTP 429 status code used in @ApiResponse annotations. */
     private static final String TOO_MANY = "429";
 
-    /**
-     * The jti is a UUID. Without this check, a malformed fu_rt cookie does not
-     * produce 400; it reaches Redis and uses a key that never matches, making it
-     * indistinguishable from a closed session. Before moving the refresh token to
-     * the cookie, RefreshRequest's @Pattern validated it through @Valid.
-     */
-    private static final Pattern JTI_PATTERN =
-            Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    /** Largest refresh token accepted from the cookie. */
+    private static final int MAX_REFRESH_TOKEN_LENGTH = 4096;
 
     /** Phase 1/2 auth and session orchestration. */
     private final AuthService auth;
@@ -69,36 +58,40 @@ public class AuthController {
     private final SessionCookieService cookies;
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
+    /** Resolves the organization selected by the public URL. */
+    private final CredentialService credentials;
 
-    /**
-     * Builds the controller with its collaborators.
+    /** Builds the public authentication controller.
      *
-     * @param incomingAuth            the auth service driving login/verify/refresh.
-     * @param incomingPasswordService the password reset service.
-     * @param incomingCookies         the session cookie builder.
-     * @param incomingClientContext   reads the client IP and user agent.
+     * @param incomingAuth authentication flow for login and refresh
+     * @param incomingPasswordService password reset flow
+     * @param incomingCookies session cookie builder
+     * @param incomingClientContext client IP and user-agent resolver
+     * @param credentialService resolver for organization scopes
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
-                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext) {
+                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext,
+                          CredentialService credentialService) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
         this.clientContext = incomingClientContext;
+        this.credentials = credentialService;
     }
 
     /**
-     * Login phase 1: validates credentials and triggers 2FA.
-     *
-     * <p>Safe to extend: callers overriding this should keep the
-     * "credentials first, then 2FA" two-phase contract and the
-     * outbox-backed mail delivery used by the stack.
-     *
-     * @param req the credentials body (e-mail + password).
-     * @return the {@link LoginResponse} carrying the 2FA challenge id.
-     */
+ * Login phase 1: validates credentials and triggers 2FA.
+ *
+ * <p>Safe to extend: callers overriding this should keep the
+ * "credentials first, then 2FA" two-phase contract and the
+ * outbox-backed mail delivery used by the stack.
+ *
+ * @param req the credentials body (e-mail + password).
+ * @return the {@link LoginResponse} carrying the 2FA challenge id.
+ */
     @Operation(summary = "Login phase 1: validates credentials and triggers 2FA",
                 description = """
-                        **Does NOT return tokens.** Returns a `challengeId`; tokens are issued only
+ **Does NOT return tokens.** Returns a `challengeId`; tokens are issued only
                         by `/2fa/verify`. `second_factor` says how the second step is answered:
 
                         - `EMAIL`: a six-digit code was sent by email. `masked_email` and `channel`
@@ -118,16 +111,17 @@ public class AuthController {
              per email and ISSUED 2FA challenges per email. The second prevents a stolen
              password from being used to flood the account owner's inbox.""")
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest req) {
-        return auth.login(req.email(), req.password());
+    public LoginResponse login(@Valid @RequestBody OrganizationAuthRequests.Login req) {
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        return auth.login(req.email(), req.password(), organization.id());
     }
 
     /**
-     * Sends another login code to the institutional mailbox or the verified backup.
-     *
-     * @param req the open challenge and the mailbox
-     * @return where the new code was sent
-     */
+ * Sends another login code to the institutional mailbox or the verified backup.
+ *
+ * @param req the open challenge and the mailbox
+ * @return where the new code was sent
+ */
     @Operation(summary = "Sends the login code to another mailbox of the same challenge",
             description = """
                     Does not open a new challenge. `SECONDARY` without a verified backup
@@ -142,22 +136,23 @@ public class AuthController {
     @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/alternate")
-    public AlternateCodeResponse alternate(@Valid @RequestBody AlternateCodeRequest req) {
-        return auth.sendAlternateCode(req.challengeId(), req.channel());
+    public AlternateCodeResponse alternate(@Valid @RequestBody OrganizationAuthRequests.AlternateCode req) {
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        return auth.sendAlternateCode(req.challengeId(), req.channel(), organization.id());
     }
 
     /**
-     * Login phase 2: verifies the code and issues tokens.
-     *
-     * <p>Safe to extend: callers overriding this should preserve the response
-     * shape (tokens set as cookies + body) and the anti-enumeration policy
-     * (the same response for unknown, expired, and incorrect codes).
-     *
-     * @param req      the 2FA body (challengeId + code).
-     * @param request  the HTTP request, read for the client IP and user agent.
-     * @param response the HTTP response used to set the new session cookies.
-     * @return the {@link SessionResponse} built from the issued tokens.
-     */
+ * Login phase 2: verifies the code and issues tokens.
+ *
+ * <p>Safe to extend: callers overriding this should preserve the response
+ * shape (tokens set as cookies + body) and the anti-enumeration policy
+ * (the same response for unknown, expired, and incorrect codes).
+ *
+ * @param req      the 2FA body (challengeId + code).
+ * @param request  the HTTP request, read for the client IP and user agent.
+ * @param response the HTTP response used to set the new session cookies.
+ * @return the {@link SessionResponse} built from the issued tokens.
+ */
     @Operation(summary = "Login phase 2: verifies the code and issues tokens",
                description = """
                        The only endpoint that issues a person's access and refresh token pair.
@@ -181,21 +176,23 @@ public class AuthController {
              `retry_after_seconds`. The signed-in `/me/totp` operations have a counter of their
              own.""")
     @PostMapping("/2fa/verify")
-    public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
+    public SessionResponse verify(@Valid @RequestBody OrganizationAuthRequests.VerifyTwoFactor req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), organization.id(),
+                clientContext.resolve(request));
         cookies.writeTo(response, tokens);
         return SessionResponse.from(tokens);
     }
 
     /**
-     * Signs in with a Google account that is already linked. No code is sent.
-     *
-     * @param req the Google ID token.
-     * @param request the HTTP request, for the client address and user agent.
-     * @param response the HTTP response used to set the session cookies.
-     * @return the session metadata; the tokens travel in cookies.
-     */
+ * Signs in with a Google account that is already linked. No code is sent.
+ *
+ * @param req the Google ID token.
+ * @param request the HTTP request, for the client address and user agent.
+ * @param response the HTTP response used to set the session cookies.
+ * @return the session metadata; the tokens travel in cookies.
+ */
     @Operation(summary = "Signs in with a linked Google account",
             description = """
                     Finds the account by Google's account id, never by email. It does not create an
@@ -219,22 +216,24 @@ public class AuthController {
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`, counted per Google account.")
     @ApiResponse(responseCode = "503", description = "`type`: `google-unavailable`. No client id is configured.")
     @PostMapping("/google")
-    public SessionResponse google(@Valid @RequestBody GoogleLoginRequest req, HttpServletRequest request,
+    public SessionResponse google(@Valid @RequestBody OrganizationAuthRequests.GoogleLogin req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request));
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request),
+                organization.id());
         cookies.writeTo(response, tokens);
         return SessionResponse.from(tokens);
     }
 
     /**
-     * PUBLIC route: the refresh token travels in the fu_rt cookie, never in the body.
-     * Without the cookie, there is no way to distinguish "there was never a session"
-     * from "the session was closed"; both use the same type as an invalid jti.
-     *
-     * @param refreshJti the refresh token id read from the {@code fu_rt} cookie.
-     * @param response   the HTTP response used to set the new session cookies.
-     * @return a new {@link SessionResponse} built from the rotated tokens.
-     */
+ * PUBLIC route: the refresh token travels in the fu_rt cookie, never in the body.
+ * Without the cookie, there is no way to distinguish "there was never a session"
+ * from "the session was closed"; both use the same type as an invalid jti.
+ *
+ * @param refreshJti the refresh token id read from the {@code fu_rt} cookie.
+ * @param response   the HTTP response used to set the new session cookies.
+ * @return a new {@link SessionResponse} built from the rotated tokens.
+ */
     @Operation(summary = "Rotates the refresh token and issues a new access token",
                 description = """
                         It is deliberately PUBLIC: the refresh token travels in the `fu_rt`
@@ -255,8 +254,8 @@ public class AuthController {
         if (refreshJti == null || refreshJti.isBlank()) {
             throw ApiException.sessionClosed();
         }
-        if (!JTI_PATTERN.matcher(refreshJti).matches()) {
-            throw ApiException.validation("refreshToken must be a UUID");
+        if (refreshJti.length() > MAX_REFRESH_TOKEN_LENGTH) {
+            throw ApiException.sessionClosed();
         }
         TokenResponse tokens = auth.refresh(refreshJti);
         cookies.writeTo(response, tokens);
@@ -264,32 +263,33 @@ public class AuthController {
     }
 
     /**
-     * Requests a password reset link.
-     *
-     * <p>Safe to extend: callers overriding this must keep the constant
-     * response (anti-enumeration, non-negotiable 5).
-     *
-     * @param req the reset request body (e-mail).
-     * @return a constant message map, identical whether or not the account exists.
-     */
+ * Requests a password reset link.
+ *
+ * <p>Safe to extend: callers overriding this must keep the constant
+ * response (anti-enumeration, non-negotiable 5).
+ *
+ * @param req the reset request body (e-mail).
+ * @return a constant message map, identical whether or not the account exists.
+ */
     @Operation(summary = "Requests a password reset link",
                 description = """
-                        **Returns the SAME response whether or not the account exists**
+ **Returns the SAME response whether or not the account exists**
                         (non-negotiable 5). Different responses would create an oracle for
                         discovering which addresses are registered.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Constant response. Does not reveal whether the email exists.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`. Request limit per email.")
     @PostMapping("/password/reset")
-    public Map<String, String> requestReset(@Valid @RequestBody ResetRequest req) {
-        return Map.of("message", passwordService.requestReset(req.email()));
+    public Map<String, String> requestReset(@Valid @RequestBody OrganizationAuthRequests.Reset req) {
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        return Map.of("message", passwordService.requestReset(req.email(), organization));
     }
 
     /**
-     * Sends the reset link to the verified backup mailbox.
-     *
-     * @param req the institutional address
-     * @return whether a message was sent
-     */
+ * Sends the reset link to the verified backup mailbox.
+ *
+ * @param req the institutional address
+ * @return whether a message was sent
+ */
     @Operation(summary = "Sends the password reset link to the verified backup mailbox",
             description = """
                     The body is the institutional address. `sent` is false, with no mask,
@@ -298,16 +298,17 @@ public class AuthController {
     @ApiResponse(responseCode = HTTP_OK, description = "`sent` true with `masked_email`, or `sent` false with no mask.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/password/reset/secondary")
-    public SecondaryResetResponse requestSecondaryReset(@Valid @RequestBody ResetRequest req) {
-        return passwordService.requestSecondaryReset(req.email());
+    public SecondaryResetResponse requestSecondaryReset(@Valid @RequestBody OrganizationAuthRequests.Reset req) {
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        return passwordService.requestSecondaryReset(req.email(), organization);
     }
 
     /**
-     * DEC-16: its OWN path. flujos §06 drew both halves as the same POST,
-     * which is not implementable: a single @Valid cannot validate two DTOs.
-     *
-     * @param req the reset confirmation body (token + new password).
-     */
+ * DEC-16: its OWN path. flujos §06 drew both halves as the same POST,
+ * which is not implementable: a single @Valid cannot validate two DTOs.
+ *
+ * @param req the reset confirmation body (token + new password).
+ */
     @Operation(summary = "Confirms the reset using the link token",
                 description = """
                         Uses its own path rather than the same POST as `/password/reset` (DEC-16):
@@ -320,7 +321,8 @@ public class AuthController {
              It is separate from `invalid-code` because the recovery action differs: a code
              can be entered again, while a link must be requested again.""")
     @PostMapping("/password/reset/confirm")
-    public void confirmReset(@Valid @RequestBody ResetConfirmRequest req) {
-        passwordService.confirmReset(req.token(), req.newPassword());
+    public void confirmReset(@Valid @RequestBody OrganizationAuthRequests.ResetConfirm req) {
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
+        passwordService.confirmReset(req.token(), req.newPassword(), organization);
     }
 }

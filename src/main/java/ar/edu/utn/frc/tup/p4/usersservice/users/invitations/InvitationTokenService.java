@@ -35,7 +35,7 @@ import java.util.UUID;
  *       ADMIN can revoke a whole cohort without SCAN or KEYS.</li>
  * </ul>
  */
-@SuppressWarnings("PMD.CommentSize") // The key catalogue above needs its lines.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Key catalogue and token lifecycle stay together by contract.
 @Service
 public class InvitationTokenService {
 
@@ -44,6 +44,9 @@ public class InvitationTokenService {
 
     /** Key prefix of the token data, namespaced by its SHA-256. */
     private static final String TOKEN_PREFIX = "invit:token:";
+
+    /** Key prefix of the organization claim for a live invitation. */
+    private static final String ORGANIZATION_PREFIX = "invit:organization:";
 
     /** Key prefix of the live-token index, per (cohort, e-mail). */
     private static final String INDEX_PREFIX = "invit:index:";
@@ -73,10 +76,10 @@ public class InvitationTokenService {
     private final InvitationProperties properties;
 
     /**
-     * @param ephemeralTokenService the Redis boundary of {@code users/}
-     * @param objectMapper serializes the token data
-     * @param invitationProperties invitation settings
-     */
+ * @param ephemeralTokenService the Redis boundary of {@code users/}
+ * @param objectMapper serializes the token data
+ * @param invitationProperties invitation settings
+ */
     public InvitationTokenService(EphemeralTokenService ephemeralTokenService,
                                   ObjectMapper objectMapper,
                                   InvitationProperties invitationProperties) {
@@ -86,23 +89,23 @@ public class InvitationTokenService {
     }
 
     /**
-     * Issues the invitation token of one roster entry, or keeps the live one.
-     * With {@code resend=false} and a live token for (cohort, e-mail) no new
-     * token is created and no mail is required (contract rule 1). With
-     * {@code resend=true} the previous token is invalidated first, so two
-     * links are never valid at once. The wrong-code counter is per
-     * (cohort, e-mail) and survives the resend (contract rule 2): a fresh link
-     * never hands back a spent budget.
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized destination e-mail
-     * @param rosterEntryId roster entry the link belongs to
-     * @param kind classification the token is issued for
-     * @param courseName course name stored for {@code peek}
-     * @param requestedTtl TTL requested by Cursos, clamped to the configured range
-     * @param resend whether the caller asks to replace links already sent
-     * @return the new or kept token, and whether a mail must be queued
-     */
+ * Issues the invitation token of one roster entry, or keeps the live one.
+ * With {@code resend=false} and a live token for (cohort, e-mail) no new
+ * token is created and no mail is required (contract rule 1). With
+ * {@code resend=true} the previous token is invalidated first, so two
+ * links are never valid at once. The wrong-code counter is per
+ * (cohort, e-mail) and survives the resend (contract rule 2): a fresh link
+ * never hands back a spent budget.
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized destination e-mail
+ * @param rosterEntryId roster entry the link belongs to
+ * @param kind classification the token is issued for
+ * @param courseName course name stored for {@code peek}
+ * @param requestedTtl TTL requested by Cursos, clamped to the configured range
+ * @param resend whether the caller asks to replace links already sent
+ * @return the new or kept token, and whether a mail must be queued
+ */
     @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveParameterList"})
     public InvitationTokenIssue issueOrReuse(UUID courseCohortId, String email, UUID rosterEntryId,
                                              InvitationKind kind, String courseName,
@@ -143,24 +146,24 @@ public class InvitationTokenService {
     }
 
     /**
-     * Re-reads the index after writing token, index and set. E1 batches of one
-     * cohort share a partition and a single consumer, so the only way two
-     * processes rotate the same link is a rebalance that briefly leaves both
-     * reading the partition. This is a bounded mitigation, NOT atomicity: when
-     * the re-read shows another hash, this process lost the race, so its token
-     * is deleted and the winner's state is returned (no second mail). In the
-     * worst interleaving both processes can still finish before the other's
-     * write, leaving one token out of the index; it stays redeemable through
-     * {@code peek} until it expires or an ADMIN revokes the pair.
-     *
-     * @param courseCohortId cohort the link belongs to
-     * @param indexKey live-token index of the pair
-     * @param hash hash of the token this process just wrote
-     * @param state state of that token
-     * @param token plaintext of that token
-     * @param ttl effective TTL of that token
-     * @return this token's issue, or the winner's state when the race was lost
-     */
+ * Re-reads the index after writing token, index and set. E1 batches of one
+ * cohort share a partition and a single consumer, so the only way two
+ * processes rotate the same link is a rebalance that briefly leaves both
+ * reading the partition. This is a bounded mitigation, NOT atomicity: when
+ * the re-read shows another hash, this process lost the race, so its token
+ * is deleted and the winner's state is returned (no second mail). In the
+ * worst interleaving both processes can still finish before the other's
+ * write, leaving one token out of the index; it stays redeemable through
+ * {@code peek} until it expires or an ADMIN revokes the pair.
+ *
+ * @param courseCohortId cohort the link belongs to
+ * @param indexKey live-token index of the pair
+ * @param hash hash of the token this process just wrote
+ * @param state state of that token
+ * @param token plaintext of that token
+ * @param ttl effective TTL of that token
+ * @return this token's issue, or the winner's state when the race was lost
+ */
     private InvitationTokenIssue confirmIssued(UUID courseCohortId, String indexKey, String hash,
                                                InvitationTokenState state, String token, Duration ttl) {
         Optional<String> indexed = ephemeral.find(indexKey);
@@ -176,14 +179,14 @@ public class InvitationTokenService {
     }
 
     /**
-     * Deletes one token this process just wrote, plus its index when it still
-     * points at that token, and its member of the cohort set. The index is
-     * checked first so a concurrent rotation's index is never removed.
-     *
-     * @param courseCohortId cohort the token belongs to
-     * @param indexKey live-token index of the pair
-     * @param hash hash of the token to discard
-     */
+ * Deletes one token this process just wrote, plus its index when it still
+ * points at that token, and its member of the cohort set. The index is
+ * checked first so a concurrent rotation's index is never removed.
+ *
+ * @param courseCohortId cohort the token belongs to
+ * @param indexKey live-token index of the pair
+ * @param hash hash of the token to discard
+ */
     private void discardIssuedToken(UUID courseCohortId, String indexKey, String hash) {
         ephemeral.delete(tokenKey(hash));
         if (ephemeral.find(indexKey).filter(hash::equals).isPresent()) {
@@ -193,35 +196,67 @@ public class InvitationTokenService {
     }
 
     /**
-     * Reads the token behind a link without consuming it, so opening the page
-     * does not burn the link (mail scanners visit it).
-     *
-     * @param token the plaintext token from the link
-     * @return the token state, or empty when it is unknown, expired or corrupt
-     */
+ * Reads the token behind a link without consuming it, so opening the page
+ * does not burn the link (mail scanners visit it).
+ *
+ * @param token the plaintext token from the link
+ * @return the token state, or empty when it is unknown, expired or corrupt
+ */
     public Optional<InvitationTokenState> peek(String token) {
         return findState(tokenKey(TokenHashing.sha256Base64Url(token)));
     }
 
     /**
-     * Reads and deletes the token in one atomic step, so exactly one caller
-     * can redeem a link, however many times it is submitted.
-     *
-     * @param token the plaintext token from the link
-     * @return the consumed token state, or empty when it is unknown or expired
-     */
+ * Binds a live invitation to its first organization and rejects later mismatches.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @param token the token presented by the caller.
+ * @return the state after binding, or empty when the token is absent or expired
+ */
+    public Optional<InvitationTokenState> bindOrganization(String token, UUID organizationId) {
+        if (organizationId == null) {
+            return Optional.empty();
+        }
+        String hash = TokenHashing.sha256Base64Url(token);
+        String key = tokenKey(hash);
+        Optional<InvitationTokenState> found = findState(key);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        InvitationTokenState current = found.get();
+        if (current.organizationId() != null) {
+            return current.organizationId().equals(organizationId) ? found : Optional.empty();
+        }
+        Duration remaining = Duration.between(Instant.now(), current.expiresAt());
+        if (remaining.isZero() || remaining.isNegative()) {
+            return Optional.empty();
+        }
+        InvitationTokenState bound = new InvitationTokenState(current.version(), current.kind(),
+                current.rosterEntryId(), current.courseCohortId(), current.email(), current.courseName(),
+                current.expiresAt(), organizationId);
+        boolean claimed = ephemeral.claimAndReplace(key, organizationKey(hash), organizationId.toString(),
+                write(bound), remaining);
+        return claimed ? Optional.of(bound) : Optional.empty();
+    }
+
+    /**
+ * Reads and deletes the token in one atomic step, so exactly one caller
+ * can redeem a link, however many times it is submitted.
+ *
+ * @param token the plaintext token from the link
+ * @return the consumed token state, or empty when it is unknown or expired
+ */
     public Optional<InvitationTokenState> consume(String token) {
         return consumeState(tokenKey(TokenHashing.sha256Base64Url(token)));
     }
 
     /**
-     * Puts a consumed token back after a MySQL rollback (DEC-47). Only a still
-     * valid token is restored; an expired one stays dead. Restoring the index
-     * too keeps the pair consistent even when a rotation consumed it.
-     *
-     * @param token the plaintext token that was consumed
-     * @param state the state that was consumed
-     */
+ * Puts a consumed token back after a MySQL rollback (DEC-47). Only a still
+ * valid token is restored; an expired one stays dead. Restoring the index
+ * too keeps the pair consistent even when a rotation consumed it.
+ *
+ * @param token the plaintext token that was consumed
+ * @param state the state that was consumed
+ */
     public void restore(String token, InvitationTokenState state) {
         Duration remaining = Duration.between(Instant.now(), state.expiresAt());
         if (remaining.isZero() || remaining.isNegative()) {
@@ -234,10 +269,10 @@ public class InvitationTokenService {
     }
 
     /**
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     * @return wrong codes already counted, 0 when none
-     */
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ * @return wrong codes already counted, 0 when none
+ */
     public int codeAttempts(UUID courseCohortId, String email) {
         return ephemeral.find(attemptsKey(courseCohortId, email))
                 .map(InvitationTokenService::parse)
@@ -245,40 +280,40 @@ public class InvitationTokenService {
     }
 
     /**
-     * Counts one wrong invitation code. The counter is per (cohort, e-mail)
-     * and survives a resend, so re-sending a link never hands back attempts
-     * (contract rule 2).
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     * @return the count AFTER this attempt
-     */
+ * Counts one wrong invitation code. The counter is per (cohort, e-mail)
+ * and survives a resend, so re-sending a link never hands back attempts
+ * (contract rule 2).
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ * @return the count AFTER this attempt
+ */
     public int recordCodeAttempt(UUID courseCohortId, String email) {
         long attempts = ephemeral.increment(attemptsKey(courseCohortId, email), properties.attemptsTtl());
         return (int) attempts;
     }
 
     /**
-     * Clears the wrong-code counter of an invitation after a correct code, so
-     * a successful redeem leaves no budget behind.
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     */
+ * Clears the wrong-code counter of an invitation after a correct code, so
+ * a successful redeem leaves no budget behind.
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ */
     public void clearCodeAttempts(UUID courseCohortId, String email) {
         ephemeral.delete(attemptsKey(courseCohortId, email));
     }
 
     /**
-     * Revokes the live token of one (cohort, e-mail): deletes the token and
-     * its index. The wrong-code counter survives, like it does across a
-     * resend (contract rule 2): revoking a leaked link and issuing a new one
-     * must never hand back a spent budget. Idempotent: revoking what is gone
-     * is a no-op.
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     */
+ * Revokes the live token of one (cohort, e-mail): deletes the token and
+ * its index. The wrong-code counter survives, like it does across a
+ * resend (contract rule 2): revoking a leaked link and issuing a new one
+ * must never hand back a spent budget. Idempotent: revoking what is gone
+ * is a no-op.
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ */
     public void revoke(UUID courseCohortId, String email) {
         String indexKey = indexKey(courseCohortId, email);
         ephemeral.consume(indexKey).ifPresent(hash -> {
@@ -288,15 +323,15 @@ public class InvitationTokenService {
     }
 
     /**
-     * Revokes every live token of a cohort using the secondary index, never
-     * SCAN or KEYS (the boundary exposes neither). Tokens whose state already
-     * expired are skipped: their index expires with them. The wrong-code
-     * counters survive the revocation (contract rule 2): a later resend must
-     * not return a spent budget.
-     *
-     * @param courseCohortId cohort whose links are revoked
-     * @return how many live tokens were deleted
-     */
+ * Revokes every live token of a cohort using the secondary index, never
+ * SCAN or KEYS (the boundary exposes neither). Tokens whose state already
+ * expired are skipped: their index expires with them. The wrong-code
+ * counters survive the revocation (contract rule 2): a later resend must
+ * not return a spent budget.
+ *
+ * @param courseCohortId cohort whose links are revoked
+ * @return how many live tokens were deleted
+ */
     public int revokeCohort(UUID courseCohortId) {
         Set<String> hashes = ephemeral.members(cohortKey(courseCohortId));
         int revoked = 0;
@@ -383,6 +418,10 @@ public class InvitationTokenService {
 
     private static String tokenKey(String hash) {
         return TOKEN_PREFIX + hash;
+    }
+
+    private static String organizationKey(String hash) {
+        return ORGANIZATION_PREFIX + hash;
     }
 
     private static String indexKey(UUID courseCohortId, String email) {

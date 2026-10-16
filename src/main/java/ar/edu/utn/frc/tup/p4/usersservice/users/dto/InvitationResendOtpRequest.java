@@ -8,6 +8,15 @@ import jakarta.validation.constraints.NotBlank;
  * {@code PENDING_EMAIL}.
  *
  * @param token the magic-link token
+ * @param organizationSlug slug that selects the organization for resend
  */
-public record InvitationResendOtpRequest(@NotBlank @JsonProperty("token") String token) {
+public record InvitationResendOtpRequest(@NotBlank @JsonProperty("token") String token,
+                                         @NotBlank @JsonProperty("organization_slug") String organizationSlug) {
+    /** Preserves the platform request constructor for legacy callers.
+     *
+     * @param legacyToken invitation token from the URL fragment
+     */
+    public InvitationResendOtpRequest(String legacyToken) {
+        this(legacyToken, null);
+    }
 }

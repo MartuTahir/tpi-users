@@ -21,6 +21,7 @@ import java.util.UUID;
  * @param email normalized e-mail the link was sent to
  * @param courseName name shown to the student
  * @param expiresAt real expiry of the link
+ * @param organizationId organization bound to the token, or null before first public use
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record InvitationTokenState(
@@ -30,10 +31,26 @@ public record InvitationTokenState(
         UUID courseCohortId,
         String email,
         String courseName,
-        Instant expiresAt) {
+        Instant expiresAt,
+        @JsonProperty("organization_id") UUID organizationId) {
 
     /** Only version this service writes or reads today. */
     public static final int CURRENT_VERSION = 1;
+
+    /** Preserves the original constructor for unbound contract fixtures.
+     *
+     * @param stateVersion serialized state format
+     * @param invitationKind invitation type
+     * @param entryId roster entry identifier
+     * @param cohortId course cohort identifier
+     * @param recipientEmail normalized recipient email
+     * @param displayCourseName course name shown to the student
+     * @param expiry invitation expiration time
+     */
+    public InvitationTokenState(int stateVersion, InvitationKind invitationKind, UUID entryId,
+                                UUID cohortId, String recipientEmail, String displayCourseName, Instant expiry) {
+        this(stateVersion, invitationKind, entryId, cohortId, recipientEmail, displayCourseName, expiry, null);
+    }
 
     /** Validates every component so a malformed stored value cannot leak in. */
     public InvitationTokenState {

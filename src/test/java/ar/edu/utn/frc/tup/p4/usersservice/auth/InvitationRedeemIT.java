@@ -7,11 +7,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
@@ -57,19 +60,24 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
     }
 
     private User activeStudent(String email) {
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u);
     }
 
     private HttpResponse<String> redeem(String token, String code) throws Exception {
-        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"" + code + "\"}";
+        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"" + code
+                + "\",\"organization_slug\":\"tup\"}";
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
                         .uri(URI.create("http://localhost:" + port + REDEEM))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     private List<OutboxEvent> outboxFor(String eventType, UUID aggregateId) {

@@ -25,6 +25,9 @@ import java.util.function.Function;
 @SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.TooManyMethods", "PMD.CommentSize"})
 public class AuditQueryService {
 
+    /** Snapshot key for an entity's organization identifier. */
+    private static final String ORGANIZATION_ID = "organization_id";
+
     /** Largest page the log can return. */
     public static final int MAX_PAGE_SIZE = 100;
 
@@ -173,7 +176,7 @@ public class AuditQueryService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("first_names", a.getFirstNames());
         m.put("last_names", a.getLastNames());
-        m.put("organization_id", a.getOrganizationId());
+        m.put(ORGANIZATION_ID, a.getOrganizationId());
         m.put("legajo", a.getLegajo());
         m.put("email", a.getEmail());
         m.put("role", a.getRole());
@@ -186,7 +189,7 @@ public class AuditQueryService {
 
     private Map<String, Object> whitelistSnapshot(EmailWhitelistAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("organization_id", a.getOrganizationId());
+        m.put(ORGANIZATION_ID, a.getOrganizationId());
         m.put("email", a.getEmail());
         m.put("role", a.getRole());
         m.put("added_by", a.getAddedBy());
@@ -196,7 +199,7 @@ public class AuditQueryService {
 
     private Map<String, Object> requestSnapshot(WhitelistRequestAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("organization_id", a.getOrganizationId());
+        m.put(ORGANIZATION_ID, a.getOrganizationId());
         m.put("requested_email", a.getRequestedEmail());
         m.put("requested_by", a.getRequestedBy());
         m.put("reason", a.getReason());
@@ -217,7 +220,7 @@ public class AuditQueryService {
 
     private Map<String, Object> gitLinkSnapshot(GitProviderLinkAudit a) {
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("organization_id", a.getOrganizationId());
+        m.put(ORGANIZATION_ID, a.getOrganizationId());
         m.put("user_id", a.getUserId());
         m.put("provider", a.getProvider());
         m.put("external_user_id", a.getExternalUserId());

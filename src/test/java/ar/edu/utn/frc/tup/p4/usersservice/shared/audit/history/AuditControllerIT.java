@@ -100,7 +100,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         // read time from string literals that no compile-time guard can see.
         Set<String> newestKeys = keys(newest.get("snapshot"));
         assertThat(newestKeys).containsExactlyInAnyOrder(
-                "first_names", "last_names", "legajo", "email", "role",
+                "first_names", "last_names", "organization_id", "legajo", "email", "role",
                 "account_status", "email_verified", "github_username", "deleted_at");
         assertThat(newestKeys).doesNotContain(
                 "firstNames", "lastNames", "accountStatus", "emailVerified",
@@ -287,7 +287,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode snapshot = snapshotOf("?entity=WHITELIST_ENTRY&entityId=" + entry);
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
-                "email", "role", "added_by", "deleted_at");
+                "organization_id", "email", "role", "added_by", "deleted_at");
         assertThat(keys(snapshot)).doesNotContain("addedBy", "deletedAt");
         assertThat(snapshot.get("added_by").asText()).isEqualTo(admin.toString());
         // The archived state is the entry BEFORE its logical deletion.
@@ -308,7 +308,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode snapshot = snapshotOf("?entity=WHITELIST_REQUEST&entityId=" + request);
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
-                "requested_email", "requested_by", "reason", "status",
+                "organization_id", "requested_email", "requested_by", "reason", "status",
                 "resolved_by", "rejection_reason", "resolved_at");
         assertThat(keys(snapshot)).doesNotContain(
                 "requestedEmail", "requestedBy", "resolvedBy",
@@ -351,7 +351,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode snapshot = snapshotOf("?entity=GIT_PROVIDER_LINK&entityId=" + link.getId());
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
-                "user_id", "provider", "external_user_id", "username", "deleted_at");
+                "organization_id", "user_id", "provider", "external_user_id", "username", "deleted_at");
         assertThat(keys(snapshot)).doesNotContain(
                 "userId", "externalUserId", "deletedAt");
         assertThat(snapshot.get("provider").asText()).isEqualTo("GITHUB");

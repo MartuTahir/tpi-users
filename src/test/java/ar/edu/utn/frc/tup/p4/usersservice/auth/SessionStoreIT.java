@@ -12,7 +12,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Redis contract for the concurrent-session key layout and migration path. */
+/** Redis contract for the current indexed-session key layout. */
 class SessionStoreIT extends AbstractIntegrationTest {
 
     private static final Duration TTL = Duration.ofMinutes(5);
@@ -41,7 +41,7 @@ class SessionStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void refreshing_a_legacy_session_migrates_it_to_the_new_layout() {
+    void refreshing_a_legacy_session_does_not_migrate_or_accept_it() {
         UUID userId = UUID.randomUUID();
         String sid = UUID.randomUUID().toString();
         String familyId = UUID.randomUUID().toString();
@@ -49,14 +49,13 @@ class SessionStoreIT extends AbstractIntegrationTest {
 
         store.touchSession(userId, sid, familyId, TTL);
 
-        assertThat(redis.opsForValue().get("session:" + userId)).isNull();
-        TokenStore.SessionData migrated = store.findSession(userId, sid).orElseThrow();
-        assertThat(migrated.familyId()).isEqualTo(familyId);
-        assertThat(redis.opsForZSet().score("sessions:" + userId, sid)).isNotNull();
+        assertThat(redis.opsForValue().get("session:" + userId)).isEqualTo(sid);
+        assertThat(store.findSession(userId, sid)).isEmpty();
+        assertThat(redis.opsForZSet().score("sessions:" + userId, sid)).isNull();
     }
 
     @Test
-    void a_legacy_session_is_listed_with_unknown_timestamps_after_the_known_ones() {
+    void a_legacy_session_is_not_listed_after_the_session_format_cut() {
         UUID userId = UUID.randomUUID();
         String legacySid = UUID.randomUUID().toString();
         String currentSid = UUID.randomUUID().toString();
@@ -65,10 +64,7 @@ class SessionStoreIT extends AbstractIntegrationTest {
 
         var listed = store.findSessions(userId);
 
-        assertThat(listed).extracting(TokenStore.SessionData::sid).containsExactly(currentSid, legacySid);
-        TokenStore.SessionData legacy = listed.get(1);
-        assertThat(legacy.startedAt()).isNull();
-        assertThat(legacy.lastUsedAt()).isNull();
+        assertThat(listed).extracting(TokenStore.SessionData::sid).containsExactly(currentSid);
     }
 
     @Test

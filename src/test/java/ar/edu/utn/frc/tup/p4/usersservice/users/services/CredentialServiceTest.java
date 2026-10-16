@@ -7,7 +7,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialServiceImpl;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialRepositories;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -40,7 +42,8 @@ class CredentialServiceTest {
     LoginHistoryService loginHistory = mock(LoginHistoryService.class);
     SecondaryEmailDomainPolicy domainPolicy = mock(SecondaryEmailDomainPolicy.class);
     GoogleAccountEvents googleEvents = mock(GoogleAccountEvents.class);
-    CredentialService service = new CredentialServiceImpl(repo, encoder, passwords, profileDetails, loginHistory,
+    CredentialService service = new CredentialServiceImpl(
+            new CredentialRepositories(repo, mock(OrganizationRepository.class)), encoder, passwords, profileDetails, loginHistory,
             domainPolicy, googleEvents);
 
     private User active(String password) {

@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
@@ -56,6 +58,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Autowired CohortInvitationListener listener;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
@@ -78,6 +81,10 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
@@ -174,16 +181,18 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
 
         String registerBody = """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"v1"}
+                "password":"%s","terms_version":"v1","organization_slug":"tup"}
                """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD);
         assertThat(post(BASE + "/register", registerBody).statusCode()).isEqualTo(200);
-        User created = repo.findByOrganizationIdAndEmailIn(null, List.of(email)).get(0);
+        User created = repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email)).get(0);
         String code = otpCode(created.getId());
         assertThat(post(BASE + "/verify-otp",
-                "{\"token\":\"" + token + "\",\"code\":\"" + code + "\"}").statusCode()).isEqualTo(200);
+                "{\"token\":\"" + token + "\",\"code\":\"" + code
+                        + "\",\"organization_slug\":\"tup\"}").statusCode()).isEqualTo(200);
         when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
         assertThat(post(BASE + "/redeem",
-                "{\"token\":\"" + token + "\",\"invitation_code\":\"" + CODE + "\"}")
+                "{\"token\":\"" + token + "\",\"invitation_code\":\"" + CODE
+                        + "\",\"organization_slug\":\"tup\"}")
                 .statusCode()).isEqualTo(200);
 
         assertNoSecretWasLogged(email, token, code, CODE);

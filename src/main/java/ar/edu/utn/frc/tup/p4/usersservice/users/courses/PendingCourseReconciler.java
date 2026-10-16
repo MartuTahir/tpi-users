@@ -60,14 +60,14 @@ public class PendingCourseReconciler {
     private final int batchSize;
 
     /**
-     * Creates the reconciler.
-     * @param userRepository pending students
-     * @param invitationCodes code and attempt counter
-     * @param rosterClient roster lookup
-     * @param mailPublisher queues the activation mail
-     * @param txManager one transaction per user
-     * @param properties re-check and batch limits
-     */
+ * Creates the reconciler.
+ * @param userRepository pending students
+ * @param invitationCodes code and attempt counter
+ * @param rosterClient roster lookup
+ * @param mailPublisher queues the activation mail
+ * @param txManager one transaction per user
+ * @param properties re-check and batch limits
+ */
     public PendingCourseReconciler(
             UserRepository userRepository,
             InvitationCodeStore invitationCodes,
@@ -85,20 +85,20 @@ public class PendingCourseReconciler {
     }
 
     /**
-     * One pass. Not transactional: the roster call must not hold a connection.
-     * Users out of attempts or without a code are skipped without a call, so
-     * batches are scanned until {@code batchSize} users were actually checked.
-     * <p>
-     * The scan moves on a cursor (creation time and id of the last user seen) and
-     * not on an offset: a user activated during the tick leaves the pending set,
-     * and an offset would then shift every later batch and skip people.
-     * <p>
-     * Runs on Spring's shared task scheduler, the same one the outbox poller
-     * uses. The scheduler pool ({@code spring.task.scheduling.pool.size}) must
-     * therefore be at least 2: a tick of up to {@code batchSize} roster calls,
-     * each up to the Courses timeout, would otherwise starve the poller and
-     * hold back mails and events.
-     */
+ * One pass. Not transactional: the roster call must not hold a connection.
+ * Users out of attempts or without a code are skipped without a call, so
+ * batches are scanned until {@code batchSize} users were actually checked.
+ * <p>
+ * The scan moves on a cursor (creation time and id of the last user seen) and
+ * not on an offset: a user activated during the tick leaves the pending set,
+ * and an offset would then shift every later batch and skip people.
+ * <p>
+ * Runs on Spring's shared task scheduler, the same one the outbox poller
+ * uses. The scheduler pool ({@code spring.task.scheduling.pool.size}) must
+ * therefore be at least 2: a tick of up to {@code batchSize} roster calls,
+ * each up to the Courses timeout, would otherwise starve the poller and
+ * hold back mails and events.
+ */
     @Scheduled(fixedDelayString = "${users.courses.reconcile-delay:PT5M}")
     public void reconcile() {
         try {
@@ -126,16 +126,17 @@ public class PendingCourseReconciler {
     }
 
     /**
-     * Checks one user against the roster.
-     *
-     * @param user the student waiting in PENDING_COURSE
-     * @return true when a roster call was made for this user
-     */
+ * Checks one user against the roster.
+ *
+ * @param user the student waiting in PENDING_COURSE
+ * @return true when a roster call was made for this user
+ */
     private boolean reconcileOne(User user) {
         try {
             String email = user.getEmail();
-            var code = codes.read(email);
-            if (code.isEmpty() || codes.attempts(email) >= maxAttempts) {
+            UUID organizationId = user.getOrganizationId();
+            var code = codes.read(organizationId, email);
+            if (code.isEmpty() || codes.attempts(organizationId, email) >= maxAttempts) {
                 return false;
             }
             RosterMembership membership;
@@ -147,7 +148,7 @@ public class PendingCourseReconciler {
                 // The lookup failed before Courses answered: count it so a user
                 // whose lookups keep failing (e.g. a service-token problem) is
                 // not retried forever, bypassing maxAttempts.
-                codes.recordAttempt(email);
+                codes.recordAttempt(organizationId, email);
                 return true;
             }
             if (membership == RosterMembership.MEMBER) {
@@ -156,7 +157,7 @@ public class PendingCourseReconciler {
                 // Only a definite "not on the roster" spends an attempt. UNAVAILABLE
                 // means Courses did not answer: counting it would exhaust the budget
                 // during an outage, the very case this job exists to cover.
-                codes.recordAttempt(email);
+                codes.recordAttempt(organizationId, email);
             }
             return true;
         } catch (RuntimeException e) {
@@ -167,10 +168,10 @@ public class PendingCourseReconciler {
     }
 
     /**
-     * Reloads in its own transaction; another instance may have won.
-     *
-     * @param stale the user as read before the roster call
-     */
+ * Reloads in its own transaction; another instance may have won.
+ *
+ * @param stale the user as read before the roster call
+ */
     private void activate(User stale) {
         tx.executeWithoutResult(status -> users.findByIdAndDeletedAtIsNull(stale.getId()).ifPresent(u -> {
             if (u.activateAfterCourseValidation()) {

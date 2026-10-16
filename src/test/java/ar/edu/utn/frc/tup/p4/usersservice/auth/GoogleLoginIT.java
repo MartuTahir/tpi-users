@@ -86,7 +86,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         User user = linked("gl-http-" + SUF + "@utn.edu.ar", sub, gmail());
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        http.perform(post("/api/users/public/auth/google")
+        http.perform(post("/api/users/public/platform/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))
                 .andExpect(status().isOk())
@@ -100,12 +100,12 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     void theHttpRouteAnswersTheTypesTheFrontendBranchesOn() throws Exception {
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        http.perform(post("/api/users/public/auth/google")
+        http.perform(post("/api/users/public/platform/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub(), gmail()) + "\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/google-not-linked"));
-        http.perform(post("/api/users/public/auth/google")
+        http.perform(post("/api/users/public/platform/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"nope\"}"))
                 .andExpect(status().isBadRequest())

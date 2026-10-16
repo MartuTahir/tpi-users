@@ -8,17 +8,27 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
-/** Serializes platform/organization primary-email claims inside their account transaction. */
+/** Serializes primary-email claims inside the account transaction. */
 @Service
 public class UserEmailScopeGuard {
 
+    /** Database client used to serialize email claims. */
     private final JdbcTemplate jdbc;
 
-    public UserEmailScopeGuard(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    /** Creates the email-scope lock service.
+     *
+     * @param jdbcTemplate database client used for the scope lock and account query
+     */
+    public UserEmailScopeGuard(JdbcTemplate jdbcTemplate) {
+        this.jdbc = jdbcTemplate;
     }
 
-    /** Rejects a conflicting platform/organization account while holding the email lock to commit. */
+    /**
+     * Rejects a conflicting account while holding the email lock through commit.
+     * @param organizationId organization identifier, or null for platform scope
+     * @param email the account email address
+     * @param accountId the account identifier to exclude from the availability check
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void assertAvailable(UUID organizationId, String email, UUID accountId) {
         if (email == null || email.isBlank()) {

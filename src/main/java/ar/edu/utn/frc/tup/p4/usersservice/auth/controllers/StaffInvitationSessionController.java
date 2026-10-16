@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.StaffInvitationSessionSe
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationVerifyOtpRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,25 +32,31 @@ public class StaffInvitationSessionController {
 
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
+    /** Resolves public organization slugs through the users/auth boundary. */
+    private final CredentialService credentials;
 
-    /**
-     * @param invitationSessions opens the session after the mailbox code
+    /** Creates the public staff-invitation session endpoint.
+     *
+     * @param invitationSessions opens a session after mailbox verification
      * @param clientContextResolver reads the client IP and user agent
+     * @param credentialService resolves the public organization slug
      */
     public StaffInvitationSessionController(StaffInvitationSessionService invitationSessions,
-                                            ClientContextResolver clientContextResolver) {
+                                            ClientContextResolver clientContextResolver,
+                                            CredentialService credentialService) {
         this.sessions = invitationSessions;
         this.clientContext = clientContextResolver;
+        this.credentials = credentialService;
     }
 
     /**
-     * Verifies the mailbox code and opens a session when the account is new.
-     *
-     * @param request the invitation token and the mailbox code
-     * @param httpRequest the HTTP request, read for the client IP and user agent
-     * @param httpResponse the HTTP response that carries the session cookies
-     * @return the next step, with {@code expires_in} when a session was issued
-     */
+ * Verifies the mailbox code and opens a session when the account is new.
+ *
+ * @param request the invitation token and the mailbox code
+ * @param httpRequest the HTTP request, read for the client IP and user agent
+ * @param httpResponse the HTTP response that carries the session cookies
+ * @return the next step, with {@code expires_in} when a session was issued
+ */
     @PostMapping("/verify-otp")
     @Operation(summary = "Verifies the invitation mailbox code and opens a session")
     @ApiResponse(responseCode = "200", description = """
@@ -60,7 +67,8 @@ public class StaffInvitationSessionController {
     public StaffInvitationStepResponse verify(@Valid @RequestBody StaffInvitationVerifyOtpRequest request,
                                               HttpServletRequest httpRequest,
                                               HttpServletResponse httpResponse) {
-        return sessions.verify(request.token(), request.code(),
+        var organization = credentials.requireActiveOrganization(request.organizationSlug());
+        return sessions.verify(request.token(), request.code(), organization.id(),
                 clientContext.resolve(httpRequest), httpResponse);
     }
 }

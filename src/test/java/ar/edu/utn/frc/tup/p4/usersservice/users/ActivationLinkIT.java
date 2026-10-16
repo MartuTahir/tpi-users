@@ -126,7 +126,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
         User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
         String activationToken = UUID.randomUUID().toString();
-        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+        ephemeralTokens.save("activacion:platform:" + TokenHashing.sha256Base64Url(activationToken),
                 pending.getId().toString(), Duration.ofHours(24));
         entry.remove();
         whitelist.saveAndFlush(entry);
@@ -144,7 +144,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         whitelist.saveAndFlush(EmailWhitelist.create(email, Role.ADMIN, UUID.randomUUID()));
         User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.ADMIN, "v1"));
         String activationToken = UUID.randomUUID().toString();
-        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+        ephemeralTokens.save("activacion:platform:" + TokenHashing.sha256Base64Url(activationToken),
                 pending.getId().toString(), Duration.ofHours(24));
 
         registration.activate(activationToken);
@@ -158,7 +158,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.ADMIN, UUID.randomUUID()));
         User pending = repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.ADMIN, "v1"));
         String activationToken = UUID.randomUUID().toString();
-        ephemeralTokens.save("activacion:" + TokenHashing.sha256Base64Url(activationToken),
+        ephemeralTokens.save("activacion:platform:" + TokenHashing.sha256Base64Url(activationToken),
                 pending.getId().toString(), Duration.ofHours(24));
         entry.remove();
         whitelist.saveAndFlush(entry);
@@ -220,7 +220,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         registerStudent("act6@utn.edu.ar");
         String token = mailSpy.latestActivationToken();
 
-        assertThat(redis.hasKey("activacion:" + token)).isFalse();
+        assertThat(redis.hasKey("activacion:platform:" + token)).isFalse();
         registration.activate(token);   // The token from the email still works.
         assertThat(statusOf("act6@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_COURSE);
     }
@@ -230,7 +230,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         String email = "act7@utn.edu.ar";
         registerStudent(email);
         String token = mailSpy.latestActivationToken();
-        redis.delete("invitacion:" + email);
+        redis.delete("invitacion:platform:" + email);
 
         assertThatThrownBy(() -> registration.activate(token))
                 .isInstanceOf(ApiException.class)

@@ -29,6 +29,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * Active account by email, for login and duplicate-email checks.
      * @param email the email to look up
      * @return the matching active account, if any
+     * @param organizationId the organization identifier that scopes the operation.
      */
     Optional<User> findByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
 
@@ -38,6 +39,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * keep the newest row per e-mail; batches arrive normalized.
      * @param emails the normalized e-mails to look up
      * @return the matching rows, deactivated ones included
+     * @param organizationId the organization identifier that scopes the operation.
      */
     List<User> findByOrganizationIdAndEmailIn(UUID organizationId, Collection<String> emails);
 
@@ -46,6 +48,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      *
      * @param secondaryEmail the normalized backup address
      * @return the matching active account, if any
+     * @param organizationId the organization identifier that scopes the operation.
      */
     Optional<User> findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(UUID organizationId,
                                                                            String secondaryEmail);
@@ -57,6 +60,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param email the normalized address
      * @param userId the account allowed to keep that address
      * @return true when some other active account already holds it
+     * @param organizationId the organization identifier that scopes the operation.
      */
     default boolean takenBySomeoneElse(UUID organizationId, String email, UUID userId) {
         return findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, email)
@@ -72,6 +76,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      *
      * @param googleSub Google's stable id for the account
      * @return the matching active account, if any
+     * @param organizationId the organization identifier that scopes the operation.
      */
     Optional<User> findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(UUID organizationId, String googleSub);
 
@@ -80,6 +85,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      *
      * @param emails non-empty collection of normalized emails
      * @return active accounts matching any of the supplied emails
+     * @param organizationId the organization identifier that scopes the operation.
      */
     @Query("select u from User u where u.activeEmail in :emails "
             + "and ((:organizationId is null and u.organizationId is null) "
@@ -170,9 +176,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param w4 fourth escaped word, or empty
      * @param pageable the zero-based page request, unsorted
      * @return the matching page
+     * @param organizationId the organization identifier that scopes the operation.
      */
     @Query(value = """
-            select * from users
+            select users.*, active_email as activeEmail from users
             where deleted_at is null and account_status = 'ACTIVE'
             and ((:organizationId is null and organization_id is null) or organization_id = :organizationId)
             and (

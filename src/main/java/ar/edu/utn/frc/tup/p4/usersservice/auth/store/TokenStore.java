@@ -121,7 +121,16 @@ public interface TokenStore {
      */
     void deleteSession(UUID userId);
 
-    record RefreshData(UUID userId, String sid, String familyId) {
+    record RefreshData(UUID userId, String sid, String familyId, UUID organizationId) {
+        /** Preserves the constructor for platform refresh sessions.
+         *
+         * @param ownerId session owner
+         * @param sessionId session identifier
+         * @param refreshFamilyId refresh-token family identifier
+         */
+        public RefreshData(UUID ownerId, String sessionId, String refreshFamilyId) {
+            this(ownerId, sessionId, refreshFamilyId, null);
+        }
     }
 
     /**
@@ -155,18 +164,18 @@ public interface TokenStore {
     sealed interface RotationResult {
 
         /**
-         * This caller consumed the token and is the only one that may issue its successor.
-         *
-         * @param data the session and family data the token referred to
-         */
+     * This caller consumed the token and is the only one that may issue its successor.
+     *
+     * @param data the session and family data the token referred to
+     */
         record Rotated(RefreshData data) implements RotationResult {
         }
 
         /**
-         * The token had already been rotated: somebody is replaying it.
-         *
-         * @param familyId the family the replayed token belongs to
-         */
+     * The token had already been rotated: somebody is replaying it.
+     *
+     * @param familyId the family the replayed token belongs to
+     */
         record Reused(String familyId) implements RotationResult {
         }
 

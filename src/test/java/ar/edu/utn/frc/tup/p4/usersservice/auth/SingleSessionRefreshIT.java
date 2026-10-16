@@ -118,7 +118,7 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     void the_session_key_expires_with_the_refresh_lifetime() {
         UUID id = createUser("ttl1" + SUF);
         TokenResponse tokens = auth.issueTokenPair(id);
-        String sid = store.refresh(tokens.refreshToken()).orElseThrow().sid();
+        String sid = store.refresh(refreshJti(tokens.refreshToken())).orElseThrow().sid();
 
         Long ttl = redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS);
 
@@ -151,5 +151,13 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
         assertThat(redis.getExpire("session:" + id + ":" + sid, TimeUnit.SECONDS))
                 .isGreaterThan(30);
         assertThat(store.findSessionId(id)).contains(sid);   // the sid did NOT change
+    }
+
+    private static String refreshJti(String refreshToken) {
+        try {
+            return SignedJWT.parse(refreshToken).getJWTClaimsSet().getJWTID();
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
     }
 }

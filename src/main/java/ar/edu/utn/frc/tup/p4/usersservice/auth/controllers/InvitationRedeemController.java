@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.InvitationRedeemRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.InvitationRedeemService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -31,25 +32,31 @@ public class InvitationRedeemController {
 
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
+    /** Resolves the organization selected by the public slug. */
+    private final CredentialService credentials;
 
-    /**
+    /** Creates the public invitation redemption endpoint.
+     *
      * @param invitationRedeemService redeem orchestration
      * @param clientContextResolver reads the client IP and user agent
+     * @param credentialService resolves the public organization slug
      */
     public InvitationRedeemController(InvitationRedeemService invitationRedeemService,
-                                      ClientContextResolver clientContextResolver) {
+                                      ClientContextResolver clientContextResolver,
+                                      CredentialService credentialService) {
         this.invitations = invitationRedeemService;
         this.clientContext = clientContextResolver;
+        this.credentials = credentialService;
     }
 
     /**
-     * Redeems the invitation: validates the code against the roster, activates
-     * the account, issues the session cookies and reports {@code REDEEMED}.
-     * @param req the token and the course code
-     * @param request the HTTP request, read for the client IP and user agent
-     * @param response the HTTP response that carries the session cookies
-     * @return the session response (tokens travel in the cookies)
-     */
+ * Redeems the invitation: validates the code against the roster, activates
+ * the account, issues the session cookies and reports {@code REDEEMED}.
+ * @param req the token and the course code
+ * @param request the HTTP request, read for the client IP and user agent
+ * @param response the HTTP response that carries the session cookies
+ * @return the session response (tokens travel in the cookies)
+ */
     @Operation(summary = "Redeems an invitation link",
                description = """
                        Validates the code against the course roster, activates the account and
@@ -64,7 +71,8 @@ public class InvitationRedeemController {
     @PostMapping("/redeem")
     public SessionResponse redeem(@Valid @RequestBody InvitationRedeemRequest req,
                                   HttpServletRequest request, HttpServletResponse response) {
-        return invitations.redeem(req.token(), req.invitationCode(),
+        var organization = credentials.requireActiveOrganization(req.organizationSlug());
+        return invitations.redeem(req.token(), req.invitationCode(), organization.id(),
                 clientContext.resolve(request), response);
     }
 }

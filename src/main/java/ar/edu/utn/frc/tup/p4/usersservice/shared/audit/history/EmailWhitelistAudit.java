@@ -48,49 +48,52 @@ public class EmailWhitelistAudit extends AuditRecord {
     private Instant deletedAt;
 
     /**
-     * JPA only: audit rows are never created by the application.
-     */
+ * JPA only: audit rows are never created by the application.
+ */
     protected EmailWhitelistAudit() {
         // Empty: JPA instantiates entities through this constructor.
     }
 
     /**
-     * Returns the authorized email.
-     *
-     * @return the email
-     */
+ * Returns the authorized email.
+ *
+ * @return the email
+ */
     public String getEmail() {
         return email;
     }
 
-    /** Returns the organization scope at the time of the snapshot. */
+    /**
+ * Returns the organization scope at the time of the snapshot.
+ * @return the captured organization identifier, or null for platform entries
+ */
     public UUID getOrganizationId() {
         return organizationId;
     }
 
     /**
-     * Returns the role the email was authorized to receive.
-     *
-     * @return the role
-     */
+ * Returns the role the email was authorized to receive.
+ *
+ * @return the role
+ */
     public Role getRole() {
         return role;
     }
 
     /**
-     * Returns the admin who authorized the email.
-     *
-     * @return the admin id
-     */
+ * Returns the admin who authorized the email.
+ *
+ * @return the admin id
+ */
     public UUID getAddedBy() {
         return addedBy;
     }
 
     /**
-     * Returns when the entry was logically deleted.
-     *
-     * @return the deletion instant, or {@code null} when the entry was active
-     */
+ * Returns when the entry was logically deleted.
+ *
+ * @return the deletion instant, or {@code null} when the entry was active
+ */
     public Instant getDeletedAt() {
         return deletedAt;
     }

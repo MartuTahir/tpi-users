@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationResendOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationTokenRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationVerifyOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationFlowService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationEntryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -47,20 +48,26 @@ public class InvitationController {
 
     /** Peek, register, avatar and OTP orchestration. */
     private final InvitationFlowService flow;
+    /** Resolves active organizations selected by invitation requests. */
+    private final OrganizationEntryService organizations;
 
-    /**
+    /** Creates the public invitation controller.
+     *
      * @param invitationFlowService invitation orchestration
+     * @param organizationEntryService resolver for public organization slugs
      */
-    public InvitationController(InvitationFlowService invitationFlowService) {
+    public InvitationController(InvitationFlowService invitationFlowService,
+                                OrganizationEntryService organizationEntryService) {
         this.flow = invitationFlowService;
+        this.organizations = organizationEntryService;
     }
 
     /**
-     * Reads the invitation without consuming it.
-     *
-     * @param req the token read from the URL fragment
-     * @return kind, e-mail, course name and the next screen
-     */
+ * Reads the invitation without consuming it.
+ *
+ * @param req the token read from the URL fragment
+ * @return kind, e-mail, course name and the next screen
+ */
     @Operation(summary = "Reads an invitation link without consuming it",
                description = """
                        Safe against mail scanners: opening the page does not burn the link.
@@ -71,16 +78,16 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
     @PostMapping("/peek")
     public InvitationPeekResponse peek(@Valid @RequestBody InvitationTokenRequest req) {
-        return flow.peek(req.token());
+        return flow.peek(req.token(), organizations.requireActive(req.organizationSlug()).getId());
     }
 
     /**
-     * Registers an invited student, or resumes one that stopped before
-     * verifying the e-mail.
-     *
-     * @param req the registration form bound to the token
-     * @return OTP_SENT, or READY_FOR_CODE when the account needed no write
-     */
+ * Registers an invited student, or resumes one that stopped before
+ * verifying the e-mail.
+ *
+ * @param req the registration form bound to the token
+ * @return OTP_SENT, or READY_FOR_CODE when the account needed no write
+ */
     @Operation(summary = "Registers an invited student",
                description = """
                        The e-mail comes from the token, never from the body, so nobody can
@@ -95,15 +102,15 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @PostMapping("/register")
     public InvitationRegisterResponse register(@Valid @RequestBody InvitationRegisterRequest req) {
-        return flow.register(req);
+        return flow.register(req, organizations.requireActive(req.organizationSlug()).getId());
     }
 
     /**
-     * Verifies the 6-digit code of an invited registration.
-     *
-     * @param req the token and the code
-     * @return READY_FOR_CODE
-     */
+ * Verifies the 6-digit code of an invited registration.
+ *
+ * @param req the token and the code
+ * @return READY_FOR_CODE
+ */
     @Operation(summary = "Verifies the 6-digit code",
                description = """
                        Moves the account to `PENDING_COURSE` and reports `REGISTERED` to
@@ -116,15 +123,15 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @PostMapping("/verify-otp")
     public InvitationRegisterResponse verifyOtp(@Valid @RequestBody InvitationVerifyOtpRequest req) {
-        return flow.verifyOtp(req);
+        return flow.verifyOtp(req, organizations.requireActive(req.organizationSlug()).getId());
     }
 
     /**
-     * Sends a new 6-digit code for a pending registration.
-     *
-     * @param req the token of a pending registration
-     * @return OTP_SENT
-     */
+ * Sends a new 6-digit code for a pending registration.
+ *
+ * @param req the token of a pending registration
+ * @return OTP_SENT
+ */
     @Operation(summary = "Resends the 6-digit code",
                description = """
                        Budgeted per token: changing IP does not reset it. Regenerating a
@@ -135,15 +142,15 @@ public class InvitationController {
     @ApiResponse(responseCode = HTTP_TOO_MANY_REQUESTS, description = TOO_MANY_ATTEMPTS_DESC)
     @PostMapping("/resend-otp")
     public InvitationRegisterResponse resendOtp(@Valid @RequestBody InvitationResendOtpRequest req) {
-        return flow.resendOtp(req);
+        return flow.resendOtp(req, organizations.requireActive(req.organizationSlug()).getId());
     }
 
     /**
-     * Issues a presigned URL for the photo of an invited student.
-     *
-     * @param req the token, content type and size
-     * @return the URL to PUT to, its key and expiry
-     */
+ * Issues a presigned URL for the photo of an invited student.
+ *
+ * @param req the token, content type and size
+ * @return the URL to PUT to, its key and expiry
+ */
     @Operation(summary = "Presigned URL for the invitation photo",
                description = """
                        PUT the raw bytes within 1 minute with the same `Content-Type`.
@@ -157,6 +164,6 @@ public class InvitationController {
     @ApiResponse(responseCode = "503", description = "`type`: `storage-unavailable`.")
     @PostMapping("/avatar-upload")
     public InvitationAvatarUploadResponse avatarUpload(@Valid @RequestBody InvitationAvatarUploadRequest req) {
-        return flow.avatarUpload(req);
+        return flow.avatarUpload(req, organizations.requireActive(req.organizationSlug()).getId());
     }
 }

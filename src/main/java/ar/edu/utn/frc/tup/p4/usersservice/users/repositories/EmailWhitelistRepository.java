@@ -25,70 +25,88 @@ import java.util.UUID;
 public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, UUID> {
 
     /**
-     * Checks whether an active whitelist row exists for the given e-mail.
-     *
-     * @param email the e-mail address to look up.
-     * @return {@code true} when an active row matches, {@code false} otherwise.
-     */
+ * Checks whether an active whitelist row exists for the given e-mail.
+ *
+ * @param email the e-mail address to look up.
+ * @return {@code true} when an active row matches, {@code false} otherwise.
+ * @param organizationId the organization identifier that scopes the operation.
+ */
     boolean existsByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
 
     /**
-     * Checks whether an active whitelist row exists for the given e-mail and role.
-     *
-     * @param email the e-mail address to look up.
-     * @param role  the role to match against the row.
-     * @return {@code true} when an active row matches both fields, {@code false} otherwise.
-     */
+ * Checks whether an active whitelist row exists for the given e-mail and role.
+ *
+ * @param email the e-mail address to look up.
+ * @param role  the role to match against the row.
+ * @return {@code true} when an active row matches both fields, {@code false} otherwise.
+ * @param organizationId the organization identifier that scopes the operation.
+ */
     boolean existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(UUID organizationId, String email, Role role);
 
     /**
-     * Finds an active whitelist row by id, excluding already-removed rows so
-     * that removing an already-removed entry is treated as not found instead
-     * of silently reapplying the removal.
-     *
-     * @param id the id of the entry to look up.
-     * @return the active row, or empty if it does not exist or was removed.
-     */
+ * Finds an active whitelist row by id, excluding already-removed rows so
+ * that removing an already-removed entry is treated as not found instead
+ * of silently reapplying the removal.
+ *
+ * @param id the id of the entry to look up.
+ * @return the active row, or empty if it does not exist or was removed.
+ */
     Optional<EmailWhitelist> findByIdAndDeletedAtIsNull(UUID id);
 
     /**
-     * Lists every active whitelist row.
-     *
-     * @return all rows with {@code deletedAt IS NULL}, in no guaranteed order.
-     */
+ * Lists every active whitelist row.
+ *
+ * @return all rows with {@code deletedAt IS NULL}, in no guaranteed order.
+ */
     List<EmailWhitelist> findAllByDeletedAtIsNull();
 
-    /** Lists active rows only in the requested organization, or platform when null. */
+    /**
+ * Lists active rows only in the requested organization, or platform when null.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @return active whitelist entries in the requested organization scope
+ */
     List<EmailWhitelist> findAllByOrganizationIdAndDeletedAtIsNull(UUID organizationId);
 
-    /** Pages active rows only in the requested organization. */
+    /**
+ * Pages active rows only in the requested organization.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @param pageable the page and size requested by the caller.
+ * @return the requested page of active whitelist entries
+ */
     Page<EmailWhitelist> findAllByOrganizationIdAndDeletedAtIsNull(UUID organizationId, Pageable pageable);
 
     /**
-     * Retrieves one database page of active whitelist rows.
-     *
-     * @param pageable page bounds and deterministic ordering
-     * @return the page and totals, excluding soft-deleted rows
-     */
+ * Retrieves one database page of active whitelist rows.
+ *
+ * @param pageable page bounds and deterministic ordering
+ * @return the page and totals, excluding soft-deleted rows
+ */
     Page<EmailWhitelist> findAllByDeletedAtIsNull(Pageable pageable);
 
     /**
-     * @param roles roles visible to the actor
-     * @param pageable page bounds and ordering
-     * @return active whitelist rows matching one of the roles
-     */
+ * @param roles roles visible to the actor
+ * @param pageable page bounds and ordering
+ * @return active whitelist rows matching one of the roles
+ */
     Page<EmailWhitelist> findAllByRoleInAndDeletedAtIsNull(Collection<Role> roles, Pageable pageable);
 
-    /** Lists active rows for selected roles within the requested organization. */
+    /**
+ * Lists active rows for selected roles within the requested organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param roles the roles assigned to the account.
+     * @param pageable the page and size requested by the caller.
+     * @return the matching whitelist entries in the requested page.
+ */
     Page<EmailWhitelist> findAllByOrganizationIdAndRoleInAndDeletedAtIsNull(
             UUID organizationId, Collection<Role> roles, Pageable pageable);
 
     /**
-     * Batch lookup of active whitelisted emails through the generated column.
-     *
-     * @param emails non-empty collection of normalized emails
-     * @return active whitelisted emails matching any of the supplied emails
-     */
+ * Batch lookup of active whitelisted emails through the generated column.
+ *
+ * @param emails non-empty collection of normalized emails
+ * @return active whitelisted emails matching any of the supplied emails
+ * @param organizationId the organization identifier that scopes the operation.
+ */
     @Query(value = "select active_email from email_whitelist where active_email in (:emails) "
             + "and ((:organizationId is null and organization_id is null) "
             + "or organization_id = :organizationId)", nativeQuery = true)

@@ -49,15 +49,15 @@ public class GitProviderLinkService {
     private final KafkaTopicsProperties topics;
 
     /**
-     * Creates the service and determines whether GitHub linking can be required.
-     *
-     * @param linkRepository provider-link repository
-     * @param userRepository user repository
-     * @param registry available provider-client registry
-     * @param accountEventPublisher writes domain events to the outbox
-     * @param kafkaTopicsProperties Kafka topic names
-     * @param linkProperties git-link policy, including the DEC-54 e-mail match
-     */
+ * Creates the service and determines whether GitHub linking can be required.
+ *
+ * @param linkRepository provider-link repository
+ * @param userRepository user repository
+ * @param registry available provider-client registry
+ * @param accountEventPublisher writes domain events to the outbox
+ * @param kafkaTopicsProperties Kafka topic names
+ * @param linkProperties git-link policy, including the DEC-54 e-mail match
+ */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
                                   GitProviderClientRegistry registry,
@@ -78,15 +78,15 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Creates an active provider link and updates onboarding state when applicable.
-     * This operation is not idempotent: an existing provider link fails (DEC-GL-06).
-     * A STUDENT's GitHub account must carry the account e-mail as its verified
-     * primary address, or the link fails (DEC-54) and is not stored.
-     *
-     * @param userId user receiving the provider link
-     * @param provider provider being linked
-     * @param identity verified identity returned by the provider
-     */
+ * Creates an active provider link and updates onboarding state when applicable.
+ * This operation is not idempotent: an existing provider link fails (DEC-GL-06).
+ * A STUDENT's GitHub account must carry the account e-mail as its verified
+ * primary address, or the link fails (DEC-54) and is not stored.
+ *
+ * @param userId user receiving the provider link
+ * @param provider provider being linked
+ * @param identity verified identity returned by the provider
+ */
     @Transactional
     public void link(UUID userId, GitProvider provider, GitProviderIdentity identity) {
         User user = requireActiveUser(userId);
@@ -140,11 +140,11 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Soft-deletes an active provider link so the provider can be linked again.
-     *
-     * @param userId owner of the provider link
-     * @param provider provider to unlink
-     */
+ * Soft-deletes an active provider link so the provider can be linked again.
+ *
+ * @param userId owner of the provider link
+ * @param provider provider to unlink
+ */
     @Transactional
     public void unlink(UUID userId, GitProvider provider) {
         User user = requireActiveUser(userId);
@@ -161,11 +161,11 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Releases every active link in the account-deactivation transaction (DEC-GL-17).
-     * This accepts other live states and does not reopen onboarding.
-     *
-     * @param userId account whose active links are released
-     */
+ * Releases every active link in the account-deactivation transaction (DEC-GL-17).
+ * This accepts other live states and does not reopen onboarding.
+ *
+ * @param userId account whose active links are released
+ */
     @Transactional
     public void unlinkAllActive(UUID userId) {
         User user = users.findByIdAndDeletedAtIsNull(userId)
@@ -188,13 +188,13 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Returns the active provider links owned by an active user.
-     * Subclasses overriding this query must preserve the active-account check and
-     * exclude soft-deleted links.
-     *
-     * @param userId owner of the requested provider links
-     * @return active provider-link views
-     */
+ * Returns the active provider links owned by an active user.
+ * Subclasses overriding this query must preserve the active-account check and
+ * exclude soft-deleted links.
+ *
+ * @param userId owner of the requested provider links
+ * @return active provider-link views
+ */
     @Transactional(readOnly = true)
     public List<GitProviderLinkView> listActive(UUID userId) {
         requireActiveUser(userId);
@@ -204,11 +204,21 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Returns only the active GitHub author identity for an active account.
-     *
-     * @param userId owner of the requested GitHub author identity
-     * @return author projection; fields are null when no active GitHub link exists
-     */
+     * Returns the organization claim that belongs in a provider OAuth state.
+     * @param userId the account identifier.
+     * @return the account's organization identifier.
+ */
+    @Transactional(readOnly = true)
+    public UUID organizationId(UUID userId) {
+        return requireActiveUser(userId).getOrganizationId();
+    }
+
+    /**
+ * Returns only the active GitHub author identity for an active account.
+ *
+ * @param userId owner of the requested GitHub author identity
+ * @return author projection; fields are null when no active GitHub link exists
+ */
     @Transactional(readOnly = true)
     public GitAuthorResponse gitAuthor(UUID userId) {
         requireActiveUser(userId);
@@ -218,13 +228,13 @@ public class GitProviderLinkService {
     }
 
     /**
-     * DEC-BB-12. Called from link() and from completeOnboarding().
-     * While any provider is actually available, first_login clears only when the
-     * tour is done AND there is at least one active link, GitHub or Bitbucket.
-     * With both providers off, the tour alone is enough.
-     *
-     * @param user account whose onboarding state may be closed
-     */
+ * DEC-BB-12. Called from link() and from completeOnboarding().
+ * While any provider is actually available, first_login clears only when the
+ * tour is done AND there is at least one active link, GitHub or Bitbucket.
+ * With both providers off, the tour alone is enough.
+ *
+ * @param user account whose onboarding state may be closed
+ */
     void closeOnboardingIfReady(User user) {
         // Already closed: unlink never reopens onboarding, so a re-link or a
         // repeated tour confirmation is not news.
@@ -241,12 +251,12 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
-     *
-     * @param e persistence exception raised by the conflicting insert
-     * @param provider provider whose link raced
-     * @return API exception identifying the violated provider-link constraint
-     */
+ * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
+ *
+ * @param e persistence exception raised by the conflicting insert
+ * @param provider provider whose link raced
+ * @return API exception identifying the violated provider-link constraint
+ */
     private ApiException duplicateLink(DataIntegrityViolationException e, GitProvider provider) {
         String cause = e.getMostSpecificCause().getMessage();
         return cause != null && cause.contains(PROVIDER_ACCOUNT_INDEX)

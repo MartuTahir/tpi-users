@@ -521,7 +521,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
             renewalLocked.countDown();
             await(allowRenewal);
             return managed;
-        }).when(requests).findByIdForUpdate(previous.getId());
+        }).when(requests).findByOrganizationIdAndIdForUpdate(null, previous.getId());
         UUID replacement;
         try (var executor = Executors.newSingleThreadExecutor()) {
             Future<UUID> renewal = executor.submit(() -> whitelist.request(previous.getRequestedBy(),

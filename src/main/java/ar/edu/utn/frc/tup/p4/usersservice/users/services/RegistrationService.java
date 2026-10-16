@@ -15,10 +15,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -46,7 +48,7 @@ import java.util.UUID;
 @Service
 // The constructor (11 dependencies) and registerStudent (7 parameters) need
 // one @param line per parameter; the 6-line Javadoc cap cannot fit them.
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Registration and activation share transaction-critical state.
 public class RegistrationService {
 
     /** Logger; never receives tokens, invitation codes or bodies (AGENTS.md rule 7). */
@@ -65,10 +67,10 @@ public class RegistrationService {
     private static final int ACTIVATION_TOKEN_BYTES = 32;
 
     /**
-     * Unique index behind the legajo race (DEC-50). The service check reports
-     * the friendly 409; this name tells the two constraints apart when the
-     * database wins the race instead.
-     */
+ * Unique index behind the legajo race (DEC-50). The service check reports
+ * the friendly 409; this name tells the two constraints apart when the
+ * database wins the race instead.
+ */
     private static final List<String> LEGAJO_INDEXES = List.of(
             "uq_users_organization_legajo", "uq_users_platform_legajo");
 
@@ -114,28 +116,28 @@ public class RegistrationService {
     /** Runs the activation transaction once the roster lookup is done. */
     private final TransactionTemplate tx;
 
-    /** Serializes platform/organization primary-email claims. */
+    /** Reads the slug when an activation link is sent from a user row. */
     @Autowired
-    private UserEmailScopeGuard emailScopeGuard;
+    private OrganizationRepository organizationRepository;
 
     /**
-     * Creates the service with its collaborators and configuration.
-     *
-     * @param userRepository repository of users
-     * @param whitelistRepository repository of authorized emails
-     * @param passwordEncoder encoder applied to the initial password
-     * @param ephemeralTokenService store for invitation codes and tokens
-     * @param mailPublisher publisher that queues notification emails
-     * @param eventPublisher publisher of account events to the outbox
-     * @param kafkaTopics Kafka topics for the published events
-     * @param rateLimitProperties per-email rate limit configuration
-     * @param emailPolicy policy for institutional email domains
-     * @param termsVersion terms version currently in force
-     * @param frontendUrl public URL of the frontend
-     * @param rosterClient asks Courses whether a student is on the roster
-     * @param registrationProperties registration settings (invitation code TTL)
-     * @param transactionManager opens the activation transaction after the roster lookup
-     */
+ * Creates the service with its collaborators and configuration.
+ *
+ * @param userRepository repository of users
+ * @param whitelistRepository repository of authorized emails
+ * @param passwordEncoder encoder applied to the initial password
+ * @param ephemeralTokenService store for invitation codes and tokens
+ * @param mailPublisher publisher that queues notification emails
+ * @param eventPublisher publisher of account events to the outbox
+ * @param kafkaTopics Kafka topics for the published events
+ * @param rateLimitProperties per-email rate limit configuration
+ * @param emailPolicy policy for institutional email domains
+ * @param termsVersion terms version currently in force
+ * @param frontendUrl public URL of the frontend
+ * @param rosterClient asks Courses whether a student is on the roster
+ * @param registrationProperties registration settings (invitation code TTL)
+ * @param transactionManager opens the activation transaction after the roster lookup
+ */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
                             PasswordEncoder passwordEncoder,
@@ -167,24 +169,24 @@ public class RegistrationService {
     }
 
     /**
-     * Payload of the STUDENT_REGISTERED event.
-     *
-     * @param userId the new user id
-     * @param studentNumber the student number
-     * @param invitationCode the invitation code to route in Courses
-     * @param institutionalEmail the verified email, Courses' roster key
-     */
+ * Payload of the STUDENT_REGISTERED event.
+ *
+ * @param userId the new user id
+ * @param studentNumber the student number
+ * @param invitationCode the invitation code to route in Courses
+ * @param institutionalEmail the verified email, Courses' roster key
+ */
     public record StudentRegisteredPayload(String userId, String studentNumber, String invitationCode,
                                            String institutionalEmail) {
 
         /**
-         * Validates that every component is present.
-         *
-         * @param userId the new user id
-         * @param studentNumber the student number
-         * @param invitationCode the invitation code to route in Courses
-         * @param institutionalEmail the verified email, Courses' roster key
-         */
+ * Validates that every component is present.
+ *
+ * @param userId the new user id
+ * @param studentNumber the student number
+ * @param invitationCode the invitation code to route in Courses
+ * @param institutionalEmail the verified email, Courses' roster key
+ */
         public StudentRegisteredPayload {
             Objects.requireNonNull(userId, "userId is required");
             Objects.requireNonNull(studentNumber, "studentNumber is required");
@@ -194,30 +196,47 @@ public class RegistrationService {
     }
 
     /**
-     * Registers a STUDENT: institutional domain, legajo and invitation code.
-     * The legajo is unique within the account's organization (DEC-50).
-     *
-     * @param firstNames the account holder's first names
-     * @param lastNames the account holder's last names
-     * @param legajo the student number
-     * @param email the account email
-     * @param password the initial password
-     * @param invitationCode the invitation code from Courses
-     * @param termsVersion the accepted terms version
-     */
+ * Registers a STUDENT: institutional domain, legajo and invitation code.
+ * The legajo is unique within the account's organization (DEC-50).
+ *
+ * @param firstNames the account holder's first names
+ * @param lastNames the account holder's last names
+ * @param legajo the student number
+ * @param email the account email
+ * @param password the initial password
+ * @param invitationCode the invitation code from Courses
+ * @param termsVersion the accepted terms version
+ */
     @Transactional
     public void registerStudent(String firstNames, String lastNames, String legajo, String email,
                                 String password, String invitationCode, String termsVersion) {
+        registerStudent(firstNames, lastNames, legajo, email, password, invitationCode, termsVersion, null);
+    }
+
+    /**
+     * Registers a student from the selected organization's invitation roster.
+     * @param firstNames the account holder's first names.
+     * @param lastNames the account holder's last names.
+     * @param legajo the student number.
+     * @param email the account email address.
+     * @param password the password supplied by the account holder.
+     * @param invitationCode the course invitation code.
+     * @param termsVersion the version of the accepted terms.
+     * @param organizationId the organization identifier that scopes the operation.
+ */
+    @Transactional
+    public void registerStudent(String firstNames, String lastNames, String legajo, String email,
+                                String password, String invitationCode, String termsVersion, UUID organizationId) {
         // SPEC §16.1 - a student's e-mail must belong to an institutional domain
         // (configurable). To extend this to PROFESSOR or GESTOR later, call
         // institutionalEmail.validate(email) at the top of the matching method.
         institutionalEmail.validate(email);
-        User u = create(firstNames, lastNames, email, password, Role.STUDENT, termsVersion);
+        User u = create(firstNames, lastNames, email, password, Role.STUDENT, termsVersion, organizationId);
         // Unique across the whole organization history (DEC-50), unlike the
         // e-mail (DEC-21): a deactivated account keeps blocking that legajo.
         // The check gives the friendly 409; the scoped unique indexes guard races.
         String studentLegajo = legajo.trim();
-        if (repo.existsByOrganizationIdAndLegajo(null, studentLegajo)) {
+        if (repo.existsByOrganizationIdAndLegajo(organizationId, studentLegajo)) {
             throw ApiException.duplicateLegajo();
         }
         u.setLegajo(studentLegajo);
@@ -237,14 +256,14 @@ public class RegistrationService {
     }
 
     /**
-     * Registers a PROFESSOR whose email is already whitelisted.
-     *
-     * @param firstNames the account holder's first names
-     * @param lastNames the account holder's last names
-     * @param email the account email
-     * @param password the initial password
-     * @param termsVersion the accepted terms version
-     */
+ * Registers a PROFESSOR whose email is already whitelisted.
+ *
+ * @param firstNames the account holder's first names
+ * @param lastNames the account holder's last names
+ * @param email the account email
+ * @param password the initial password
+ * @param termsVersion the accepted terms version
+ */
     @Transactional
     public void registerProfessor(String firstNames, String lastNames, String email,
                                   String password, String termsVersion) {
@@ -252,14 +271,14 @@ public class RegistrationService {
     }
 
     /**
-     * Registers a GESTOR whose email is already whitelisted.
-     *
-     * @param firstNames the account holder's first names
-     * @param lastNames the account holder's last names
-     * @param email the account email
-     * @param password the initial password
-     * @param termsVersion the accepted terms version
-     */
+ * Registers a GESTOR whose email is already whitelisted.
+ *
+ * @param firstNames the account holder's first names
+ * @param lastNames the account holder's last names
+ * @param email the account email
+ * @param password the initial password
+ * @param termsVersion the accepted terms version
+ */
     @Transactional
     public void registerManager(String firstNames, String lastNames, String email,
                                 String password, String termsVersion) {
@@ -267,7 +286,7 @@ public class RegistrationService {
     }
 
     private User create(String firstNames, String lastNames, String email, String password,
-                        Role role, String termsVersion) {
+                        Role role, String termsVersion, UUID organizationId) {
         // DEC-31 / RF-NFR-09: acceptance is required and versioned.
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
             throw ApiException.validation(
@@ -277,26 +296,21 @@ public class RegistrationService {
         PasswordPolicy.validate(password);
 
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalized).isPresent()
-                || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(null, normalized).isPresent()) {
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()
+                || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
-        return User.create(firstNames, lastNames, normalized, encoder.encode(password), role, termsVersion);
-    }
-
-    private void guardPrimaryEmail(User user) {
-        if (emailScopeGuard != null) {
-            emailScopeGuard.assertAvailable(user.getOrganizationId(), user.getEmail(), user.getId());
-        }
+        return User.createForOrganization(organizationId, firstNames, lastNames, normalized,
+                encoder.encode(password), role, termsVersion);
     }
 
     /**
-     * Distinguishes the two unique-key races a student registration can hit
-     * (e-mail and legajo) so the client receives the right problem type.
-     *
-     * @param raced persistence exception raised by the conflicting insert
-     * @return API exception identifying the violated constraint
-     */
+ * Distinguishes the two unique-key races a student registration can hit
+ * (e-mail and legajo) so the client receives the right problem type.
+ *
+ * @param raced persistence exception raised by the conflicting insert
+ * @return API exception identifying the violated constraint
+ */
     private static ApiException registrationConflict(DataIntegrityViolationException raced) {
         String cause = raced.getMostSpecificCause().getMessage();
         return cause != null && LEGAJO_INDEXES.stream().anyMatch(cause::contains)
@@ -305,35 +319,36 @@ public class RegistrationService {
     }
 
     /**
-     * RF-USR-04 - possession of the e-mail is proved with a single-use LINK.
-     * The token is 256 bits: there is nothing to brute-force, so the TTL can
-     * be 24 h and no attempt counter is needed.
-     *
-     * @param u the user to send the activation link to
-     */
+ * RF-USR-04 - possession of the e-mail is proved with a single-use LINK.
+ * The token is 256 bits: there is nothing to brute-force, so the TTL can
+ * be 24 h and no attempt counter is needed.
+ *
+ * @param u the user to send the activation link to
+ */
     private void sendActivationLink(User u) {
+        String namespace = namespace(u.getOrganizationId());
         // The token is stored HASHED under two keys:
         //   activacion:{sha256(token)} -> userId (used when the link is submitted)
         //   activacion:email:{email}   -> sha256 (index used to invalidate on resend)
         // Without the index, every resend would leave the old link valid too.
         // On resend, the previous link expires. Two links are never valid at once.
-        ephemeralTokens.consume(indexKey(u.getEmail()))
-                .ifPresent(oldHash -> ephemeralTokens.consume(activationKey(oldHash)));
+        ephemeralTokens.consume(indexKey(namespace, u.getEmail()))
+                .ifPresent(oldHash -> ephemeralTokens.consume(activationKey(namespace, oldHash)));
 
         byte[] bytes = new byte[ACTIVATION_TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String hash = hash(token);
 
-        ephemeralTokens.save(activationKey(hash), u.getId().toString(), ACTIVATION_TTL);
-        ephemeralTokens.save(indexKey(u.getEmail()), hash, ACTIVATION_TTL);
+        ephemeralTokens.save(activationKey(namespace, hash), u.getId().toString(), ACTIVATION_TTL);
+        ephemeralTokens.save(indexKey(namespace, u.getEmail()), hash, ACTIVATION_TTL);
 
         // Renew the invitation code together with the new token, so it cannot
         // expire before the link is used. Absent code (never saved or already
         // expired): nothing to renew, activation will answer invalidLink.
         if (u.getRole() == Role.STUDENT) {
-            ephemeralTokens.find(invitationKey(u.getEmail()))
-                    .ifPresent(code -> ephemeralTokens.save(invitationKey(u.getEmail()), code, invitationTtl));
+            ephemeralTokens.find(invitationKey(namespace, u.getEmail()))
+                    .ifPresent(code -> ephemeralTokens.save(invitationKey(namespace, u.getEmail()), code, invitationTtl));
         }
 
         // The link points to the FRONTEND, not the API. Institutional email
@@ -343,48 +358,64 @@ public class RegistrationService {
         // scanner does not do.
         mails.send(EmailType.ACCOUNT_ACTIVATION, u.getId(), u.getEmail(),
                 Map.of("firstNames", u.getFirstNames(),
-                       "enlace", frontUrl + "/activate?token=" + token));
+                       "enlace", entryUrl(u) + "/activate?token=" + token));
     }
 
     /**
-     * Activates the account behind the single-use token.
-     *
-     * @param token the activation token sent by email
-     */
+ * Activates the account behind the single-use token.
+ *
+ * @param token the activation token sent by email
+ */
     public void activate(String token) {
+        activate(token, null);
+    }
+
+    /**
+ * Activates only when the link is submitted within the namespace that issued it.
+ * @param organizationId the organization identifier that scopes the operation.
+ * @param token the token presented by the caller.
+ */
+    public void activate(String token, UUID organizationId) {
         // The roster lookup is an HTTP call to Courses. It runs before the
         // transaction opens, so a slow gateway holds neither a DB connection nor
         // the user row. It only reads: the token is still unspent if it fails.
-        RosterMembership membership = lookUpRoster(token);
-        tx.executeWithoutResult(status -> activateInTransaction(token, membership));
+        RosterMembership membership = lookUpRoster(token, organizationId);
+        tx.executeWithoutResult(status -> activateInTransaction(token, membership, organizationId));
     }
 
     /**
-     * Asks Courses about the student behind an activation token without
-     * consuming it. Anything that is not a pending student with an invitation
-     * code skips the call: the transactional part rejects an invalid link.
-     *
-     * @param token the activation token sent by email
-     * @return the roster answer, or UNAVAILABLE when there is nothing to ask
-     */
-    private RosterMembership lookUpRoster(String token) {
-        return ephemeralTokens.find(activationKey(hash(token)))
+ * Asks Courses about the student behind an activation token without
+ * consuming it. Anything that is not a pending student with an invitation
+ * code skips the call: the transactional part rejects an invalid link.
+ *
+ * @param token the activation token sent by email
+ * @return the roster answer, or UNAVAILABLE when there is nothing to ask
+ * @param organizationId the organization identifier that scopes the operation.
+ */
+    private RosterMembership lookUpRoster(String token, UUID organizationId) {
+        String namespace = namespace(organizationId);
+        return ephemeralTokens.find(activationKey(namespace, hash(token)))
                 .flatMap(id -> repo.findByIdAndDeletedAtIsNull(UUID.fromString(id)))
                 .filter(u -> u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
-                .flatMap(u -> ephemeralTokens.find(invitationKey(u.getEmail()))
+                .filter(u -> Objects.equals(u.getOrganizationId(), organizationId))
+                .flatMap(u -> ephemeralTokens.find(invitationKey(namespace, u.getEmail()))
                         .map(code -> roster.check(code, u.getEmail())))
                 .orElse(RosterMembership.UNAVAILABLE);
     }
 
-    private void activateInTransaction(String token, RosterMembership membership) {
+    private void activateInTransaction(String token, RosterMembership membership, UUID organizationId) {
+        String namespace = namespace(organizationId);
         // 1. Mutex: atomic consume, EXACTLY as before. Two requests with the
         //    same link: only one obtains the token; the other gets invalidLink.
-        UUID userId = ephemeralTokens.consume(activationKey(hash(token))) // Single-use, atomic.
+        UUID userId = ephemeralTokens.consume(activationKey(namespace, hash(token))) // Single-use, atomic.
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidLink);
 
         User u = repo.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(ApiException::invalidLink);
+        if (!Objects.equals(u.getOrganizationId(), organizationId)) {
+            throw ApiException.invalidLink();
+        }
 
         // 2. Replay/dead-link guard. Status-based, role-agnostic: every
         //    activatable role (STUDENT, GESTOR, PROFESSOR) starts PENDING_EMAIL
@@ -409,11 +440,11 @@ public class RegistrationService {
         //    insurance against the future — at rollback time both keys were
         //    already consumed and both go back to Redis.
         OnRollback.run(() -> {
-            ephemeralTokens.save(activationKey(hash(token)), u.getId().toString(), ACTIVATION_TTL);
-            ephemeralTokens.save(indexKey(u.getEmail()), hash(token), ACTIVATION_TTL);
+            ephemeralTokens.save(activationKey(namespace, hash(token)), u.getId().toString(), ACTIVATION_TTL);
+            ephemeralTokens.save(indexKey(namespace, u.getEmail()), hash(token), ACTIVATION_TTL);
         });
 
-        ephemeralTokens.consume(indexKey(u.getEmail())); // Clean up the index, as before.
+        ephemeralTokens.consume(indexKey(namespace, u.getEmail())); // Clean up the index, as before.
         u.activate();
 
         if (u.getRole() == Role.STUDENT) {
@@ -461,17 +492,30 @@ public class RegistrationService {
     private boolean isUnwhitelistedStaff(User user) {
         boolean staffRole = user.getRole() == Role.PROFESSOR || user.getRole() == Role.GESTOR
                 || user.getRole() == Role.ADMIN;
-        return staffRole && !whitelist.existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(null, user.getEmail(), user.getRole());
+        return staffRole && !whitelist.existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(
+                user.getOrganizationId(), user.getEmail(), user.getRole());
     }
 
     /**
-     * Anti-enumeration: the same response whether or not the account exists.
-     *
-     * @param email the email whose activation link is resent
-     * @return the constant confirmation response
-     */
+ * Anti-enumeration: the same response whether or not the account exists.
+ *
+ * @param email the email whose activation link is resent
+ * @return the constant confirmation response
+ */
     @Transactional
     public String resendActivation(String email) {
+        return resendActivation(email, null);
+    }
+
+    /**
+     * Resends activation without revealing the account in the selected namespace.
+     * @param email the account email address.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @return the same acknowledgement for existing and unknown accounts.
+ */
+    @Transactional
+    public String resendActivation(String email, UUID organizationId) {
+        String namespace = namespace(organizationId);
         // Counted BEFORE looking the account up, and against the address as
         // given, exist or not. Reversing the order would leak: only registered
         // addresses would ever reach the limit, so hitting it would answer the
@@ -488,7 +532,8 @@ public class RegistrationService {
         // Counted through EphemeralTokenService and not TokenStore, where the
         // counter lives: rule U4 makes that interface the only crossing from
         // users/ into auth/, and ArchitectureTest fails the build otherwise.
-        String key = email.toLowerCase(Locale.ROOT);
+        String normalizedEmail = email.toLowerCase(Locale.ROOT);
+        String key = namespace + ":" + normalizedEmail;
         ephemeralTokens.checkRateLimit("activation", key, rate.activationWindow(), rate.activationMaxRequests())
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
@@ -497,48 +542,62 @@ public class RegistrationService {
         // Staff accounts created before invitations also sit in PENDING_EMAIL.
         // They have no invitation row, so this is the only way they can ask for
         // the activation mail again. New staff signup never leaves this status.
-        repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, key)
+        repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalizedEmail)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
                 .ifPresent(this::sendActivationLink);
         return CONSTANT_RESPONSE;
     }
 
-    private String activationKey(String hash) {
-        return "activacion:" + hash;
+    private String activationKey(String namespace, String hash) {
+        return "activacion:" + namespace + ":" + hash;
     }
 
-    private String indexKey(String email) {
-        return "activacion:email:" + email;
+    private String indexKey(String namespace, String email) {
+        return "activacion:email:" + namespace + ":" + email;
     }
 
-    private String invitationKey(String email) {
-        return "invitacion:" + email;
+    private String invitationKey(String namespace, String email) {
+        return "invitacion:" + namespace + ":" + email;
     }
 
-    private String attemptsKey(String email) {
+    private String attemptsKey(String namespace, String email) {
         // COPY of InvitationCodeStore.attemptsKey, like invitationKey mirrors
         // InvitationCodeStore.read; keep the two in sync.
-        return "invitacion-intentos:" + email;
+        return "invitacion-intentos:" + namespace + ":" + email;
+    }
+
+    private static String namespace(UUID organizationId) {
+        return organizationId == null ? "platform" : organizationId.toString();
+    }
+
+    private String entryUrl(User user) {
+        UUID organizationId = user.getOrganizationId();
+        if (organizationId == null) {
+            return frontUrl + "/platform";
+        }
+        Organization organization = organizationRepository.findById(organizationId)
+                .orElseThrow(() -> new IllegalStateException("Organization is missing for an account."));
+        return frontUrl + "/o/" + organization.getSlug();
     }
 
     /**
-     * The token is stored hashed: whoever can read Redis must not be able to
-     * activate another person's account. The hashing itself is shared with the
-     * invitation tokens through {@link TokenHashing}.
-     *
-     * @param token the activation token in clear
-     * @return the Base64url SHA-256 hash of the token
-     */
+ * The token is stored hashed: whoever can read Redis must not be able to
+ * activate another person's account. The hashing itself is shared with the
+ * invitation tokens through {@link TokenHashing}.
+ *
+ * @param token the activation token in clear
+ * @return the Base64url SHA-256 hash of the token
+ */
     private String hash(String token) {
         return TokenHashing.sha256Base64Url(token);
     }
 
     /**
-     * Stores the invitation code with the configured invitation TTL.
-     *
-     * @param u the user the code belongs to
-     * @param code the invitation code from Courses
-     */
+ * Stores the invitation code with the configured invitation TTL.
+ *
+ * @param u the user the code belongs to
+ * @param code the invitation code from Courses
+ */
     private void saveInvitationCode(User u, String code) {
         // The code is NOT our data: if the link lived for 24 hours and the code
         // for 30 minutes, a late activation would publish STUDENT_REGISTERED
@@ -546,26 +605,27 @@ public class RegistrationService {
         // It is stored through EphemeralTokenService (the permitted users/
         // boundary into Redis), not OtpService: that engine is for six-digit
         // codes verified by a person, not for carrying data between two steps.
-        ephemeralTokens.save(invitationKey(u.getEmail()), code, invitationTtl);
+        String namespace = namespace(u.getOrganizationId());
+        ephemeralTokens.save(invitationKey(namespace, u.getEmail()), code, invitationTtl);
         // New code, new attempt budget: a deleted or deactivated account's
         // counter must not leak into a re-registration with the same email.
-        ephemeralTokens.consume(attemptsKey(u.getEmail()));
+        ephemeralTokens.consume(attemptsKey(namespace, u.getEmail()));
     }
 
     /**
-     * The value is needed INSIDE the transaction for the event payload, but it
-     * is no longer burned there: {@code find} leaves the key alive. If the
-     * transaction rolls back there is nothing to restore for the invitation
-     * code; if it commits, the leftover key expires by TTL (users.registration.invitation-ttl) and is inert
-     * (only read from {@code activate()}, which the replay guard already
-     * blocks). A missing code returns a controlled error without burning the
-     * token — an improvement over the previous consume.
-     *
-     * @param u the user that is being activated
-     * @return the invitation code, or a controlled error if it is missing
-     */
+ * The value is needed INSIDE the transaction for the event payload, but it
+ * is no longer burned there: {@code find} leaves the key alive. If the
+ * transaction rolls back there is nothing to restore for the invitation
+ * code; if it commits, the leftover key expires by TTL (users.registration.invitation-ttl) and is inert
+ * (only read from {@code activate()}, which the replay guard already
+ * blocks). A missing code returns a controlled error without burning the
+ * token — an improvement over the previous consume.
+ *
+ * @param u the user that is being activated
+ * @return the invitation code, or a controlled error if it is missing
+ */
     private String readInvitationCode(User u) {
-        return ephemeralTokens.find(invitationKey(u.getEmail()))
+        return ephemeralTokens.find(invitationKey(namespace(u.getOrganizationId()), u.getEmail()))
                 .orElseThrow(ApiException::invalidLink);
     }
 }

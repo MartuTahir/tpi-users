@@ -6,10 +6,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialServiceImpl;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialRepositories;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -57,7 +59,7 @@ class LoginTimingTest {
         PasswordEncoder encoder = new BCryptPasswordEncoder(BCRYPT_COST);
         UserRepository repository = repositoryWithOneActiveUser(encoder);
         CredentialService credentials = new CredentialServiceImpl(
-                repository,
+                new CredentialRepositories(repository, mock(OrganizationRepository.class)),
                 encoder,
                 new UniformCostPasswordVerifier(encoder),
                 mock(UserProfileDetailsService.class),

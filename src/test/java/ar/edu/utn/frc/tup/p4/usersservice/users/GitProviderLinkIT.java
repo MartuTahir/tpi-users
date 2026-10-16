@@ -3,15 +3,19 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Etapa 2 (§3.5): the full start → callback flow against HTTP, with a fake
@@ -72,6 +77,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired OrganizationRepository organizations;
     @Autowired EphemeralTokenService ephemeral;
     @Autowired FakeProvider fake;
 
@@ -89,6 +95,17 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         u.completeOnboarding(true);
         u.clearFirstLogin();
         return users.saveAndFlush(u);
+    }
+
+    private User organizationUser(Organization organization, String tag) {
+        User user = User.createForOrganization(organization.getId(), "Ada", "Lovelace",
+                "gitlink-org-" + tag + "-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.changePassword("$2a$12$h");
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        return users.saveAndFlush(user);
     }
 
     private HttpResponse<String> post(String path, UUID userId, String body)
@@ -161,8 +178,25 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
         String url = JSON.readTree(res.body()).get("authorization_url").asText();
         assertThat(url).startsWith("https://github.test/");
         String state = stateFrom(url);
-        assertThat(ephemeral.find("gitlink:" + state))
-                .hasValue(u.getId() + ":GITHUB"); // DEC-GL-09
+        var claims = SignedJWT.parse(state).getJWTClaimsSet();
+        assertThat(claims.getStringClaim("type")).isEqualTo("provider-link-state");
+        assertThat(claims.getSubject()).isEqualTo(u.getId().toString());
+        assertThat(claims.getStringClaim("provider")).isEqualTo("GITHUB");
+        assertThat(claims.getStringClaim("org_id")).isNull();
+    }
+
+    @Test
+    void signedProviderStateCannotBeConsumedInAnotherOrganization() throws Exception {
+        Organization first = organizations.saveAndFlush(Organization.create("git-state-a", "First"));
+        Organization second = organizations.saveAndFlush(Organization.create("git-state-b", "Second"));
+        User user = organizationUser(first, "state");
+        String state = startState(user.getId());
+
+        var claims = SignedJWT.parse(state).getJWTClaimsSet();
+        assertThat(claims.getStringClaim("org_id")).isEqualTo(first.getId().toString());
+        assertThatThrownBy(() -> ephemeral.consumeProviderState(state, user.getId(), second.getId(), "GITHUB"))
+                .isInstanceOf(ApiException.class)
+                .hasFieldOrPropertyWithValue("type", ErrorTypes.INVALID_LINK_STATE);
     }
 
     /** #2: the full start → callback flow persists the row. */
@@ -195,9 +229,8 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     @Test
     void expired_state_is_400() throws Exception {
         User u = activeUser("expired");
-        String state = "st-" + UUID.randomUUID();
-        ephemeral.save("gitlink:" + state, u.getId() + ":GITHUB", Duration.ofMillis(50));
-        Thread.sleep(200);
+        String state = ephemeral.issueProviderState(u.getId(), null, "GITHUB", Duration.ofSeconds(1));
+        Thread.sleep(1200);
 
         var res = callback(u.getId(), "code-x", state);
 
@@ -209,8 +242,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     @Test
     void state_of_another_provider_is_400() throws Exception {
         User u = activeUser("otherprov");
-        String state = "st-" + UUID.randomUUID();
-        ephemeral.save("gitlink:" + state, u.getId() + ":BITBUCKET", Duration.ofMinutes(5));
+        String state = ephemeral.issueProviderState(u.getId(), null, "BITBUCKET", Duration.ofMinutes(5));
 
         var res = callback(u.getId(), "code-x", state);
 

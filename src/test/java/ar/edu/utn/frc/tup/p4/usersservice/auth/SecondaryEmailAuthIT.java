@@ -132,7 +132,7 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
         User user = verified("json-" + SUF + "@utn.edu.ar", personal);
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        String login = http.perform(post("/api/users/public/auth/login")
+        String login = http.perform(post("/api/users/public/platform/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isOk())
@@ -143,13 +143,13 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String challengeId = objectChallengeId(login);
 
-        http.perform(post("/api/users/public/auth/2fa/alternate")
+        http.perform(post("/api/users/public/platform/2fa/alternate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"challenge_id\":\"" + challengeId + "\",\"channel\":\"SECONDARY\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.channel").value("SECONDARY"));
 
-        http.perform(post("/api/users/public/auth/2fa/verify")
+        http.perform(post("/api/users/public/platform/2fa/verify")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"challenge_id\":\"" + challengeId + "\",\"code\":\"000000\"}"))
                 .andExpect(status().isBadRequest())

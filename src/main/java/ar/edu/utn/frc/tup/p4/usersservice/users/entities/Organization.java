@@ -19,40 +19,66 @@ import java.util.regex.Pattern;
 @Table(name = "organizations")
 public class Organization {
 
+    /** Maximum organization slug length. */
+    private static final int MAX_SLUG_LENGTH = 40;
+    /** Maximum display-name length. */
+    private static final int MAX_NAME_LENGTH = 160;
+    /** Maximum status value length. */
+    private static final int MAX_STATUS_LENGTH = 20;
+    /** Maximum logo URL length. */
+    private static final int MAX_LOGO_URL_LENGTH = 2048;
+    /** Maximum primary-color value length. */
+    private static final int MAX_PRIMARY_COLOR_LENGTH = 32;
+
+    /** Pattern accepted for public organization slugs. */
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{2,39}$");
 
+    /** Stable organization identifier. */
     @Id
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID id;
 
-    @Column(name = "slug", nullable = false, updatable = false, length = 40)
+    /** Public slug used to select this organization. */
+    @Column(name = "slug", nullable = false, updatable = false, length = MAX_SLUG_LENGTH)
     private String slug;
 
-    @Column(name = "name", nullable = false, length = 160)
+    /** Display name shown to users. */
+    @Column(name = "name", nullable = false, length = MAX_NAME_LENGTH)
     private String name;
 
+    /** Whether the organization accepts public traffic. */
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = MAX_STATUS_LENGTH)
     private Status status;
 
-    @Column(name = "logo_url", length = 2048)
+    /** Optional logo URL used by the public organization context. */
+    @Column(name = "logo_url", length = MAX_LOGO_URL_LENGTH)
     private String logoUrl;
 
-    @Column(name = "primary_color", length = 32)
+    /** Optional brand color in the frontend's CSS color format. */
+    @Column(name = "primary_color", length = MAX_PRIMARY_COLOR_LENGTH)
     private String primaryColor;
 
+    /** Creation time of this organization. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** Last update time of this organization. */
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /** Used by JPA to load persisted organizations. */
     protected Organization() {
         // JPA instantiates organizations through this constructor.
     }
 
-    /** Creates an active organization with an immutable, validated slug. */
+    /** Creates an active organization with an immutable, validated slug.
+     *
+     * @param slug public slug used to select the organization
+     * @param name display name shown to users
+     * @return the new active organization
+     */
     public static Organization create(String slug, String name) {
         Organization organization = new Organization();
         organization.id = UUID.randomUUID();
@@ -72,17 +98,22 @@ public class Organization {
     }
 
     private static String requireName(String value) {
-        if (value == null || value.isBlank() || value.length() > 160) {
+        if (value == null || value.isBlank() || value.length() > MAX_NAME_LENGTH) {
             throw new IllegalArgumentException("Organization name is required.");
         }
         return value;
     }
 
-    /** Updates the organization brand fields. */
-    public void updateBrand(String name, String logoUrl, String primaryColor) {
-        this.name = requireName(name);
-        this.logoUrl = logoUrl;
-        this.primaryColor = primaryColor;
+    /** Updates the organization brand fields.
+     *
+     * @param newName display name shown to users
+     * @param newLogoUrl optional logo URL
+     * @param newPrimaryColor optional primary brand color
+     */
+    public void updateBrand(String newName, String newLogoUrl, String newPrimaryColor) {
+        this.name = requireName(newName);
+        this.logoUrl = newLogoUrl;
+        this.primaryColor = newPrimaryColor;
         this.updatedAt = Instant.now();
     }
 
@@ -98,19 +129,70 @@ public class Organization {
         this.updatedAt = Instant.now();
     }
 
+    /** Refreshes the persisted update timestamp before a write.
+     *
+     * @implSpec Overrides update the timestamp for every persisted mutation.
+     */
     @PreUpdate
     void touchUpdatedAt() {
         this.updatedAt = Instant.now();
     }
 
-    public UUID getId() { return id; }
-    public String getSlug() { return slug; }
-    public String getName() { return name; }
-    public Status getStatus() { return status; }
-    public String getLogoUrl() { return logoUrl; }
-    public String getPrimaryColor() { return primaryColor; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
+    /** @return the stable organization identifier
+     * @implSpec Overrides must return the persisted identifier unchanged.
+     */
+    public UUID getId() {
+        return id;
+    }
+
+    /** @return the public organization slug
+     * @implSpec Overrides must return the persisted slug unchanged.
+     */
+    public String getSlug() {
+        return slug;
+    }
+
+    /** @return the display name
+     * @implSpec Overrides must return the persisted name unchanged.
+     */
+    public String getName() {
+        return name;
+    }
+
+    /** @return the organization status
+     * @implSpec Overrides must return the persisted status unchanged.
+     */
+    public Status getStatus() {
+        return status;
+    }
+
+    /** @return the optional logo URL
+     * @implSpec Overrides must return the persisted logo URL unchanged.
+     */
+    public String getLogoUrl() {
+        return logoUrl;
+    }
+
+    /** @return the optional primary brand color
+     * @implSpec Overrides must return the persisted primary color unchanged.
+     */
+    public String getPrimaryColor() {
+        return primaryColor;
+    }
+
+    /** @return the organization creation time
+     * @implSpec Overrides must return the persisted creation time unchanged.
+     */
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    /** @return the latest organization update time
+     * @implSpec Overrides must return the persisted update time unchanged.
+     */
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
 
     /** Lifecycle state used by the organization bootstrap. */
     public enum Status { ACTIVE, SUSPENDED }

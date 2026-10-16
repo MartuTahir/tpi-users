@@ -21,6 +21,7 @@ import java.util.UUID;
  * transaction commits.
  */
 @Service
+@SuppressWarnings("PMD.CommentSize") // Required method tags exceed PMD's line cap.
 public class StaffInvitationSessionService {
 
     /** Activates the account once the mailbox code is accepted. */
@@ -36,11 +37,11 @@ public class StaffInvitationSessionService {
     private final TransactionTemplate tx;
 
     /**
-     * @param invitationHandler activates the account after the mailbox code
-     * @param authService issues the session
-     * @param sessionCookieService writes the session cookies
-     * @param transactionManager opens the session transaction
-     */
+ * @param invitationHandler activates the account after the mailbox code
+ * @param authService issues the session
+ * @param sessionCookieService writes the session cookies
+ * @param transactionManager opens the session transaction
+ */
     public StaffInvitationSessionService(StaffInvitationHandler invitationHandler,
                                          AuthService authService,
                                          SessionCookieService sessionCookieService,
@@ -52,16 +53,30 @@ public class StaffInvitationSessionService {
     }
 
     /**
-     * Verifies the code and opens a session only for a newly activated account.
-     * @param token plaintext invitation token
-     * @param code mailbox code
-     * @param client client IP and user agent
-     * @param response response that receives the session cookies
-     * @return next step, with expires_in when a session was issued
-     */
+ * Verifies the code and opens a session only for a newly activated account.
+ * @param token plaintext invitation token
+ * @param code mailbox code
+ * @param client client IP and user agent
+ * @param response response that receives the session cookies
+ * @return next step, with expires_in when a session was issued
+ */
     public StaffInvitationStepResponse verify(String token, String code, ClientContext client,
                                               HttpServletResponse response) {
-        UUID userId = invitations.verifyOtp(token, code);
+        return verify(token, code, null, client, response);
+    }
+
+    /**
+     * Verifies an invitation only in the organization selected by the public slug.
+     * @param token the invitation token.
+     * @param code the verification code supplied by the invitee.
+     * @param organizationId the selected organization identifier.
+     * @param client the client address and user agent.
+     * @param response the HTTP response used to set cookies.
+     * @return the next invitation step for the invitee.
+ */
+    public StaffInvitationStepResponse verify(String token, String code, UUID organizationId, ClientContext client,
+                                               HttpServletResponse response) {
+        UUID userId = invitations.verifyOtp(token, code, organizationId);
         if (userId == null) {
             return new StaffInvitationStepResponse("sign_in");
         }

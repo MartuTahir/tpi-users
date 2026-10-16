@@ -91,11 +91,11 @@ class SessionCookieIT extends AbstractIntegrationTest {
     void twoFactorVerificationSetsHttpOnlyAccessAndRefreshCookiesWithTheirOwnPaths() throws Exception {
         createActiveUser("cookie1" + SUF, "validpassword1");
 
-        var loginResponse = post("/api/users/public/auth/login",
+        var loginResponse = post("/api/users/public/platform/login",
                 "{\"email\":\"cookie1" + SUF + "\",\"password\":\"validpassword1\"}");
         String challengeId = JSON.readTree(loginResponse.body()).get("challenge_id").asText();
 
-        var verificationResponse = post("/api/users/public/auth/2fa/verify",
+        var verificationResponse = post("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
 
         assertThat(verificationResponse.statusCode()).isEqualTo(200);
@@ -119,15 +119,15 @@ class SessionCookieIT extends AbstractIntegrationTest {
     void refreshRotatesTheRefreshCookieAndSendsItWithTheSamePath() throws Exception {
         createActiveUser("cookie2" + SUF, "validpassword1");
 
-        var loginResponse = post("/api/users/public/auth/login",
+        var loginResponse = post("/api/users/public/platform/login",
                 "{\"email\":\"cookie2" + SUF + "\",\"password\":\"validpassword1\"}");
         String challengeId = JSON.readTree(loginResponse.body()).get("challenge_id").asText();
-        var verificationResponse = post("/api/users/public/auth/2fa/verify",
+        var verificationResponse = post("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
         String refreshCookieValue = extractValue(
                 cookieFrom(verificationResponse, SessionCookieService.REFRESH_COOKIE));
 
-        var refreshResponse = post("/api/users/public/auth/refresh", "",
+        var refreshResponse = post("/api/users/public/platform/refresh", "",
                 "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refreshCookieValue);
 
         assertThat(refreshResponse.statusCode()).isEqualTo(200);
@@ -139,12 +139,12 @@ class SessionCookieIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void malformedRefreshCookieReturns400ValidationWithoutReachingRedis() throws Exception {
-        var refreshResponse = post("/api/users/public/auth/refresh", "",
+    void malformedRefreshCookieReturnsClosedSessionWithoutReachingRedis() throws Exception {
+        var refreshResponse = post("/api/users/public/platform/refresh", "",
                 "Cookie", SessionCookieService.REFRESH_COOKIE + "=not-a-uuid");
 
-        assertThat(refreshResponse.statusCode()).isEqualTo(400);
-        assertThat(refreshResponse.body()).contains("validation");
+        assertThat(refreshResponse.statusCode()).isEqualTo(401);
+        assertThat(refreshResponse.body()).contains("session-closed");
     }
 
     @Test

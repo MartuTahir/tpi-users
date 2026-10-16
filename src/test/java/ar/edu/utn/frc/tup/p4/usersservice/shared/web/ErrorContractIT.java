@@ -174,7 +174,7 @@ class ErrorContractIT extends AbstractIntegrationTest {
         JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
         List<String> fields = StreamSupport.stream(body.get("errors").spliterator(), false)
                 .map(error -> error.get("field").asText()).sorted().toList();
-        assertThat(fields).containsExactly("email", "password");
+        assertThat(fields).containsExactly("email", "organization_slug", "password");
         body.get("errors").forEach(error -> {
             assertThat(error.get("code").asText()).isEqualTo("VALIDATION_REQUIRED");
             assertThat(error.get("params").isObject()).isTrue();

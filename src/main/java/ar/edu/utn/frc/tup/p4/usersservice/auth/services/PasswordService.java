@@ -45,9 +45,9 @@ public class PasswordService {
     /** Number of random bytes used to build a reset token. */
     private static final int RESET_TOKEN_BYTES = 32;
     /**
-     * DEC-16. Deliberately short: an active reset token can be used to
-     * take over an account.
-     */
+ * DEC-16. Deliberately short: an active reset token can be used to
+ * take over an account.
+ */
     private static final Duration RESET_TTL = Duration.ofMinutes(15);
 
     /** Reads and updates stored user credentials. */
@@ -68,15 +68,15 @@ public class PasswordService {
     private final KafkaTopicsProperties topics;
 
     /**
-     * @param credentialService reads and updates stored user credentials
-     * @param ephemeralTokenService stores single-use, time-limited tokens
-     * @param tokenStore session storage, used to close sessions after a change
-     * @param notificationPublisher publishes password-related e-mails
-     * @param rateLimitProperties rate limits for the public reset endpoint
-     * @param accountEventPublisher writes domain events to the outbox
-     * @param kafkaTopicsProperties Kafka topic names
-     * @param frontendUrlValue base URL used to build the reset link
-     */
+ * @param credentialService reads and updates stored user credentials
+ * @param ephemeralTokenService stores single-use, time-limited tokens
+ * @param tokenStore session storage, used to close sessions after a change
+ * @param notificationPublisher publishes password-related e-mails
+ * @param rateLimitProperties rate limits for the public reset endpoint
+ * @param accountEventPublisher writes domain events to the outbox
+ * @param kafkaTopicsProperties Kafka topic names
+ * @param frontendUrlValue base URL used to build the reset link
+ */
     public PasswordService(CredentialService credentialService, EphemeralTokenService ephemeralTokenService,
                            TokenStore tokenStore, NotificationEventPublisher notificationPublisher,
                            RateLimitProperties rateLimitProperties,
@@ -90,13 +90,13 @@ public class PasswordService {
     }
 
     /**
-     * Changes the password of an already authenticated user and closes their
-     * existing sessions.
-     *
-     * @param userId id of the user changing their password
-     * @param currentPassword the password currently in use, to prove ownership
-     * @param newPassword the password to set
-     */
+ * Changes the password of an already authenticated user and closes their
+ * existing sessions.
+ *
+ * @param userId id of the user changing their password
+ * @param currentPassword the password currently in use, to prove ownership
+ * @param newPassword the password to set
+ */
     @Transactional
     public void change(UUID userId, String currentPassword, String newPassword) {
         if (!credentials.verifyPasswordOf(userId, currentPassword)) {
@@ -108,13 +108,26 @@ public class PasswordService {
     }
 
     /**
-     * DEC-16 - half 1: REQUEST. Always returns the same response, e-mail or not.
-     *
-     * @param email address to send the reset link to, if it belongs to an account
-     * @return the same constant message regardless of whether the e-mail exists
-     */
+ * DEC-16 - half 1: REQUEST. Always returns the same response, e-mail or not.
+ *
+ * @param email address to send the reset link to, if it belongs to an account
+ * @return the same constant message regardless of whether the e-mail exists
+ */
     @Transactional
     public String requestReset(String email) {
+        return requestReset(email, null);
+    }
+
+    /**
+     * Requests a reset in one organization namespace while keeping the response constant.
+     * @param email the account email address.
+     * @param organization the resolved organization context.
+     * @return the same acknowledgement for existing and unknown accounts.
+ */
+    @Transactional
+    public String requestReset(String email, CredentialService.OrganizationContext organization) {
+        UUID organizationId = organization == null ? null : organization.id();
+        String namespace = namespace(organizationId);
         // DEC-33: this does NOT become a 6-digit code. Guessing a reset IS
         // taking an account; activating an email does not grant anyone
         // access. Different impact, different mechanism.
@@ -126,51 +139,64 @@ public class PasswordService {
         //
         // Without this, the public endpoint is unbounded: unlimited email to any
         // address and uncontrolled growth of outbox_events.
-        String key = email.toLowerCase(Locale.ROOT);
+        String key = namespace + ":" + email.toLowerCase(Locale.ROOT);
         store.checkRateLimit("reset", key, rate.resetWindow(), rate.resetMaxRequests(), false)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
-        var resetData = credentials.findForPasswordReset(email, null);
+        var resetData = credentials.findForPasswordReset(email, organizationId);
         if (resetData != null) {
             // Same structure as the activation link (RegistrationService):
             //   reset:{sha256(token)}   -> userId   (entry point for the link)
             //   reset:email:{email}     -> sha256   (index used to invalidate on resend)
             // Without the index, each request would leave the previous link active,
             // accumulating N valid links at the same time.
-            ephemeralTokens.consume(indexKey(resetData.email()))
-                    .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(previousHash)));
+            ephemeralTokens.consume(indexKey(namespace, resetData.email()))
+                    .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(namespace, previousHash)));
 
             byte[] bytes = new byte[RESET_TOKEN_BYTES];
             RANDOM.nextBytes(bytes);
             String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
             String hash = hash(token);
 
-            ephemeralTokens.save(resetKey(hash), resetData.userId().toString(), RESET_TTL);
-            ephemeralTokens.save(indexKey(resetData.email()), hash, RESET_TTL);
+            ephemeralTokens.save(resetKey(namespace, hash), resetData.userId().toString(), RESET_TTL);
+            ephemeralTokens.save(indexKey(namespace, resetData.email()), hash, RESET_TTL);
             mails.send(EmailType.RESET_PASSWORD, resetData.userId(), resetData.email(), Map.of(
                     "firstNames", resetData.firstNames(),
-                    "enlace", frontendUrl + "/reset?token=" + token));
+                    "enlace", resetUrl(organization, token)));
         }
         return CONSTANT_RESPONSE;
     }
 
     /**
-     * Sends the reset link only to a verified backup address. The response is
-     * the same when the account does not exist and when it has no verified backup.
-     *
-     * @param email the institutional address
-     * @return whether a message was sent, and the masked destination when it was
-     */
+ * Sends the reset link only to a verified backup address. The response is
+ * the same when the account does not exist and when it has no verified backup.
+ *
+ * @param email the institutional address
+ * @return whether a message was sent, and the masked destination when it was
+ */
     @Transactional
     public SecondaryResetResponse requestSecondaryReset(String email) {
-        String key = email.toLowerCase(Locale.ROOT);
+        return requestSecondaryReset(email, null);
+    }
+
+    /**
+     * Sends a reset link to the verified secondary address inside one namespace.
+     * @param email the account email address.
+     * @param organization the resolved organization context.
+     * @return the same acknowledgement for existing and unknown accounts.
+ */
+    @Transactional
+    public SecondaryResetResponse requestSecondaryReset(String email, CredentialService.OrganizationContext organization) {
+        UUID organizationId = organization == null ? null : organization.id();
+        String namespace = namespace(organizationId);
+        String key = namespace + ":" + email.toLowerCase(Locale.ROOT);
         store.checkRateLimit("reset", key, rate.resetWindow(), rate.resetMaxRequests(), false)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-        var resetData = credentials.findForPasswordReset(email, null);
+        var resetData = credentials.findForPasswordReset(email, organizationId);
         if (resetData == null) {
             return SecondaryResetResponse.notSent();
         }
@@ -178,28 +204,41 @@ public class PasswordService {
         if (backup.email() == null || !backup.verified()) {
             return SecondaryResetResponse.notSent();
         }
-        ephemeralTokens.consume(indexKey(resetData.email()))
-                .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(previousHash)));
+        ephemeralTokens.consume(indexKey(namespace, resetData.email()))
+                .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(namespace, previousHash)));
         byte[] bytes = new byte[RESET_TOKEN_BYTES];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String digest = hash(token);
-        ephemeralTokens.save(resetKey(digest), resetData.userId().toString(), RESET_TTL);
-        ephemeralTokens.save(indexKey(resetData.email()), digest, RESET_TTL);
+        ephemeralTokens.save(resetKey(namespace, digest), resetData.userId().toString(), RESET_TTL);
+        ephemeralTokens.save(indexKey(namespace, resetData.email()), digest, RESET_TTL);
         mails.send(EmailType.RESET_PASSWORD, resetData.userId(), backup.email(), Map.of(
                 "firstNames", resetData.firstNames(),
-                "enlace", frontendUrl + "/reset?token=" + token));
+                "enlace", resetUrl(organization, token)));
         return new SecondaryResetResponse(true, EmailMask.of(backup.email()));
     }
 
     /**
-     * DEC-16 - half 2: CONFIRM. Its own path, its own body.
-     *
-     * @param token the reset token received in the link
-     * @param newPassword the password to set once the token is validated
-     */
+ * DEC-16 - half 2: CONFIRM. Its own path, its own body.
+ *
+ * @param token the reset token received in the link
+ * @param newPassword the password to set once the token is validated
+ */
     @Transactional
     public void confirmReset(String token, String newPassword) {
+        confirmReset(token, newPassword, null);
+    }
+
+    /**
+ * Confirms a reset token only in the namespace that issued the link.
+ * @param newPassword the replacement password.
+ * @param organization the resolved organization context.
+ * @param token the token presented by the caller.
+ */
+    @Transactional
+    public void confirmReset(String token, String newPassword, CredentialService.OrganizationContext organization) {
+        UUID organizationId = organization == null ? null : organization.id();
+        String namespace = namespace(organizationId);
         // Validate the policy BEFORE consuming the token. consume() deletes the
         // Redis key, and Redis is outside the @Transactional rollback: with the
         // previous order, entering a password that failed the policy returned 400
@@ -207,7 +246,7 @@ public class PasswordService {
         PasswordPolicy.validate(newPassword);
 
         // 1. Mutex: atomic consume, exactly as before.
-        UUID userId = ephemeralTokens.consume(resetKey(hash(token)))   // Single-use and atomic.
+        UUID userId = ephemeralTokens.consume(resetKey(namespace, hash(token)))   // Single-use and atomic.
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
 
@@ -215,7 +254,7 @@ public class PasswordService {
         //    link becomes available again. Same criterion as activate():
         //    re-save with the full RESET_TTL (15 min).
         OnRollback.run(() ->
-                ephemeralTokens.save(resetKey(hash(token)), userId.toString(), RESET_TTL));
+                ephemeralTokens.save(resetKey(namespace, hash(token)), userId.toString(), RESET_TTL));
 
         credentials.updatePassword(userId, newPassword);
         publishPasswordChanged(userId, PasswordChangedPayload.Trigger.PASSWORD_RESET);
@@ -239,20 +278,29 @@ public class PasswordService {
         }
     }
 
-    private String resetKey(String hash) {
-        return "reset:" + hash;
+    private String resetKey(String namespace, String hash) {
+        return "reset:" + namespace + ":" + hash;
     }
 
-    private String indexKey(String email) {
-        return "reset:email:" + email;
+    private String indexKey(String namespace, String email) {
+        return "reset:email:" + namespace + ":" + email;
+    }
+
+    private String namespace(UUID organizationId) {
+        return organizationId == null ? "platform" : organizationId.toString();
+    }
+
+    private String resetUrl(CredentialService.OrganizationContext organization, String token) {
+        String entryPath = organization == null ? "/platform" : "/o/" + organization.slug();
+        return frontendUrl + entryPath + "/reset?token=" + token;
     }
 
     /**
-     * The token is stored HASHED: access to Redis must not enable account takeover.
-     *
-     * @param token the raw reset token
-     * @return the hashed, URL-safe representation of {@code token}
-     */
+ * The token is stored HASHED: access to Redis must not enable account takeover.
+ *
+ * @param token the raw reset token
+ * @return the hashed, URL-safe representation of {@code token}
+ */
     private String hash(String token) {
         // A dump, replica, backup, or MONITOR command would otherwise expose
         // a working reset link for every active request.

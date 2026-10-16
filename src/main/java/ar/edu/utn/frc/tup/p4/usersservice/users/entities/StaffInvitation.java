@@ -249,7 +249,10 @@ public class StaffInvitation extends BaseAuditableEntity {
         return whitelistEntryId;
     }
 
-    /** Returns the organization of the authorized address. */
+    /**
+     * Returns the organization of the authorized address.
+     * @return the organization identifier of the invitation
+     */
     public UUID getOrganizationId() {
         return organizationId;
     }

@@ -104,7 +104,7 @@ class PendingCourseReconcilerTest {
     @Test
     void activatesAndMailsOnMember() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
 
@@ -118,7 +118,7 @@ class PendingCourseReconcilerTest {
     @Test
     void countsAnAttemptWhenNotMember() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
 
@@ -133,7 +133,7 @@ class PendingCourseReconcilerTest {
     @Test
     void unavailableNeverSpendsAttempts() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.UNAVAILABLE);
 
@@ -160,7 +160,7 @@ class PendingCourseReconcilerTest {
     @Test
     void stopsCallingCoursesAfterMaxAttempts() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
 
@@ -174,7 +174,7 @@ class PendingCourseReconcilerTest {
     @Test
     void aRosterLookupThatThrowsCountsAnAttempt() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenThrow(new IllegalStateException("service token"));
 
@@ -186,7 +186,7 @@ class PendingCourseReconcilerTest {
     @Test
     void aRosterLookupThatAlwaysThrowsStopsAfterMaxAttempts() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenThrow(new IllegalStateException("service token"));
 
@@ -201,8 +201,8 @@ class PendingCourseReconcilerTest {
     void oneFailingUserDoesNotStopTheBatch() {
         User bad = pendingStudent("bad@utn.edu.ar");
         User good = pendingStudent("good@utn.edu.ar");
-        redis.put("invitacion:bad@utn.edu.ar", "C1");
-        redis.put("invitacion:good@utn.edu.ar", "C2");
+        redis.put("invitacion:platform:bad@utn.edu.ar", "C1");
+        redis.put("invitacion:platform:good@utn.edu.ar", "C2");
         pending(bad, good);
         when(roster.check("C1", "bad@utn.edu.ar")).thenThrow(new IllegalStateException("boom"));
         when(roster.check("C2", "good@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
@@ -223,7 +223,7 @@ class PendingCourseReconcilerTest {
 
     @Test
     void scansTheNextBatchWhenTheFirstBatchHasNoCheckableUsers() {
-        redis.put("invitacion:checkable@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:checkable@utn.edu.ar", "CODE");
         when(roster.check("CODE", "checkable@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
 
         // The first batch is full (batchSize) but every user lacks a code, so none counts
@@ -255,7 +255,7 @@ class PendingCourseReconcilerTest {
         List<User> coded = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
             User u = pendingStudent("coded-" + i + "@utn.edu.ar");
-            redis.put("invitacion:" + u.getEmail(), "CODE-" + i);
+            redis.put("invitacion:platform:" + u.getEmail(), "CODE-" + i);
             when(roster.check("CODE-" + i, u.getEmail())).thenReturn(RosterMembership.MEMBER);
             coded.add(u);
             table.add(u);
@@ -278,7 +278,7 @@ class PendingCourseReconcilerTest {
     @Test
     void doesNotMailWhenAnotherInstanceAlreadyActivatedTheUser() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:platform:a@utn.edu.ar", "CODE");
         pending(u);
         when(roster.check("CODE", "a@utn.edu.ar")).thenAnswer(i -> {
             u.activateAfterCourseValidation(); // the other instance wins the race

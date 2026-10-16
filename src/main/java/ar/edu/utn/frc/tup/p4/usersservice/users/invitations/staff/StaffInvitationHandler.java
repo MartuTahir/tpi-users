@@ -91,8 +91,19 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public StaffInvitationPeekResponse peek(String rawToken) {
-        tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT);
-        StaffInvitation invitation = tokens.peek(rawToken);
+        return peek(rawToken, null);
+    }
+
+    /**
+     * Reads a staff invitation only under the selected organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param rawToken the plaintext token from the invitation link.
+     * @return the public invitation details.
+     */
+    @Transactional
+    public StaffInvitationPeekResponse peek(String rawToken, UUID organizationId) {
+        tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT, organizationId);
+        StaffInvitation invitation = organizationId == null ? tokens.peek(rawToken) : tokens.peek(rawToken, organizationId);
         Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
@@ -114,8 +125,20 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public StaffInvitationStepResponse register(StaffInvitationRegisterRequest request) {
-        tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT);
-        StaffInvitation invitation = tokens.peek(request.token());
+        return register(request, null);
+    }
+
+    /**
+     * Registers a staff invite only in the selected organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param request the request data to process.
+     * @return the next invitation step.
+     */
+    @Transactional
+    public StaffInvitationStepResponse register(StaffInvitationRegisterRequest request, UUID organizationId) {
+        tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT, organizationId);
+        StaffInvitation invitation = organizationId == null
+                ? tokens.peek(request.token()) : tokens.peek(request.token(), organizationId);
         Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
@@ -138,8 +161,9 @@ public class StaffInvitationHandler {
         PasswordPolicy.validate(request.password());
         String passwordHash = encoder.encode(request.password());
         UUID existingUserId = existing.map(User::getId).orElse(null);
-        StaffInvitationTokenService.Challenge challenge = tokens.stageRegistration(request.token(), request,
-                passwordHash, existingUserId);
+        StaffInvitationTokenService.Challenge challenge = organizationId == null
+                ? tokens.stageRegistration(request.token(), request, passwordHash, existingUserId)
+                : tokens.stageRegistration(request.token(), request, passwordHash, existingUserId, organizationId);
         queueOtp(challenge.invitation(), challenge.code(), request.firstNames());
         return new StaffInvitationStepResponse("verify_email");
     }
@@ -153,8 +177,21 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public UUID verifyOtp(String token, String code) {
-        tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT);
-        StaffInvitation invitation = tokens.consumeAfterOtp(token, code);
+        return verifyOtp(token, code, null);
+    }
+
+    /**
+     * Verifies a staff invitation OTP only in the selected organization.
+     * @param code the verification code supplied by the account holder.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param token the token presented by the caller.
+     * @return the identifier of the registered account.
+     */
+    @Transactional
+    public UUID verifyOtp(String token, String code, UUID organizationId) {
+        tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT, organizationId);
+        StaffInvitation invitation = organizationId == null
+                ? tokens.consumeAfterOtp(token, code) : tokens.consumeAfterOtp(token, code, organizationId);
         StaffInvitationTokenService.StageRegistration stage = tokens.consumeRegistration(invitation.getId());
         Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
@@ -192,9 +229,20 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public void resendOtp(String rawToken) {
-        tokens.enforceRateLimit("resend-otp", rawToken, PEEK_RATE_WINDOW, RESEND_RATE_LIMIT);
+        resendOtp(rawToken, null);
+    }
+
+    /**
+     * Resends a staff invitation OTP only in the selected organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param rawToken the plaintext token from the invitation link.
+     */
+    @Transactional
+    public void resendOtp(String rawToken, UUID organizationId) {
+        tokens.enforceRateLimit("resend-otp", rawToken, PEEK_RATE_WINDOW, RESEND_RATE_LIMIT, organizationId);
         try {
-            StaffInvitation invitation = tokens.resend(rawToken);
+            StaffInvitation invitation = organizationId == null
+                    ? tokens.resend(rawToken) : tokens.resend(rawToken, organizationId);
             StaffInvitationTokenService.StageRegistration stage = tokens.peekRegistration(invitation.getId());
             queueOtp(invitation, tokens.issueOtp(invitation), stage.firstNames());
         } catch (ApiException exception) {

@@ -94,16 +94,16 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
     private final TransactionTemplate tx;
 
     /**
-     * @param invitationTokenService token state in Redis
-     * @param userRepository active account rows
-     * @param courseRosterClient roster check over HTTP
-     * @param accountEventPublisher writes E3 and the audit trail to the outbox
-     * @param notificationEventPublisher queues the login notice
-     * @param kafkaTopics topic catalogue
-     * @param invitationProperties wrong-code budget and TTL settings
-     * @param ephemeralTokenService per-token budget of the redeem endpoint
-     * @param transactionManager opens the locked-token transaction
-     */
+ * @param invitationTokenService token state in Redis
+ * @param userRepository active account rows
+ * @param courseRosterClient roster check over HTTP
+ * @param accountEventPublisher writes E3 and the audit trail to the outbox
+ * @param notificationEventPublisher queues the login notice
+ * @param kafkaTopics topic catalogue
+ * @param invitationProperties wrong-code budget and TTL settings
+ * @param ephemeralTokenService per-token budget of the redeem endpoint
+ * @param transactionManager opens the locked-token transaction
+ */
     public InvitationRedemptionServiceImpl(InvitationTokenService invitationTokenService,
                                            UserRepository userRepository,
                                            CourseRosterClient courseRosterClient,
@@ -124,22 +124,41 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         this.tx = new TransactionTemplate(transactionManager);
     }
 
-    /**
-     * {@inheritDoc}
+    /** Verifies an invitation code in the platform namespace.
+     *
+     * @implSpec Overrides must preserve the constant invalid-token response and rate limit.
+     * @param token student invitation token
+     * @param invitationCode course invitation code
+     * @return the roster result for the invitation
      */
     @Override
     public CourseCheck verifyCourseCode(String token, String invitationCode) {
-        ephemeral.checkRateLimit("invitation-redeem", TokenHashing.sha256Base64Url(token),
+        return verifyCourseCode(token, invitationCode, null);
+    }
+
+    /** Verifies a course invitation code in the selected organization.
+     *
+     * @implSpec Overrides must bind invitation state before account and roster checks.
+     * @param token student invitation token
+     * @param invitationCode course invitation code
+     * @param organizationId organization scope, or null for platform accounts
+     * @return the roster result for the invitation
+     */
+    @Override
+    public CourseCheck verifyCourseCode(String token, String invitationCode, UUID organizationId) {
+        String namespace = organizationId == null ? "platform" : organizationId.toString();
+        ephemeral.checkRateLimit("invitation-redeem", namespace + ":" + TokenHashing.sha256Base64Url(token),
                         properties.rate().redeemWindow(), properties.rate().redeemMax())
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-        Optional<InvitationTokenState> peeked = tokens.peek(token);
+        Optional<InvitationTokenState> peeked = organizationId == null
+                ? tokens.peek(token) : tokens.bindOrganization(token, organizationId);
         if (peeked.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;
         }
         InvitationTokenState state = peeked.get();
-        Optional<User> account = redeemableAccount(state.email());
+        Optional<User> account = redeemableAccount(organizationId, state.email());
         if (account.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;
         }
@@ -151,18 +170,37 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         };
     }
 
-    /**
-     * {@inheritDoc}
+    /** Redeems an invitation in the platform namespace.
+     *
+     * @implSpec Overrides must keep redemption inside the caller's transaction and restore the link on rollback.
+     * @param token student invitation token
+     * @return the redeemed account identifier
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public UUID redeem(String token) {
+        return redeem(token, null);
+    }
+
+    /** Redeems an invitation only in the selected organization.
+     *
+     * @implSpec Overrides must bind the token to the organization and preserve transactional rollback behavior.
+     * @param token student invitation token
+     * @param organizationId organization scope, or null for platform accounts
+     * @return the redeemed account identifier
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID redeem(String token, UUID organizationId) {
         InvitationTokenState state = tokens.consume(token).orElseThrow(ApiException::invalidInvitation);
         // DEC-47: Redis does not roll back with MySQL. If anything after this
         // throws, the student keeps a usable link instead of a dead one.
         OnRollback.run(() -> tokens.restore(token, state));
+        if (organizationId != null && !organizationId.equals(state.organizationId())) {
+            throw ApiException.invalidInvitation();
+        }
 
-        User u = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, state.email())
+        User u = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, state.email())
                 .orElseThrow(ApiException::invalidInvitation);
         // Rule 3 of the contract: re-classify when the link is used. A closed
         // account is never recreated and never activated.
@@ -194,11 +232,11 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         return u.getId();
     }
 
-    private Optional<User> redeemableAccount(String email) {
+    private Optional<User> redeemableAccount(UUID organizationId, String email) {
         // findByIdAndDeletedAtIsNull through its e-mail sibling: a deactivated
         // account is logically deleted and therefore unfindable, which is the
         // generic 404 the anti-enumeration rule asks for.
-        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)
                 .filter(u -> u.getRole() == Role.STUDENT);
     }
 

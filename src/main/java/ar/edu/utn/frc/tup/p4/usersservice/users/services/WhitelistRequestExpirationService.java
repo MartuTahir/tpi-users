@@ -49,7 +49,14 @@ public class WhitelistRequestExpirationService {
         return newRequest(null, email, requester, reason);
     }
 
-    /** Creates a request in the supplied organization or platform namespace. */
+    /**
+     * Creates a request in the supplied organization or platform namespace.
+     * @param email the account email address.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param reason the request reason.
+     * @param requester the account that submitted the request.
+     * @return the new pending request identifier
+     */
     public WhitelistRequest newRequest(UUID organizationId, String email, UUID requester, String reason) {
         Instant now = clock.instant();
         return WhitelistRequest.createForOrganization(organizationId, email, requester, reason,

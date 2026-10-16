@@ -113,14 +113,14 @@ class LoginTotpIT extends AbstractIntegrationTest {
     }
 
     private JsonNode login(User user) throws Exception {
-        HttpResponse<String> response = post("/api/users/public/auth/login",
+        HttpResponse<String> response = post("/api/users/public/platform/login",
                 "{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}");
         assertThat(response.statusCode()).isEqualTo(200);
         return JSON.readTree(response.body());
     }
 
     private HttpResponse<String> verify(String challengeId, String code) throws Exception {
-        return post("/api/users/public/auth/2fa/verify",
+        return post("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + code + "\"}");
     }
 
@@ -240,9 +240,9 @@ class LoginTotpIT extends AbstractIntegrationTest {
         User user = userWithTotp().user();
         String challenge = login(user).get("challenge_id").asText();
 
-        HttpResponse<String> forApp = post("/api/users/public/auth/2fa/alternate",
+        HttpResponse<String> forApp = post("/api/users/public/platform/2fa/alternate",
                 "{\"challenge_id\":\"" + challenge + "\",\"channel\":\"INSTITUTIONAL\"}");
-        HttpResponse<String> unknown = post("/api/users/public/auth/2fa/alternate",
+        HttpResponse<String> unknown = post("/api/users/public/platform/2fa/alternate",
                 "{\"challenge_id\":\"" + UUID.randomUUID() + "\",\"channel\":\"INSTITUTIONAL\"}");
 
         assertThat(forApp.statusCode()).isEqualTo(unknown.statusCode()).isEqualTo(400);

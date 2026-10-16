@@ -24,25 +24,25 @@ class InvitationCodeStoreTest {
 
     @Test
     void aMissingCounterReadsAsZero() {
-        when(ephemeral.find("invitacion-intentos:a@utn.edu.ar")).thenReturn(Optional.empty());
+        when(ephemeral.find("invitacion-intentos:platform:a@utn.edu.ar")).thenReturn(Optional.empty());
 
         assertThat(store.attempts("a@utn.edu.ar")).isZero();
     }
 
     @Test
     void aNonNumericCounterReadsAsZero() {
-        when(ephemeral.find("invitacion-intentos:a@utn.edu.ar")).thenReturn(Optional.of("not-a-number"));
+        when(ephemeral.find("invitacion-intentos:platform:a@utn.edu.ar")).thenReturn(Optional.of("not-a-number"));
 
         assertThat(store.attempts("a@utn.edu.ar")).isZero();
     }
 
     @Test
     void recordAttemptWritesTheNextCount() {
-        when(ephemeral.find("invitacion-intentos:a@utn.edu.ar")).thenReturn(Optional.of("2"));
+        when(ephemeral.find("invitacion-intentos:platform:a@utn.edu.ar")).thenReturn(Optional.of("2"));
 
         store.recordAttempt("a@utn.edu.ar");
 
-        verify(ephemeral).save("invitacion-intentos:a@utn.edu.ar", "3", Duration.ofDays(7));
+        verify(ephemeral).save("invitacion-intentos:platform:a@utn.edu.ar", "3", Duration.ofDays(7));
     }
 
     @Test

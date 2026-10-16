@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -296,7 +297,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         // that the account exists and is pending. The family check has to win.
         User user = userIn(AccountStatus.PENDING_COURSE, "famrev" + SUF);
         var tokens = auth.issueTokenPair(user.getId());
-        String familyId = store.refresh(tokens.refreshToken()).orElseThrow().familyId();
+        String familyId = store.refresh(refreshJti(tokens.refreshToken())).orElseThrow().familyId();
         store.revokeFamily(familyId);
 
         user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
@@ -351,5 +352,13 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
             return exception;
         }
         throw new AssertionError("The login was expected to be refused and it was not");
+    }
+
+    private static String refreshJti(String refreshToken) {
+        try {
+            return SignedJWT.parse(refreshToken).getJWTClaimsSet().getJWTID();
+        } catch (Exception exception) {
+            throw new AssertionError(exception);
+        }
     }
 }

@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -48,10 +50,15 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @MockitoBean CourseRosterClient roster;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {
@@ -67,7 +74,7 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
     void the_third_peek_of_one_token_is_429_with_retry_after() throws Exception {
         String token = tokens.issueOrReuse(UUID.randomUUID(), uniqueEmail("rate-peek"), UUID.randomUUID(),
                 InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
-        String body = "{\"token\":\"" + token + "\"}";
+        String body = "{\"token\":\"" + token + "\",\"organization_slug\":\"tup\"}";
 
         assertThat(post(BASE + "/peek", body).statusCode()).isEqualTo(200);
         assertThat(post(BASE + "/peek", body).statusCode()).isEqualTo(200);
@@ -82,13 +89,14 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
     @Test
     void the_third_redeem_of_one_token_is_429_with_retry_after() throws Exception {
         String email = uniqueEmail("rate-redeem");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
                 InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false).secret();
         when(roster.check("WRONG", email)).thenReturn(RosterMembership.NOT_MEMBER);
-        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"WRONG\"}";
+        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"WRONG\","
+                + "\"organization_slug\":\"tup\"}";
 
         assertThat(post(BASE + "/redeem", body).statusCode()).isEqualTo(400);
         assertThat(post(BASE + "/redeem", body).statusCode()).isEqualTo(400);
@@ -105,7 +113,8 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
     void the_third_otp_verification_of_one_token_is_429_with_retry_after() throws Exception {
         String token = tokens.issueOrReuse(UUID.randomUUID(), uniqueEmail("rate-verify-otp"), UUID.randomUUID(),
                 InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
-        String body = "{\"token\":\"" + token + "\",\"code\":\"000000\"}";
+        String body = "{\"token\":\"" + token + "\",\"code\":\"000000\","
+                + "\"organization_slug\":\"tup\"}";
 
         assertThat(post(BASE + "/verify-otp", body).statusCode()).isEqualTo(404);
         assertThat(post(BASE + "/verify-otp", body).statusCode()).isEqualTo(404);

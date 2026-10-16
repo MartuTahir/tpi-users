@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +71,8 @@ public class WhitelistService {
 
     /** User repository, used to find the reviewers and the requester. */
     private final UserRepository users;
+    /** Builds organization-specific URLs for staff invitation messages. */
+    private final OrganizationRepository organizations;
 
     /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
@@ -102,22 +105,23 @@ public class WhitelistService {
     private final String frontUrl;
 
     /**
-     * Creates the service with its collaborators.
-     *
-     * @param whitelistRepository repository of authorized emails
-     * @param requestRepository repository of whitelist requests
-     * @param userRepository repository of platform users
-     * @param mailPublisher publisher that queues notification emails
-     * @param eventPublisher publisher of whitelist audit events
-     * @param topicProperties Kafka topic properties
-     * @param expirationService shared deadline policy and transitions
-     * @param frontendUrl public frontend URL used in registration links
-     * @param staffNotificationPort outbox port for request and invitation mail
-     * @param invitationTokenService persisted invitation token operations
-     * @param invitationPolicy actor-to-target role policy
-     * @param invitationConfig invitation configuration
-     * @param emailPolicy institutional address validation
-     */
+ * Creates the service with its collaborators.
+ *
+ * @param whitelistRepository repository of authorized emails
+ * @param requestRepository repository of whitelist requests
+ * @param userRepository repository of platform users
+ * @param mailPublisher publisher that queues notification emails
+ * @param eventPublisher publisher of whitelist audit events
+ * @param topicProperties Kafka topic properties
+ * @param expirationService shared deadline policy and transitions
+ * @param frontendUrl public frontend URL used in registration links
+ * @param staffNotificationPort outbox port for request and invitation mail
+ * @param invitationTokenService persisted invitation token operations
+ * @param invitationPolicy actor-to-target role policy
+ * @param invitationConfig invitation configuration
+ * @param emailPolicy institutional address validation
+ * @param organizationRepository the repository used to resolve organizations.
+ */
     @Autowired
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
@@ -131,10 +135,12 @@ public class WhitelistService {
                             StaffInvitationPolicy invitationPolicy,
                             StaffInvitationProperties invitationConfig,
                             InstitutionalEmailPolicy emailPolicy,
+                            OrganizationRepository organizationRepository,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
+        this.organizations = organizationRepository;
         this.mails = mailPublisher;
         this.events = eventPublisher;
         this.topics = topicProperties;
@@ -148,18 +154,52 @@ public class WhitelistService {
     }
 
     /**
-     * Performs the WhitelistService operation.
-     * This implementation preserves the contract for subclasses.
-     * @param whitelistRepository the whitelistRepository value
-     * @param requestRepository the requestRepository value
-     * @param userRepository the userRepository value
-     * @param mailPublisher the mailPublisher value
-     * @param eventPublisher the eventPublisher value
-     * @param topicProperties the topicProperties value
-     * @param expirationService the expirationService value
-     * @param notificationPort the outbox port for staff notifications
-     * @param frontendUrl public frontend URL used in invitation links
-     */
+     * Compatibility constructor for service tests that do not assemble staff links.
+     * @param whitelistRepository repository for email whitelist entries.
+     * @param requestRepository repository for whitelist requests.
+     * @param userRepository repository for user records.
+     * @param mailPublisher publisher for notification events.
+     * @param eventPublisher publisher for account events.
+     * @param topicProperties configured event topics.
+     * @param expirationService service that expires pending requests.
+     * @param staffNotificationPort the port used to notify staff members.
+     * @param invitationTokenService the service that creates and resolves invitation tokens.
+     * @param invitationPolicy the policy that controls invitation eligibility.
+     * @param invitationConfig the invitation rate and lifetime settings.
+     * @param emailPolicy the policy used to validate an email address.
+     * @param frontendUrl the frontend base URL used in links.
+ */
+    public WhitelistService(EmailWhitelistRepository whitelistRepository,
+                            WhitelistRequestRepository requestRepository,
+                            UserRepository userRepository,
+                            NotificationEventPublisher mailPublisher,
+                            AccountEventPublisher eventPublisher,
+                            KafkaTopicsProperties topicProperties,
+                            WhitelistRequestExpirationService expirationService,
+                            StaffNotificationPort staffNotificationPort,
+                            StaffInvitationTokenService invitationTokenService,
+                            StaffInvitationPolicy invitationPolicy,
+                            StaffInvitationProperties invitationConfig,
+                            InstitutionalEmailPolicy emailPolicy,
+                            String frontendUrl) {
+        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
+                topicProperties, expirationService, staffNotificationPort, invitationTokenService,
+                invitationPolicy, invitationConfig, emailPolicy, null, frontendUrl);
+    }
+
+    /**
+ * Performs the WhitelistService operation.
+ * This implementation preserves the contract for subclasses.
+ * @param whitelistRepository the whitelistRepository value
+ * @param requestRepository the requestRepository value
+ * @param userRepository the userRepository value
+ * @param mailPublisher the mailPublisher value
+ * @param eventPublisher the eventPublisher value
+ * @param topicProperties the topicProperties value
+ * @param expirationService the expirationService value
+ * @param notificationPort the outbox port for staff notifications
+ * @param frontendUrl public frontend URL used in invitation links
+ */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -173,21 +213,21 @@ public class WhitelistService {
                 expirationService, notificationPort, null, new StaffInvitationPolicy(),
                 new StaffInvitationProperties(), new InstitutionalEmailPolicy(
                         new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))), frontendUrl);
+                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))), null, frontendUrl);
     }
 
     /**
-     * Performs the WhitelistService operation.
-     * This implementation preserves the contract for subclasses.
-     * @param whitelistRepository the whitelistRepository value
-     * @param requestRepository the requestRepository value
-     * @param userRepository the userRepository value
-     * @param mailPublisher the mailPublisher value
-     * @param eventPublisher the eventPublisher value
-     * @param topicProperties the topicProperties value
-     * @param expirationService the expirationService value
-     * @param frontendUrl the frontendUrl value
-     */
+ * Performs the WhitelistService operation.
+ * This implementation preserves the contract for subclasses.
+ * @param whitelistRepository the whitelistRepository value
+ * @param requestRepository the requestRepository value
+ * @param userRepository the userRepository value
+ * @param mailPublisher the mailPublisher value
+ * @param eventPublisher the eventPublisher value
+ * @param topicProperties the topicProperties value
+ * @param expirationService the expirationService value
+ * @param frontendUrl the frontendUrl value
+ */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -213,13 +253,13 @@ public class WhitelistService {
     }
 
     /**
-     * Adds an email to the whitelist with the requested role.
-     *
-     * @param actor the admin performing the change
-     * @param email the email to whitelist
-     * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
-     * @return the id of the created whitelist entry
-     */
+ * Adds an email to the whitelist with the requested role.
+ *
+ * @param actor the admin performing the change
+ * @param email the email to whitelist
+ * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
+ * @return the id of the created whitelist entry
+ */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
         requireAdminOrManager(actor);
@@ -267,13 +307,13 @@ public class WhitelistService {
     }
 
     /**
-     * Marks the whitelist entry as deleted. Not found also covers an entry
-     * that was already removed: {@code deletedAt} is only ever set once, so a
-     * second call must not overwrite it or re-publish the event.
-     *
-     * @param actor the admin performing the removal
-     * @param id    the id of the entry to remove
-     */
+ * Marks the whitelist entry as deleted. Not found also covers an entry
+ * that was already removed: {@code deletedAt} is only ever set once, so a
+ * second call must not overwrite it or re-publish the event.
+ *
+ * @param actor the admin performing the removal
+ * @param id    the id of the entry to remove
+ */
     @Transactional
     public void remove(UUID actor, UUID id) {
         requireAdminOrManager(actor);
@@ -296,13 +336,13 @@ public class WhitelistService {
     }
 
     /**
-     * Lists a database page of authorized emails with stable newest-first ordering.
-     *
-     * @param actor the caller requesting the list
-     * @param page zero-based page index
-     * @param size page size between 1 and 100
-     * @return the active entries and pagination metadata
-     */
+ * Lists a database page of authorized emails with stable newest-first ordering.
+ *
+ * @param actor the caller requesting the list
+ * @param page zero-based page index
+ * @param size page size between 1 and 100
+ * @return the active entries and pagination metadata
+ */
     @Transactional(readOnly = true)
     public WhitelistPageResponse list(UUID actor, int page, int size) {
         requireAdminOrManager(actor);
@@ -339,11 +379,11 @@ public class WhitelistService {
     }
 
     /**
-     * DEC-29 - the ADMIN's review queue, newest first.
-     *
-     * @param actor the caller requesting the queue
-     * @return every whitelist request, newest first
-     */
+ * DEC-29 - the ADMIN's review queue, newest first.
+ *
+ * @param actor the caller requesting the queue
+ * @return every whitelist request, newest first
+ */
     @Transactional(readOnly = true)
     public List<WhitelistRequestResponse> listRequests(UUID actor) {
         requireAdminOrManager(actor);
@@ -358,13 +398,13 @@ public class WhitelistService {
     }
 
     /**
-     * Records a professor's request to add an email to the whitelist.
-     *
-     * @param professorId the professor making the request
-     * @param email the requested email
-     * @param reason the reason for the request
-     * @return the id of the created request
-     */
+ * Records a professor's request to add an email to the whitelist.
+ *
+ * @param professorId the professor making the request
+ * @param email the requested email
+ * @param reason the reason for the request
+ * @return the id of the created request
+ */
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
         requireProfessor(professorId);
@@ -398,13 +438,13 @@ public class WhitelistService {
     }
 
     /**
-     * DEC-29 - atomic: approving and adding to the whitelist happen together.
-     *
-     * @param adminId the admin resolving the request
-     * @param requestId the request being resolved
-     * @param approve {@code true} to approve, {@code false} to reject
-     * @param rejectionReason the reason shown to the requester when rejecting
-     */
+ * DEC-29 - atomic: approving and adding to the whitelist happen together.
+ *
+ * @param adminId the admin resolving the request
+ * @param requestId the request being resolved
+ * @param approve {@code true} to approve, {@code false} to reject
+ * @param rejectionReason the reason shown to the requester when rejecting
+ */
     @Transactional
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
         requireAdminOrManager(adminId);
@@ -481,15 +521,16 @@ public class WhitelistService {
     }
 
     /**
-     * Stops an invite or a professor request when the address already belongs to a
-     * person who already finished signup. A deleted account, and one still waiting
-     * on the activation mail, do not count: that address can still be invited.
-     * The same role and a different role are different errors so the screen can say
-     * which one, and point a role change at user administration.
-     *
-     * @param normalizedEmail address already stored in lowercase
-     * @param requestedRole role the new invite or request is asking for
-     */
+ * Stops an invite or a professor request when the address already belongs to a
+ * person who already finished signup. A deleted account, and one still waiting
+ * on the activation mail, do not count: that address can still be invited.
+ * The same role and a different role are different errors so the screen can say
+ * which one, and point a role change at user administration.
+ *
+ * @param normalizedEmail address already stored in lowercase
+ * @param requestedRole role the new invite or request is asking for
+ * @param organizationId the organization identifier that scopes the operation.
+ */
     private void rejectIfAlreadyRegistered(UUID organizationId, String normalizedEmail, Role requestedRole) {
         users.findByOrganizationIdAndEmailIn(organizationId, List.of(normalizedEmail)).stream()
                 .filter(user -> user.getDeletedAt() == null)
@@ -516,17 +557,17 @@ public class WhitelistService {
             staffInvitationTokens.supersede(issued.invitation());
             return;
         }
-        String rawLink = frontUrl + "/staff-invitation#token=" + issued.rawToken();
+        String rawLink = staffInvitationUrl(entry.getOrganizationId(), issued.rawToken());
         staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getEmail(), entry.getRole(),
                 existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
     }
 
     /**
-     * Performs the revokeInvitation operation.
-     * This implementation preserves the contract for subclasses.
-     * @param actorId the actorId value
-     * @param invitationId the invitationId value
-     */
+ * Performs the revokeInvitation operation.
+ * This implementation preserves the contract for subclasses.
+ * @param actorId the actorId value
+ * @param invitationId the invitationId value
+ */
     @Transactional
     public void revokeInvitation(UUID actorId, UUID invitationId) {
         if (staffInvitationTokens == null) {
@@ -542,11 +583,11 @@ public class WhitelistService {
     }
 
     /**
-     * Performs the resendInvitation operation.
-     * This implementation preserves the contract for subclasses.
-     * @param actorId the actorId value
-     * @param invitationId the invitationId value
-     */
+ * Performs the resendInvitation operation.
+ * This implementation preserves the contract for subclasses.
+ * @param actorId the actorId value
+ * @param invitationId the invitationId value
+ */
     @Transactional
     public void resendInvitation(UUID actorId, UUID invitationId) {
         if (staffInvitationTokens == null) {
@@ -562,8 +603,21 @@ public class WhitelistService {
         StaffInvitationTokenService.StageRegistration stage = staffInvitationTokens.findRegistration(invitationId)
                 .orElse(null);
         staffNotifications.staffInvitationIssued(invitationId, invitation.getEmail(), invitation.getRole(),
-                stage == null ? "" : stage.firstNames(), frontUrl + "/staff-invitation#token=" + issued.rawToken(),
+                stage == null ? "" : stage.firstNames(),
+                staffInvitationUrl(invitation.getOrganizationId(), issued.rawToken()),
                 issued.invitation().getExpiresAt());
+    }
+
+    private String staffInvitationUrl(UUID organizationId, String token) {
+        String entryPath;
+        if (organizationId == null) {
+            entryPath = "/platform";
+        } else {
+            entryPath = organizations.findById(organizationId)
+                    .map(organization -> "/o/" + organization.getSlug())
+                    .orElseThrow(() -> new IllegalStateException("Invitation organization no longer exists"));
+        }
+        return frontUrl + entryPath + "/staff-invitation#token=" + token;
     }
 
     private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
@@ -578,13 +632,13 @@ public class WhitelistService {
     }
 
     /**
-     * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
-     * restriction was until now only an {@code @PreAuthorize} on the
-     * controller, so calling this service directly (a future consumer, a
-     * test, another entry point) skipped it entirely.
-     *
-     * @param actorId the id of the caller to check
-     */
+ * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
+ * restriction was until now only an {@code @PreAuthorize} on the
+ * controller, so calling this service directly (a future consumer, a
+ * test, another entry point) skipped it entirely.
+ *
+ * @param actorId the id of the caller to check
+ */
     private void requireAdminOrManager(UUID actorId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
@@ -593,12 +647,12 @@ public class WhitelistService {
     }
 
     /**
-     * Same two-layer defense as {@link #requireAdminOrManager}: {@code request()}
-     * was until now only guarded by the controller's {@code @PreAuthorize},
-     * so a future non-HTTP caller inherited no restriction at all.
-     *
-     * @param actorId the id of the caller to check
-     */
+ * Same two-layer defense as {@link #requireAdminOrManager}: {@code request()}
+ * was until now only guarded by the controller's {@code @PreAuthorize},
+ * so a future non-HTTP caller inherited no restriction at all.
+ *
+ * @param actorId the id of the caller to check
+ */
     private void requireProfessor(UUID actorId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         if (actor.getRole() != Role.PROFESSOR) {

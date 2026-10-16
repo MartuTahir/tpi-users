@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -83,20 +84,20 @@ public class AuthService {
     private final TotpService totp;
 
     /**
-     * Creates the service with its collaborators.
-     *
-     * @param credentialService the gateway to users/
-     * @param secondFactorProvider the second-factor provider
-     * @param tokenService the access token signer
-     * @param tokenStore the session and refresh token store
-     * @param ephemeralTokenService the store for short-lived values
-     * @param jwtProperties the token lifetimes
-     * @param rateLimitProperties the login and 2FA rate limits
-     * @param otpProperties the 2FA code settings
-     * @param geoLocator IP-to-place lookup shared with access history
-     * @param googleIdentityVerifier checks the token Google handed to the browser
-     * @param totpService tells whether a user answers with an authenticator app
-     */
+ * Creates the service with its collaborators.
+ *
+ * @param credentialService the gateway to users/
+ * @param secondFactorProvider the second-factor provider
+ * @param tokenService the access token signer
+ * @param tokenStore the session and refresh token store
+ * @param ephemeralTokenService the store for short-lived values
+ * @param jwtProperties the token lifetimes
+ * @param rateLimitProperties the login and 2FA rate limits
+ * @param otpProperties the 2FA code settings
+ * @param geoLocator IP-to-place lookup shared with access history
+ * @param googleIdentityVerifier checks the token Google handed to the browser
+ * @param totpService tells whether a user answers with an authenticator app
+ */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
@@ -117,15 +118,27 @@ public class AuthService {
     }
 
     /**
-     * Phase 1: validates credentials and triggers 2FA. Does NOT issue tokens.
-     *
-     * @param email the login email, case-insensitive
-     * @param password the plain password
-     * @return the challenge id to send back with the 2FA code
-     */
+ * Phase 1: validates credentials and triggers 2FA. Does NOT issue tokens.
+ *
+ * @param email the login email, case-insensitive
+ * @param password the plain password
+ * @return the challenge id to send back with the 2FA code
+ */
     @Transactional
     public LoginResponse login(String email, String password) {
-        String key = email.toLowerCase(Locale.ROOT);
+        return login(email, password, null);
+    }
+
+    /**
+ * Organization-scoped phase one; null is reserved for the platform namespace.
+     * @param email the account email address.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param password the password supplied by the account holder.
+     * @return the login response or pending second-factor challenge.
+ */
+    @Transactional
+    public LoginResponse login(String email, String password, UUID organizationId) {
+        String key = namespace(organizationId) + ":" + email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
         // resetOnLock=true: once a lock expires the owner must be able to try
@@ -135,7 +148,7 @@ public class AuthService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
-        var verifiedCredentials = credentials.verifyCredentials(key, password, null);
+        var verifiedCredentials = credentials.verifyCredentials(email.toLowerCase(Locale.ROOT), password, organizationId);
         if (verifiedCredentials == null) {
             throw ApiException.invalidCredentials();
         }
@@ -173,9 +186,9 @@ public class AuthService {
         // five-minute value, raising users.otp.two-factor-ttl to PT10M broke every
         // login between minutes 5 and 10: live code, expired challenge, invalid-code.
         // It was a configuration-only change with no compiler or test warning.
-        ephemeralTokens.save(CHALLENGE_KEY + challengeId, verifiedCredentials.userId().toString(),
+        ephemeralTokens.save(challengeKey(challengeId, organizationId), verifiedCredentials.userId().toString(),
                 otpProps.twoFactorTtl());
-        ephemeralTokens.save(channelKey(challengeId), DeliveryChannel.INSTITUTIONAL.name(),
+        ephemeralTokens.save(channelKey(challengeId, organizationId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
         // The router decides once and says which factor it started. With TOTP it
         // sent nothing: the code is already on the phone.
@@ -192,16 +205,28 @@ public class AuthService {
     }
 
     /**
-     * Sends a fresh login code to the institutional mailbox or to the verified
-     * backup. Repeating a channel sends to that same mailbox again.
-     *
-     * @param challengeId the open challenge
-     * @param channel the mailbox that should receive the code
-     * @return where the code was sent
-     */
+ * Sends a fresh login code to the institutional mailbox or to the verified
+ * backup. Repeating a channel sends to that same mailbox again.
+ *
+ * @param challengeId the open challenge
+ * @param channel the mailbox that should receive the code
+ * @return where the code was sent
+ */
     @Transactional
     public AlternateCodeResponse sendAlternateCode(String challengeId, DeliveryChannel channel) {
-        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
+        return sendAlternateCode(challengeId, channel, null);
+    }
+
+    /**
+ * Resends a factor code only when the supplied namespace owns the challenge.
+     * @param challengeId the identifier of the pending challenge.
+     * @param channel the channel used to send the code.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @return the delivery status and remaining challenge lifetime.
+ */
+    @Transactional
+    public AlternateCodeResponse sendAlternateCode(String challengeId, DeliveryChannel channel, UUID organizationId) {
+        UUID userId = ephemeralTokens.find(challengeKey(challengeId, organizationId))
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
         // No code is mailed to an app user, so there is nothing to send elsewhere.
@@ -216,56 +241,78 @@ public class AuthService {
         if (channel == DeliveryChannel.SECONDARY && !backup.verified()) {
             throw ApiException.secondaryNotVerified();
         }
-        store.checkRateLimit("2fa", backup.accountEmail(), rate.twoFactorWindow(),
+        store.checkRateLimit("2fa", namespace(organizationId) + ":" + backup.accountEmail(), rate.twoFactorWindow(),
                         rate.twoFactorMaxChallenges(), false)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
         String destination = channel == DeliveryChannel.SECONDARY ? backup.email() : backup.accountEmail();
-        ephemeralTokens.save(CHALLENGE_KEY + challengeId, userId.toString(), otpProps.twoFactorTtl());
-        ephemeralTokens.save(channelKey(challengeId), channel.name(), otpProps.twoFactorTtl());
+        ephemeralTokens.save(challengeKey(challengeId, organizationId), userId.toString(), otpProps.twoFactorTtl());
+        ephemeralTokens.save(channelKey(challengeId, organizationId), channel.name(), otpProps.twoFactorTtl());
         secondFactor.generateChallenge(userId, destination, backup.firstNames());
         return new AlternateCodeResponse(EmailMask.of(destination), channel, backup.verified());
     }
 
-    private static String channelKey(String challengeId) {
-        return "desafio-canal:" + challengeId;
+    private static String namespace(UUID organizationId) {
+        return organizationId == null ? "platform" : organizationId.toString();
+    }
+
+    private static String challengeKey(String challengeId, UUID organizationId) {
+        return CHALLENGE_KEY + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private static String channelKey(String challengeId, UUID organizationId) {
+        return "desafio-canal:" + namespace(organizationId) + ":" + challengeId;
     }
 
     /**
-     * Phase 2: verifies the code and only then issues tokens.
-     *
-     * <p>Transactional on its own, not just through the overload below: calling
-     * that one with {@code this} skips the Spring proxy, so without this the
-     * callers of this form would run outside the transaction.
-     *
-     * @param challengeId the challenge id returned by {@link #login}
-     * @param code the 2FA code the user received
-     * @return the new access and refresh tokens
-     */
+ * Phase 2: verifies the code and only then issues tokens.
+ *
+ * <p>Transactional on its own, not just through the overload below: calling
+ * that one with {@code this} skips the Spring proxy, so without this the
+ * callers of this form would run outside the transaction.
+ *
+ * @param challengeId the challenge id returned by {@link #login}
+ * @param code the 2FA code the user received
+ * @return the new access and refresh tokens
+ */
     @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
         return verifyTwoFactor(challengeId, code, ClientContext.NONE);
     }
 
     /**
-     * Phase 2 with the origin of the request, so the login can be added to the
-     * user's access history (HU #4068).
-     *
-     * @param challengeId the challenge id returned by {@link #login}
-     * @param code the 2FA code the user received
-     * @param client where the request came from
-     * @return the new access and refresh tokens
-     */
+ * Phase 2 with the origin of the request, so the login can be added to the
+ * user's access history (HU #4068).
+ *
+ * @param challengeId the challenge id returned by {@link #login}
+ * @param code the 2FA code the user received
+ * @param client where the request came from
+ * @return the new access and refresh tokens
+ */
     @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
-        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
+        return verifyTwoFactor(challengeId, code, null, client);
+    }
+
+    /**
+ * Verifies a second factor in the organization namespace that issued it.
+ * @param challengeId the identifier of the pending challenge.
+     * @param client the client address and user agent.
+     * @param code the verification code supplied by the account holder.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @return the issued tokens and access-token lifetime.
+ */
+    @Transactional
+    public TokenResponse verifyTwoFactor(String challengeId, String code, UUID organizationId, ClientContext client) {
+        String challengeKey = challengeKey(challengeId, organizationId);
+        UUID userId = ephemeralTokens.find(challengeKey)
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
 
         secondFactor.verify(userId, code);
-        ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
-        ephemeralTokens.consume(channelKey(challengeId));
+        ephemeralTokens.consume(challengeKey);
+        ephemeralTokens.consume(channelKey(challengeId, organizationId));
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
@@ -277,77 +324,89 @@ public class AuthService {
     }
 
     /**
-     * Signs in with a Google account that is already linked to an account. It
-     * looks the account up by Google's id and never by address, never creates
-     * an account and never links one. No code is sent to any mailbox: whoever
-     * holds that Google account signs in without a password and without a code.
-     *
-     * <p>A second factor is not asked here either, not even when the account has
-     * TOTP active: signing in with Google is its own factor, by a product
-     * decision (see {@code docs/SPEC-totp-second-factor.md}). Enforcing TOTP
-     * here is a separate change to this method and to the contract of the route.
-     *
-     * <p>The attempts are counted per Google id, once for every valid token and
-     * before the account is looked up. Only a sign-in that issues a session
-     * clears the count, so a token that matches no account (or one whose account
-     * cannot sign in) keeps counting.
-     *
-     * <p>If Google now reports another address for the same account, the stored
-     * address follows it, unless it cannot be used; in that case there is no
-     * session and the link is kept.
-     *
-     * @param credential the ID token Google returned to the client
-     * @param client the caller's address and user agent
-     * @return the same session a correct second-factor code issues
-     */
+ * Signs in with a Google account that is already linked to an account. It
+ * looks the account up by Google's id and never by address, never creates
+ * an account and never links one. No code is sent to any mailbox: whoever
+ * holds that Google account signs in without a password and without a code.
+ *
+ * <p>A second factor is not asked here either, not even when the account has
+ * TOTP active: signing in with Google is its own factor, by a product
+ * decision (see {@code docs/SPEC-totp-second-factor.md}). Enforcing TOTP
+ * here is a separate change to this method and to the contract of the route.
+ *
+ * <p>The attempts are counted per Google id, once for every valid token and
+ * before the account is looked up. Only a sign-in that issues a session
+ * clears the count, so a token that matches no account (or one whose account
+ * cannot sign in) keeps counting.
+ *
+ * <p>If Google now reports another address for the same account, the stored
+ * address follows it, unless it cannot be used; in that case there is no
+ * session and the link is kept.
+ *
+ * @param credential the ID token Google returned to the client
+ * @param client the caller's address and user agent
+ * @return the same session a correct second-factor code issues
+ */
     @Transactional
     public TokenResponse loginWithGoogle(String credential, ClientContext client) {
+        return loginWithGoogle(credential, client, null);
+    }
+
+    /**
+ * Signs in with a provider identity in the selected organization namespace.
+     * @param client the client address and user agent.
+     * @param credential the identity credential supplied by the user.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @return the issued tokens and access-token lifetime.
+ */
+    @Transactional
+    public TokenResponse loginWithGoogle(String credential, ClientContext client, UUID organizationId) {
         GoogleIdentity identity = googleVerifier.verify(credential);
         // The token carries the id, so the budget can be keyed on it. A token that does
         // not verify has none, and the gateway limits that case by IP.
-        store.checkRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject(), rate.loginWindow(),
+        store.checkRateLimit(GOOGLE_LOGIN_BUCKET, namespace(organizationId) + ":" + identity.subject(), rate.loginWindow(),
                         rate.loginMaxFailures(), true)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
-        var account = credentials.findByGoogleSub(identity.subject(), null)
+        var account = credentials.findByGoogleSub(identity.subject(), organizationId)
                 .orElseThrow(ApiException::googleNotLinked);
         if (account.accountStatus() == AccountStatus.PENDING_EMAIL) {
             throw ApiException.pendingAccount(account.accountStatus());
         }
         credentials.followGoogleEmail(account.userId(), identity.subject(), identity.email());
 
-        store.clearRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject());
+        store.clearRateLimit(GOOGLE_LOGIN_BUCKET, namespace(organizationId) + ":" + identity.subject());
         credentials.recordLogin(account.userId());
         credentials.recordLoginHistory(account.userId(), client, LoginAlertPolicy.NOTIFY_IF_NEW);
         return issueTokenPair(account.userId(), client);
     }
 
     /**
-     * Creates a new independently revocable session after the second factor.
-     *
-     * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
-     * {@link #issueWithSessionId} is the chokepoint that every path (phase two
-     * of the login, a direct {@code issueTokenPair} call, a refresh) crosses
-     * before signing a token, but the guard there throws AFTER the state has
-     * already been read, which is fine for tokens signed in memory and not
-     * fine for {@code saveSession}, which is a Redis write that
-     * {@code @Transactional} does not roll back. A guard that throws after
-     * the write leaves the account with a session pointing at a sid that
-     * never received a token: the wire says 403 and Redis says "this user
-     * has a session". A subsequent refresh could then operate on a session
-     * that never received credentials, which is both a denial of service and
-     * an inconsistent Redis state.
-     *
-     * <p>The second {@code tokenData()} call inside {@code issueWithSessionId}
-     * is free: it joins this same persistence context, so JPA first-level
-     * cache returns the same record without a second query, and the
-     * chokepoint is kept as defense in depth.
-     *
-     * @param userId the user who completed the login
-     * @return the new access and refresh tokens
-     */
+ * Creates a new independently revocable session after the second factor.
+ *
+ * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
+ * {@link #issueWithSessionId} is the chokepoint that every path (phase two
+ * of the login, a direct {@code issueTokenPair} call, a refresh) crosses
+ * before signing a token, but the guard there throws AFTER the state has
+ * already been read, which is fine for tokens signed in memory and not
+ * fine for {@code saveSession}, which is a Redis write that
+ * {@code @Transactional} does not roll back. A guard that throws after
+ * the write leaves the account with a session pointing at a sid that
+ * never received a token: the wire says 403 and Redis says "this user
+ * has a session". A subsequent refresh could then operate on a session
+ * that never received credentials, which is both a denial of service and
+ * an inconsistent Redis state.
+ *
+ * <p>The second {@code tokenData()} call inside {@code issueWithSessionId}
+ * is free: it joins this same persistence context, so JPA first-level
+ * cache returns the same record without a second query, and the
+ * chokepoint is kept as defense in depth.
+ *
+ * @param userId the user who completed the login
+ * @return the new access and refresh tokens
+ */
     @Transactional
     public TokenResponse issueTokenPair(UUID userId) {
         return issueTokenPair(userId, ClientContext.NONE);
@@ -378,12 +437,12 @@ public class AuthService {
     }
 
     /**
-     * Magic-link login: records the access history and issues the pair with
-     * the same guards as the 2FA verification; joins the redeem transaction.
-     * @param userId the account the invitation belongs to
-     * @param client where the request came from
-     * @return the new access and refresh tokens
-     */
+ * Magic-link login: records the access history and issues the pair with
+ * the same guards as the 2FA verification; joins the redeem transaction.
+ * @param userId the account the invitation belongs to
+ * @param client where the request came from
+ * @return the new access and refresh tokens
+ */
     @Transactional
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
@@ -392,13 +451,13 @@ public class AuthService {
     }
 
     /**
-     * Issues a token pair bound to an existing session and refresh family.
-     *
-     * @param userId the token owner
-     * @param sid the session id the tokens belong to
-     * @param familyId the refresh token family
-     * @return the new access and refresh tokens
-     */
+ * Issues a token pair bound to an existing session and refresh family.
+ *
+ * @param userId the token owner
+ * @param sid the session id the tokens belong to
+ * @param familyId the refresh token family
+ * @return the new access and refresh tokens
+ */
     TokenResponse issueWithSessionId(UUID userId, String sid, String familyId) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
 
@@ -420,24 +479,29 @@ public class AuthService {
         }
 
         TokenClaims claims = TokenClaims.forPerson(userId, tokenData.roles(), sid,
-                tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin()).build();
+                tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin(),
+                tokenData.organizationId()).build();
 
         String refreshJti = UUID.randomUUID().toString();
         store.saveRefresh(refreshJti,
-                new TokenStore.RefreshData(userId, sid, familyId), jwt.refreshTtl());
+                new TokenStore.RefreshData(userId, sid, familyId, tokenData.organizationId()), jwt.refreshTtl());
 
-        return new TokenResponse(tokens.signPersonToken(claims), refreshJti, jwt.accessTtl().toSeconds());
+        String refreshToken = tokens.signRefreshToken(TokenClaims
+                .forRefresh(userId, sid, tokenData.organizationId(), refreshJti).build());
+
+        return new TokenResponse(tokens.signPersonToken(claims), refreshToken, jwt.accessTtl().toSeconds());
     }
 
     /**
      * DEC-22 - rotates the refresh token in four steps; step 3 also checks
      * that the token's session is still the current one.
-     *
-     * @param refreshJti the refresh token being exchanged
-     * @return the new access and refresh tokens
-     */
+     * @param refreshToken the refresh token presented by the browser.
+     * @return the new access and refresh tokens.
+ */
     @Transactional
-    public TokenResponse refresh(String refreshJti) {
+    public TokenResponse refresh(String refreshToken) {
+        TokenService.RefreshIdentity identity = tokens.verifyRefreshToken(refreshToken);
+        String refreshJti = identity.jti();
         // The PENDING_EMAIL check has to fire BEFORE rotateRefresh, which reads
         // the presented token, deletes it and leaves the "already rotated"
         // marker in ONE Lua call (RedisTokenStore). A guard that throws after
@@ -461,6 +525,11 @@ public class AuthService {
         var known = store.refresh(refreshJti);
         if (known.isPresent()) {
             var data = known.get();
+
+            if (!data.userId().equals(identity.userId()) || !data.sid().equals(identity.sessionId())
+                    || !java.util.Objects.equals(data.organizationId(), identity.organizationId())) {
+                throw ApiException.sessionClosed();
+            }
 
             // Family and session checks first (no account-state oracle).
             checkFamilyAndSession(data);
@@ -522,12 +591,12 @@ public class AuthService {
     }
 
     /**
-     * Revoked family or missing session means a previous theft signal or a
-     * remote close: both exit with a SESSION type, never PENDING_ACCOUNT, so a
-     * stale or stolen token never learns the account state.
-     *
-     * @param data the refresh token metadata
-     */
+ * Revoked family or missing session means a previous theft signal or a
+ * remote close: both exit with a SESSION type, never PENDING_ACCOUNT, so a
+ * stale or stolen token never learns the account state.
+ *
+ * @param data the refresh token metadata
+ */
     private void checkFamilyAndSession(TokenStore.RefreshData data) {
         // 1-2. Revoked family means a previous theft signal.
         if (store.isFamilyRevoked(data.familyId())) {
@@ -543,24 +612,30 @@ public class AuthService {
     }
 
     /**
-     * Closes the current session. The refresh token must BELONG TO THE CALLER.
-     *
-     * @param userId the caller
-     * @param sid the caller's current session identifier
-     * @param refreshJti the caller's refresh token, or {@code null}
-     */
+ * Closes the current session. The refresh token must BELONG TO THE CALLER.
+ *
+ * @param userId the caller
+ * @param sid the caller's current session identifier
+ * @param refreshJti the caller's refresh token, or {@code null}
+ */
     @Transactional
     public void logout(UUID userId, String sid, String refreshJti) {
         // Without the ownership filter, anyone who knows another user's jti
         // could terminate that user's entire token family from their own
         // session: an on-demand logout of another user.
         if (refreshJti != null) {
-            store.refresh(refreshJti)
+            Optional<String> tokenId;
+            try {
+                tokenId = Optional.of(tokens.verifyRefreshToken(refreshJti).jti());
+            } catch (RuntimeException invalid) {
+                tokenId = Optional.empty();
+            }
+            tokenId.ifPresent(verifiedTokenId -> store.refresh(verifiedTokenId)
                     .filter(d -> d.userId().equals(userId))
                     .ifPresent(d -> {
                         store.revokeFamily(d.familyId());
-                        store.revokeRefresh(refreshJti);
-                    });
+                        store.revokeRefresh(verifiedTokenId);
+                    }));
         }
         store.deleteSession(userId, sid);
     }

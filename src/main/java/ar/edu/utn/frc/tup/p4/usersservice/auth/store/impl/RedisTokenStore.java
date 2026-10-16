@@ -61,31 +61,19 @@ public class RedisTokenStore implements TokenStore {
             local current = redis.call('EXISTS', KEYS[1])
             if current == 1 then
               redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
-              redis.call('ZADD', KEYS[3], tonumber(ARGV[3]), ARGV[4])
-              redis.call('PEXPIRE', KEYS[3], tonumber(ARGV[2]))
-              return 1
-            end
-            local legacy = redis.call('GET', KEYS[2])
-            if legacy and legacy == ARGV[4] then
-              redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
-              redis.call('ZADD', KEYS[3], tonumber(ARGV[3]), ARGV[4])
-              redis.call('PEXPIRE', KEYS[3], tonumber(ARGV[2]))
-              redis.call('DEL', KEYS[2])
+              redis.call('ZADD', KEYS[2], tonumber(ARGV[3]), ARGV[4])
+              redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[2]))
               return 1
             end
             return 0
             """,
             Long.class);
 
-    /** Deletes a session, its legacy equivalent and its index member atomically. */
+    /** Deletes a session and its index member atomically. */
     private static final DefaultRedisScript<Long> DELETE_SESSION = new DefaultRedisScript<>(
             """
             redis.call('DEL', KEYS[1])
-            local legacy = redis.call('GET', KEYS[2])
-            if legacy and legacy == ARGV[1] then
-              redis.call('DEL', KEYS[2])
-            end
-            redis.call('ZREM', KEYS[3], ARGV[1])
+            redis.call('ZREM', KEYS[2], ARGV[1])
             return 1
             """,
             Long.class);
@@ -106,12 +94,12 @@ public class RedisTokenStore implements TokenStore {
     private static final long MILLIS_PER_SECOND = 1000L;
 
     /**
-     * Checks the lock, then counts this attempt, striking and re-locking
-     * (doubled, capped) on overflow. KEYS: 1=lock 2=counter 3=strikes.
-     * ARGV: 1=window(s) 2=max 3=base(ms) 4=cap(ms) 5=strike-ttl(s)
-     * 6=reset-on-lock ('1' deletes the counter when locking).
-     * Returns 0 when allowed, else the running or newly set lock in ms.
-     */
+ * Checks the lock, then counts this attempt, striking and re-locking
+ * (doubled, capped) on overflow. KEYS: 1=lock 2=counter 3=strikes.
+ * ARGV: 1=window(s) 2=max 3=base(ms) 4=cap(ms) 5=strike-ttl(s)
+ * 6=reset-on-lock ('1' deletes the counter when locking).
+ * Returns 0 when allowed, else the running or newly set lock in ms.
+ */
     private static final DefaultRedisScript<Long> CHECK_RATE_LIMIT = new DefaultRedisScript<>(
             """
             local remaining = redis.call('PTTL', KEYS[1])
@@ -151,10 +139,10 @@ public class RedisTokenStore implements TokenStore {
             Long.class);
 
     /**
-     * Consumes a refresh token in one atomic step: read it, delete it and leave
-     * the rotated marker. Replies "R" + json when consumed, "U" + familyId when
-     * the marker already existed, and nil when the token is unknown.
-     */
+ * Consumes a refresh token in one atomic step: read it, delete it and leave
+ * the rotated marker. Replies "R" + json when consumed, "U" + familyId when
+ * the marker already existed, and nil when the token is unknown.
+ */
     private static final DefaultRedisScript<String> ROTATE_REFRESH = new DefaultRedisScript<>(
             """
             local raw = redis.call('GET', KEYS[1])
@@ -182,12 +170,12 @@ public class RedisTokenStore implements TokenStore {
     private final LockoutProperties lockout;
 
     /**
-     * Constructs a new RedisTokenStore.
-     *
-     * @param redisTemplate the Redis template for string operations
-     * @param objectMapper the Jackson mapper for serializing token payloads
-     * @param lockoutProperties the progressive lockout durations
-     */
+ * Constructs a new RedisTokenStore.
+ *
+ * @param redisTemplate the Redis template for string operations
+ * @param objectMapper the Jackson mapper for serializing token payloads
+ * @param lockoutProperties the progressive lockout durations
+ */
     public RedisTokenStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper,
                            LockoutProperties lockoutProperties) {
         this.redis = redisTemplate;
@@ -196,13 +184,13 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Saves an active session id associated with the user id and expiry.
-     * Subclasses may override this method to customize session storage.
-     *
-     * @param userId user identifier
-     * @param sid session identifier
-     * @param ttl session duration before expiry
-     */
+ * Saves an active session id associated with the user id and expiry.
+ * Subclasses may override this method to customize session storage.
+ *
+ * @param userId user identifier
+ * @param sid session identifier
+ * @param ttl session duration before expiry
+ */
     @Override
     public void saveSession(UUID userId, String sid, Duration ttl) {
         Instant now = Instant.now();
@@ -219,12 +207,12 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Updates the TTL of an existing session without modifying its identifier.
-     * Subclasses may override this method to customize session touch logic.
-     *
-     * @param userId user identifier
-     * @param ttl duration to set for session expiry
-     */
+ * Updates the TTL of an existing session without modifying its identifier.
+ * Subclasses may override this method to customize session touch logic.
+ *
+ * @param userId user identifier
+ * @param ttl duration to set for session expiry
+ */
     @Override
     public void touchSession(UUID userId, String sid, Duration ttl) {
         touchSession(userId, sid, null, ttl);
@@ -241,8 +229,8 @@ public class RedisTokenStore implements TokenStore {
             SessionData touched = new SessionData(session.sid(), effectiveFamily,
                     session.userAgent(), session.ipAddress(), session.country(), session.city(),
                     session.startedAt(), Instant.now());
-            redis.execute(TOUCH_SESSION,
-                    List.of(sessionKey(userId, sid), legacySessionKey(userId), sessionIndexKey(userId)),
+        redis.execute(TOUCH_SESSION,
+                    List.of(sessionKey(userId, sid), sessionIndexKey(userId)),
                     write(touched), String.valueOf(ttl.toMillis()),
                     String.valueOf(expiresAt(ttl)), sid);
         });
@@ -258,10 +246,7 @@ public class RedisTokenStore implements TokenStore {
         if (current != null) {
             return Optional.of(readSession(current));
         }
-        String legacy = redis.opsForValue().get(legacySessionKey(userId));
-        return sid != null && sid.equals(legacy)
-                ? Optional.of(legacySession(sid))
-                : Optional.empty();
+        return Optional.empty();
     }
 
     /** {@inheritDoc} */
@@ -286,10 +271,6 @@ public class RedisTokenStore implements TokenStore {
                 }
             }
         }
-        String legacySid = redis.opsForValue().get(legacySessionKey(userId));
-        if (legacySid != null && sessions.stream().noneMatch(s -> s.sid().equals(legacySid))) {
-            sessions.add(legacySession(legacySid));
-        }
         return sessions.stream()
                 .sorted(Comparator.comparing(SessionData::lastUsedAt,
                         Comparator.nullsFirst(Comparator.<Instant>naturalOrder())).reversed())
@@ -297,12 +278,12 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Retrieves the most recently active session id for a user, if present.
-     * Subclasses may override this method to customize session lookup.
-     *
-     * @param userId user identifier
-     * @return optional containing the active session id, or empty
-     */
+ * Retrieves the most recently active session id for a user, if present.
+ * Subclasses may override this method to customize session lookup.
+ *
+ * @param userId user identifier
+ * @return optional containing the active session id, or empty
+ */
     @Override
     public Optional<String> findSessionId(UUID userId) {
         return findSessions(userId).stream().findFirst().map(SessionData::sid);
@@ -315,16 +296,16 @@ public class RedisTokenStore implements TokenStore {
             return;
         }
         redis.execute(DELETE_SESSION,
-                List.of(sessionKey(userId, sid), legacySessionKey(userId), sessionIndexKey(userId)),
+                List.of(sessionKey(userId, sid), sessionIndexKey(userId)),
                 sid);
     }
 
     /**
-     * Deletes all indexed sessions for the user; unindexed keys expire naturally.
-     * Subclasses may override this method to customize session removal.
-     *
-     * @param userId user identifier
-     */
+ * Deletes all indexed sessions for the user; unindexed keys expire naturally.
+ * Subclasses may override this method to customize session removal.
+ *
+ * @param userId user identifier
+ */
     @Override
     public void deleteSession(UUID userId) {
         Set<String> keys = new LinkedHashSet<>();
@@ -333,30 +314,29 @@ public class RedisTokenStore implements TokenStore {
             indexed.forEach(sid -> keys.add(sessionKey(userId, sid)));
         }
         keys.add(sessionIndexKey(userId));
-        keys.add(legacySessionKey(userId));
         redis.delete(keys);
     }
 
     /**
-     * Stores refresh token metadata indexed by its unique token id.
-     * Subclasses may override this method to customize refresh token storage.
-     *
-     * @param jti token identifier
-     * @param data refresh token metadata payload
-     * @param ttl token time-to-live
-     */
+ * Stores refresh token metadata indexed by its unique token id.
+ * Subclasses may override this method to customize refresh token storage.
+ *
+ * @param jti token identifier
+ * @param data refresh token metadata payload
+ * @param ttl token time-to-live
+ */
     @Override
     public void saveRefresh(String jti, RefreshData data, Duration ttl) {
         redis.opsForValue().set(REFRESH_PREFIX + jti, write(data), ttl);
     }
 
     /**
-     * Retrieves refresh token metadata for the given token identifier.
-     * Subclasses may override this method to customize refresh token retrieval.
-     *
-     * @param jti token identifier
-     * @return optional containing the refresh data, or empty
-     */
+ * Retrieves refresh token metadata for the given token identifier.
+ * Subclasses may override this method to customize refresh token retrieval.
+ *
+ * @param jti token identifier
+ * @return optional containing the refresh data, or empty
+ */
     @Override
     public Optional<RefreshData> refresh(String jti) {
         return Optional.ofNullable(redis.opsForValue().get(REFRESH_PREFIX + jti))
@@ -364,23 +344,23 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Revokes a specific refresh token by deleting its stored record.
-     * Subclasses may override this method to customize revocation.
-     *
-     * @param jti token identifier to revoke
-     */
+ * Revokes a specific refresh token by deleting its stored record.
+ * Subclasses may override this method to customize revocation.
+ *
+ * @param jti token identifier to revoke
+ */
     @Override
     public void revokeRefresh(String jti) {
         redis.delete(REFRESH_PREFIX + jti);
     }
 
     /**
-     * Atomically consumes a refresh token so only one caller can rotate it.
-     *
-     * @param jti token identifier
-     * @param markerTtl how long the rotated marker is kept
-     * @return whether the token was rotated, replayed or is unknown
-     */
+ * Atomically consumes a refresh token so only one caller can rotate it.
+ *
+ * @param jti token identifier
+ * @param markerTtl how long the rotated marker is kept
+ * @return whether the token was rotated, replayed or is unknown
+ */
     @Override
     public RotationResult rotateRefresh(String jti, Duration markerTtl) {
         String reply = redis.execute(
@@ -397,11 +377,11 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Marks an entire refresh token family as revoked for a week.
-     * Subclasses may override this method to customize family revocation.
-     *
-     * @param familyId token family identifier
-     */
+ * Marks an entire refresh token family as revoked for a week.
+ * Subclasses may override this method to customize family revocation.
+ *
+ * @param familyId token family identifier
+ */
     @Override
     public void revokeFamily(String familyId) {
         redis.opsForValue().set(
@@ -411,12 +391,12 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Checks if a refresh token family has been marked as revoked.
-     * Subclasses may override this method to customize family checks.
-     *
-     * @param familyId token family identifier
-     * @return {@code true} if revoked, {@code false} otherwise
-     */
+ * Checks if a refresh token family has been marked as revoked.
+ * Subclasses may override this method to customize family checks.
+ *
+ * @param familyId token family identifier
+ * @return {@code true} if revoked, {@code false} otherwise
+ */
     @Override
     public boolean isFamilyRevoked(String familyId) {
         return Boolean.TRUE.equals(redis.hasKey(REVOKED_FAMILY_PREFIX + familyId));
@@ -442,12 +422,12 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
-     * Clears the counter, strikes and lock of a bucket for a key.
-     * Subclasses may override this method to customize rate-limit clearing.
-     *
-     * @param bucket namespace of the limit
-     * @param key the value being cleared
-     */
+ * Clears the counter, strikes and lock of a bucket for a key.
+ * Subclasses may override this method to customize rate-limit clearing.
+ *
+ * @param bucket namespace of the limit
+ * @param key the value being cleared
+ */
     @Override
     public void clearRateLimit(String bucket, String key) {
         redis.delete(List.of(lockKey(bucket, key), counterKey(bucket, key), strikesKey(bucket, key)));
@@ -469,10 +449,6 @@ public class RedisTokenStore implements TokenStore {
         return SESSION_PREFIX + userId + ":" + sid;
     }
 
-    private String legacySessionKey(UUID userId) {
-        return SESSION_PREFIX + userId;
-    }
-
     private String sessionIndexKey(UUID userId) {
         return SESSION_INDEX_PREFIX + userId;
     }
@@ -481,19 +457,13 @@ public class RedisTokenStore implements TokenStore {
         return Instant.now().plus(ttl).toEpochMilli();
     }
 
-    private SessionData legacySession(String sid) {
-        // A session created before the per-session layout carries no metadata: its
-        // timestamps are unknown, and null says so (the UI shows "no data").
-        return new SessionData(sid, null, null, null, null, null, null, null);
-    }
-
     /**
-     * The real remaining lock time, rounded up so a caller never tells a
-     * client to retry a millisecond too early.
-     *
-     * @param millis milliseconds remaining on the lock
-     * @return the same duration, ceiled to whole seconds, at least one
-     */
+ * The real remaining lock time, rounded up so a caller never tells a
+ * client to retry a millisecond too early.
+ *
+ * @param millis milliseconds remaining on the lock
+ * @return the same duration, ceiled to whole seconds, at least one
+ */
     private static Duration ceilToSeconds(long millis) {
         long seconds = (millis + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND;
         return Duration.ofSeconds(Math.max(seconds, 1));
