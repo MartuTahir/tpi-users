@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSettingResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PlatformSettings;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PlatformSettingsRepository;
 import org.springframework.stereotype.Service;
@@ -35,14 +36,32 @@ public class PlatformSettingsService {
     }
 
     /**
+     * Returns the git-link switch with the instant and author of its last write.
+     *
+     * @return the stored state
+     */
+    @Transactional(readOnly = true)
+    public GitLinkSettingResponse gitLink() {
+        return view(row());
+    }
+
+    /**
      * Changes the git-link switch. Saving the current value again is not a change
      * and leaves no audit entry.
      *
      * @param required whether students must link a Git provider to finish onboarding
+     * @return the stored state after the write
      */
     @Transactional
-    public void setGitLinkRequired(boolean required) {
-        row().setGitLinkRequired(required);
+    public GitLinkSettingResponse changeGitLinkRequired(boolean required) {
+        PlatformSettings row = row();
+        row.setGitLinkRequired(required);
+        // Flush: the audit listener stamps the actor and instant on flush.
+        return view(repo.saveAndFlush(row));
+    }
+
+    private static GitLinkSettingResponse view(PlatformSettings row) {
+        return new GitLinkSettingResponse(row.isGitLinkRequired(), row.getUpdatedAt(), row.getLastUpdatedUser());
     }
 
     private PlatformSettings row() {

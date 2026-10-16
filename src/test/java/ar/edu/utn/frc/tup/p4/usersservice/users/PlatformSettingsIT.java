@@ -22,7 +22,7 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
 
     @AfterEach
     void restoreDefault() {
-        settings.setGitLinkRequired(true);
+        settings.changeGitLinkRequired(true);
     }
 
     private List<AuditEntryResponse> history() {
@@ -37,7 +37,7 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
 
     @Test
     void a_change_is_persisted() {
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
 
         assertThat(settings.gitLinkRequired()).isFalse();
     }
@@ -46,7 +46,7 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
     void a_change_leaves_the_previous_value_in_the_audit_history() {
         int before = history().size();
 
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
 
         List<AuditEntryResponse> entries = history();
         assertThat(entries).hasSize(before + 1);
@@ -57,7 +57,7 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
     void saving_the_same_value_again_is_not_a_change() {
         int before = history().size();
 
-        settings.setGitLinkRequired(true);
+        settings.changeGitLinkRequired(true);
 
         assertThat(history()).hasSize(before);
     }

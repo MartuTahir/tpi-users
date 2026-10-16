@@ -54,7 +54,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @AfterEach
     void restoreDefault() {
-        settings.setGitLinkRequired(true);
+        settings.changeGitLinkRequired(true);
     }
 
     private User activeStudent() {
@@ -81,7 +81,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void an_optional_link_lets_the_student_finish_with_the_tour_alone() {
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
         User u = activeStudent();
 
         users.completeOnboarding(u.getId(), true);
@@ -99,7 +99,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
         users.completeOnboarding(u.getId(), true);
         assertThat(users.me(u.getId()).firstLogin()).isTrue();
 
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
 
         users.releaseOnboardingIfReady(u.getId());
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
@@ -112,7 +112,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
     void a_student_who_has_not_done_the_tour_is_not_released_by_the_change() {
         User u = activeStudent();
 
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
         users.releaseOnboardingIfReady(u.getId());
 
         assertThat(users.me(u.getId()).firstLogin()).isTrue();
@@ -121,18 +121,18 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void turning_the_requirement_back_on_does_not_reopen_a_finished_onboarding() {
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
         User u = activeStudent();
         users.completeOnboarding(u.getId(), true);
 
-        settings.setGitLinkRequired(true);
+        settings.changeGitLinkRequired(true);
 
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
     }
 
     @Test
     void a_student_who_skipped_the_link_can_link_later_from_the_profile() {
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
         User u = activeStudent();
         users.completeOnboarding(u.getId(), true);
 
@@ -150,7 +150,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
     void me_is_reachable_while_onboarding_is_pending_and_releases_the_student() throws Exception {
         User u = activeStudent();
         users.completeOnboarding(u.getId(), true);
-        settings.setGitLinkRequired(false);
+        settings.changeGitLinkRequired(false);
 
         HttpResponse<String> response = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder()

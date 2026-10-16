@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSetting;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSettingResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformSettingsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -44,18 +45,22 @@ public class PlatformSettingsController {
      * Returns whether students must link a Git provider to finish onboarding.
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
-     * @return the stored switch
+     * @return the stored switch and who last wrote it
      */
     @Operation(summary = "Reads the git-link requirement (ADMIN)",
                description = """
                         The stored switch. A student's own `git_link_required` on `/me` is the
-                        effective value: it is also false while no Git provider is configured.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Returns `git_link_required`.")
+                        effective value: it is also false while no Git provider is configured.
+
+                        The audit log only keeps the states a change replaced, so `updated_at` and
+                        `updated_by` show who wrote the CURRENT value. For the seeded value nobody
+                        has changed, `updated_by` is null and `updated_at` is when it was created.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Returns `git_link_required`, `updated_at`, `updated_by`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping("/git-link")
     @PreAuthorize("hasRole('ADMIN')")
-    public GitLinkSetting gitLink() {
-        return new GitLinkSetting(settings.gitLinkRequired());
+    public GitLinkSettingResponse gitLink() {
+        return settings.gitLink();
     }
 
     /**
@@ -63,7 +68,7 @@ public class PlatformSettingsController {
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
      * @param r the new value
-     * @return the stored switch after the change
+     * @return the stored state after the change, including its author
      */
     @Operation(summary = "Changes the git-link requirement (ADMIN)",
                description = """
@@ -71,13 +76,12 @@ public class PlatformSettingsController {
                         finished the tour but never linked leaves onboarding on their next `/me`.
                         Students who already finished onboarding are not affected either way.
                         The change is recorded in the audit log (`PLATFORM_SETTINGS`).""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Changed. Returns `git_link_required`.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Changed. Returns the stored `git_link_required`, `updated_at`, `updated_by`.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. `git_link_required` is missing or null.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @PutMapping("/git-link")
     @PreAuthorize("hasRole('ADMIN')")
-    public GitLinkSetting changeGitLink(@Valid @RequestBody GitLinkSetting r) {
-        settings.setGitLinkRequired(r.gitLinkRequired());
-        return r;
+    public GitLinkSettingResponse changeGitLink(@Valid @RequestBody GitLinkSetting r) {
+        return settings.changeGitLinkRequired(r.gitLinkRequired());
     }
 }

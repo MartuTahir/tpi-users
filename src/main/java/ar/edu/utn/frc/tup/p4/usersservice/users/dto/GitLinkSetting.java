@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * Body and response of the git-link setting. {@code Boolean} and not
+ * Body of the git-link setting change. {@code Boolean} and not
  * {@code boolean}: a missing field must be rejected, not read as "not required".
  *
  * @param gitLinkRequired whether a student must link a Git provider to finish

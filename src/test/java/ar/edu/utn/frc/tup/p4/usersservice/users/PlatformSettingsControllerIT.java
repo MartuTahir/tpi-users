@@ -21,6 +21,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,7 +53,7 @@ class PlatformSettingsControllerIT extends AbstractIntegrationTest {
 
     @AfterEach
     void restoreDefault() {
-        settings.setGitLinkRequired(true);
+        settings.changeGitLinkRequired(true);
     }
 
     @Test
@@ -70,6 +72,21 @@ class PlatformSettingsControllerIT extends AbstractIntegrationTest {
         assertThat(json.readTree(put.body()).get("git_link_required").asBoolean()).isFalse();
         assertThat(json.readTree(send("GET", null, admin, "ADMIN").body())
                 .get("git_link_required").asBoolean()).isFalse();
+    }
+
+    @Test
+    void the_current_value_says_who_set_it_and_when() throws Exception {
+        JsonNode put = json.readTree(send("PUT", "{\"git_link_required\": false}", admin, "ADMIN").body());
+        JsonNode get = json.readTree(send("GET", null, admin, "ADMIN").body());
+
+        for (JsonNode body : new JsonNode[] {put, get}) {
+            assertThat(body.get("updated_by").asText()).isEqualTo(admin.toString());
+            assertThat(Instant.parse(body.get("updated_at").asText())).isNotNull();
+        }
+        // The PUT answers with the in-memory instant, the GET with the one MySQL
+        // stored at microsecond precision: same write, so they agree to the millisecond.
+        assertThat(Instant.parse(put.get("updated_at").asText()).truncatedTo(ChronoUnit.MILLIS))
+                .isEqualTo(Instant.parse(get.get("updated_at").asText()).truncatedTo(ChronoUnit.MILLIS));
     }
 
     @Test
