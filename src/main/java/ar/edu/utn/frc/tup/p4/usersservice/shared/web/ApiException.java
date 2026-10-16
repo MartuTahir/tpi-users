@@ -55,6 +55,18 @@ public final class ApiException extends RuntimeException {
     /** Name of the {@code params} entry that tells an upper bound. */
     private static final String PARAM_MAX = "max";
 
+    /** Unit of a limit counted in characters. */
+    public static final String UNIT_CHARACTERS = "characters";
+
+    /** Unit of a limit counted in words. */
+    public static final String UNIT_WORDS = "words";
+
+    /** Unit of a limit counted in UTF-8 bytes. */
+    public static final String UNIT_BYTES = "bytes";
+
+    /** Name of the {@code params} entry that tells what a limit is counted in. */
+    private static final String PARAM_UNIT = "unit";
+
     /** Name of the {@code params} entry that lists the accepted values. */
     private static final String PARAM_ALLOWED = "allowed";
 
@@ -203,6 +215,35 @@ public final class ApiException extends RuntimeException {
      */
     public static ApiException tooLong(String detail, String field, Object max) {
         return validation(detail, field, UsersErrorCode.VALIDATION_TOO_LONG, Map.of(PARAM_MAX, max));
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is too short
+     * @param min the shortest length accepted
+     * @param unit what the length is counted in, e.g. {@link #UNIT_CHARACTERS}
+     * @return a 400 for a value that is too short
+     */
+    public static ApiException tooShort(String detail, String field, Object min, String unit) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_TOO_SHORT, limit(PARAM_MIN, min, unit));
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is too long
+     * @param max the longest length accepted
+     * @param unit what the length is counted in, e.g. {@link #UNIT_BYTES}
+     * @return a 400 for a value that is too long
+     */
+    public static ApiException tooLong(String detail, String field, Object max, String unit) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_TOO_LONG, limit(PARAM_MAX, max, unit));
+    }
+
+    private static Map<String, Object> limit(String name, Object bound, String unit) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put(name, bound);
+        values.put(PARAM_UNIT, unit);
+        return values;
     }
 
     /**

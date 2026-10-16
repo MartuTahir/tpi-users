@@ -21,6 +21,7 @@ class InputRuleErrorsTest {
 
     private static final String PASSWORD = "password";
     private static final String QUERY = "q";
+    private static final String UNIT = "unit";
 
     private static Map<String, Object> item(String field, String code, Map<String, Object> params) {
         return Map.of("field", field, "code", code, "params", params);
@@ -33,7 +34,7 @@ class InputRuleErrorsTest {
         assertThat(error.getMessage()).isEqualTo("The password must be at least 12 characters long.");
         assertThat(error.getCode()).isEqualTo(UsersErrorCode.VALIDATION_ERROR);
         assertThat(error.getErrors()).containsExactly(
-                item(PASSWORD, "VALIDATION_TOO_SHORT", Map.of("min", PasswordPolicy.MIN_CHARACTERS)));
+                item(PASSWORD, "VALIDATION_TOO_SHORT", Map.of("min", PasswordPolicy.MIN_CHARACTERS, UNIT, "characters")));
     }
 
     @Test
@@ -51,7 +52,22 @@ class InputRuleErrorsTest {
 
         assertThat(error.getMessage()).startsWith("The password cannot exceed 72 bytes.");
         assertThat(error.getErrors()).containsExactly(
-                item(PASSWORD, "VALIDATION_TOO_LONG", Map.of("max", PasswordPolicy.MAX_BYTES)));
+                item(PASSWORD, "VALIDATION_TOO_LONG", Map.of("max", PasswordPolicy.MAX_BYTES, UNIT, "bytes")));
+    }
+
+    @Test
+    void a_multibyte_password_under_the_character_limit_is_too_long_in_bytes() {
+        // 40 characters (above the minimum, below 72) but 80 UTF-8 bytes.
+        String accented = "á".repeat(40);
+        // Emoji take two chars and four bytes: 20 of them are 40 chars, 80 bytes.
+        String emoji = "😀".repeat(20);
+
+        for (String password : List.of(accented, emoji)) {
+            ApiException error = catchThrowableOfType(ApiException.class, () -> PasswordPolicy.validate(password));
+
+            assertThat(error.getErrors()).containsExactly(
+                    item(PASSWORD, "VALIDATION_TOO_LONG", Map.of("max", 72, UNIT, "bytes")));
+        }
     }
 
     @Test
@@ -84,9 +100,9 @@ class InputRuleErrorsTest {
         ApiException longTerm = catchThrowableOfType(ApiException.class, () -> service.search("x".repeat(101), 0, 20));
 
         assertThat(shortTerm.getMessage()).isEqualTo("q must be 2..100 characters");
-        assertThat(shortTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_SHORT", Map.of("min", 2)));
+        assertThat(shortTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_SHORT", Map.of("min", 2, UNIT, "characters")));
         assertThat(longTerm.getMessage()).isEqualTo("q must be 2..100 characters");
-        assertThat(longTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_LONG", Map.of("max", 100)));
+        assertThat(longTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_LONG", Map.of("max", 100, UNIT, "characters")));
     }
 
     @Test
@@ -101,6 +117,6 @@ class InputRuleErrorsTest {
         assertThat(size.getErrors()).containsExactly(
                 item("size", "VALIDATION_OUT_OF_RANGE", Map.of("min", 1, "max", 50)));
         assertThat(words.getMessage()).isEqualTo("q must have at most 4 words");
-        assertThat(words.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_LONG", Map.of("max", 4)));
+        assertThat(words.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_LONG", Map.of("max", 4, UNIT, "words")));
     }
 }

@@ -156,14 +156,31 @@ class ApiExceptionErrorsTest {
         ProblemDetail tour = handler.invalidUserData(new InvalidUserDataException("tour",
                 UsersErrorCode.USERS_ONBOARDING_TOUR_INCOMPLETE), new MockHttpServletRequest());
         ProblemDetail github = handler.invalidUserData(new InvalidUserDataException("Invalid GitHub username.",
-                "githubUsername", UsersErrorCode.VALIDATION_INVALID_FORMAT), new MockHttpServletRequest());
+                "github_username", UsersErrorCode.VALIDATION_INVALID_FORMAT), new MockHttpServletRequest());
 
         assertThat(tour.getProperties()).containsEntry(CODE, "USERS_ONBOARDING_TOUR_INCOMPLETE")
                 .containsEntry("errors", List.of());
         assertThat(tour.getDetail()).isEqualTo("tour");
         assertThat(github.getProperties()).containsEntry(CODE, "VALIDATION_ERROR");
         assertThat(github.getProperties().get("errors")).isEqualTo(
-                List.of(item("githubUsername", "VALIDATION_INVALID_FORMAT", Map.of())));
+                List.of(item("github_username", "VALIDATION_INVALID_FORMAT", Map.of())));
+    }
+
+    @Test
+    void an_input_that_is_not_a_json_property_reports_a_null_field() {
+        ApiException error = ApiException.invalidFormat("refreshToken must be a UUID", null);
+
+        assertThat(error.getErrors()).hasSize(1);
+        assertThat(error.getErrors().get(0)).containsEntry("field", null)
+                .containsEntry("code", "VALIDATION_INVALID_FORMAT");
+    }
+
+    @Test
+    void length_limits_name_the_unit_they_are_counted_in() {
+        assertThat(ApiException.tooLong("d", "password", 72, ApiException.UNIT_BYTES).getErrors())
+                .containsExactly(item("password", "VALIDATION_TOO_LONG", Map.of("max", 72, "unit", "bytes")));
+        assertThat(ApiException.tooShort("d", "password", 12, ApiException.UNIT_CHARACTERS).getErrors())
+                .containsExactly(item("password", "VALIDATION_TOO_SHORT", Map.of("min", 12, "unit", "characters")));
     }
 
     @Test

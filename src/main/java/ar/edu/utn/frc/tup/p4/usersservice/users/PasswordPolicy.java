@@ -43,12 +43,12 @@ public final class PasswordPolicy {
             throw ApiException.required(tooShort, FIELD);
         }
         if (plain.length() < MIN_CHARACTERS) {
-            throw ApiException.tooShort(tooShort, FIELD, MIN_CHARACTERS);
+            throw ApiException.tooShort(tooShort, FIELD, MIN_CHARACTERS, ApiException.UNIT_CHARACTERS);
         }
         if (plain.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             throw ApiException.tooLong(
                     "The password cannot exceed " + MAX_BYTES + " bytes. "
-                    + "Accented characters take more than one byte.", FIELD, MAX_BYTES);
+                    + "Accented characters take more than one byte.", FIELD, MAX_BYTES, ApiException.UNIT_BYTES);
         }
         if (COMMON.contains(plain.toLowerCase(Locale.ROOT))) {
             throw ApiException.passwordTooCommon("That password is too common. Choose another one.");

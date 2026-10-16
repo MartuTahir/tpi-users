@@ -64,10 +64,10 @@ public class UserDirectoryService {
         String term = query == null ? "" : query.trim();
         String lengthDetail = "q must be 2..100 characters";
         if (term.length() < MIN_QUERY) {
-            throw ApiException.tooShort(lengthDetail, FIELD_QUERY, MIN_QUERY);
+            throw ApiException.tooShort(lengthDetail, FIELD_QUERY, MIN_QUERY, ApiException.UNIT_CHARACTERS);
         }
         if (term.length() > MAX_QUERY) {
-            throw ApiException.tooLong(lengthDetail, FIELD_QUERY, MAX_QUERY);
+            throw ApiException.tooLong(lengthDetail, FIELD_QUERY, MAX_QUERY, ApiException.UNIT_CHARACTERS);
         }
         if (page < 0) {
             throw ApiException.belowMinimum("page must be >= 0", "page", 0);
@@ -77,7 +77,8 @@ public class UserDirectoryService {
         }
         List<String> words = words(term);
         if (words.size() > MAX_WORDS) {
-            throw ApiException.tooLong("q must have at most " + MAX_WORDS + " words", FIELD_QUERY, MAX_WORDS);
+            throw ApiException.tooLong("q must have at most " + MAX_WORDS + " words", FIELD_QUERY, MAX_WORDS,
+                    ApiException.UNIT_WORDS);
         }
         Page<User> result = users.searchActive(escapeLike(term),
                 word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),

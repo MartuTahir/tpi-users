@@ -256,7 +256,7 @@ public class AuthController {
             throw ApiException.sessionClosed();
         }
         if (!JTI_PATTERN.matcher(refreshJti).matches()) {
-            throw ApiException.invalidFormat("refreshToken must be a UUID", "refreshToken");
+            throw ApiException.invalidFormat("refreshToken must be a UUID", null);
         }
         TokenResponse tokens = auth.refresh(refreshJti);
         cookies.writeTo(response, tokens);

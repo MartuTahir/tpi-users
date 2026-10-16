@@ -240,6 +240,17 @@ class ErrorContractIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_very_long_grant_type_is_reflected_capped_at_64_characters() throws Exception {
+        HttpResponse<String> response = send(request(PUBLIC + "/auth/token")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_id\":\"c\",\"client_secret\":\"s\","
+                        + "\"grant_type\":\"" + "g".repeat(500) + "\",\"scope\":\"x\"}")).build());
+
+        JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
+        assertThat(body.get("detail").asText()).isEqualTo("Unsupported grantType: " + "g".repeat(64) + "...");
+    }
+
+    @Test
     void an_unexpected_exception_is_500_internal_error_without_internal_details() throws Exception {
         HttpResponse<String> response = send(request(PUBLIC + "/test-boom").GET().build());
 

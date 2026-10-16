@@ -263,7 +263,7 @@ public class User extends BaseSoftDeletableEntity {
      */
     public void mirrorGithubUsername(String username) {
         if (!isValidGithubUsername(username)) {
-            throw new InvalidUserDataException("Invalid GitHub username.", "githubUsername",
+            throw new InvalidUserDataException("Invalid GitHub username.", "github_username",
                     UsersErrorCode.VALIDATION_INVALID_FORMAT);
         }
         this.githubUsername = username;
