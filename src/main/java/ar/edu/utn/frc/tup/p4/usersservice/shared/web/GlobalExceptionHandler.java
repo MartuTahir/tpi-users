@@ -340,18 +340,19 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Maps an unsupported HTTP verb to 405, naming the verb in {@code params.method}.
-     * The {@code type} stays the one this status always had.
+     * Maps an unsupported HTTP verb to 405 with the legacy type, keeping Allow.
      *
      * @param ex the method-not-supported exception
      * @param req the current HTTP request
-     * @return a problem detail with status 405
+     * @return a problem response with status 405
      */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    ProblemDetail methodNotSupported(HttpRequestMethodNotSupportedException ex, HttpServletRequest req) {
-        return problem(UsersErrorCode.METHOD_NOT_ALLOWED, "Method not supported",
+    ResponseEntity<ProblemDetail> methodNotSupported(HttpRequestMethodNotSupportedException ex,
+                                                     HttpServletRequest req) {
+        ProblemDetail pd = problem(UsersErrorCode.METHOD_NOT_ALLOWED, "Method not supported",
                 "Method " + ex.getMethod() + " is not supported on that route.", req,
                 Map.of("method", String.valueOf(ex.getMethod())));
+        return ResponseEntity.status(pd.getStatus()).headers(ex.getHeaders()).body(pd);
     }
 
     /**
@@ -420,8 +421,8 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Maps a uniqueness violation to HTTP 409: e-mail and legajo indexes get
-     * their own code. Overrides must not expose the database message.
+     * Maps a uniqueness violation to 409: the code names the index, the type
+     * stays {@code duplicate-email}. Overrides must not expose database messages.
      *
      * @param ex the integrity violation
      * @param req the current HTTP request
@@ -431,8 +432,11 @@ public class GlobalExceptionHandler {
     ProblemDetail integrityViolation(DataIntegrityViolationException ex, HttpServletRequest req) {
         // The database message is not exposed: it can leak index and column names.
         LOG.warn("Integrity violation on {}", req.getRequestURI(), ex);
-        return problem(conflictCode(ex), TITLE_CONFLICT, "The operation violates a uniqueness constraint.",
-                req, Map.of());
+        ProblemDetail pd = problem(conflictCode(ex), TITLE_CONFLICT,
+                "The operation violates a uniqueness constraint.", req, Map.of());
+        // Strictly additive: clients that branch on type keep seeing the legacy one.
+        pd.setType(ErrorTypes.DUPLICATE_EMAIL);
+        return pd;
     }
 
     /**
@@ -506,20 +510,41 @@ public class GlobalExceptionHandler {
                 ? UsersErrorCode.INTERNAL_ERROR : UsersErrorCode.VALIDATION_ERROR;
     }
 
-    private static UsersErrorCode conflictCode(Throwable failure) {
-        StringBuilder causes = new StringBuilder();
+    /**
+     * Tells which unique index failed: the constraint name the persistence
+     * layer exposes first, the message text of the cause chain as a fallback.
+     *
+     * @param failure the integrity violation
+     * @return the code of the violated index, or CONFLICT when unknown
+     */
+    static UsersErrorCode conflictCode(Throwable failure) {
+        StringBuilder messages = new StringBuilder();
         Throwable current = failure;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (current instanceof org.hibernate.exception.ConstraintViolationException violation) {
+                UsersErrorCode byName = codeOfIndex(violation.getConstraintName());
+                if (byName != null) {
+                    return byName;
+                }
+            }
             if (current.getMessage() != null) {
-                causes.append(current.getMessage().toLowerCase(Locale.ROOT)).append(' ');
+                messages.append(current.getMessage()).append(' ');
             }
             current = current.getCause();
         }
-        String text = causes.toString();
-        if (EMAIL_INDEXES.stream().anyMatch(text::contains)) {
+        UsersErrorCode byMessage = codeOfIndex(messages.toString());
+        return byMessage == null ? UsersErrorCode.CONFLICT : byMessage;
+    }
+
+    private static UsersErrorCode codeOfIndex(String text) {
+        if (text == null) {
+            return null;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (EMAIL_INDEXES.stream().anyMatch(lower::contains)) {
             return UsersErrorCode.USERS_DUPLICATE_EMAIL;
         }
-        return text.contains(LEGAJO_INDEX) ? UsersErrorCode.USERS_DUPLICATE_LEGAJO : UsersErrorCode.CONFLICT;
+        return lower.contains(LEGAJO_INDEX) ? UsersErrorCode.USERS_DUPLICATE_LEGAJO : null;
     }
 
     private static String leaf(Path path) {

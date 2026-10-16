@@ -256,9 +256,13 @@ class GlobalExceptionHandlerTest {
     void method_not_allowed_is_405_with_its_own_code_the_verb_and_the_type_it_always_had() {
         MockHttpServletRequest request = new MockHttpServletRequest("PATCH", "/api/users/me");
 
-        ProblemDetail problem = handler.methodNotSupported(new HttpRequestMethodNotSupportedException("PATCH"),
-                request);
+        ResponseEntity<ProblemDetail> response = handler.methodNotSupported(
+                new HttpRequestMethodNotSupportedException("PATCH", List.of("GET", "POST")), request);
 
+        assertThat(response.getHeaders().getAllow())
+                .containsExactlyInAnyOrder(org.springframework.http.HttpMethod.GET,
+                        org.springframework.http.HttpMethod.POST);
+        ProblemDetail problem = response.getBody();
         assertThat(problem.getStatus()).isEqualTo(405);
         assertThat(problem.getType()).isEqualTo(ErrorTypes.ROUTE_NOT_FOUND);
         assertThat(problem.getDetail()).isEqualTo("Method PATCH is not supported on that route.");
@@ -369,8 +373,41 @@ class GlobalExceptionHandlerTest {
         ProblemDetail problem = handler.integrityViolation(integrity("users.uq_users_legajo"),
                 new MockHttpServletRequest());
 
-        assertThat(problem.getType()).isEqualTo(ErrorTypes.DUPLICATE_LEGAJO);
+        assertThat(problem.getStatus()).isEqualTo(409);
+        assertThat(problem.getType()).isEqualTo(ErrorTypes.DUPLICATE_EMAIL);
         assertThat(problem.getProperties()).containsEntry("code", "USERS_DUPLICATE_LEGAJO");
+        assertThat(problem.getDetail()).isEqualTo("The operation violates a uniqueness constraint.");
+    }
+
+    @Test
+    void the_constraint_name_wins_over_the_message_text() {
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("could not execute statement",
+                new org.hibernate.exception.ConstraintViolationException("opaque", new java.sql.SQLException("x"),
+                        "users.uq_users_legajo"));
+
+        assertThat(GlobalExceptionHandler.conflictCode(failure)).isEqualTo(UsersErrorCode.USERS_DUPLICATE_LEGAJO);
+    }
+
+    @Test
+    void the_constraint_name_alone_classifies_the_email_indexes() {
+        for (String index : List.of("uq_users_active_email", "uq_whitelist_active_email",
+                "uq_whitelist_request_pending")) {
+            DataIntegrityViolationException failure = new DataIntegrityViolationException("opaque",
+                    new org.hibernate.exception.ConstraintViolationException("opaque",
+                            new java.sql.SQLException("x"), index));
+
+            assertThat(GlobalExceptionHandler.conflictCode(failure)).isEqualTo(UsersErrorCode.USERS_DUPLICATE_EMAIL);
+        }
+    }
+
+    @Test
+    void the_message_text_is_only_a_fallback_and_an_unknown_failure_is_a_conflict() {
+        assertThat(GlobalExceptionHandler.conflictCode(integrity("users.uq_users_legajo")))
+                .isEqualTo(UsersErrorCode.USERS_DUPLICATE_LEGAJO);
+        assertThat(GlobalExceptionHandler.conflictCode(new DataIntegrityViolationException("no hint")))
+                .isEqualTo(UsersErrorCode.CONFLICT);
+        assertThat(GlobalExceptionHandler.conflictCode(new org.hibernate.exception.ConstraintViolationException(
+                "no hint", new java.sql.SQLException("x"), null))).isEqualTo(UsersErrorCode.CONFLICT);
     }
 
     @Test
@@ -379,7 +416,7 @@ class GlobalExceptionHandlerTest {
                 new MockHttpServletRequest());
 
         assertThat(problem.getStatus()).isEqualTo(409);
-        assertThat(problem.getType()).isEqualTo(ErrorTypes.CONFLICT);
+        assertThat(problem.getType()).isEqualTo(ErrorTypes.DUPLICATE_EMAIL);
         assertThat(problem.getProperties()).containsEntry("code", "CONFLICT");
     }
 

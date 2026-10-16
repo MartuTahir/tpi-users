@@ -96,7 +96,10 @@ final class ValidationErrors {
         Object min = attributes.get(MIN);
         Object max = attributes.get(MAX);
         Integer length = lengthOf(invalidValue);
-        boolean tooShort = length != null && min instanceof Number lower && length < lower.longValue();
+        if (length == null) {
+            return item(field, UsersErrorCode.VALIDATION_INVALID_VALUE, Map.of());
+        }
+        boolean tooShort = min instanceof Number lower && length < lower.longValue();
         if (tooShort) {
             return item(field, UsersErrorCode.VALIDATION_TOO_SHORT, Map.of(MIN, min));
         }

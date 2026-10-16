@@ -109,6 +109,7 @@ class ErrorContractIT extends AbstractIntegrationTest {
         JsonNode body = assertContract(response, 405, "METHOD_NOT_ALLOWED");
         assertThat(body.get("type").asText()).endsWith("/route-not-found");
         assertThat(body.get("params").get("method").asText()).isEqualTo("DELETE");
+        assertThat(response.headers().firstValue("Allow").orElse("")).contains("GET");
     }
 
     @Test
@@ -117,6 +118,16 @@ class ErrorContractIT extends AbstractIntegrationTest {
                 .header("Accept", "application/xml").GET().build());
 
         assertContract(response, 406, "NOT_ACCEPTABLE");
+    }
+
+    @Test
+    void another_restrictive_accept_is_still_a_problem_json_406_not_an_empty_one() throws Exception {
+        HttpResponse<String> response = send(request(PUBLIC + "/legal/terms")
+                .header("Accept", "text/csv").GET().build());
+
+        JsonNode body = assertContract(response, 406, "NOT_ACCEPTABLE");
+        assertThat(body.get("type").asText()).endsWith("/not-acceptable");
+        assertThat(response.body()).isNotBlank();
     }
 
     @Test
