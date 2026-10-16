@@ -1,0 +1,139 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Decides which {@link TermsVersion} is ACTIVE and emits the two DEC-T15
+ * domain events. Naturally tolerant of downtime: a simple poll with no state
+ * to recover, so a missed tick is just caught by the next one. The TERMS gate
+ * (B4) never waits on this job: it compares {@code now} against the ACTIVE
+ * version's {@code enforcementDate} on every request.
+ */
+@Component
+@ConditionalOnProperty(prefix = "users.terms", name = "activation-job-enabled",
+        havingValue = "true", matchIfMissing = true)
+public class TermsVersionActivationJob {
+
+    /** Logs failed cycles; never throws out of the job. */
+    private static final Logger LOG = LoggerFactory.getLogger(TermsVersionActivationJob.class);
+
+    /** Aggregate type used on the published events. */
+    private static final String AGGREGATE_TYPE = "terms_version";
+
+    /** Persistence for the version rows. */
+    private final TermsVersionRepository versions;
+
+    /** Writes the domain events to the outbox. */
+    private final AccountEventPublisher events;
+
+    /** Topic catalogue. */
+    private final KafkaTopicsProperties topics;
+
+    /** One transaction per tick. */
+    private final TransactionTemplate tx;
+
+    /** Clock used for every "now" comparison, for testability. */
+    private final Clock clock;
+
+    /**
+     * @param versionRepository persistence for the version rows
+     * @param eventPublisher writes the domain events to the outbox
+     * @param topicProperties topic catalogue
+     * @param transactionManager one transaction per tick
+     * @param systemClock clock used for every "now" comparison
+     */
+    public TermsVersionActivationJob(TermsVersionRepository versionRepository,
+                                     AccountEventPublisher eventPublisher,
+                                     KafkaTopicsProperties topicProperties,
+                                     PlatformTransactionManager transactionManager,
+                                     Clock systemClock) {
+        this.versions = versionRepository;
+        this.events = eventPublisher;
+        this.topics = topicProperties;
+        this.tx = new TransactionTemplate(transactionManager);
+        this.clock = systemClock;
+    }
+
+    /**
+     * One tick: promotes a due SCHEDULED version, then checks the (possibly
+     * just-promoted) ACTIVE version's enforcement date.
+     */
+    @Scheduled(fixedDelayString = "${users.terms.activation-polling-delay:PT1M}")
+    public void run() {
+        try {
+            promoteScheduledIfDue();
+        } catch (RuntimeException e) {
+            LOG.warn("TERMS_VERSION_ACTIVATION_FAILED", e);
+        }
+        try {
+            publishEnforcementReachedIfDue();
+        } catch (RuntimeException e) {
+            LOG.warn("TERMS_VERSION_ENFORCEMENT_NOTIFICATION_FAILED", e);
+        }
+    }
+
+    private void promoteScheduledIfDue() {
+        tx.executeWithoutResult(status -> {
+            Instant now = clock.instant();
+            List<TermsVersion> liveNow = versions.findByStatusInForUpdate(
+                    EnumSet.of(TermsVersionStatus.ACTIVE, TermsVersionStatus.SCHEDULED));
+
+            Optional<TermsVersion> due = liveNow.stream()
+                    .filter(v -> v.getStatus() == TermsVersionStatus.SCHEDULED)
+                    .filter(v -> !v.getEffectiveFrom().isAfter(now))
+                    .findFirst();
+            if (due.isEmpty()) {
+                return;
+            }
+
+            liveNow.stream()
+                    .filter(v -> v.getStatus() == TermsVersionStatus.ACTIVE)
+                    .forEach(previous -> previous.retire(now));
+
+            TermsVersion activated = due.get();
+            activated.activate();
+
+            events.publish(topics.usersEvents(), activated.getId().toString(), "TERMS_VERSION_PUBLISHED", 1,
+                    AGGREGATE_TYPE, activated.getId(),
+                    new TermsVersionPublishedPayload(
+                            activated.getVersionCode(), activated.getEffectiveFrom(), activated.getEnforcementDate()));
+        });
+    }
+
+    private void publishEnforcementReachedIfDue() {
+        tx.executeWithoutResult(status -> {
+            Instant now = clock.instant();
+            versions.findByStatusInForUpdate(EnumSet.of(TermsVersionStatus.ACTIVE)).stream()
+                    .filter(v -> v.getEnforcementDate() != null)
+                    .filter(v -> !v.getEnforcementDate().isAfter(now))
+                    .filter(v -> v.getEnforcementNotifiedAt() == null)
+                    .findFirst()
+                    .ifPresent(active -> {
+                        active.markEnforcementNotified(now);
+                        events.publish(topics.usersEvents(), active.getId().toString(),
+                                "TERMS_VERSION_ENFORCEMENT_REACHED", 1, AGGREGATE_TYPE, active.getId(),
+                                new TermsVersionEnforcementReachedPayload(
+                                        active.getVersionCode(), active.getEnforcementDate()));
+                    });
+        });
+    }
+}
