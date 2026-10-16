@@ -31,6 +31,9 @@ public class AuditQueryService {
     /** Most entries per table one request may read, i.e. {@code (page + 1) * size}. */
     public static final int MAX_WINDOW = 10_000;
 
+    /** Wire name of the page index in an error item. */
+    private static final String FIELD_PAGE = "page";
+
     /**
      * Snapshot key of the logical-deletion instant. Snapshot keys are HTTP
      * wire names: the snapshot travels inside a response body, so it follows
@@ -156,16 +159,17 @@ public class AuditQueryService {
 
     private void validate(AuditFilter filter, int page, int size) {
         if (page < 0) {
-            throw ApiException.validation("page must not be negative");
+            throw ApiException.belowMinimum("page must not be negative", FIELD_PAGE, 0);
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw ApiException.validation("size must be between 1 and " + MAX_PAGE_SIZE);
+            throw ApiException.outOfRange("size must be between 1 and " + MAX_PAGE_SIZE, "size", 1, MAX_PAGE_SIZE);
         }
         if ((page + 1L) * size > MAX_WINDOW) {
-            throw ApiException.validation("(page + 1) * size must not exceed " + MAX_WINDOW);
+            throw ApiException.outOfRange("(page + 1) * size must not exceed " + MAX_WINDOW, FIELD_PAGE, 0,
+                    MAX_WINDOW / size - 1);
         }
         if (filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to())) {
-            throw ApiException.validation("from must be before to");
+            throw ApiException.invalidValue("from must be before to", "from");
         }
     }
 

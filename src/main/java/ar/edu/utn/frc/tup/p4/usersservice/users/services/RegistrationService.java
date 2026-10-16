@@ -264,9 +264,9 @@ public class RegistrationService {
                         Role role, String termsVersion) {
         // DEC-31 / RF-NFR-09: acceptance is required and versioned.
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
         PasswordPolicy.validate(password);
 

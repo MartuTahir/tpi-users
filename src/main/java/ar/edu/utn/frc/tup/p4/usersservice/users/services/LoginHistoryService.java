@@ -49,6 +49,12 @@ public class LoginHistoryService {
     /** Largest page the caller may request. */
     private static final int MAX_PAGE_SIZE = 100;
 
+    /** Wire name of the page index in an error item. */
+    private static final String FIELD_PAGE = "page";
+
+    /** Developer-facing text for a page index beyond the last page. */
+    private static final String DETAIL_PAGE_OUT_OF_RANGE = "Requested page is out of range.";
+
     /** Stores the history rows. */
     private final LoginHistoryRepository history;
 
@@ -263,18 +269,20 @@ public class LoginHistoryService {
 
     private Page<LoginHistory> readPage(UUID userId, int page, int size) {
         if (page < 0) {
-            throw ApiException.validation("Page must be zero or greater.");
+            throw ApiException.belowMinimum("Page must be zero or greater.", FIELD_PAGE, 0);
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw ApiException.validation("Page size must be between 1 and " + MAX_PAGE_SIZE + ".");
+            throw ApiException.outOfRange("Page size must be between 1 and " + MAX_PAGE_SIZE + ".",
+                    "size", 1, MAX_PAGE_SIZE);
         }
         if ((long) page * size > Integer.MAX_VALUE) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0, Integer.MAX_VALUE / size);
         }
         Page<LoginHistory> result = history.findByUserIdAndDeletedAtIsNull(
                 userId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "loggedInAt", "id")));
         if (page > 0 && page >= result.getTotalPages()) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0,
+                    Math.max(result.getTotalPages() - 1, 0));
         }
         return result;
     }

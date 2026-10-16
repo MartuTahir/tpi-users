@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.AuditExclude;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.AuditedTable;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseSoftDeletableEntity;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidTransitionException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InvalidUserDataException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -241,7 +242,8 @@ public class User extends BaseSoftDeletableEntity {
      */
     public void completeOnboarding(boolean tourOk) {
         if (!tourOk) {
-            throw new InvalidUserDataException("Onboarding cannot close before the guided tour is completed.");
+            throw new InvalidUserDataException("Onboarding cannot close before the guided tour is completed.",
+                    UsersErrorCode.USERS_ONBOARDING_TOUR_INCOMPLETE);
         }
         this.guidedTourCompleted = true;
         setUpdatedAt(Instant.now());
@@ -261,7 +263,8 @@ public class User extends BaseSoftDeletableEntity {
      */
     public void mirrorGithubUsername(String username) {
         if (!isValidGithubUsername(username)) {
-            throw new InvalidUserDataException("Invalid GitHub username.");
+            throw new InvalidUserDataException("Invalid GitHub username.", "githubUsername",
+                    UsersErrorCode.VALIDATION_INVALID_FORMAT);
         }
         this.githubUsername = username;
         setUpdatedAt(Instant.now());

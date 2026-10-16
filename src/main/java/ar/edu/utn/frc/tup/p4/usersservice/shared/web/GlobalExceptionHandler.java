@@ -133,7 +133,7 @@ public class GlobalExceptionHandler {
     ResponseEntity<ProblemDetail> api(ApiException ex, HttpServletRequest req) {
         ProblemDetail pd = base(ex.getStatus().value(), ex.getType(), ex.getTitle(), ex.getMessage(), req);
         ex.getExtras().forEach(pd::setProperty);
-        contract(pd, ex.getCode(), ex.getParams(), List.of());
+        contract(pd, ex.getCode(), ex.getParams(), ex.getErrors());
 
         HttpHeaders headers = new HttpHeaders();
         Object retry = ex.getExtras().get("retry_after_seconds");
@@ -170,7 +170,11 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(InvalidUserDataException.class)
     ProblemDetail invalidUserData(InvalidUserDataException ex, HttpServletRequest req) {
-        return problem(UsersErrorCode.VALIDATION_ERROR, TITLE_INVALID_REQUEST, ex.getMessage(), req, Map.of());
+        ProblemDetail pd = problem(ex.getErrorCode(), TITLE_INVALID_REQUEST, ex.getMessage(), req, Map.of());
+        if (ex.getField() != null) {
+            pd.setProperty("errors", List.of(ValidationErrors.item(ex.getField(), ex.getFieldCode(), Map.of())));
+        }
+        return pd;
     }
 
     /**

@@ -256,7 +256,7 @@ public class AuthController {
             throw ApiException.sessionClosed();
         }
         if (!JTI_PATTERN.matcher(refreshJti).matches()) {
-            throw ApiException.validation("refreshToken must be a UUID");
+            throw ApiException.invalidFormat("refreshToken must be a UUID", "refreshToken");
         }
         TokenResponse tokens = auth.refresh(refreshJti);
         cookies.writeTo(response, tokens);
@@ -277,7 +277,9 @@ public class AuthController {
                         **Returns the SAME response whether or not the account exists**
                         (non-negotiable 5). Different responses would create an oracle for
                         discovering which addresses are registered.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Constant response. Does not reveal whether the email exists.")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+            Constant response. Does not reveal whether the email exists. The `message` field is
+            deprecated: the front builds the text itself and the field will be removed.""")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`. Request limit per email.")
     @PostMapping("/password/reset")
     public Map<String, String> requestReset(@Valid @RequestBody ResetRequest req) {

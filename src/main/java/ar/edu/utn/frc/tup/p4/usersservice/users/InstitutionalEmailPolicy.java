@@ -37,7 +37,7 @@ public class InstitutionalEmailPolicy {
         if (!isAllowed(email)) {
             throw ApiException.emailNotWhitelisted(
                     "Registration accepts only institutional e-mails ("
-                    + String.join(", ", allowedDomains) + ").");
+                    + String.join(", ", allowedDomains) + ").", allowedDomains);
         }
     }
 

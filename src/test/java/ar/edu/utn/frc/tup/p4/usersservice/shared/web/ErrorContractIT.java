@@ -2,9 +2,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
@@ -38,6 +43,7 @@ class ErrorContractIT extends AbstractIntegrationTest {
     private static final String PUBLIC = "/api/users/public";
 
     @LocalServerPort int port;
+    @Autowired UserRepository users;
 
     /** A route that fails the way a bug does, with an internal-looking message. */
     @RestController
@@ -189,6 +195,48 @@ class ErrorContractIT extends AbstractIntegrationTest {
         JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
         assertThat(body.get("errors").get(0).get("field").asText()).isEqualTo("token");
         assertThat(body.get("errors").get(0).get("code").asText()).isEqualTo("VALIDATION_REQUIRED");
+    }
+
+    @Test
+    void a_pagination_size_out_of_range_is_a_validation_error_with_the_bounds_and_the_same_detail()
+            throws Exception {
+        User admin = User.create("First", "Last", "contract-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.ADMIN, "v1");
+        admin.forceStatusForTest(AccountStatus.ACTIVE);
+        admin.completeOnboarding(true);
+        admin.clearFirstLogin();
+        UUID adminId = users.saveAndFlush(admin).getId();
+
+        HttpResponse<String> response = send(request("/api/users/whitelist?page=0&size=101")
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, adminId.toString())
+                .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .GET().build());
+
+        JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
+        assertThat(body.get("type").asText()).endsWith("/validation");
+        assertThat(body.get("detail").asText()).isEqualTo("Page size must be between 1 and 100.");
+        assertThat(body.get("errors")).hasSize(1);
+        JsonNode item = body.get("errors").get(0);
+        assertThat(item.get("field").asText()).isEqualTo("size");
+        assertThat(item.get("code").asText()).isEqualTo("VALIDATION_OUT_OF_RANGE");
+        assertThat(item.get("params").get("min").asInt()).isEqualTo(1);
+        assertThat(item.get("params").get("max").asInt()).isEqualTo(100);
+    }
+
+    @Test
+    void an_unsupported_grant_type_is_a_validation_error_naming_the_allowed_one() throws Exception {
+        HttpResponse<String> response = send(request(PUBLIC + "/auth/token")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"client_id\":\"c\",\"client_secret\":\"s\",\"grant_type\":\"password\",\"scope\":\"x\"}")).build());
+
+        JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
+        assertThat(body.get("detail").asText()).isEqualTo("Unsupported grantType: password");
+        JsonNode item = body.get("errors").get(0);
+        assertThat(item.get("field").asText()).isEqualTo("grant_type");
+        assertThat(item.get("code").asText()).isEqualTo("VALIDATION_INVALID_VALUE");
+        assertThat(item.get("params").get("allowed").get(0).asText()).isEqualTo("client_credentials");
     }
 
     @Test

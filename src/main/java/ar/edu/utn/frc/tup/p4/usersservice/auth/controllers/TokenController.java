@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 
 /** Issues credentials for machine-to-machine communication. */
@@ -23,6 +24,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("${app.api.public-path}/auth")
 public class TokenController {
+
+    /** The only grant type this endpoint supports. */
+    private static final String GRANT_CLIENT_CREDENTIALS = "client_credentials";
 
     /** Service responsible for validating clients and issuing tokens. */
     private final ServiceClientService clients;
@@ -79,8 +83,9 @@ public class TokenController {
                     schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
     @PostMapping("/token")
     public Map<String, Object> token(@Valid @RequestBody ClientCredentialsRequest request) {
-        if (!"client_credentials".equals(request.grantType())) {
-            throw ApiException.validation("Unsupported grantType: " + request.grantType());
+        if (!GRANT_CLIENT_CREDENTIALS.equals(request.grantType())) {
+            throw ApiException.invalidValue("Unsupported grantType: " + request.grantType(), "grant_type",
+                    List.of(GRANT_CLIENT_CREDENTIALS));
         }
 
         String token = clients.issueServiceToken(

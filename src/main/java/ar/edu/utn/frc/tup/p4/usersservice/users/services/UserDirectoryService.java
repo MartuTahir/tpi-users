@@ -38,6 +38,9 @@ public class UserDirectoryService {
     /** Largest page size a caller may ask for. */
     public static final int MAX_SIZE = 50;
 
+    /** Wire name of the search term in an error item. */
+    private static final String FIELD_QUERY = "q";
+
     /** Account lookup. */
     private final UserRepository users;
 
@@ -59,18 +62,22 @@ public class UserDirectoryService {
     @Transactional(readOnly = true)
     public UserDirectoryPageResponse search(String query, int page, int size) {
         String term = query == null ? "" : query.trim();
-        if (term.length() < MIN_QUERY || term.length() > MAX_QUERY) {
-            throw ApiException.validation("q must be 2..100 characters");
+        String lengthDetail = "q must be 2..100 characters";
+        if (term.length() < MIN_QUERY) {
+            throw ApiException.tooShort(lengthDetail, FIELD_QUERY, MIN_QUERY);
+        }
+        if (term.length() > MAX_QUERY) {
+            throw ApiException.tooLong(lengthDetail, FIELD_QUERY, MAX_QUERY);
         }
         if (page < 0) {
-            throw ApiException.validation("page must be >= 0");
+            throw ApiException.belowMinimum("page must be >= 0", "page", 0);
         }
         if (size < 1 || size > MAX_SIZE) {
-            throw ApiException.validation("size must be 1.." + MAX_SIZE);
+            throw ApiException.outOfRange("size must be 1.." + MAX_SIZE, "size", 1, MAX_SIZE);
         }
         List<String> words = words(term);
         if (words.size() > MAX_WORDS) {
-            throw ApiException.validation("q must have at most " + MAX_WORDS + " words");
+            throw ApiException.tooLong("q must have at most " + MAX_WORDS + " words", FIELD_QUERY, MAX_WORDS);
         }
         Page<User> result = users.searchActive(escapeLike(term),
                 word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),

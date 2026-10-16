@@ -69,7 +69,7 @@ public class SessionManagementService {
     @Transactional
     public void close(UUID userId, String currentSid, String targetSid) {
         if (targetSid.equals(currentSid)) {
-            throw ApiException.validation("The current session cannot be closed remotely.");
+            throw ApiException.cannotCloseCurrentSession("The current session cannot be closed remotely.");
         }
         store.findSession(userId, targetSid).ifPresent(session -> {
             revoke(session);
