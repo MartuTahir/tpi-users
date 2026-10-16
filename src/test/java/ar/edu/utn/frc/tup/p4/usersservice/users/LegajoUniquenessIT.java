@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,12 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
 
     @Autowired RegistrationService registration;
     @Autowired UserRepository repo;
+    @Autowired TermsVersionRepository terms;
+
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
 
     /**
      * The test database is shared and never cleaned, so a fixed legajo from a
@@ -52,10 +60,10 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
     void two_active_students_cannot_share_a_legajo() {
         String legajo = uniqueLegajo();
         registration.registerStudent("Ana", "Perez", legajo, uniqueEmail("owner"),
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
 
         assertThatThrownBy(() -> registration.registerStudent("Other", "Name", legajo,
-                uniqueEmail("intruder"), "validpassword1", "PROG4-2026-A1", "v1"))
+                uniqueEmail("intruder"), "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
                 .isInstanceOfSatisfying(ApiException.class, ex -> {
                     assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(ex.getType()).isEqualTo(ErrorTypes.DUPLICATE_LEGAJO);
@@ -67,13 +75,13 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         String legajo = uniqueLegajo();
         String firstEmail = uniqueEmail("no-reuse-old");
         registration.registerStudent("Ana", "Perez", legajo, firstEmail,
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
         User first = repo.findByEmailAndDeletedAtIsNull(firstEmail).orElseThrow();
         first.deactivate();
         repo.saveAndFlush(first);
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", legajo,
-                uniqueEmail("no-reuse-new"), "validpassword1", "PROG4-2026-A1", "v1"))
+                uniqueEmail("no-reuse-new"), "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
                 .isInstanceOfSatisfying(ApiException.class, ex -> {
                     assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(ex.getType()).isEqualTo(ErrorTypes.DUPLICATE_LEGAJO);
@@ -113,7 +121,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         String legajo = uniqueLegajo();
         String email = uniqueEmail("trim");
         registration.registerStudent("Ana", "Perez", "  " + legajo + " ", email,
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
 
         assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
                 .extracting(User::getLegajo).isEqualTo(legajo);
@@ -141,7 +149,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
                 start.await();
                 try {
                     registration.registerStudent("Ana", "Perez", legajo, email,
-                            "validpassword1", "PROG4-2026-A1", "v1");
+                            "validpassword1", "PROG4-2026-A1", currentTermsVersion());
                     successes.incrementAndGet();
                 } catch (RuntimeException e) {
                     losers.add(e);
