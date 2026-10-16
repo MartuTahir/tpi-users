@@ -146,10 +146,10 @@ public class BitbucketProviderClient implements GitProviderClient {
             throw e;
         } catch (ResourceAccessException e) {
             LOG.warn("Bitbucket is unreachable: {}", e.getMessage());
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
         } catch (RuntimeException e) {
             LOG.warn("Bitbucket exchange failed: {}", e.getClass().getName());
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
         }
     }
 
@@ -171,11 +171,11 @@ public class BitbucketProviderClient implements GitProviderClient {
                         })
                 .onStatus(status -> status.is4xxClientError() || status.is5xxServerError(),
                         (req, res) -> {
-                            throw ApiException.providerUnavailable();
+                            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
                         })
                 .body(TokenResponse.class);
         if (token == null) {
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
         }
         if (token.error() != null && !token.error().isBlank()) {
             throw ApiException.invalidLinkState();
@@ -185,7 +185,7 @@ public class BitbucketProviderClient implements GitProviderClient {
 
     private static String accessToken(TokenResponse token) {
         if (token.accessToken() == null || token.accessToken().isBlank()) {
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
         }
         return token.accessToken();
     }
@@ -196,11 +196,11 @@ public class BitbucketProviderClient implements GitProviderClient {
                 .retrieve()
                 .onStatus(status -> status.is4xxClientError() || status.is5xxServerError(),
                         (req, res) -> {
-                            throw ApiException.providerUnavailable();
+                            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
                         })
                 .body(UserResponse.class);
         if (user == null) {
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
         }
         return user;
     }
@@ -211,11 +211,11 @@ public class BitbucketProviderClient implements GitProviderClient {
                 .retrieve()
                 .onStatus(status -> status.is4xxClientError() || status.is5xxServerError(),
                         (req, res) -> {
-                            throw ApiException.providerUnavailable();
+                            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
                         })
                 .body(EmailsResponse.class);
         if (emails == null) {
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.BITBUCKET);
         }
         return emails;
     }
