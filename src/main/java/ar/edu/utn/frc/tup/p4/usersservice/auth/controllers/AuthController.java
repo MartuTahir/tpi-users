@@ -98,12 +98,20 @@ public class AuthController {
      */
     @Operation(summary = "Login phase 1: validates credentials and triggers 2FA",
                 description = """
-                        **Does NOT return tokens.** Returns a `challengeId` and sends a six-digit
-                        code by email; tokens are issued only by `/2fa/verify`.
+                        **Does NOT return tokens.** Returns a `challengeId`; tokens are issued only
+                        by `/2fa/verify`. `second_factor` says how the second step is answered:
 
-                        The stack has no mail server: the code is queued in `outbox_events` and
+                        - `EMAIL`: a six-digit code was sent by email. `masked_email` and `channel`
+                          say where.
+                        - `TOTP`: the user has an authenticator app, so nothing is sent and
+                          `masked_email` and `channel` are `null`. The code is the six digits the app
+                          shows, or a recovery code.
+
+                        The stack has no mail server: an email code is queued in `outbox_events` and
                         can be read from the development inbox (`/dev/`).""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Credentials accepted. The code is sent by email.")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+             Credentials accepted. With `second_factor` `EMAIL` the code is sent by email; with `TOTP`
+             nothing is sent.""")
     @ApiResponse(responseCode = "401", description = "`type`: `invalid-credentials`.")
     @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. Two distinct, separate budgets apply: login failures
@@ -124,9 +132,13 @@ public class AuthController {
             description = """
                     Does not open a new challenge. `SECONDARY` without a verified backup
                     answers `secondary-not-verified` and does not spend the `2fa` quota.
-                    An unknown challenge answers `invalid-code`.""")
+                    An unknown challenge answers `invalid-code`. So does a challenge of a user
+                    with an authenticator app (`second_factor` `TOTP`): no code is mailed to them,
+                    so there is nothing to send elsewhere.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The new code was sent to the requested mailbox.")
-    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = """
+             `type`: `invalid-code`, for an unknown or expired challenge and for one that is answered
+             with an authenticator app.""")
     @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/alternate")
@@ -147,15 +159,27 @@ public class AuthController {
      * @return the {@link SessionResponse} built from the issued tokens.
      */
     @Operation(summary = "Login phase 2: verifies the code and issues tokens",
-               description = "The only endpoint that issues a person's access and refresh token pair.")
+               description = """
+                       The only endpoint that issues a person's access and refresh token pair.
+
+                       `code` depends on `second_factor` of the login: six digits (the emailed code, or
+                       the one the authenticator app shows), or, for a user with an app only, a recovery
+                       code as `XXXXX-XXXXX`. The hyphen is optional and spaces, case and a trailing
+                       line break are ignored. A recovery code works once. The email code does not
+                       accept a recovery code.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
-             The same error is returned for an incorrect code, an expired code, and an unknown
-             email; different errors would create an enumeration oracle (non-negotiable 5).
-             The challenge and code have the same lifetime, so an expired challenge also
-             produces this response.""")
-    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+             The same error is returned for an incorrect code, an expired code, a used recovery
+             code and an unknown email; different errors would create an enumeration oracle
+             (non-negotiable 5). The challenge and code have the same lifetime, so an expired
+             challenge also produces this response.""")
+    @ApiResponse(responseCode = TOO_MANY, description = """
+             `type`: `too-many-attempts`. For an email code the attempts of the challenge are
+             counted. With an authenticator app the failures are counted per user, in a counter
+             shared with the other checks that take a code without a session; the answer carries
+             `retry_after_seconds`. The signed-in `/me/totp` operations have a counter of their
+             own.""")
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
@@ -179,6 +203,10 @@ public class AuthController {
                     and says nothing about whose address it is. No code is sent to any mailbox.
                     The session, the cookies and the access history are the same as after a
                     correct `/2fa/verify`.
+
+                    No second factor is asked here, not even when the account has TOTP active:
+                    signing in with Google is its own factor (product decision, see
+                    `docs/SPEC-totp-second-factor.md`).
 
                     If Google reports another address for the same account, the stored address
                     follows it. If that address cannot be used, the answer is `google-email-unusable`,

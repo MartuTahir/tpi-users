@@ -163,6 +163,16 @@ public final class ErrorTypes {
     public static final URI GOOGLE_EMAIL_UNUSABLE    = URI.create(BASE + "google-email-unusable");
     /** Google sign-in is not configured. */
     public static final URI GOOGLE_UNAVAILABLE       = URI.create(BASE + "google-unavailable");
+    /** TOTP was asked for on an account that already has it active. */
+    public static final URI TOTP_ALREADY_ACTIVE      = URI.create(BASE + "totp-already-active");
+    /** A TOTP action was asked for on an account that does not have it active. */
+    public static final URI TOTP_NOT_ACTIVE          = URI.create(BASE + "totp-not-active");
+    /** A TOTP code was confirmed but no setup is waiting for it. */
+    public static final URI TOTP_SETUP_REQUIRED      = URI.create(BASE + "totp-setup-required");
+    /** Two setups of the same account raced and this one lost. */
+    public static final URI TOTP_SETUP_CONFLICT      = URI.create(BASE + "totp-setup-conflict");
+    /** The password given to confirm an identity-sensitive action is wrong. */
+    public static final URI INVALID_PASSWORD         = URI.create(BASE + "invalid-password");
 
     private ErrorTypes() { }
 }
