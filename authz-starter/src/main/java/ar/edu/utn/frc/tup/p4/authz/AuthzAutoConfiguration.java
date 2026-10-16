@@ -1,0 +1,77 @@
+package ar.edu.utn.frc.tup.p4.authz;
+
+import java.time.Clock;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.EnableAspectJAutoProxy;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestClient;
+
+@AutoConfiguration
+@ConditionalOnClass(RestClient.class)
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@EnableConfigurationProperties(AuthzProperties.class)
+@EnableAspectJAutoProxy(proxyTargetClass = true)
+public class AuthzAutoConfiguration {
+    @Bean
+    @ConditionalOnMissingBean(PermissionSource.class)
+    PermissionSource authzPermissionSource(AuthzProperties properties, ObjectProvider<ServiceTokenProvider> tokens,
+                                          ObjectProvider<RestClient.Builder> builders) {
+        if (properties.getUsersBaseUrl() == null || properties.getUsersBaseUrl().isBlank() || tokens.getIfAvailable() == null) {
+            if (properties.getMode() != AuthzProperties.Mode.OFF) {
+                throw new IllegalStateException("Supply PermissionSource or authz.users-base-url and ServiceTokenProvider");
+            }
+            return userId -> { throw new UsersUnavailableException(); };
+        }
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(properties.getConnectTimeout());
+        factory.setReadTimeout(properties.getReadTimeout());
+        var client = builders.getIfAvailable(RestClient::builder).clone().baseUrl(properties.getUsersBaseUrl()).requestFactory(factory).build();
+        return new HttpPermissionSource(client, tokens.getObject(), properties.getHeaders());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(PermissionCache.class)
+    PermissionCache authzPermissionCache(PermissionSource source, ObjectProvider<Clock> clock, AuthzProperties properties) {
+        return new PermissionCache(source, clock.getIfAvailable(Clock::systemUTC), properties.getCache());
+    }
+    @Bean
+    @ConditionalOnMissingBean
+    LegacyAuthorization authzLegacyAuthorization() { return LegacyAuthorization.headerRoles(); }
+    @Bean
+    @ConditionalOnMissingBean
+    DecisionLogger authzDecisionLogger() { return new DecisionLogger(); }
+    @Bean
+    @ConditionalOnMissingBean
+    SupportAccessChecker authzSupportAccessChecker() { return SupportAccessChecker.denyAll(); }
+    @Bean
+    @ConditionalOnMissingBean
+    PermissionEvaluator authzPermissionEvaluator(AuthzProperties properties, PermissionCache cache,
+                                                 LegacyAuthorization legacy, DecisionLogger logger) {
+        return new PermissionEvaluator(properties, cache, legacy, logger);
+    }
+    @Bean
+    @ConditionalOnMissingBean
+    PermissionAdvisor authzPermissionAdvisor(PermissionEvaluator evaluator, AuthzProperties properties) {
+        return new PermissionAdvisor(evaluator, properties.getHeaders());
+    }
+    @Bean
+    @ConditionalOnMissingBean
+    ResourceOrgGuard authzResourceOrgGuard(AuthzProperties properties, SupportAccessChecker support, DecisionLogger logger) {
+        return new ResourceOrgGuard(properties, support, logger);
+    }
+    @Bean
+    @ConditionalOnMissingBean
+    PermissionInvalidator authzPermissionInvalidator(PermissionCache cache) { return new PermissionInvalidator(cache); }
+    @Bean
+    @ConditionalOnMissingBean
+    AuthzProblemFactory authzProblemFactory() { return new AuthzProblemFactory(); }
+    @Bean
+    @ConditionalOnMissingBean
+    AuthzExceptionHandler authzExceptionHandler(AuthzProblemFactory factory) { return new AuthzExceptionHandler(factory); }
+}
