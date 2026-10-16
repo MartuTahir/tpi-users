@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.BackofficeClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GlobalParameterContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEventMapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterChangedPayload;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsRefresher;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,17 +13,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
- * Consumes {@code GLOBAL_CONFIGURATION_CHANGED} from Backoffice and refreshes
- * the institutional-domain cache. It is a cache, not a domain write: every
- * non-matching or malformed record is discarded with a log, and the version
- * guard in the provider makes redelivery a no-op. Its own consumer group keeps
- * it from competing with other services reading the same topic.
+ * Consumes {@code GLOBAL_CONFIGURATION_CHANGED} from Backoffice as an
+ * invalidation hint only. The broker does not authenticate producers, so the
+ * event's value is never applied: a matching event triggers the authenticated
+ * Backoffice read, and only that answer changes the domains. A forged event
+ * can at most cause one extra read.
  */
-@SuppressWarnings("PMD.CommentSize") // The cache rationale needs the lines.
+@SuppressWarnings("PMD.CommentSize") // The trust boundary needs the lines.
 @Component
 public class GlobalParameterChangeListener {
 
@@ -39,32 +36,32 @@ public class GlobalParameterChangeListener {
     /** Expected type, version and producer of the event. */
     private final GlobalParameterContractProperties contract;
 
-    /** Gateway URL, path and, above all, the domain parameter key. */
+    /** Holds the domain parameter key. */
     private final BackofficeClientProperties backoffice;
 
-    /** Cache the fetched value refreshes. */
-    private final InstitutionalDomainsProvider domains;
+    /** Reads the parameter from Backoffice and reconciles the cache. */
+    private final InstitutionalDomainsRefresher refresher;
 
     /**
      * @param objectMapper deserializes the raw Kafka record
      * @param contractProperties expected event contract
      * @param backofficeProperties holds the domain parameter key
-     * @param domainsProvider the cache to refresh
+     * @param domainsRefresher reads the parameter and reconciles the cache
      */
     public GlobalParameterChangeListener(ObjectMapper objectMapper,
                                          GlobalParameterContractProperties contractProperties,
                                          BackofficeClientProperties backofficeProperties,
-                                         InstitutionalDomainsProvider domainsProvider) {
+                                         InstitutionalDomainsRefresher domainsRefresher) {
         this.mapper = KafkaEventMapper.snakeCase(objectMapper);
         this.contract = contractProperties;
         this.backoffice = backofficeProperties;
-        this.domains = domainsProvider;
+        this.refresher = domainsRefresher;
     }
 
     /**
      * Kafka listener for the Backoffice parameter-change event. Records that do
-     * not match the contract or the domain key are discarded; a matching value
-     * with a newer version replaces the cached domains.
+     * not match the contract or the domain key are discarded; a matching one
+     * triggers a read of the parameter from Backoffice.
      *
      * @param message the raw Kafka record value, a JSON-encoded envelope
      */
@@ -96,16 +93,7 @@ public class GlobalParameterChangeListener {
             LOG.info("KAFKA_EVENT_PARAMETER_NOT_TRACKED paramKey={}", payload.paramKey());
             return;
         }
-        if (payload.version() == null) {
-            LOG.warn("KAFKA_EVENT_PAYLOAD_INVALID reason=missing-version paramKey={}", payload.paramKey());
-            return;
-        }
-        List<String> nextDomains = readDomains(payload.value());
-        if (nextDomains.isEmpty()) {
-            LOG.warn("KAFKA_EVENT_PARAMETER_VALUE_EMPTY paramKey={}", payload.paramKey());
-            return;
-        }
-        domains.refresh(nextDomains, payload.version());
+        refresher.refresh();
     }
 
     /**
@@ -127,8 +115,8 @@ public class GlobalParameterChangeListener {
     }
 
     /**
-     * Reads the payload. A malformed payload is discarded: it cannot be
-     * applied, and retrying cannot fix it.
+     * Reads the payload. A malformed payload is discarded: retrying cannot fix
+     * it, and the periodic read still converges.
      *
      * @param payload the parsed {@code payload} node
      * @return the typed payload, or null when it cannot be read
@@ -144,26 +132,6 @@ public class GlobalParameterChangeListener {
             LOG.warn("KAFKA_EVENT_PAYLOAD_INVALID cause={}", exception.getClass().getSimpleName());
             return null;
         }
-    }
-
-    /**
-     * Reads the string array holding the domains. A non-array value is treated
-     * as empty, so a malformed value can never clear the cache.
-     *
-     * @param value the payload value, expected to be an array of strings
-     * @return the non-blank domain strings
-     */
-    private List<String> readDomains(JsonNode value) {
-        if (value == null || !value.isArray()) {
-            return List.of();
-        }
-        List<String> collected = new ArrayList<>();
-        for (JsonNode node : value) {
-            if (node != null && node.isTextual() && !node.asText().isBlank()) {
-                collected.add(node.asText());
-            }
-        }
-        return collected;
     }
 
     /**

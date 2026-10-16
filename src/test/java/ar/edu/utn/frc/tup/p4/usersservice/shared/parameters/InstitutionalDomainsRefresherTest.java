@@ -16,18 +16,18 @@ import static org.mockito.Mockito.when;
  * The startup read and the periodic refresh reconcile the cache with
  * Backoffice; a failed read keeps what the cache holds.
  */
-class BackofficeParameterBootstrapTest {
+class InstitutionalDomainsRefresherTest {
 
     private BackofficeParameterClient client;
     private InstitutionalDomainsProvider provider;
-    private BackofficeParameterBootstrap bootstrap;
+    private InstitutionalDomainsRefresher refresher;
 
     @BeforeEach
     void setUp() {
         client = mock(BackofficeParameterClient.class);
         provider = new InstitutionalDomainsProvider(
                 new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)));
-        bootstrap = new BackofficeParameterBootstrap(client, provider);
+        refresher = new InstitutionalDomainsRefresher(client, provider);
     }
 
     @Test
@@ -35,7 +35,7 @@ class BackofficeParameterBootstrapTest {
         when(client.fetchDomainParameter())
                 .thenReturn(Optional.of(new ParameterValue(List.of("utn.edu.ar"), 1)));
 
-        bootstrap.onReady();
+        refresher.onReady();
 
         assertThat(provider.domains()).containsExactly("utn.edu.ar");
         assertThat(provider.version()).isEqualTo(1);
@@ -45,8 +45,8 @@ class BackofficeParameterBootstrapTest {
     void a_failed_read_keeps_the_current_domains() {
         when(client.fetchDomainParameter()).thenReturn(Optional.empty());
 
-        bootstrap.onReady();
-        bootstrap.refresh();
+        refresher.onReady();
+        refresher.refresh();
 
         assertThat(provider.domains()).containsExactly("frc.utn.edu.ar");
         assertThat(provider.version()).isZero();
@@ -58,8 +58,8 @@ class BackofficeParameterBootstrapTest {
                 .thenReturn(Optional.of(new ParameterValue(List.of("frc.utn.edu.ar"), 1)))
                 .thenReturn(Optional.of(new ParameterValue(List.of("frc.utn.edu.ar", "utn.edu.ar"), 2)));
 
-        bootstrap.onReady();
-        bootstrap.refresh();
+        refresher.onReady();
+        refresher.refresh();
 
         assertThat(provider.domains()).containsExactly("frc.utn.edu.ar", "utn.edu.ar");
         assertThat(provider.version()).isEqualTo(2);

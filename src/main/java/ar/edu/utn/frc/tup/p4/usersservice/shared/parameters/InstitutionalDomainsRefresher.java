@@ -6,12 +6,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Reads the institutional-domain parameter from Backoffice once the context is
- * ready and again on every refresh interval. Events are the fast path; this
- * read is the safety net for a lost event, a cold Backoffice or a reset one.
+ * The only path that changes the institutional domains: an authenticated read
+ * of the Backoffice parameter, on startup, on every refresh interval and when
+ * a parameter-change event hints that the value moved.
  */
 @Component
-public class BackofficeParameterBootstrap {
+public class InstitutionalDomainsRefresher {
 
     /** Fetches the parameter from Backoffice. */
     private final BackofficeParameterClient client;
@@ -23,15 +23,15 @@ public class BackofficeParameterBootstrap {
      * @param parameterClient fetches the parameter from Backoffice
      * @param domainsProvider the cache the fetched value reconciles
      */
-    public BackofficeParameterBootstrap(BackofficeParameterClient parameterClient,
-                                        InstitutionalDomainsProvider domainsProvider) {
+    public InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
+                                         InstitutionalDomainsProvider domainsProvider) {
         this.client = parameterClient;
         this.domains = domainsProvider;
     }
 
     /**
      * Fetches once on startup. The client never throws and returns empty on a
-     * failure, so a missing Backoffice does not block the bootstrap.
+     * failure, so a missing Backoffice does not block the startup.
      */
     @EventListener(ApplicationReadyEvent.class)
     public void onReady() {
