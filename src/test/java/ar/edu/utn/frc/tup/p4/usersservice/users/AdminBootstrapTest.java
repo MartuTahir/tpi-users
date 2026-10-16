@@ -14,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -35,7 +36,7 @@ class AdminBootstrapTest {
         });
         when(repo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         return new AdminBootstrap(repo, encoder, tx, events, topics,
-                "admin@frc.utn.edu.ar", password, "Admin", "Initial", "v1");
+                "admin@frc.utn.edu.ar", password, "Admin", "Initial");
     }
 
     @Test
@@ -46,6 +47,21 @@ class AdminBootstrapTest {
         bootstrap("validpassword1").run(null);
 
         verify(repo).saveAndFlush(any());
+    }
+
+    @Test
+    void the_created_admin_has_no_accepted_terms_version() {
+        // DEC-T08: no exception for the first admin - it must fall into the
+        // TERMS gate (scenario 2a) on its first login, same as anyone else.
+        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+
+        bootstrap("validpassword1").run(null);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(repo).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getAcceptedTermsVersion()).isNull();
+        assertThat(captor.getValue().getTermsAcceptedAt()).isNull();
     }
 
     @Test

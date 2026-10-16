@@ -122,13 +122,21 @@ public class User extends BaseSoftDeletableEntity {
     @Column(name = "guided_tour_completed")
     private boolean guidedTourCompleted;
 
-    /** Version of the terms accepted at registration. */
+    /** Version of the terms accepted at registration, or by a later re-acceptance. */
     @Column(name = "terms_version_accepted")
     private String acceptedTermsVersion;
 
-    /** Instant when the terms were accepted. */
+    /** Instant when the terms were accepted. {@code null} when {@code acceptedTermsVersion} is {@code null}. */
     @Column(name = "terms_accepted_at")
     private Instant termsAcceptedAt;
+
+    /**
+     * Newest terms version this account has been shown a non-blocking notice
+     * for (DEC-T15, scenario 4a), so the fallback banner does not reappear on
+     * every request once acknowledged. {@code null} means none was ever shown.
+     */
+    @Column(name = "terms_last_seen_version")
+    private String termsLastSeenVersion;
 
     /** Instant of the last password change; {@code null} if never changed since sign-up. */
     @Column(name = "password_changed_at")
@@ -148,9 +156,12 @@ public class User extends BaseSoftDeletableEntity {
      * @param email the account email
      * @param passwordHash the BCrypt password hash
      * @param role the role granted at creation
-     * @param termsVersion the accepted terms version
+     * @param termsVersion the accepted terms version, or {@code null} for the two
+     *        infrastructure admin flows that must fall into the gate (DEC-T08):
+     *        {@code AdminBootstrap} and {@code AdminRecoveryCommand}
      * @return the new user
      */
+    @SuppressWarnings("PMD.NullAssignment")
     public static User create(String firstNames, String lastNames, String email,
                              String passwordHash, Role role, String termsVersion) {
         User u = new User();
@@ -163,7 +174,9 @@ public class User extends BaseSoftDeletableEntity {
         u.accountStatus = PENDING_EMAIL;
         u.firstLogin = true;
         u.acceptedTermsVersion = termsVersion;
-        u.termsAcceptedAt = Instant.now();
+        // PMD NullAssignment: intentional - DEC-T08, no version means no
+        // acceptance happened, so there is no instant to record.
+        u.termsAcceptedAt = termsVersion == null ? null : Instant.now();
         Instant now = Instant.now();
         u.setCreatedAt(now);
         u.setUpdatedAt(now);
@@ -684,5 +697,25 @@ public class User extends BaseSoftDeletableEntity {
      */
     public String getAcceptedTermsVersion() {
         return acceptedTermsVersion;
+    }
+
+    /**
+     * Returns the newest terms version this account was shown a non-blocking notice for.
+     *
+     * @return the version string, or {@code null} if none was ever shown
+     */
+    public String getTermsLastSeenVersion() {
+        return termsLastSeenVersion;
+    }
+
+    /**
+     * Records that the account was shown the non-blocking notice for a version
+     * (DEC-T15, scenario 4a), so the fallback banner stops reappearing for it.
+     *
+     * @param versionCode the version the notice was shown for
+     */
+    public void markTermsNoticeSeen(String versionCode) {
+        this.termsLastSeenVersion = versionCode;
+        setUpdatedAt(Instant.now());
     }
 }

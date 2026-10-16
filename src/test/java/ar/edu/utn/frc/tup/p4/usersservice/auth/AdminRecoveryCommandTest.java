@@ -39,6 +39,10 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
         assertThat(repo.findById(id)).get().satisfies(u -> {
             assertThat(u.getRole()).isEqualTo(Role.ADMIN);
             assertThat(u.mustChangePassword()).isTrue();
+            // DEC-T08: no exception for a break-glass admin - it must fall
+            // into the TERMS gate (scenario 2a) on its first login.
+            assertThat(u.getAcceptedTermsVersion()).isNull();
+            assertThat(u.getTermsAcceptedAt()).isNull();
         });
     }
 
