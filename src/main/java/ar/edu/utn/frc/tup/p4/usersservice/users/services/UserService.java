@@ -123,14 +123,17 @@ public class UserService {
     }
 
     /**
-     * Returns the full profile of the current user.
+     * Returns the full profile of the current user. It also closes onboarding for
+     * a student the requirement no longer holds back (an ADMIN lifted the git-link
+     * rule after the tour), so it writes: it cannot be read-only.
      *
      * @param id the user id
      * @return the current user data
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public UserMeResponse me(UUID id) {
         User u = find(id);
+        gitLinks.closeOnboardingIfReady(u);
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -139,7 +142,7 @@ public class UserService {
                 u.isEmailVerified(), u.getCreatedAt(),
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
-                u.isGoogleLinked(), u.getGoogleEmail());
+                u.isGoogleLinked(), u.getGoogleEmail(), gitLinks.isLinkRequired());
     }
 
     /**

@@ -34,7 +34,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,6 +48,7 @@ class GitProviderLinkServiceTest {
     @Mock GitProviderLinkRepository links;
     @Mock UserRepository users;
     @Mock AccountEventPublisher events;
+    @Mock PlatformSettingsService settings;
 
     User user;
 
@@ -51,6 +56,7 @@ class GitProviderLinkServiceTest {
     void setUp() {
         user = User.create("Ana", "P", "ana-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
+        lenient().when(settings.gitLinkRequired()).thenReturn(true);
     }
 
     private UUID id() { return user.getId(); }
@@ -73,7 +79,7 @@ class GitProviderLinkServiceTest {
     private GitProviderLinkService service(boolean githubEnabled, boolean requireEmailMatch) {
         List<GitProviderClient> adapters = githubEnabled ? List.of(GITHUB_ADAPTER) : List.of();
         return new GitProviderLinkService(links, users, new GitProviderClientRegistry(adapters),
-                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch));
+                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch), settings);
     }
 
     /** Nothing registered: no provider can produce a link, so the tour alone closes onboarding. */
@@ -340,6 +346,49 @@ class GitProviderLinkServiceTest {
         serviceWithoutAdapter().closeOnboardingIfReady(ready);
 
         assertThat(ready.isFirstLogin()).isFalse();
+    }
+
+    @Test
+    void the_link_is_required_only_while_the_setting_is_on_and_a_provider_exists() {
+        assertThat(service(true).isLinkRequired()).isTrue();
+        assertThat(service(false).isLinkRequired()).isFalse();
+
+        when(settings.gitLinkRequired()).thenReturn(false);
+        assertThat(service(true).isLinkRequired()).isFalse();
+    }
+
+    @Test
+    void the_setting_is_read_on_every_call_so_a_change_needs_no_restart() {
+        GitProviderLinkService service = service(true);
+        assertThat(service.isLinkRequired()).isTrue();
+
+        when(settings.gitLinkRequired()).thenReturn(false);
+
+        assertThat(service.isLinkRequired()).isFalse();
+    }
+
+    @Test
+    void an_optional_link_closes_onboarding_with_the_tour_alone_and_publishes_once() {
+        when(settings.gitLinkRequired()).thenReturn(false);
+        user.completeOnboarding(true);
+        GitProviderLinkService service = service(true);
+
+        service.closeOnboardingIfReady(user);
+        service.closeOnboardingIfReady(user);
+
+        assertThat(user.isFirstLogin()).isFalse();
+        verify(events, times(1)).publish(any(), any(), eq("PROFILE_COMPLETED"), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void a_required_link_keeps_a_linkless_student_pending_and_publishes_nothing() {
+        user.completeOnboarding(true);
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of());
+
+        service(true).closeOnboardingIfReady(user);
+
+        assertThat(user.isFirstLogin()).isTrue();
+        verify(events, never()).publish(any(), any(), any(), anyInt(), any(), any(), any());
     }
 
     @Test

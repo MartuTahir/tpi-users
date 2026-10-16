@@ -27,4 +27,5 @@ public record UserMeResponse(String id,
                              @JsonProperty("secondary_email") String secondaryEmail,
                              @JsonProperty("secondary_email_verified") boolean secondaryEmailVerified,
                              @JsonProperty("google_linked") boolean googleLinked,
-                             @JsonProperty("google_email") String googleEmail) { }
+                             @JsonProperty("google_email") String googleEmail,
+                             @JsonProperty("git_link_required") boolean gitLinkRequired) { }

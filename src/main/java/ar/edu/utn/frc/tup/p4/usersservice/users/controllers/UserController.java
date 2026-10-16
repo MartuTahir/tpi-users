@@ -80,7 +80,12 @@ public class UserController {
 
                         `google_linked` is true when a Google account is linked, and `google_email` is
                         the address Google reported. While linked, that address is also the backup
-                        address. Google's own account id is never returned.""")
+                        address. Google's own account id is never returned.
+
+                        `git_link_required` is the effective rule: true only while an ADMIN requires
+                        the link AND some Git provider is configured. When it is false the tour alone
+                        finishes onboarding, and a student left pending by an earlier requirement is
+                        released by this very call.""")
     @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING})

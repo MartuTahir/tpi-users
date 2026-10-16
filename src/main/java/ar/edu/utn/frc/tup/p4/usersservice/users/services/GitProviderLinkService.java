@@ -39,8 +39,10 @@ public class GitProviderLinkService {
     private final GitProviderLinkRepository links;
     /** Loads and updates the account owning each provider link. */
     private final UserRepository users;
-    /** Whether onboarding requires at least one active provider link. */
-    private final boolean providerLinkRequired;
+    /** Whether some provider can actually produce a link; fixed by the configuration. */
+    private final boolean providerAvailable;
+    /** The ADMIN's switch, read on every call so a change needs no restart. */
+    private final PlatformSettingsService settings;
     /** DEC-54 rule: a STUDENT's GitHub e-mail must match the account e-mail. */
     private final GitLinkEmailPolicy emailPolicy;
     /** Writes domain events to the transactional outbox. */
@@ -57,24 +59,37 @@ public class GitProviderLinkService {
      * @param accountEventPublisher writes domain events to the outbox
      * @param kafkaTopicsProperties Kafka topic names
      * @param linkProperties git-link policy, including the DEC-54 e-mail match
+     * @param platformSettings the ADMIN-controlled git-link requirement
      */
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
                                   GitProviderClientRegistry registry,
                                   AccountEventPublisher accountEventPublisher,
                                   KafkaTopicsProperties kafkaTopicsProperties,
-                                  GitProviderLinkProperties linkProperties) {
+                                  GitProviderLinkProperties linkProperties,
+                                  PlatformSettingsService platformSettings) {
         this.links = linkRepository;
         this.users = userRepository;
         this.events = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
         this.emailPolicy = new GitLinkEmailPolicy(linkProperties.requireEmailMatch());
+        this.settings = platformSettings;
         // DEC-BB-12: a link is required only while some provider can actually
         // produce one. The adapters register under the same enabled + client-id
         // condition the old constructor flags evaluated, so the registry is the
         // source of truth. With both off, the tour alone closes onboarding.
-        this.providerLinkRequired = registry.supports(GitProvider.GITHUB)
+        this.providerAvailable = registry.supports(GitProvider.GITHUB)
                 || registry.supports(GitProvider.BITBUCKET);
+    }
+
+    /**
+     * Whether onboarding currently needs an active provider link: the ADMIN's
+     * switch is on AND some provider can produce one (DEC-BB-12).
+     *
+     * @return true when a student cannot finish onboarding without a link
+     */
+    public boolean isLinkRequired() {
+        return providerAvailable && settings.gitLinkRequired();
     }
 
     /**
@@ -216,10 +231,12 @@ public class GitProviderLinkService {
     }
 
     /**
-     * DEC-BB-12. Called from link() and from completeOnboarding().
+     * DEC-BB-12. Called from link(), from completeOnboarding() and from /me, so
+     * a student left pending by a requirement an ADMIN has since lifted is released.
      * While any provider is actually available, first_login clears only when the
      * tour is done AND there is at least one active link, GitHub or Bitbucket.
-     * With both providers off, the tour alone is enough.
+     * With both providers off, or with the requirement switched off by an ADMIN,
+     * the tour alone is enough.
      *
      * @param user account whose onboarding state may be closed
      */
@@ -229,7 +246,7 @@ public class GitProviderLinkService {
         if (!user.isFirstLogin() || !user.isGuidedTourCompleted()) {
             return;
         }
-        if (providerLinkRequired && !hasActiveLink(user.getId())) {
+        if (isLinkRequired() && !hasActiveLink(user.getId())) {
             return;
         }
         user.clearFirstLogin();

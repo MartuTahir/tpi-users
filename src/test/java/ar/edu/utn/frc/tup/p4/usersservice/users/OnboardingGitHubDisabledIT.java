@@ -58,4 +58,16 @@ class OnboardingGitHubDisabledIT extends AbstractIntegrationTest {
         assertThat(findOutboxEvent(u.getId(), "TOUR_COMPLETED").getCreatedAt())
                 .isBeforeOrEqualTo(findOutboxEvent(u.getId(), "PROFILE_COMPLETED").getCreatedAt());
     }
+
+    // DEC-BB-12: the stored switch is true by default, but with no provider
+    // there is nothing to link, so /me must not tell the front to ask for one.
+    @Test
+    void me_does_not_ask_for_a_link_when_no_provider_is_available() {
+        User u = User.create("Ana", "P", "onb-off-req-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(u);
+
+        assertThat(users.me(u.getId()).gitLinkRequired()).isFalse();
+    }
 }
