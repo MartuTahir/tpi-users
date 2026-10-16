@@ -101,8 +101,9 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
         settings.setGitLinkRequired(false);
 
+        users.releaseOnboardingIfReady(u.getId());
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
-        users.me(u.getId());
+        users.releaseOnboardingIfReady(u.getId());
         users.completeOnboarding(u.getId(), true);
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }
@@ -112,6 +113,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
         User u = activeStudent();
 
         settings.setGitLinkRequired(false);
+        users.releaseOnboardingIfReady(u.getId());
 
         assertThat(users.me(u.getId()).firstLogin()).isTrue();
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isZero();

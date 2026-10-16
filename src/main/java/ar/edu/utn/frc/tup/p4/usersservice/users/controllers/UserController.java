@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -46,6 +49,9 @@ public class UserController {
 
     /** Forbidden response code documented by restricted operations. */
     private static final String FORBIDDEN = "403";
+
+    /** Logger for the lost release race; it never receives user data. */
+    private static final Logger LOG = LoggerFactory.getLogger(UserController.class);
 
     /** Use case layer this controller delegates every operation to. */
     private final UserService users;
@@ -91,6 +97,12 @@ public class UserController {
                       SkipAccountGate.Gate.ONBOARDING})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
+        try {
+            users.releaseOnboardingIfReady(p.id());
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // Another request changed the row first, most likely the same release.
+            LOG.debug("ONBOARDING_RELEASE_LOST_RACE userId={}", p.id());
+        }
         return users.me(p.id());
     }
 

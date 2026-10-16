@@ -123,17 +123,14 @@ public class UserService {
     }
 
     /**
-     * Returns the full profile of the current user. It also closes onboarding for
-     * a student the requirement no longer holds back (an ADMIN lifted the git-link
-     * rule after the tour), so it writes: it cannot be read-only.
+     * Returns the full profile of the current user.
      *
      * @param id the user id
      * @return the current user data
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
         User u = find(id);
-        gitLinks.closeOnboardingIfReady(u);
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -143,6 +140,19 @@ public class UserService {
                 u.getTermsAcceptedAt(), u.getAcceptedTermsVersion(), u.getPasswordChangedAt(),
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
                 u.isGoogleLinked(), u.getGoogleEmail(), gitLinks.isLinkRequired());
+    }
+
+    /**
+     * Closes onboarding for a student the requirement no longer holds back (an
+     * ADMIN lifted the git-link rule after the tour). Separate from {@link #me}
+     * because it writes, and a concurrent call losing the optimistic lock fails
+     * at commit, where only the caller can catch it.
+     *
+     * @param id the user id
+     */
+    @Transactional
+    public void releaseOnboardingIfReady(UUID id) {
+        gitLinks.closeOnboardingIfReady(find(id));
     }
 
     /**
