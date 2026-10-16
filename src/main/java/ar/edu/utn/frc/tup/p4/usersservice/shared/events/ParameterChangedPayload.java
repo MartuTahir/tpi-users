@@ -8,8 +8,8 @@ import com.fasterxml.jackson.databind.JsonNode;
  *
  * @param paramKey the changed parameter key
  * @param value the new value, a JSON node
- * @param version the parameter version, monotonically increasing
+ * @param version the parameter version; null before tpi-backoffice#186
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ParameterChangedPayload(String paramKey, JsonNode value, int version) {
+public record ParameterChangedPayload(String paramKey, JsonNode value, Integer version) {
 }

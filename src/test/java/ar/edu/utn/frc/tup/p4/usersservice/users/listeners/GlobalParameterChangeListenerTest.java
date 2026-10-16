@@ -58,6 +58,33 @@ class GlobalParameterChangeListenerTest {
     }
 
     @Test
+    void the_payload_backoffice_publishes_refreshes_the_domains() {
+        String published = """
+                {"event_id":"%s","event_type":"GLOBAL_CONFIGURATION_CHANGED","event_version":1,
+                 "timestamp":"2026-10-16T12:00:00Z","producer":"tema-12-backoffice-service",
+                 "payload":{"param_key":"PAR-26","value":["frc.utn.edu.ar","utn.edu.ar"],"version":2,
+                  "old_value":"[\\"frc.utn.edu.ar\\"]","new_value":"[\\"frc.utn.edu.ar\\",\\"utn.edu.ar\\"]",
+                  "changed_by":"admin-1","changed_at":"2026-10-16T12:00:00Z"}}
+                """.formatted(UUID.randomUUID());
+
+        listener.consume(published);
+
+        assertThat(provider.domains()).containsExactly("frc.utn.edu.ar", "utn.edu.ar");
+        assertThat(provider.version()).isEqualTo(2);
+    }
+
+    @Test
+    void a_payload_without_a_version_is_ignored() {
+        String withoutVersion = event(DOMAIN_KEY, "[\"utn.edu.ar\"]", 1)
+                .replace(",\"version\":1", "");
+
+        listener.consume(withoutVersion);
+
+        assertThat(provider.domains()).containsExactly("frc.utn.edu.ar");
+        assertThat(provider.version()).isZero();
+    }
+
+    @Test
     void a_camel_case_envelope_is_ignored() {
         String camel = """
                 {"eventId":"%s","eventType":"GLOBAL_CONFIGURATION_CHANGED","eventVersion":1,

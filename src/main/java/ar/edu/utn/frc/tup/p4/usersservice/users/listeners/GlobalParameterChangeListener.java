@@ -96,6 +96,10 @@ public class GlobalParameterChangeListener {
             LOG.info("KAFKA_EVENT_PARAMETER_NOT_TRACKED paramKey={}", payload.paramKey());
             return;
         }
+        if (payload.version() == null) {
+            LOG.warn("KAFKA_EVENT_PAYLOAD_INVALID reason=missing-version paramKey={}", payload.paramKey());
+            return;
+        }
         List<String> nextDomains = readDomains(payload.value());
         if (nextDomains.isEmpty()) {
             LOG.warn("KAFKA_EVENT_PARAMETER_VALUE_EMPTY paramKey={}", payload.paramKey());
