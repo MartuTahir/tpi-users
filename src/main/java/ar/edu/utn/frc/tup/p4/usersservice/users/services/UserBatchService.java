@@ -126,7 +126,7 @@ public class UserBatchService {
     }
 
     private Map<String, User> loadUsersByEmail(Set<String> validNormalized) {
-        List<User> matchedUsers = users.findByActiveEmailIn(validNormalized);
+        List<User> matchedUsers = users.findByActiveEmailIn(null, validNormalized);
         Map<String, User> byEmail = new HashMap<>(matchedUsers.size());
         for (User user : matchedUsers) {
             byEmail.put(user.getEmail().toLowerCase(Locale.ROOT), user);
@@ -156,7 +156,7 @@ public class UserBatchService {
         if (unmatched.isEmpty()) {
             return Set.of();
         }
-        List<String> found = whitelist.findActiveEmailsIn(unmatched);
+        List<String> found = whitelist.findActiveEmailsIn(null, unmatched);
         Set<String> invited = new HashSet<>(found.size());
         for (String email : found) {
             if (email != null) {

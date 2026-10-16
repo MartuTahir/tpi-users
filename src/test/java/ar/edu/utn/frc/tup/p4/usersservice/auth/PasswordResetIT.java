@@ -66,8 +66,8 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.requestReset("res2" + SUF);
         passwords.confirmReset(spy.lastToken(), "newvalidpassword1");
 
-        assertThat(credentials.verifyCredentials("res2" + SUF, "newvalidpassword1")).isNotNull();
-        assertThat(credentials.verifyCredentials("res2" + SUF, "validpassword1")).isNull();
+        assertThat(credentials.verifyCredentials("res2" + SUF, "newvalidpassword1", null)).isNotNull();
+        assertThat(credentials.verifyCredentials("res2" + SUF, "validpassword1", null)).isNull();
         // A changed password has to close the old sessions.
         assertThat(store.findSessionId(user.getId())).isEmpty();
     }
@@ -103,9 +103,9 @@ class PasswordResetIT extends AbstractIntegrationTest {
 
         // The password did NOT change AND the same token is still valid. This
         // is the bug DEC-47 fixes.
-        assertThat(credentials.verifyCredentials("fix2" + SUF, "validpassword1")).isNotNull();
+        assertThat(credentials.verifyCredentials("fix2" + SUF, "validpassword1", null)).isNotNull();
         passwords.confirmReset(token, "newvalidpassword1");
-        assertThat(credentials.verifyCredentials("fix2" + SUF, "newvalidpassword1")).isNotNull();
+        assertThat(credentials.verifyCredentials("fix2" + SUF, "newvalidpassword1", null)).isNotNull();
     }
 
     @Test
@@ -114,7 +114,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> passwords.change(user.getId(), "wrongpassword12", "newvalidpassword1"))
                 .isInstanceOf(ApiException.class);
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
-        assertThat(credentials.verifyCredentials("res5" + SUF, "newvalidpassword1")).isNotNull();
+        assertThat(credentials.verifyCredentials("res5" + SUF, "newvalidpassword1", null)).isNotNull();
     }
 
     @Test

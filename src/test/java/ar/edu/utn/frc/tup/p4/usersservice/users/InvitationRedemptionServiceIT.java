@@ -88,8 +88,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getType())
                 .isEqualTo(ErrorTypes.INVALID_INVITATION);
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
-        assertThat(repo.findByEmailIn(List.of(email)).get(0).getAccountStatus())
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email)).get(0).getAccountStatus())
                 .isEqualTo(AccountStatus.DEACTIVATED);
     }
 
@@ -159,7 +159,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         });
 
         assertThat(firstRedeemed).isEqualTo(u.getId());
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).hasSize(1);
         assertThat(outbox.findAll()).filteredOn(e -> "COHORT_INVITATION_PROGRESS".equals(e.getEventType()))
                 .filteredOn(e -> first.equals(e.getAggregateId()) || second.equals(e.getAggregateId()))
                 .hasSize(2);

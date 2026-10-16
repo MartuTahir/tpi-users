@@ -137,7 +137,7 @@ public class InvitationBatchService {
         List<ClassifiedEntryPayload> classified = new ArrayList<>();
         List<InvitationMail> pendingMails = new ArrayList<>();
         for (List<InvitationEntryPayload> chunk : chunk(batch.entries(), properties.batchSize())) {
-            Map<String, User> accounts = classifier.latestByEmail(repo.findByEmailIn(emailsOf(chunk)));
+            Map<String, User> accounts = classifier.latestByEmail(repo.findByOrganizationIdAndEmailIn(null, emailsOf(chunk)));
             for (InvitationEntryPayload entry : chunk) {
                 classifyEntry(batch, entry, accounts, requestedTtl, classified, pendingMails);
             }

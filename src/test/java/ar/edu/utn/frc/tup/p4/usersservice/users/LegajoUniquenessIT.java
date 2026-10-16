@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * DEC-50: a legajo is unique across the WHOLE history, unlike the e-mail
  * (DEC-21). Nothing is physically deleted, so a deactivated account keeps its
  * legajo and blocks a new registration. The service check gives the friendly
- * 409; uq_users_legajo is the real guard.
+ * 409; the platform-scoped legajo index is the real guard for these accounts.
  */
 class LegajoUniquenessIT extends AbstractIntegrationTest {
 
@@ -69,7 +69,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         String firstEmail = uniqueEmail("no-reuse-old");
         registration.registerStudent("Ana", "Perez", legajo, firstEmail,
                 "validpassword1", "PROG4-2026-A1", "v1");
-        User first = repo.findByEmailAndDeletedAtIsNull(firstEmail).orElseThrow();
+        User first = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, firstEmail).orElseThrow();
         first.deactivate();
         repo.saveAndFlush(first);
 
@@ -97,7 +97,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .satisfies(failure -> assertThat(failure.getCause())
                         .isInstanceOfSatisfying(ConstraintViolationException.class,
-                                cause -> assertThat(cause.getConstraintName()).contains("uq_users_legajo")));
+                                cause -> assertThat(cause.getConstraintName()).contains("uq_users_platform_legajo")));
     }
 
     @Test
@@ -119,13 +119,13 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", "  " + legajo + " ", email,
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
                 .extracting(User::getLegajo).isEqualTo(legajo);
     }
 
     /**
      * Both registrations can pass the existsByLegajo check before either
-     * commits, so only uq_users_legajo can stop the second one. The loser must
+     * commits, so only the scoped unique index can stop the second one. The loser must
      * still receive `duplicate-legajo`, not a generic conflict.
      */
     @Test

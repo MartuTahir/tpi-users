@@ -49,7 +49,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     }
 
     private AccountStatus statusOf(String email) {
-        return repo.findByEmailAndDeletedAtIsNull(email).orElseThrow().getAccountStatus();
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow().getAccountStatus();
     }
 
     /**

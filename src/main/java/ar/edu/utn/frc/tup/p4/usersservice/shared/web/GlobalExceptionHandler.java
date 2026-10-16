@@ -90,10 +90,14 @@ public class GlobalExceptionHandler {
 
     /** Unique indexes on an e-mail address, as the database reports them. */
     private static final Set<String> EMAIL_INDEXES = Set.of(
-            "uq_users_active_email", "uq_whitelist_active_email", "uq_whitelist_request_pending");
+            "uq_users_active_email", "uq_users_organization_active_email", "uq_users_platform_active_email",
+            "uq_whitelist_active_email", "uq_whitelist_organization_active_email",
+            "uq_whitelist_platform_active_email", "uq_whitelist_request_pending",
+            "uq_whitelist_requests_organization_pending", "uq_whitelist_requests_platform_pending");
 
-    /** Unique index on the legajo, as the database reports it. */
-    private static final String LEGAJO_INDEX = "uq_users_legajo";
+    /** Unique indexes on the legajo, as the database reports them. */
+    private static final Set<String> LEGAJO_INDEXES = Set.of(
+            "uq_users_legajo", "uq_users_organization_legajo", "uq_users_platform_legajo");
 
     /** Code of a Spring MVC exception, by the status it carries. */
     private static final Map<Integer, UsersErrorCode> CODE_BY_STATUS = Map.ofEntries(
@@ -544,7 +548,7 @@ public class GlobalExceptionHandler {
         if (EMAIL_INDEXES.stream().anyMatch(lower::contains)) {
             return UsersErrorCode.USERS_DUPLICATE_EMAIL;
         }
-        return lower.contains(LEGAJO_INDEX) ? UsersErrorCode.USERS_DUPLICATE_LEGAJO : null;
+        return LEGAJO_INDEXES.stream().anyMatch(lower::contains) ? UsersErrorCode.USERS_DUPLICATE_LEGAJO : null;
     }
 
     private static String leaf(Path path) {

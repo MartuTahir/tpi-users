@@ -111,7 +111,8 @@ public class GitProviderLinkService {
         if (links.findByUserIdAndProviderAndDeletedAtIsNull(userId, provider).isPresent()) {
             throw ApiException.providerAlreadyLinked(provider);
         }
-        if (links.findByProviderAndExternalUserIdAndDeletedAtIsNull(provider, identity.externalUserId())
+        if (links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(
+                user.getOrganizationId(), provider, identity.externalUserId())
                 .isPresent()) {
             // Before the e-mail check: when the provider account already
             // belongs to someone else, "fix your GitHub e-mail" would mislead.
@@ -120,8 +121,9 @@ public class GitProviderLinkService {
         emailPolicy.assertMatches(user, provider, identity);
 
         try {
-            links.saveAndFlush(GitProviderLink.create(
-                    userId, provider, identity.externalUserId(), identity.username(), identity.authorEmail()));
+            links.saveAndFlush(GitProviderLink.createForOrganization(
+                    user.getOrganizationId(), userId, provider, identity.externalUserId(),
+                    identity.username(), identity.authorEmail()));
         } catch (DataIntegrityViolationException e) {
             // A concurrent callback slipped in between the checks above and
             // this insert. The UNIQUE keys caught it, but the generic handler

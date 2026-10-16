@@ -42,6 +42,8 @@ import java.util.stream.IntStream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -84,7 +86,7 @@ class WhitelistPaginationTest {
                 .mapToObj(index -> EmailWhitelist.create("professor-" + index + "@example.com", Role.PROFESSOR, actor.getId()))
                 .toList();
         EmailWhitelist entry = pageEntries.getFirst();
-        when(entries.findAllByDeletedAtIsNull(any(Pageable.class)))
+        when(entries.findAllByOrganizationIdAndDeletedAtIsNull(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(pageEntries, PageRequest.of(0, 10), 23));
 
         mvc.perform(get("/api/users/whitelist"))
@@ -99,7 +101,7 @@ class WhitelistPaginationTest {
                 .andExpect(jsonPath("$.total_elements").value(23))
                 .andExpect(jsonPath("$.total_pages").value(3));
         ArgumentCaptor<Pageable> bounds = ArgumentCaptor.forClass(Pageable.class);
-        verify(entries).findAllByDeletedAtIsNull(bounds.capture());
+        verify(entries).findAllByOrganizationIdAndDeletedAtIsNull(isNull(), bounds.capture());
         assertThat(bounds.getValue().getPageNumber()).isZero();
         assertThat(bounds.getValue().getPageSize()).isEqualTo(10);
         assertThat(bounds.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
@@ -108,7 +110,7 @@ class WhitelistPaginationTest {
     @ParameterizedTest
     @ValueSource(ints = {1, 9, 10, 11, 25, 50, 100})
     void explicit_parameters_are_forwarded_to_the_database_query(int size) throws Exception {
-        when(entries.findAllByDeletedAtIsNull(any(Pageable.class)))
+        when(entries.findAllByOrganizationIdAndDeletedAtIsNull(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(EmailWhitelist.create("remaining@example.com", Role.PROFESSOR, actor.getId())),
                         PageRequest.of(1, size), size + 1));
         mvc.perform(get("/api/users/whitelist").param("page", "1").param("size", Integer.toString(size)))
@@ -117,7 +119,8 @@ class WhitelistPaginationTest {
                 .andExpect(jsonPath("$.size").value(size))
                 .andExpect(jsonPath("$.total_elements").value(size + 1))
                 .andExpect(jsonPath("$.total_pages").value(2));
-        verify(entries).findAllByDeletedAtIsNull(PageRequest.of(1, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        verify(entries).findAllByOrganizationIdAndDeletedAtIsNull(isNull(),
+                eq(PageRequest.of(1, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"))));
     }
 
     @ParameterizedTest
@@ -143,7 +146,7 @@ class WhitelistPaginationTest {
     @ParameterizedTest
     @CsvSource({"3,23", "4,23", "1,0"})
     void nonexistent_pages_return_a_clear_validation_error(int page, long total) throws Exception {
-        when(entries.findAllByDeletedAtIsNull(any(Pageable.class)))
+        when(entries.findAllByOrganizationIdAndDeletedAtIsNull(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(page, 10), total));
         mvc.perform(get("/api/users/whitelist").param("page", Integer.toString(page)))
                 .andExpect(status().isBadRequest())
@@ -153,7 +156,7 @@ class WhitelistPaginationTest {
 
     @Test
     void page_zero_is_valid_for_an_empty_whitelist() throws Exception {
-        when(entries.findAllByDeletedAtIsNull(any(Pageable.class)))
+        when(entries.findAllByOrganizationIdAndDeletedAtIsNull(isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
         mvc.perform(get("/api/users/whitelist"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty())

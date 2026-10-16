@@ -151,7 +151,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
 
         assertThat(verified.getResponse().getHeaders("Set-Cookie"))
                 .anyMatch(header -> header.startsWith("fu_at="));
-        User account = users.findByEmailIn(java.util.List.of(email)).get(0);
+        User account = users.findByOrganizationIdAndEmailIn(null, java.util.List.of(email)).get(0);
         assertThat(account.getRole()).isEqualTo(Role.ADMIN);
         assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
     }
@@ -167,7 +167,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
         verifyOtp(mvc, issued).andExpect(status().isOk())
                 .andExpect(jsonPath("$.next_step").value("portal"));
 
-        User account = users.findByEmailIn(java.util.List.of(email)).get(0);
+        User account = users.findByOrganizationIdAndEmailIn(null, java.util.List.of(email)).get(0);
         assertThat(account.getRole()).isEqualTo(Role.ADMIN);
         assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
     }

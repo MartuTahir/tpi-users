@@ -9,9 +9,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +43,10 @@ public class AdminRecoveryCommand {
     private final String secretHash;
     /** Legal terms version accepted by the recovered account. */
     private final String currentTermsVersion;
+
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
     /** Template that wraps the creation in a transaction. */
     private final TransactionTemplate tx;
     /** Publisher of the break-glass audit event. */
@@ -104,6 +110,9 @@ public class AdminRecoveryCommand {
         UUID id = tx.execute(s -> {
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
                     encoder.encode(password), currentTermsVersion);
+            if (emailScopeGuard != null) {
+                emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
+            }
             repo.saveAndFlush(admin);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BREAKGLASS_RECOVERY", 1,

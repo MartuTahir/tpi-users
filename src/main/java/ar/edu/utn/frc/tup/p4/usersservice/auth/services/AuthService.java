@@ -135,7 +135,7 @@ public class AuthService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
-        var verifiedCredentials = credentials.verifyCredentials(key, password);
+        var verifiedCredentials = credentials.verifyCredentials(key, password, null);
         if (verifiedCredentials == null) {
             throw ApiException.invalidCredentials();
         }
@@ -311,7 +311,7 @@ public class AuthService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
-        var account = credentials.findByGoogleSub(identity.subject())
+        var account = credentials.findByGoogleSub(identity.subject(), null)
                 .orElseThrow(ApiException::googleNotLinked);
         if (account.accountStatus() == AccountStatus.PENDING_EMAIL) {
             throw ApiException.pendingAccount(account.accountStatus());

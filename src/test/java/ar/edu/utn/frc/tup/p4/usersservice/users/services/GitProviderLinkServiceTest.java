@@ -91,7 +91,7 @@ class GitProviderLinkServiceTest {
         user.completeOnboarding(true);
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
         when(links.findByUserIdAndDeletedAtIsNull(id()))
                 .thenReturn(List.of(GitProviderLink.create(id(), GitProvider.GITHUB, "42", "octocat")));
@@ -128,7 +128,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.of(GitProviderLink.create(UUID.randomUUID(), GitProvider.GITHUB, "42", "x")));
 
         assertThatThrownBy(() -> service(false).link(
@@ -143,7 +143,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.of(GitProviderLink.create(UUID.randomUUID(), GitProvider.GITHUB, "42", "x")));
 
         assertThatThrownBy(() -> service(true, true).link(id(), GitProvider.GITHUB,
@@ -158,7 +158,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
 
         service(true, true).link(id(), GitProvider.GITHUB,
@@ -174,7 +174,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service(true, true).link(id(), GitProvider.GITHUB,
@@ -203,7 +203,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
 
         service(true, true).link(id(), GitProvider.GITHUB,
@@ -217,7 +217,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
 
         service(true, false).link(id(), GitProvider.GITHUB,
@@ -232,7 +232,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.BITBUCKET, "{uuid}"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.BITBUCKET, "{uuid}"))
                 .thenReturn(Optional.empty());
 
         service(true, true).link(id(), GitProvider.BITBUCKET,
@@ -347,7 +347,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
         when(links.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException(
                 "Duplicate entry for key 'uq_git_link_active_provider_account'"));
@@ -377,7 +377,7 @@ class GitProviderLinkServiceTest {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "42"))
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null, GitProvider.GITHUB, "42"))
                 .thenReturn(Optional.empty());
         when(links.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException(
                 "Duplicate entry for key 'uq_git_link_active_user_provider'"));
@@ -396,7 +396,7 @@ class GitProviderLinkServiceTest {
         user.mirrorGithubUsername("octocat");
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
                 .thenReturn(Optional.empty());
-        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(
+        when(links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(null,
                 GitProvider.BITBUCKET, "{uuid}")).thenReturn(Optional.empty());
         when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(
                 GitProviderLink.create(id(), GitProvider.BITBUCKET, "{uuid}", "a.b_c", "ada@utn.edu.ar")));

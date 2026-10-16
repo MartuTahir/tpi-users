@@ -145,7 +145,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
         HttpResponse<String> response = post(BASE + "/register", registerBody(token, uniqueLegajo(), pendingKey));
 
         assertThat(response.statusCode()).isEqualTo(200);
-        User created = repo.findByEmailIn(List.of(email)).stream().findFirst().orElseThrow();
+        User created = repo.findByOrganizationIdAndEmailIn(null, List.of(email)).stream().findFirst().orElseThrow();
         assertThat(created.getAvatarRef()).matches("avatars/" + created.getId() + "/[0-9a-f-]{36}\\.png");
         verify(s3).copyObject(argThat((CopyObjectRequest request) ->
                 pendingKey.equals(request.sourceKey())
@@ -166,7 +166,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat(response.body()).contains("/errors/access-denied");
-        assertThat(repo.findByEmailIn(List.of(email))).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
     }
 
     @Test
@@ -183,7 +183,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
             throw new IllegalStateException("forced failure after the promotion");
         })).isInstanceOf(IllegalStateException.class);
 
-        assertThat(repo.findByEmailIn(List.of(email))).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
         verify(s3).deleteObject(argThat((DeleteObjectRequest request1) ->
                 request1.key().startsWith("avatars/")));
     }

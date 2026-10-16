@@ -30,7 +30,7 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      * @param email the e-mail address to look up.
      * @return {@code true} when an active row matches, {@code false} otherwise.
      */
-    boolean existsByEmailAndDeletedAtIsNull(String email);
+    boolean existsByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
 
     /**
      * Checks whether an active whitelist row exists for the given e-mail and role.
@@ -39,7 +39,7 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      * @param role  the role to match against the row.
      * @return {@code true} when an active row matches both fields, {@code false} otherwise.
      */
-    boolean existsByEmailAndRoleAndDeletedAtIsNull(String email, Role role);
+    boolean existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(UUID organizationId, String email, Role role);
 
     /**
      * Finds an active whitelist row by id, excluding already-removed rows so
@@ -58,6 +58,12 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      */
     List<EmailWhitelist> findAllByDeletedAtIsNull();
 
+    /** Lists active rows only in the requested organization, or platform when null. */
+    List<EmailWhitelist> findAllByOrganizationIdAndDeletedAtIsNull(UUID organizationId);
+
+    /** Pages active rows only in the requested organization. */
+    Page<EmailWhitelist> findAllByOrganizationIdAndDeletedAtIsNull(UUID organizationId, Pageable pageable);
+
     /**
      * Retrieves one database page of active whitelist rows.
      *
@@ -73,12 +79,19 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      */
     Page<EmailWhitelist> findAllByRoleInAndDeletedAtIsNull(Collection<Role> roles, Pageable pageable);
 
+    /** Lists active rows for selected roles within the requested organization. */
+    Page<EmailWhitelist> findAllByOrganizationIdAndRoleInAndDeletedAtIsNull(
+            UUID organizationId, Collection<Role> roles, Pageable pageable);
+
     /**
      * Batch lookup of active whitelisted emails through the generated column.
      *
      * @param emails non-empty collection of normalized emails
      * @return active whitelisted emails matching any of the supplied emails
      */
-    @Query(value = "select active_email from email_whitelist where active_email in (:emails)", nativeQuery = true)
-    List<String> findActiveEmailsIn(@Param("emails") Collection<String> emails);
+    @Query(value = "select active_email from email_whitelist where active_email in (:emails) "
+            + "and ((:organizationId is null and organization_id is null) "
+            + "or organization_id = :organizationId)", nativeQuery = true)
+    List<String> findActiveEmailsIn(@Param("organizationId") String organizationId,
+                                    @Param("emails") Collection<String> emails);
 }

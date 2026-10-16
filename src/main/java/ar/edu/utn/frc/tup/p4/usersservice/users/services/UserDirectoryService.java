@@ -72,7 +72,7 @@ public class UserDirectoryService {
         if (words.size() > MAX_WORDS) {
             throw ApiException.validation("q must have at most " + MAX_WORDS + " words");
         }
-        Page<User> result = users.searchActive(escapeLike(term),
+        Page<User> result = users.searchActive(null, escapeLike(term),
                 word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),
                 PageRequest.of(page, size));
         List<UserDirectoryEntry> content = result.getContent().stream()

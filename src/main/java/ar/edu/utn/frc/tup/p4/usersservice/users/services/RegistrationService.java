@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -67,7 +69,8 @@ public class RegistrationService {
      * the friendly 409; this name tells the two constraints apart when the
      * database wins the race instead.
      */
-    private static final String LEGAJO_INDEX = "uq_users_legajo";
+    private static final List<String> LEGAJO_INDEXES = List.of(
+            "uq_users_organization_legajo", "uq_users_platform_legajo");
 
     /** Repository of users. */
     private final UserRepository repo;
@@ -110,6 +113,10 @@ public class RegistrationService {
 
     /** Runs the activation transaction once the roster lookup is done. */
     private final TransactionTemplate tx;
+
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
 
     /**
      * Creates the service with its collaborators and configuration.
@@ -188,7 +195,7 @@ public class RegistrationService {
 
     /**
      * Registers a STUDENT: institutional domain, legajo and invitation code.
-     * The legajo is unique across all accounts (DEC-50).
+     * The legajo is unique within the account's organization (DEC-50).
      *
      * @param firstNames the account holder's first names
      * @param lastNames the account holder's last names
@@ -206,12 +213,11 @@ public class RegistrationService {
         // institutionalEmail.validate(email) at the top of the matching method.
         institutionalEmail.validate(email);
         User u = create(firstNames, lastNames, email, password, Role.STUDENT, termsVersion);
-        // Unique across the whole history (DEC-50), unlike the e-mail (DEC-21):
-        // a legajo is not reused, so a deactivated account keeps blocking it.
-        // The check gives the friendly 409; uq_users_legajo stays as the real
-        // guard when two registrations race.
+        // Unique across the whole organization history (DEC-50), unlike the
+        // e-mail (DEC-21): a deactivated account keeps blocking that legajo.
+        // The check gives the friendly 409; the scoped unique indexes guard races.
         String studentLegajo = legajo.trim();
-        if (repo.existsByLegajo(studentLegajo)) {
+        if (repo.existsByOrganizationIdAndLegajo(null, studentLegajo)) {
             throw ApiException.duplicateLegajo();
         }
         u.setLegajo(studentLegajo);
@@ -271,11 +277,17 @@ public class RegistrationService {
         PasswordPolicy.validate(password);
 
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
-                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalized).isPresent()
+                || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(null, normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
         return User.create(firstNames, lastNames, normalized, encoder.encode(password), role, termsVersion);
+    }
+
+    private void guardPrimaryEmail(User user) {
+        if (emailScopeGuard != null) {
+            emailScopeGuard.assertAvailable(user.getOrganizationId(), user.getEmail(), user.getId());
+        }
     }
 
     /**
@@ -287,7 +299,7 @@ public class RegistrationService {
      */
     private static ApiException registrationConflict(DataIntegrityViolationException raced) {
         String cause = raced.getMostSpecificCause().getMessage();
-        return cause != null && cause.contains(LEGAJO_INDEX)
+        return cause != null && LEGAJO_INDEXES.stream().anyMatch(cause::contains)
                 ? ApiException.duplicateLegajo()
                 : ApiException.duplicateEmail();
     }
@@ -449,7 +461,7 @@ public class RegistrationService {
     private boolean isUnwhitelistedStaff(User user) {
         boolean staffRole = user.getRole() == Role.PROFESSOR || user.getRole() == Role.GESTOR
                 || user.getRole() == Role.ADMIN;
-        return staffRole && !whitelist.existsByEmailAndRoleAndDeletedAtIsNull(user.getEmail(), user.getRole());
+        return staffRole && !whitelist.existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(null, user.getEmail(), user.getRole());
     }
 
     /**
@@ -485,7 +497,7 @@ public class RegistrationService {
         // Staff accounts created before invitations also sit in PENDING_EMAIL.
         // They have no invitation row, so this is the only way they can ask for
         // the activation mail again. New staff signup never leaves this status.
-        repo.findByEmailAndDeletedAtIsNull(key)
+        repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, key)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
                 .ifPresent(this::sendActivationLink);
         return CONSTANT_RESPONSE;

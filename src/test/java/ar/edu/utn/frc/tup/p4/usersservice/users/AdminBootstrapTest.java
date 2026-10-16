@@ -16,6 +16,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /** RF-USR-01 - the initial ADMIN of a clean installation. */
@@ -41,7 +42,7 @@ class AdminBootstrapTest {
     @Test
     void creates_an_ADMIN_required_to_change_the_password() {
         when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
-        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+        when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         bootstrap("validpassword1").run(null);
 
@@ -58,7 +59,7 @@ class AdminBootstrapTest {
     @Test
     void a_weak_environment_password_makes_startup_fail() {
         when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
-        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+        when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> bootstrap("short").run(null))
                 .isInstanceOf(ApiException.class)
@@ -69,7 +70,7 @@ class AdminBootstrapTest {
     @Test
     void a_missing_configured_password_generates_one_that_meets_the_policy() {
         when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
-        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+        when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         bootstrap("").run(null);
 

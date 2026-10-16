@@ -390,13 +390,27 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void the_constraint_name_alone_classifies_the_email_indexes() {
-        for (String index : List.of("uq_users_active_email", "uq_whitelist_active_email",
-                "uq_whitelist_request_pending")) {
+        for (String index : List.of("uq_users_active_email", "uq_users_organization_active_email",
+                "uq_users_platform_active_email", "uq_whitelist_active_email",
+                "uq_whitelist_organization_active_email", "uq_whitelist_platform_active_email",
+                "uq_whitelist_request_pending", "uq_whitelist_requests_organization_pending",
+                "uq_whitelist_requests_platform_pending")) {
             DataIntegrityViolationException failure = new DataIntegrityViolationException("opaque",
                     new org.hibernate.exception.ConstraintViolationException("opaque",
                             new java.sql.SQLException("x"), index));
 
             assertThat(GlobalExceptionHandler.conflictCode(failure)).isEqualTo(UsersErrorCode.USERS_DUPLICATE_EMAIL);
+        }
+    }
+
+    @Test
+    void the_scoped_legajo_indexes_are_reported_as_duplicate_legajo() {
+        for (String index : List.of("uq_users_organization_legajo", "uq_users_platform_legajo")) {
+            DataIntegrityViolationException failure = new DataIntegrityViolationException("opaque",
+                    new org.hibernate.exception.ConstraintViolationException("opaque",
+                            new java.sql.SQLException("x"), index));
+
+            assertThat(GlobalExceptionHandler.conflictCode(failure)).isEqualTo(UsersErrorCode.USERS_DUPLICATE_LEGAJO);
         }
     }
 

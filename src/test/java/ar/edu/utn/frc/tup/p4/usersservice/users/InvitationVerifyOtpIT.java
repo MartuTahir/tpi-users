@@ -66,7 +66,7 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
                 "password":"%s","terms_version":"v1"}
                """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD);
         assertThat(post(BASE + "/register", body).statusCode()).isEqualTo(200);
-        return repo.findByEmailIn(List.of(email)).get(0).getId().toString();
+        return repo.findByOrganizationIdAndEmailIn(null, List.of(email)).get(0).getId().toString();
     }
 
     private List<OutboxEvent> otpMails(UUID userId) {

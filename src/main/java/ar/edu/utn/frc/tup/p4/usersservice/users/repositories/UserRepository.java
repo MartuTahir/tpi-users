@@ -30,7 +30,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param email the email to look up
      * @return the matching active account, if any
      */
-    Optional<User> findByEmailAndDeletedAtIsNull(String email);
+    Optional<User> findByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
 
     /**
      * Every row that ever used one of these e-mails, NO deleted-at filter:
@@ -39,7 +39,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param emails the normalized e-mails to look up
      * @return the matching rows, deactivated ones included
      */
-    List<User> findByEmailIn(Collection<String> emails);
+    List<User> findByOrganizationIdAndEmailIn(UUID organizationId, Collection<String> emails);
 
     /**
      * Active account that already stores this backup address, verified or not.
@@ -47,7 +47,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param secondaryEmail the normalized backup address
      * @return the matching active account, if any
      */
-    Optional<User> findBySecondaryEmailAndDeletedAtIsNull(String secondaryEmail);
+    Optional<User> findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(UUID organizationId,
+                                                                           String secondaryEmail);
 
     /**
      * Whether another active account already uses the address, as its login
@@ -57,11 +58,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param userId the account allowed to keep that address
      * @return true when some other active account already holds it
      */
-    default boolean takenBySomeoneElse(String email, UUID userId) {
-        return findBySecondaryEmailAndDeletedAtIsNull(email)
+    default boolean takenBySomeoneElse(UUID organizationId, String email, UUID userId) {
+        return findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, email)
                 .filter(other -> !other.getId().equals(userId))
                 .isPresent()
-                || findByEmailAndDeletedAtIsNull(email)
+                || findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)
                 .filter(other -> !other.getId().equals(userId))
                 .isPresent();
     }
@@ -72,7 +73,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param googleSub Google's stable id for the account
      * @return the matching active account, if any
      */
-    Optional<User> findByGoogleSubAndDeletedAtIsNull(String googleSub);
+    Optional<User> findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(UUID organizationId, String googleSub);
 
     /**
      * Batch lookup of active accounts through the indexed generated column.
@@ -80,17 +81,21 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @param emails non-empty collection of normalized emails
      * @return active accounts matching any of the supplied emails
      */
-    @Query(value = "select * from users where active_email in (:emails)", nativeQuery = true)
-    List<User> findByActiveEmailIn(@Param("emails") Collection<String> emails);
+    @Query("select u from User u where u.activeEmail in :emails "
+            + "and ((:organizationId is null and u.organizationId is null) "
+            + "or u.organizationId = :organizationId)")
+    List<User> findByActiveEmailIn(@Param("organizationId") UUID organizationId,
+                                   @Param("emails") Collection<String> emails);
 
     /**
      * Duplicate-legajo check for registration (DEC-50). The key is unique
-     * across the whole history, not only active rows: uq_users_legajo is the
-     * guard when two registrations race.
+     * within the organization's whole history, not only active rows; the
+     * organization and platform unique indexes guard concurrent registrations.
+     * @param organizationId the account organization, or null for platform
      * @param legajo the student number to look up
      * @return whether any account already holds that legajo
      */
-    boolean existsByLegajo(String legajo);
+    boolean existsByOrganizationIdAndLegajo(UUID organizationId, String legajo);
 
     /**
      * @param id the account id to look up
@@ -169,6 +174,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query(value = """
             select * from users
             where deleted_at is null and account_status = 'ACTIVE'
+            and ((:organizationId is null and organization_id is null) or organization_id = :organizationId)
             and (
                    ((first_names like concat(:w1, '%')
                        or last_names like concat(:w1, '%')
@@ -192,6 +198,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             countQuery = """
             select count(*) from users
             where deleted_at is null and account_status = 'ACTIVE'
+            and ((:organizationId is null and organization_id is null) or organization_id = :organizationId)
             and (
                    ((first_names like concat(:w1, '%')
                        or last_names like concat(:w1, '%')
@@ -212,7 +219,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
                    or legajo like concat(:whole, '%') or active_email like concat(:whole, '%'))
             """,
             nativeQuery = true)
-    Page<User> searchActive(@Param("whole") String whole, @Param("w1") String w1, @Param("w2") String w2,
+    Page<User> searchActive(@Param("organizationId") String organizationId,
+            @Param("whole") String whole, @Param("w1") String w1, @Param("w2") String w2,
             @Param("w3") String w3, @Param("w4") String w4, Pageable pageable);
 
     /**

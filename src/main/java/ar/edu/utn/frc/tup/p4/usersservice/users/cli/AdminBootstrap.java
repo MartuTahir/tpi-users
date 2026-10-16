@@ -7,9 +7,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -72,6 +74,10 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Terms version the created administrator accepts. */
     private final String currentTermsVersion;
 
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
+
     /**
      * Creates the bootstrap runner with its collaborators and configuration.
      *
@@ -117,7 +123,7 @@ public class AdminBootstrap implements ApplicationRunner {
         if (repo.countByRoleAndDeletedAtIsNull(Role.ADMIN) > 0) {
             return; // idempotent
         }
-        if (repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT)).isPresent()) {
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email.toLowerCase(Locale.ROOT)).isPresent()) {
             LOG.warn("ADMIN_BOOTSTRAP omitted: {} already exists with another role.", email);
             return;
         }
@@ -130,6 +136,9 @@ public class AdminBootstrap implements ApplicationRunner {
         tx.execute(s -> {
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
                     encoder.encode(clear), currentTermsVersion);
+            if (emailScopeGuard != null) {
+                emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
+            }
             repo.saveAndFlush(admin);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,

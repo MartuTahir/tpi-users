@@ -24,6 +24,11 @@ import java.util.UUID;
 @SuppressWarnings("PMD.AtLeastOneConstructor")
 public class GitProviderLinkAudit extends AuditRecord {
 
+    /** Organization scope at the time of the snapshot, or null for platform. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** User that owns the link. */
     @Column(name = "user_id", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -64,6 +69,11 @@ public class GitProviderLinkAudit extends AuditRecord {
      */
     public UUID getUserId() {
         return userId;
+    }
+
+    /** Returns the organization scope at the time of the snapshot. */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -90,7 +91,7 @@ class InvitationBatchServiceTest {
     @Test
     void the_email_lookup_runs_once_per_chunk_of_at_most_batch_size() {
         when(processed.claim(anyString(), anyString())).thenReturn(true);
-        when(repo.findByEmailIn(anyCollection())).thenReturn(List.of());
+        when(repo.findByOrganizationIdAndEmailIn(isNull(), anyCollection())).thenReturn(List.of());
         when(classifier.classify(null)).thenReturn(InvitationClassification.of(InvitationKind.NEW));
         when(tokens.issueOrReuse(any(), anyString(), any(), any(), anyString(), any(), eq(false)))
                 .thenAnswer(invocation -> issued(invocation.getArgument(1)));
@@ -98,7 +99,7 @@ class InvitationBatchServiceTest {
         service.handle(UUID.randomUUID(), batch("a@utn.edu.ar", "b@utn.edu.ar", "c@utn.edu.ar"));
 
         ArgumentCaptor<Collection<String>> emails = ArgumentCaptor.forClass(Collection.class);
-        verify(repo, times(2)).findByEmailIn(emails.capture());
+        verify(repo, times(2)).findByOrganizationIdAndEmailIn(isNull(), emails.capture());
         assertThat(emails.getAllValues().get(0)).hasSize(2);
         assertThat(emails.getAllValues().get(1)).containsExactly("c@utn.edu.ar");
         verify(events, times(1)).publish(eq("users.events"), eq(COHORT.toString()),
@@ -113,7 +114,7 @@ class InvitationBatchServiceTest {
 
         service.handle(UUID.randomUUID(), batch("a@utn.edu.ar"));
 
-        verify(repo, never()).findByEmailIn(anyCollection());
+        verify(repo, never()).findByOrganizationIdAndEmailIn(isNull(), anyCollection());
         verify(events, never()).publish(any(), anyString(), anyString(), anyInt(),
                 anyString(), any(), any());
         verify(mails, never()).send(any(), anyString(), any(), anyString(), anyString(), any());
@@ -122,7 +123,7 @@ class InvitationBatchServiceTest {
     @Test
     void a_skipped_entry_gets_no_token_no_mail_and_no_audit() {
         when(processed.claim(anyString(), anyString())).thenReturn(true);
-        when(repo.findByEmailIn(anyCollection())).thenReturn(List.of());
+        when(repo.findByOrganizationIdAndEmailIn(isNull(), anyCollection())).thenReturn(List.of());
         when(classifier.classify(null)).thenReturn(
                 InvitationClassification.skipped(InvitationSkipReason.NOT_A_STUDENT));
 
@@ -142,7 +143,7 @@ class InvitationBatchServiceTest {
         when(processed.claim(anyString(), anyString())).thenReturn(true);
         User active = User.create("Ana", "Perez", "ana@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         active.forceStatusForTest(AccountStatus.ACTIVE);
-        when(repo.findByEmailIn(anyCollection())).thenReturn(List.of(active));
+        when(repo.findByOrganizationIdAndEmailIn(isNull(), anyCollection())).thenReturn(List.of(active));
         when(classifier.latestByEmail(any())).thenReturn(java.util.Map.of("ana@utn.edu.ar", active));
         when(classifier.classify(active)).thenReturn(InvitationClassification.of(InvitationKind.EXISTING));
         when(tokens.issueOrReuse(any(), anyString(), any(), eq(InvitationKind.EXISTING), anyString(), any(), eq(false)))

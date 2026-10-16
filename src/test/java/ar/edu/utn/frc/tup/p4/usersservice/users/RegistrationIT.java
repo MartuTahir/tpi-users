@@ -80,8 +80,8 @@ class RegistrationIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        String userId = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow().getId().toString();
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
+        String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow().getId().toString();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
                 .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
 
         // DEC-34: the activation email is already queued, but the business event
@@ -94,11 +94,11 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = uniqueEmail("event");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
-        String userId = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow().getId().toString();
+        String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow().getId().toString();
 
         registration.activate(mailSpy.latestActivationToken());
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
                 .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         assertThat(outboxHasStudentRegistered(userId))
                 .as("STUDENT_REGISTERED must exist after activation with this account userId")
@@ -114,7 +114,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.ENDPOINT_REMOVED));
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
     }
 
     @Test
@@ -125,7 +125,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> registration.registerManager("Gustavo", "Estor", email, "validpassword1", "v1"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.ENDPOINT_REMOVED));
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
     }
 
     /**
@@ -142,7 +142,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
     }
 
     @Test
@@ -153,7 +153,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
     }
 
     @Test
@@ -170,7 +170,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
     }
 
     @Test
@@ -245,7 +245,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 e -> assertThat(e).isInstanceOf(DataIntegrityViolationException.class),
                 e -> assertThat(e).isInstanceOfSatisfying(ApiException.class,
                         api -> assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT)));
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).get()
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
                 .extracting(User::getId).isNotEqualTo(old.getId());
         assertThat(repo.findById(old.getId())).get()
                 .extracting(User::getDeletedAt).isNotNull();
@@ -262,7 +262,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.EMAIL_NOT_WHITELISTED)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
     }
 
     @Test
@@ -271,6 +271,6 @@ class RegistrationIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email.toUpperCase(),
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        assertThat(repo.findByEmailAndDeletedAtIsNull(email)).isPresent();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isPresent();
     }
 }

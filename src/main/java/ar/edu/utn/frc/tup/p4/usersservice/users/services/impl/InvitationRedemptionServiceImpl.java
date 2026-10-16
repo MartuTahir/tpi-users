@@ -162,7 +162,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         // throws, the student keeps a usable link instead of a dead one.
         OnRollback.run(() -> tokens.restore(token, state));
 
-        User u = repo.findByEmailAndDeletedAtIsNull(state.email())
+        User u = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, state.email())
                 .orElseThrow(ApiException::invalidInvitation);
         // Rule 3 of the contract: re-classify when the link is used. A closed
         // account is never recreated and never activated.
@@ -198,7 +198,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         // findByIdAndDeletedAtIsNull through its e-mail sibling: a deactivated
         // account is logically deleted and therefore unfindable, which is the
         // generic 404 the anti-enumeration rule asks for.
-        return repo.findByEmailAndDeletedAtIsNull(email)
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)
                 .filter(u -> u.getRole() == Role.STUDENT);
     }
 

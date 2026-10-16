@@ -36,6 +36,11 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID userId;
 
+    /** Organization of the owning account, or null for a platform account. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** Git provider of the linked account. */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = PROVIDER_COLUMN_LENGTH)
@@ -88,10 +93,18 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
     public static GitProviderLink create(UUID userId, GitProvider provider,
                                          String externalUserId, String username,
                                          String authorEmail) {
+        return createForOrganization(null, userId, provider, externalUserId, username, authorEmail);
+    }
+
+    /** Creates an external link scoped to its account organization. */
+    public static GitProviderLink createForOrganization(UUID organizationId, UUID userId, GitProvider provider,
+                                                         String externalUserId, String username,
+                                                         String authorEmail) {
         GitProviderLink link = new GitProviderLink();
         Instant now = Instant.now();
         link.setId(UUID.randomUUID());
         link.userId = userId;
+        link.organizationId = organizationId;
         link.provider = provider;
         link.externalUserId = externalUserId;
         link.username = username;
@@ -117,6 +130,11 @@ public class GitProviderLink extends BaseSoftDeletableEntity {
      */
     public UUID getUserId() {
         return userId;
+    }
+
+    /** Returns the owning organization, or null for a platform account. */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

@@ -28,6 +28,11 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
     /** Authorized email, stored in lowercase. */
     private String email;
 
+    /** Organization context for the authorized address, or null for platform setup. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** Role the email is authorized to receive. */
     @Enumerated(EnumType.STRING)
     @Column(name = "role")
@@ -54,8 +59,14 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
      * @return the new whitelist entry
      */
     public static EmailWhitelist create(String email, Role role, UUID addedBy) {
+        return createForOrganization(null, email, role, addedBy);
+    }
+
+    /** Creates an authorized email in the supplied organization. */
+    public static EmailWhitelist createForOrganization(UUID organizationId, String email, Role role, UUID addedBy) {
         EmailWhitelist w = new EmailWhitelist();
         w.setId(UUID.randomUUID());
+        w.organizationId = organizationId;
         w.email = email.toLowerCase(Locale.ROOT);
         w.role = role;
         w.addedBy = addedBy;
@@ -79,6 +90,11 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
      */
     public String getEmail() {
         return email;
+    }
+
+    /** Returns the owning organization, or null for a platform entry. */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

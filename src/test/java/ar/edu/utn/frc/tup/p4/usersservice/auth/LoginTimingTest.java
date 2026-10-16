@@ -97,9 +97,9 @@ class LoginTimingTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
 
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findByEmailAndDeletedAtIsNull(EXISTING_EMAIL))
+        when(repository.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, EXISTING_EMAIL))
                 .thenReturn(Optional.of(user));
-        when(repository.findByEmailAndDeletedAtIsNull(UNKNOWN_EMAIL))
+        when(repository.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, UNKNOWN_EMAIL))
                 .thenReturn(Optional.empty());
         return repository;
     }
@@ -114,7 +114,7 @@ class LoginTimingTest {
     private long measureRejectedLogin(CredentialService credentials, String email) {
         long startedAt = System.nanoTime();
         CredentialService.VerifiedCredentials result =
-                credentials.verifyCredentials(email, REJECTED_PASSWORD);
+                credentials.verifyCredentials(email, REJECTED_PASSWORD, null);
         long elapsed = System.nanoTime() - startedAt;
         assertThat(result).isNull();
         return elapsed;

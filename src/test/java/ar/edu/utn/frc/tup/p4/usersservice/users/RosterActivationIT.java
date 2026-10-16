@@ -52,7 +52,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
                 "validpassword1", INVITATION_CODE, "v1");
         roster.answer(answer);
         registration.activate(mailSpy.latestActivationToken());
-        return repo.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow();
     }
 
     private static String uniqueLegajo() {

@@ -8,8 +8,11 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Snapshot of a {@code users} row taken right before one of its updates.
@@ -21,6 +24,11 @@ import java.time.Instant;
 @Table(name = "users_audit")
 @SuppressWarnings({"PMD.TooManyFields", "PMD.AtLeastOneConstructor"})
 public class UserAudit extends AuditRecord {
+
+    /** Organization scope at the time of the snapshot, or null for platform. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
 
     /** First names. */
     @Column(name = "first_names")
@@ -149,6 +157,11 @@ public class UserAudit extends AuditRecord {
      */
     public String getEmail() {
         return email;
+    }
+
+    /** Returns the organization scope at the time of the snapshot. */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

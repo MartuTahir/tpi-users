@@ -59,6 +59,6 @@ public interface GitProviderLinkRepository extends JpaRepository<GitProviderLink
      * @return the locked link, empty when it does not exist
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<GitProviderLink> findByProviderAndExternalUserIdAndDeletedAtIsNull(
-            GitProvider provider, String externalUserId);
+    Optional<GitProviderLink> findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(
+            UUID organizationId, GitProvider provider, String externalUserId);
 }

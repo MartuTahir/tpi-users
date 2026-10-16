@@ -36,6 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -248,11 +249,12 @@ public class WhitelistService {
             institutionalEmailPolicy.validate(email);
         }
         String normalized = email.toLowerCase(Locale.ROOT);
-        rejectIfAlreadyRegistered(normalized, effectiveRole);
-        if (whitelist.existsByEmailAndDeletedAtIsNull(normalized)) {
+        rejectIfAlreadyRegistered(actorUser.getOrganizationId(), normalized, effectiveRole);
+        if (whitelist.existsByOrganizationIdAndEmailAndDeletedAtIsNull(actorUser.getOrganizationId(), normalized)) {
             throw ApiException.duplicateEmail();
         }
-        EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.create(normalized, effectiveRole, actor));
+        EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                actorUser.getOrganizationId(), normalized, effectiveRole, actor));
 
         events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
                 "whitelist", created.getId(),
@@ -275,8 +277,10 @@ public class WhitelistService {
     @Transactional
     public void remove(UUID actor, UUID id) {
         requireAdminOrManager(actor);
-        EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id)
+                .filter(entry -> Objects.equals(entry.getOrganizationId(), actorUser.getOrganizationId()))
+                .orElseThrow(ApiException::accessDenied);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), e.getRole())) {
             throw ApiException.accessDenied();
         }
@@ -315,8 +319,9 @@ public class WhitelistService {
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         Page<EmailWhitelist> result = actorUser.getRole() == Role.ADMIN
-                ? whitelist.findAllByDeletedAtIsNull(pageRequest)
-                : whitelist.findAllByRoleInAndDeletedAtIsNull(List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
+                ? whitelist.findAllByOrganizationIdAndDeletedAtIsNull(actorUser.getOrganizationId(), pageRequest)
+                : whitelist.findAllByOrganizationIdAndRoleInAndDeletedAtIsNull(
+                        actorUser.getOrganizationId(), List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
         if (page > 0 && page >= result.getTotalPages()) {
             throw ApiException.validation("Requested page is out of range.");
         }
@@ -342,7 +347,8 @@ public class WhitelistService {
     @Transactional(readOnly = true)
     public List<WhitelistRequestResponse> listRequests(UUID actor) {
         requireAdminOrManager(actor);
-        return requests.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
+        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        return requests.findAllByOrganizationIdOrderByCreatedAtDesc(actorUser.getOrganizationId()).stream()
                 .map(r -> new WhitelistRequestResponse(r.getId().toString(), r.getRequestedEmail(),
                         r.getRequestedBy().toString(), r.getStatus(),
                         r.getReason() == null ? "" : r.getReason(),
@@ -362,12 +368,14 @@ public class WhitelistService {
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
         requireProfessor(professorId);
+        User professor = users.findByIdAndDeletedAtIsNull(professorId).orElseThrow(ApiException::accessDenied);
+        UUID organizationId = professor.getOrganizationId();
         String normalized = email.toLowerCase(Locale.ROOT);
-        rejectIfAlreadyRegistered(normalized, Role.PROFESSOR);
-        expirePreviousRequest(normalized);
+        rejectIfAlreadyRegistered(organizationId, normalized, Role.PROFESSOR);
+        expirePreviousRequest(organizationId, normalized);
         // The unique key remains the final guard against concurrent submissions.
         WhitelistRequest r = requests.saveAndFlush(
-                expiration.newRequest(normalized, professorId, reason));
+                expiration.newRequest(organizationId, normalized, professorId, reason));
 
         // GESTOR now attends the review queue too, so it hears about new
         // requests as well.
@@ -375,9 +383,10 @@ public class WhitelistService {
         return r.getId();
     }
 
-    private void expirePreviousRequest(String email) {
-        requests.findPendingIdByEmail(email)
-                .flatMap(id -> requests.findByIdForUpdate(UUID.fromString(id)))
+    private void expirePreviousRequest(UUID organizationId, String email) {
+        String organizationIdValue = organizationId == null ? null : organizationId.toString();
+        requests.findPendingIdByEmail(organizationIdValue, email)
+                .flatMap(id -> requests.findByOrganizationIdAndIdForUpdate(organizationId, UUID.fromString(id)))
                 .filter(previous -> previous.getStatus() == RequestStatus.PENDING)
                 .ifPresent(previous -> {
                     if (!expiration.expireIfDue(previous)) {
@@ -399,9 +408,11 @@ public class WhitelistService {
     @Transactional
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
         requireAdminOrManager(adminId);
+        User admin = users.findByIdAndDeletedAtIsNull(adminId).orElseThrow(ApiException::accessDenied);
         // The row lock serializes admins resolving the same request: the second
         // one waits here, then finds it already resolved and gets a 400.
-        WhitelistRequest r = requests.findByIdForUpdate(requestId).orElseThrow(ApiException::accessDenied);
+        WhitelistRequest r = requests.findByOrganizationIdAndIdForUpdate(
+                admin.getOrganizationId(), requestId).orElseThrow(ApiException::accessDenied);
         requireResolvable(r, approve, rejectionReason);
 
         if (approve) {
@@ -440,27 +451,28 @@ public class WhitelistService {
         // If they register on their own while the request is still pending,
         // approving it would not change their role, so the only remaining
         // action is to reject it.
-        rejectIfAlreadyRegistered(r.getRequestedEmail(), Role.PROFESSOR);
+        rejectIfAlreadyRegistered(r.getOrganizationId(), r.getRequestedEmail(), Role.PROFESSOR);
         // The active_email unique key means an email can
         // only be whitelisted for one role at a time: if it is already
         // active under GESTOR (or another role), approving here would mark
         // the request APPROVED without ever inserting a usable PROFESSOR row.
-        boolean alreadyProfessor = whitelist.existsByEmailAndRoleAndDeletedAtIsNull(
+        boolean alreadyProfessor = whitelist.existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(r.getOrganizationId(),
                 r.getRequestedEmail(), Role.PROFESSOR);
-        if (!alreadyProfessor && whitelist.existsByEmailAndDeletedAtIsNull(r.getRequestedEmail())) {
+        if (!alreadyProfessor && whitelist.existsByOrganizationIdAndEmailAndDeletedAtIsNull(
+                r.getOrganizationId(), r.getRequestedEmail())) {
             throw alreadyAuthorizedUnderAnotherRole();
         }
         r.approve(adminId);
         if (!alreadyProfessor) {
-            insertProfessorEntry(r.getRequestedEmail(), adminId);
+            insertProfessorEntry(r.getOrganizationId(), r.getRequestedEmail(), adminId);
         }
     }
 
-    private void insertProfessorEntry(String email, UUID adminId) {
+    private void insertProfessorEntry(UUID organizationId, String email, UUID adminId) {
         EmailWhitelist created;
         try {
             created = whitelist.saveAndFlush(
-                    EmailWhitelist.create(email, Role.PROFESSOR, adminId));
+                    EmailWhitelist.createForOrganization(organizationId, email, Role.PROFESSOR, adminId));
         } catch (DataIntegrityViolationException raced) {
             // Another admin whitelisted the same email between the check and the insert.
             throw authorizedInTheMeantime(raced);
@@ -478,8 +490,8 @@ public class WhitelistService {
      * @param normalizedEmail address already stored in lowercase
      * @param requestedRole role the new invite or request is asking for
      */
-    private void rejectIfAlreadyRegistered(String normalizedEmail, Role requestedRole) {
-        users.findByEmailIn(List.of(normalizedEmail)).stream()
+    private void rejectIfAlreadyRegistered(UUID organizationId, String normalizedEmail, Role requestedRole) {
+        users.findByOrganizationIdAndEmailIn(organizationId, List.of(normalizedEmail)).stream()
                 .filter(user -> user.getDeletedAt() == null)
                 .filter(user -> user.getAccountStatus() != AccountStatus.PENDING_EMAIL)
                 .max(java.util.Comparator.comparing(User::getCreatedAt))
@@ -495,7 +507,7 @@ public class WhitelistService {
         if (staffInvitationTokens == null) {
             return;
         }
-        User existing = users.findByEmailIn(List.of(entry.getEmail())).stream()
+        User existing = users.findByOrganizationIdAndEmailIn(entry.getOrganizationId(), List.of(entry.getEmail())).stream()
                 .filter(user -> user.getDeletedAt() == null)
                 .max(java.util.Comparator.comparing(User::getCreatedAt)).orElse(null);
         StaffInvitationTokenService.Issued issued = staffInvitationTokens.issue(entry, inviterId, null,

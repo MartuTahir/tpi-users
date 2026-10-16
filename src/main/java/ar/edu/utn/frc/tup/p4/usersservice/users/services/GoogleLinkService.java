@@ -112,11 +112,12 @@ public class GoogleLinkService {
         if (user.isGoogleLinked()) {
             throw ApiException.googleAlreadyLinked();
         }
-        if (users.findByGoogleSubAndDeletedAtIsNull(identity.subject()).isPresent()) {
+        if (users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(
+                user.getOrganizationId(), identity.subject()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
         policy.reject(identity.email(), user.getEmail());
-        if (users.takenBySomeoneElse(identity.email(), userId)) {
+        if (users.takenBySomeoneElse(user.getOrganizationId(), identity.email(), userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         if (replaces(user, identity.email()) && !acceptReplacement) {
@@ -191,11 +192,12 @@ public class GoogleLinkService {
         if (user.isGoogleLinked()) {
             throw ApiException.googleAlreadyLinked();
         }
-        if (users.findByGoogleSubAndDeletedAtIsNull(intent.sub()).isPresent()) {
+        if (users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(
+                user.getOrganizationId(), intent.sub()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
         policy.reject(intent.email(), user.getEmail());
-        if (users.takenBySomeoneElse(intent.email(), user.getId())) {
+        if (users.takenBySomeoneElse(user.getOrganizationId(), intent.email(), user.getId())) {
             throw ApiException.secondaryEmailTaken();
         }
         if (replaces(user, intent.email()) && !intent.replacementAccepted()) {

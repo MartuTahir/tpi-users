@@ -24,7 +24,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * The public invitation endpoints that prepare an account: peek, register,
@@ -111,6 +114,10 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     /** Terms version currently in force. */
     private final String currentTermsVersion;
 
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
+
     /** This implementation preserves the purpose contract for subclasses. */
     @Override
     public InvitationPurpose purpose() {
@@ -172,7 +179,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         rateLimit("invitation-peek", token,
                 properties.rate().peekWindow(), properties.rate().peekMax());
         InvitationTokenState state = tokens.peek(token).orElseThrow(ApiException::invalidInvitation);
-        User account = newestAccount(state.email());
+        User account = newestAccount(null, state.email());
         if (account == null) {
             return peek(state, InvitationKind.NEW, STEP_REGISTER);
         }
@@ -206,7 +213,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         InvitationTokenState state = tokens.peek(request.token())
                 .orElseThrow(ApiException::invalidInvitation);
         String tokenHash = TokenHashing.sha256Base64Url(request.token());
-        User account = newestAccount(state.email());
+        User account = newestAccount(null, state.email());
         if (account == null) {
             createNew(state, request, tokenHash);
             return new InvitationRegisterResponse(STATUS_OTP_SENT);
@@ -240,7 +247,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
                 properties.rate().verifyOtpWindow(), properties.rate().verifyOtpMax());
         InvitationTokenState state = tokens.peek(request.token())
                 .orElseThrow(ApiException::invalidInvitation);
-        User account = newestAccount(state.email());
+        User account = newestAccount(null, state.email());
         if (account == null || InvitationClassifier.isDeactivated(account)
                 || account.getRole() != Role.STUDENT) {
             throw ApiException.invalidInvitation();
@@ -274,7 +281,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
                 properties.rate().resendOtpWindow(), properties.rate().resendOtpMax());
         InvitationTokenState state = tokens.peek(request.token())
                 .orElseThrow(ApiException::invalidInvitation);
-        User account = newestAccount(state.email());
+        User account = newestAccount(null, state.email());
         if (account == null || InvitationClassifier.isDeactivated(account)
                 || account.getRole() != Role.STUDENT
                 || account.getAccountStatus() != AccountStatus.PENDING_EMAIL) {
@@ -305,16 +312,19 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         requireCurrentTerms(request.termsVersion());
         PasswordPolicy.validate(request.password());
         String legajo = request.legajo().trim();
-        if (repo.existsByLegajo(legajo)) {
+        if (repo.existsByOrganizationIdAndLegajo(null, legajo)) {
             throw ApiException.duplicateLegajo();
         }
-        User u = User.create(request.firstNames(), request.lastNames(), state.email(),
+        User u = User.createForOrganization(null, request.firstNames(), request.lastNames(), state.email(),
                 encoder.encode(request.password()), Role.STUDENT, request.termsVersion());
         u.setLegajo(legajo);
         if (request.avatarKey() != null) {
             u.changeAvatar(avatars.promoteInvitation(tokenHash, request.avatarKey(), u.getId()));
         }
         try {
+            if (emailScopeGuard != null) {
+                emailScopeGuard.assertAvailable(u.getOrganizationId(), u.getEmail(), u.getId());
+            }
             repo.saveAndFlush(u);
         } catch (DataIntegrityViolationException raced) {
             throw registrationConflict(raced);
@@ -326,7 +336,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         requireCurrentTerms(request.termsVersion());
         PasswordPolicy.validate(request.password());
         String legajo = request.legajo().trim();
-        if (!legajo.equals(account.getLegajo()) && repo.existsByLegajo(legajo)) {
+        if (!legajo.equals(account.getLegajo()) && repo.existsByOrganizationIdAndLegajo(null, legajo)) {
             throw ApiException.duplicateLegajo();
         }
         String avatar = request.avatarKey() == null
@@ -378,8 +388,9 @@ public class InvitationFlowService implements InvitationPurposeHandler {
      * @param email normalized e-mail the link was sent to
      * @return the newest row, or {@code null} when the address is unknown
      */
-    private User newestAccount(String email) {
-        Map<String, User> rows = classifier.latestByEmail(repo.findByEmailIn(List.of(email)));
+    private User newestAccount(UUID organizationId, String email) {
+        Map<String, User> rows = classifier.latestByEmail(
+                repo.findByOrganizationIdAndEmailIn(organizationId, List.of(email)));
         return rows.get(email);
     }
 
@@ -401,7 +412,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
      */
     private static ApiException registrationConflict(DataIntegrityViolationException raced) {
         String cause = raced.getMostSpecificCause().getMessage();
-        return cause != null && cause.contains("uq_users_legajo")
+        return cause != null && (cause.contains("uq_users_organization_legajo")
+                || cause.contains("uq_users_platform_legajo"))
                 ? ApiException.duplicateLegajo()
                 : ApiException.duplicateEmail();
     }

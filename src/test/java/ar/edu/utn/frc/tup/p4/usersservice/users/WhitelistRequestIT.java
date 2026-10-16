@@ -40,7 +40,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
 
         assertThat(requests.findById(requestId)).get()
                 .extracting(s -> s.getStatus()).isEqualTo(RequestStatus.APPROVED);
-        assertThat(entries.existsByEmailAndDeletedAtIsNull("new1@utn.edu.ar")).isTrue();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, "new1@utn.edu.ar")).isTrue();
     }
 
     @Test
@@ -50,7 +50,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class);
 
         whitelist.resolve(adminId(), requestId, false, "not applicable");
-        assertThat(entries.existsByEmailAndDeletedAtIsNull("new2@utn.edu.ar")).isFalse();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, "new2@utn.edu.ar")).isFalse();
         // RF-NFR-01: a rejected request STAYS, with its reason. A standalone
         // email could not answer "what happened to my request?".
         assertThat(requests.findById(requestId)).get()

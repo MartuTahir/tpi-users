@@ -121,7 +121,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
                 ErrorTypes.GOOGLE_NOT_LINKED);
 
         assertThat(users.count()).isEqualTo(before);
-        assertThat(users.findBySecondaryEmailAndDeletedAtIsNull(gmail)).isEmpty();
+        assertThat(users.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(null, gmail)).isEmpty();
     }
 
     @Test

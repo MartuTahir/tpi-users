@@ -46,8 +46,14 @@ public class WhitelistRequestExpirationService {
      * @return a new pending entity to persist in the caller's transaction
      */
     public WhitelistRequest newRequest(String email, UUID requester, String reason) {
+        return newRequest(null, email, requester, reason);
+    }
+
+    /** Creates a request in the supplied organization or platform namespace. */
+    public WhitelistRequest newRequest(UUID organizationId, String email, UUID requester, String reason) {
         Instant now = clock.instant();
-        return WhitelistRequest.create(email, requester, reason, now, now.plus(properties.expirationTtl()));
+        return WhitelistRequest.createForOrganization(organizationId, email, requester, reason,
+                now, now.plus(properties.expirationTtl()));
     }
 
     /**

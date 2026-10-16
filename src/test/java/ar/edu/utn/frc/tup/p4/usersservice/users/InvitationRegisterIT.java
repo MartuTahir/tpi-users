@@ -83,7 +83,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     }
 
     private User byEmail(String email) {
-        return repo.findByEmailIn(List.of(email)).stream().findFirst().orElseThrow();
+        return repo.findByOrganizationIdAndEmailIn(null, List.of(email)).stream().findFirst().orElseThrow();
     }
 
     @Test
@@ -117,7 +117,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         assertThat(register(body(token, uniqueLegajo(), "v1")).statusCode()).isEqualTo(200);
         assertThat(register(body(token, uniqueLegajo(), "v1")).statusCode()).isEqualTo(200);
 
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).hasSize(1);
         assertThat(byEmail(email).getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
     }
 
@@ -134,7 +134,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         HttpResponse<String> response = register(body(token, newLegajo, "v1"));
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).hasSize(1);
         User resumed = byEmail(email);
         assertThat(resumed.getId()).isEqualTo(existing.getId());
         assertThat(resumed.getLegajo()).isEqualTo(newLegajo);
@@ -187,7 +187,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(409);
         assertThat(response.body()).contains("/errors/duplicate-legajo");
-        assertThat(repo.findByEmailIn(List.of(email))).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
     }
 
     @Test
@@ -221,12 +221,12 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         u.deactivate();
         repo.saveAndFlush(u);
         String token = issue(email, InvitationKind.EXISTING);
-        long rowsBefore = repo.findByEmailIn(List.of(email)).size();
+        long rowsBefore = repo.findByOrganizationIdAndEmailIn(null, List.of(email)).size();
 
         HttpResponse<String> response = register(body(token, uniqueLegajo(), "v1"));
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.body()).contains("/errors/invalid-invitation");
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize((int) rowsBefore);
+        assertThat(repo.findByOrganizationIdAndEmailIn(null, List.of(email))).hasSize((int) rowsBefore);
     }
 }

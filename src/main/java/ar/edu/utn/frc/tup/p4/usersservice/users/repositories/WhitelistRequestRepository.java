@@ -29,7 +29,7 @@ public interface WhitelistRequestRepository extends JpaRepository<WhitelistReque
      * @param status the request status to filter by
      * @return matching requests
      */
-    List<WhitelistRequest> findAllByStatus(RequestStatus status);
+    List<WhitelistRequest> findAllByOrganizationIdAndStatus(UUID organizationId, RequestStatus status);
 
     /**
      * Lists requests submitted by the given user.
@@ -37,7 +37,10 @@ public interface WhitelistRequestRepository extends JpaRepository<WhitelistReque
      * @param requestedBy the requester's user id
      * @return matching requests
      */
-    List<WhitelistRequest> findAllByRequestedBy(UUID requestedBy);
+    List<WhitelistRequest> findAllByOrganizationIdAndRequestedBy(UUID organizationId, UUID requestedBy);
+
+    /** Lists all requests within the requested organization, newest first. */
+    List<WhitelistRequest> findAllByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
 
     /**
      * Loads a request under a write lock, so a second admin resolving the same
@@ -50,14 +53,26 @@ public interface WhitelistRequestRepository extends JpaRepository<WhitelistReque
     @Query("select r from WhitelistRequest r where r.id = :id")
     Optional<WhitelistRequest> findByIdForUpdate(@Param("id") UUID id);
 
+    /** Loads a request only inside the requested organization under a write lock. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from WhitelistRequest r where r.id = :id "
+            + "and ((:organizationId is null and r.organizationId is null) "
+            + "or r.organizationId = :organizationId)")
+    Optional<WhitelistRequest> findByOrganizationIdAndIdForUpdate(
+            @Param("organizationId") UUID organizationId, @Param("id") UUID id);
+
     /**
-     * Finds the pending row through its unique generated-column index, without
-     * gap-locking an absent email. The caller then locks the primary-key row.
+     * Finds a pending row through its organization-scoped unique index. The
+     * caller then locks the primary-key row.
+     * @param organizationId organization scope, or null for platform
      * @param email normalized requested email
      * @return the pending request identifier, if present
      */
-    @Query(value = "select id from whitelist_requests where pending_email = :email", nativeQuery = true)
-    Optional<String> findPendingIdByEmail(@Param("email") String email);
+    @Query(value = "select id from whitelist_requests where pending_email = :email "
+            + "and ((:organizationId is null and organization_id is null) "
+            + "or organization_id = :organizationId)", nativeQuery = true)
+    Optional<String> findPendingIdByEmail(@Param("organizationId") String organizationId,
+                                          @Param("email") String email);
 
     /**
      * Due requests after a fairness cursor, ordered by (expiration time, id):

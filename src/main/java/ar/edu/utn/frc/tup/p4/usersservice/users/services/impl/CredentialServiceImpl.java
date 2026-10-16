@@ -79,8 +79,9 @@ public class CredentialServiceImpl implements CredentialService {
      */
     @Override
     @Transactional(readOnly = true)
-    public VerifiedCredentials verifyCredentials(String email, String plainPassword) {
-        User u = repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT)).orElse(null);
+    public VerifiedCredentials verifyCredentials(String email, String plainPassword, UUID organizationId) {
+        User u = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(
+                organizationId, email.toLowerCase(Locale.ROOT)).orElse(null);
         // Runs the BCrypt in BOTH branches; null hash means "no account".
         if (!passwords.matches(plainPassword, u == null ? null : u.getPasswordHash())) {
             return null;   // does not tell "does not exist" from "wrong password"
@@ -122,8 +123,8 @@ public class CredentialServiceImpl implements CredentialService {
     /** Data to start a password reset, or null if the email is unknown. */
     @Override
     @Transactional(readOnly = true)
-    public ResetData findForPasswordReset(String email) {
-        return repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT))
+    public ResetData findForPasswordReset(String email, UUID organizationId) {
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email.toLowerCase(Locale.ROOT))
                 .map(u -> new ResetData(u.getId(), u.getEmail(), u.getFirstNames()))
                 .orElse(null);
     }
@@ -141,8 +142,8 @@ public class CredentialServiceImpl implements CredentialService {
     /** Looks the account up by Google's account id only, never by an address. */
     @Override
     @Transactional(readOnly = true)
-    public Optional<GoogleAccount> findByGoogleSub(String googleSub) {
-        return repo.findByGoogleSubAndDeletedAtIsNull(googleSub)
+    public Optional<GoogleAccount> findByGoogleSub(String googleSub, UUID organizationId) {
+        return repo.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(organizationId, googleSub)
                 .map(u -> new GoogleAccount(u.getId(), u.getAccountStatus()));
     }
 
@@ -186,7 +187,7 @@ public class CredentialServiceImpl implements CredentialService {
         } catch (ApiException institutional) {
             return true;
         }
-        return repo.findBySecondaryEmailAndDeletedAtIsNull(email)
+        return repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(u.getOrganizationId(), email)
                 .filter(other -> !other.getId().equals(u.getId()))
                 .isPresent();
     }

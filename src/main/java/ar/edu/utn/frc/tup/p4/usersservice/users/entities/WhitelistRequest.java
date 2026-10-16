@@ -27,6 +27,11 @@ public class WhitelistRequest extends BaseAuditableEntity {
     @Column(name = "requested_email")
     private String requestedEmail;
 
+    /** Organization context for this request, or null for platform setup. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** Identifier of the professor who submitted the request. */
     @Column(name = "requested_by", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -75,11 +80,18 @@ public class WhitelistRequest extends BaseAuditableEntity {
      */
     public static WhitelistRequest create(String email, UUID requestedBy, String reason,
                                          Instant createdAt, Instant expirationAt) {
+        return createForOrganization(null, email, requestedBy, reason, createdAt, expirationAt);
+    }
+
+    /** Creates a pending request in the supplied organization. */
+    public static WhitelistRequest createForOrganization(UUID organizationId, String email, UUID requestedBy,
+                                                         String reason, Instant createdAt, Instant expirationAt) {
         if (createdAt == null || expirationAt == null || !expirationAt.isAfter(createdAt)) {
             throw new IllegalArgumentException("The expiration deadline must follow creation.");
         }
         WhitelistRequest r = new WhitelistRequest();
         r.setId(UUID.randomUUID());
+        r.organizationId = organizationId;
         r.requestedEmail = email.toLowerCase(Locale.ROOT);
         r.requestedBy = requestedBy;
         r.reason = reason;
@@ -160,6 +172,11 @@ public class WhitelistRequest extends BaseAuditableEntity {
      */
     public String getRequestedEmail() {
         return requestedEmail;
+    }
+
+    /** Returns the owning organization, or null for a platform request. */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

@@ -12,6 +12,9 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Formula;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.EnumSet;
@@ -46,6 +49,16 @@ public class User extends BaseSoftDeletableEntity {
     /** GitHub's own username rules: 1-39 chars, alphanumeric or single hyphens, never leading/trailing/doubled. */
     private static final Pattern GITHUB_USERNAME =
             Pattern.compile("^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$");
+
+    /** Null only for a platform account. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
+    /** Active-email index value, read-only and omitted from audit snapshots. */
+    @Formula("active_email")
+    @AuditExclude
+    private String activeEmail;
 
     /** Account holder's first names. */
     @Column(name = "first_names")
@@ -153,8 +166,15 @@ public class User extends BaseSoftDeletableEntity {
      */
     public static User create(String firstNames, String lastNames, String email,
                              String passwordHash, Role role, String termsVersion) {
+        return createForOrganization(null, firstNames, lastNames, email, passwordHash, role, termsVersion);
+    }
+
+    /** Creates an account in the supplied organization; null denotes the platform namespace. */
+    public static User createForOrganization(UUID organizationId, String firstNames, String lastNames, String email,
+                                             String passwordHash, Role role, String termsVersion) {
         User u = new User();
         u.setId(UUID.randomUUID());
+        u.organizationId = organizationId;
         u.firstNames = firstNames;
         u.lastNames = lastNames;
         u.email = email.toLowerCase(Locale.ROOT);   // DEC-20 rule 4
@@ -181,7 +201,14 @@ public class User extends BaseSoftDeletableEntity {
      */
     public static User createAdmin(String firstNames, String lastNames, String email,
                                   String passwordHash, String termsVersion) {
-        User u = create(firstNames, lastNames, email, passwordHash, Role.ADMIN, termsVersion);
+        return createAdminForOrganization(null, firstNames, lastNames, email, passwordHash, termsVersion);
+    }
+
+    /** Creates an active administrator in the supplied organization. */
+    public static User createAdminForOrganization(UUID organizationId, String firstNames, String lastNames,
+                                                  String email, String passwordHash, String termsVersion) {
+        User u = createForOrganization(organizationId, firstNames, lastNames, email,
+                passwordHash, Role.ADMIN, termsVersion);
         u.accountStatus = ACTIVE;
         u.emailVerified = true;
         u.mustChangePassword = true;    // RF-USR-01
@@ -439,6 +466,11 @@ public class User extends BaseSoftDeletableEntity {
      */
     public String getEmail() {
         return email;
+    }
+
+    /** Returns the owning organization, or null for a platform account. */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

@@ -124,7 +124,7 @@ public class SecondaryEmailService {
         String email = normalize(rawEmail);
         User user = load(userId);
         policy.reject(email, user.getEmail());
-        if (users.takenBySomeoneElse(email, userId)) {
+        if (users.takenBySomeoneElse(user.getOrganizationId(), email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         boolean unlinks = unlinksGoogle(user, email);
@@ -171,7 +171,7 @@ public class SecondaryEmailService {
         }
         User user = load(userId);
         policy.reject(email, user.getEmail());
-        if (users.takenBySomeoneElse(email, userId)) {
+        if (users.takenBySomeoneElse(user.getOrganizationId(), email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
         boolean unlinks = unlinksGoogle(user, email);

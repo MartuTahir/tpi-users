@@ -14,6 +14,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -51,6 +53,10 @@ public class StaffInvitationHandler {
     private final PasswordEncoder encoder;
     /** Stores the mails value. */
     private final NotificationEventPublisher mails;
+
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
     /** Stores the termsVersion value. */
     @Value("${users.legal.terms-version:v1}")
     private String termsVersion;
@@ -87,7 +93,7 @@ public class StaffInvitationHandler {
     public StaffInvitationPeekResponse peek(String rawToken) {
         tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT);
         StaffInvitation invitation = tokens.peek(rawToken);
-        Optional<User> existing = findExisting(invitation.getEmail());
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
         }
@@ -110,7 +116,7 @@ public class StaffInvitationHandler {
     public StaffInvitationStepResponse register(StaffInvitationRegisterRequest request) {
         tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT);
         StaffInvitation invitation = tokens.peek(request.token());
-        Optional<User> existing = findExisting(invitation.getEmail());
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
         }
@@ -150,7 +156,7 @@ public class StaffInvitationHandler {
         tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT);
         StaffInvitation invitation = tokens.consumeAfterOtp(token, code);
         StaffInvitationTokenService.StageRegistration stage = tokens.consumeRegistration(invitation.getId());
-        Optional<User> existing = findExisting(invitation.getEmail());
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
         }
@@ -168,9 +174,13 @@ public class StaffInvitationHandler {
             users.saveAndFlush(user);
             return user.getId();
         }
-        User created = User.create(stage.firstNames(), stage.lastNames(), invitation.getEmail(),
+        User created = User.createForOrganization(invitation.getOrganizationId(),
+                stage.firstNames(), stage.lastNames(), invitation.getEmail(),
                 stage.passwordHash(), invitation.getRole(), stage.termsVersion());
         created.activate();
+        if (emailScopeGuard != null) {
+            emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
+        }
         users.saveAndFlush(created);
         return created.getId();
     }
@@ -199,8 +209,8 @@ public class StaffInvitationHandler {
                 Map.of("firstNames", firstNames, "code", code));
     }
 
-    private Optional<User> findExisting(String email) {
-        return users.findByEmailIn(java.util.List.of(email)).stream()
+    private Optional<User> findExisting(UUID organizationId, String email) {
+        return users.findByOrganizationIdAndEmailIn(organizationId, java.util.List.of(email)).stream()
                 .max(java.util.Comparator.comparing(User::getCreatedAt));
     }
 }

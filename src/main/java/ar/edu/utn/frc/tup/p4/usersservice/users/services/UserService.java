@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +62,10 @@ public class UserService {
     private final GitProviderLinkService gitLinks;
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
+
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
 
     /**
      * Creates the service with its dependencies.
@@ -443,12 +448,18 @@ public class UserService {
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (repo.findByEmailAndDeletedAtIsNull(normalized).isPresent()
-                || repo.findBySecondaryEmailAndDeletedAtIsNull(normalized).isPresent()) {
+        User actor = find(actorId);
+        UUID organizationId = actor.getOrganizationId();
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()
+                || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()) {
             throw ApiException.duplicateEmail();
         }
 
-        User u = User.createAdmin(firstNames, lastNames, normalized, encoder.encode(password), currentTermsVersion);
+        User u = User.createAdminForOrganization(organizationId, firstNames, lastNames, normalized,
+                encoder.encode(password), currentTermsVersion);
+        if (emailScopeGuard != null) {
+            emailScopeGuard.assertAvailable(organizationId, normalized, u.getId());
+        }
         repo.saveAndFlush(u);
 
         events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,

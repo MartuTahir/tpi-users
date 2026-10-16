@@ -36,10 +36,11 @@ public interface CredentialService {
      *
      * @param email the login email
      * @param plainPassword the plain password
+     * @param organizationId the organization scope, or null for the platform namespace
      * @return the verified credentials, or {@code null} if the user does not
      *     exist OR the password is wrong - without telling them apart
      */
-    VerifiedCredentials verifyCredentials(String email, String plainPassword);
+    VerifiedCredentials verifyCredentials(String email, String plainPassword, UUID organizationId);
 
     /**
      * DEC-23 - the est/pwd/onb claims come from the row, not from another token.
@@ -74,9 +75,10 @@ public interface CredentialService {
      * PasswordService (task 15).
      *
      * @param email the email the reset was requested for
+     * @param organizationId the organization scope, or null for the platform namespace
      * @return the reset data, or {@code null} if it does not exist
      */
-    ResetData findForPasswordReset(String email);
+    ResetData findForPasswordReset(String email, UUID organizationId);
 
     /**
      * Backup mailbox of an active account, plus the institutional address
@@ -110,9 +112,10 @@ public interface CredentialService {
      * only at the Google account id, never at an address.
      *
      * @param googleSub Google's stable id for the account
+     * @param organizationId the organization scope, or null for the platform namespace
      * @return the account, empty when no active account has it linked
      */
-    Optional<GoogleAccount> findByGoogleSub(String googleSub);
+    Optional<GoogleAccount> findByGoogleSub(String googleSub, UUID organizationId);
 
     /**
      * Makes the stored Google address follow the one Google reports now. When a

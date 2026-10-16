@@ -177,7 +177,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
                 "password":"%s","terms_version":"v1"}
                """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD);
         assertThat(post(BASE + "/register", registerBody).statusCode()).isEqualTo(200);
-        User created = repo.findByEmailIn(List.of(email)).get(0);
+        User created = repo.findByOrganizationIdAndEmailIn(null, List.of(email)).get(0);
         String code = otpCode(created.getId());
         assertThat(post(BASE + "/verify-otp",
                 "{\"token\":\"" + token + "\",\"code\":\"" + code + "\"}").statusCode()).isEqualTo(200);

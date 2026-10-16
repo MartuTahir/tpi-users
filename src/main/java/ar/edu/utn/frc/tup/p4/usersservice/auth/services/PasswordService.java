@@ -132,7 +132,7 @@ public class PasswordService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
-        var resetData = credentials.findForPasswordReset(email);
+        var resetData = credentials.findForPasswordReset(email, null);
         if (resetData != null) {
             // Same structure as the activation link (RegistrationService):
             //   reset:{sha256(token)}   -> userId   (entry point for the link)
@@ -170,7 +170,7 @@ public class PasswordService {
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-        var resetData = credentials.findForPasswordReset(email);
+        var resetData = credentials.findForPasswordReset(email, null);
         if (resetData == null) {
             return SecondaryResetResponse.notSent();
         }
