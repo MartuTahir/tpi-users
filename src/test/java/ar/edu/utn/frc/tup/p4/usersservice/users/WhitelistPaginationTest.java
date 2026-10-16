@@ -40,6 +40,7 @@ import org.springframework.security.web.method.annotation.AuthenticationPrincipa
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -79,7 +80,7 @@ class WhitelistPaginationTest {
                 new GatewayPrincipal("user", actor.getId(), null), null, List.of()));
         mvc = MockMvcBuilders.standaloneSetup(new WhitelistController(service))
                 .addPlaceholderValue("app.api.private-path", "/api/users")
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC()))
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
     }
 

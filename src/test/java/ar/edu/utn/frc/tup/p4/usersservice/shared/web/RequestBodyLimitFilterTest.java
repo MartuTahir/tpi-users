@@ -17,6 +17,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -27,8 +30,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RequestBodyLimitFilterTest {
 
     private static final int MAX_BYTES = 262_144;
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-12T15:04:05Z"), ZoneOffset.UTC);
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final RequestBodyLimitFilter filter = new RequestBodyLimitFilter(MAX_BYTES);
+    private final ProblemJsonWriter writer = new ProblemJsonWriter(objectMapper, CLOCK);
+    private final RequestBodyLimitFilter filter = new RequestBodyLimitFilter(MAX_BYTES, writer);
 
     @Test
     void body_of_exactly_262144_bytes_passes_through_and_is_fully_readable() throws Exception {
@@ -47,7 +52,7 @@ class RequestBodyLimitFilterTest {
     }
 
     @Test
-    void content_length_of_262145_bytes_is_rejected_before_reaching_the_chain() throws Exception {
+    void content_length_of_262145_bytes_is_rejected_with_413_before_reaching_the_chain() throws Exception {
         byte[] payload = new byte[MAX_BYTES + 1];
         Arrays.fill(payload, (byte) 'b');
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/users/by-emails");
@@ -60,13 +65,21 @@ class RequestBodyLimitFilterTest {
         filter.doFilter(request, response, chain);
 
         assertThat(chainCalled.get()).isFalse();
-        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getStatus()).isEqualTo(413);
         assertThat(response.getContentType()).startsWith("application/problem+json");
         JsonNode json = objectMapper.readTree(response.getContentAsString());
+        // `type`, `title`, `detail` and `request_id` are what they were before the 400 became a 413.
         assertThat(json.get("type").asText()).isEqualTo("https://tpi.utn.frc/errors/validation");
-        assertThat(json.get("status").asInt()).isEqualTo(400);
+        assertThat(json.get("title").asText()).isEqualTo("Invalid request");
+        assertThat(json.get("detail").asText()).isEqualTo("The request body exceeds the maximum allowed size.");
+        assertThat(json.get("status").asInt()).isEqualTo(413);
         assertThat(json.get("instance").asText()).isEqualTo("/api/users/by-emails");
         assertThat(json.get("request_id").asText()).isEqualTo("req-limit-400");
+        assertThat(json.get("code").asText()).isEqualTo("PAYLOAD_TOO_LARGE");
+        assertThat(json.get("params").get("max").asLong()).isEqualTo(MAX_BYTES);
+        assertThat(json.get("errors").isArray()).isTrue();
+        assertThat(json.get("errors")).isEmpty();
+        assertThat(json.get("timestamp").asText()).isEqualTo("2026-10-12T15:04:05Z");
     }
 
     @Test
@@ -85,7 +98,7 @@ class RequestBodyLimitFilterTest {
     }
 
     @Test
-    void chunked_body_exceeding_262144_bytes_cannot_be_read_past_cap_and_returns_400_validation() throws Exception {
+    void chunked_body_exceeding_262144_bytes_cannot_be_read_past_cap_and_returns_413_payload_too_large() throws Exception {
         String secretTail = "secret@utn.edu.ar";
         byte[] payload = new byte[MAX_BYTES + secretTail.length()];
         Arrays.fill(payload, 0, MAX_BYTES, (byte) 'x');
@@ -119,12 +132,14 @@ class RequestBodyLimitFilterTest {
             filter.doFilter(chunkedRequest, response, chain);
 
             assertThat(bytesReadBeforeFailure.get()).isEqualTo(MAX_BYTES);
-            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(response.getStatus()).isEqualTo(413);
             assertThat(response.getContentType()).startsWith("application/problem+json");
             JsonNode json = objectMapper.readTree(response.getContentAsString());
             assertThat(json.get("type").asText()).isEqualTo("https://tpi.utn.frc/errors/validation");
-            assertThat(json.get("status").asInt()).isEqualTo(400);
+            assertThat(json.get("status").asInt()).isEqualTo(413);
             assertThat(json.get("request_id").asText()).isEqualTo("req-chunked-400");
+            assertThat(json.get("code").asText()).isEqualTo("PAYLOAD_TOO_LARGE");
+            assertThat(json.get("params").get("max").asLong()).isEqualTo(MAX_BYTES);
 
             for (ILoggingEvent event : appender.list) {
                 assertThat(event.getFormattedMessage()).doesNotContain(secretTail);
@@ -138,7 +153,7 @@ class RequestBodyLimitFilterTest {
     void single_byte_read_cannot_exceed_the_cap() throws Exception {
         byte[] payload = new byte[10];
         Arrays.fill(payload, (byte) 'z');
-        RequestBodyLimitFilter smallFilter = new RequestBodyLimitFilter(4);
+        RequestBodyLimitFilter smallFilter = new RequestBodyLimitFilter(4, writer);
         HttpServletRequest chunkedRequest = chunkedRequest(payload, null);
         MockHttpServletResponse response = new MockHttpServletResponse();
         AtomicInteger count = new AtomicInteger(0);
@@ -153,9 +168,25 @@ class RequestBodyLimitFilterTest {
         smallFilter.doFilter(chunkedRequest, response, chain);
 
         assertThat(count.get()).isEqualTo(4);
-        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(response.getStatus()).isEqualTo(413);
         JsonNode json = objectMapper.readTree(response.getContentAsString());
         assertThat(json.get("type").asText()).isEqualTo("https://tpi.utn.frc/errors/validation");
+        assertThat(json.get("params").get("max").asLong()).isEqualTo(4);
+    }
+
+    @Test
+    void an_unsafe_request_id_is_not_echoed_and_the_path_is_escaped() throws Exception {
+        byte[] payload = new byte[MAX_BYTES + 1];
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/users/\"quoted\"");
+        request.addHeader("X-Request-Id", "bad id\"}{");
+        request.setContent(payload);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (req, res) -> { });
+
+        JsonNode json = objectMapper.readTree(response.getContentAsString());
+        assertThat(json.has("request_id")).isFalse();
+        assertThat(json.get("instance").asText()).isEqualTo("/api/users/\"quoted\"");
     }
 
     private static HttpServletRequest chunkedRequest(byte[] payload, String requestId) {

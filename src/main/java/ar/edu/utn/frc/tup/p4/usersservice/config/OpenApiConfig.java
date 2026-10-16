@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.config;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.ObjectSchema;
@@ -16,7 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.util.Map;
+import java.util.Arrays;
 
 /**
  * The service's OpenAPI specification.
@@ -75,9 +77,11 @@ public class OpenApiConfig {
                                 `X-*` headers injected by the gateway after validating the
                                 signature and session.
 
-                                **Errors are always `application/problem+json`** and are
-                                distinguished by the `type` field, never by status. All `type`
-                                values live under `https://tpi.utn.frc/errors/`.
+                                **Errors are always `application/problem+json`** and carry a
+                                stable `code`, plus `params`, `errors` and `timestamp`. Text
+                                is picked by `code`, never by status. The `type` field is kept
+                                for compatibility; its values live under
+                                `https://tpi.utn.frc/errors/`.
 
                                 Routes under `/api/users/public/**` are anonymous; all others
                                 require a current access token."""))
@@ -190,20 +194,55 @@ public class OpenApiConfig {
     private Schema<?> problemDetailSchema() {
         ObjectSchema schema = new ObjectSchema();
         schema.description("""
-                RFC 7807. Clients branch on `type`, NEVER on status: two errors
-                with the same 403 may require different screens. All `type`
-                values live under `https://tpi.utn.frc/errors/`.""");
-        schema.properties(Map.of(
-                "type", new StringSchema()
-                        .description("The error identity. This is the field clients branch on.")
-                        .example("https://tpi.utn.frc/errors/invalid-credentials"),
-                "title", new StringSchema().example("Invalid credentials"),
-                "status", new Schema<Integer>().type("integer").format("int32")
-                        .example(EXAMPLE_INVALID_CREDENTIALS_STATUS),
-                "detail", new StringSchema().example("The e-mail address or password does not match."),
-                "instance", new StringSchema()
-                        .description("The path of the failed request.")
-                        .example("/api/users/public/auth/login")));
+                RFC 9457. Clients pick their text by `code`, a stable identifier
+                that is never renamed or reused. `type` keeps identifying the
+                error for the clients that still read it. All `type` values live
+                under `https://tpi.utn.frc/errors/`.""");
+        schema.addProperty("type", new StringSchema()
+                .description("The error identity the front still branches on. Kept for compatibility.")
+                .example("https://tpi.utn.frc/errors/invalid-credentials"));
+        schema.addProperty("title", new StringSchema().example("Invalid credentials"));
+        schema.addProperty("status", new Schema<Integer>().type("integer").format("int32")
+                .example(EXAMPLE_INVALID_CREDENTIALS_STATUS));
+        schema.addProperty("detail", new StringSchema()
+                .description("Text for people and logs. Not a stable identifier: translate by `code`.")
+                .example("The e-mail address or password does not match."));
+        schema.addProperty("instance", new StringSchema()
+                .description("The path of the failed request.")
+                .example("/api/users/public/auth/login"));
+        schema.addProperty("request_id", new StringSchema()
+                .description("The `X-Request-Id` of the failed request, when it sent a valid one."));
+        schema.addProperty("code", codeSchema("Stable identifier of the error. The only field the front uses to pick a text.")
+                .example(UsersErrorCode.USERS_INVALID_CREDENTIALS.name()));
+        schema.addProperty("params", new ObjectSchema()
+                .additionalProperties(true)
+                .description("Named variables of the message, in camelCase. `{}` when there are none."));
+        schema.addProperty("errors", new ArraySchema()
+                .items(errorItemSchema())
+                .description("One item per invalid field. `[]` when it is not a validation error."));
+        schema.addProperty("timestamp", new StringSchema().format("date-time")
+                .description("ISO-8601 in UTC with its zone.")
+                .example("2026-10-12T15:04:05Z"));
         return schema;
+    }
+
+    private Schema<?> errorItemSchema() {
+        ObjectSchema item = new ObjectSchema();
+        StringSchema field = new StringSchema();
+        field.setNullable(true);
+        field.description("JSON name of the invalid field, `null` when the failure is not about one field.")
+                .example("email");
+        item.addProperty("field", field);
+        item.addProperty("code", codeSchema("Code of the failure of this field."));
+        item.addProperty("params", new ObjectSchema().additionalProperties(true)
+                .description("Named variables, e.g. `min` and `max`. The value that was sent is never returned."));
+        return item;
+    }
+
+    private StringSchema codeSchema(String description) {
+        StringSchema code = new StringSchema();
+        code.setDescription(description);
+        code.setEnum(Arrays.stream(UsersErrorCode.values()).map(Enum::name).toList());
+        return code;
     }
 }
