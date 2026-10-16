@@ -357,9 +357,10 @@ Production paths below are relative to
   `users/entities/WhitelistRequest.java`.
 - `users/repositories/{EmailWhitelistRepository,UserRepository,WhitelistRequestRepository,LoginHistoryRepository}.java`.
 
-All six added test files are under
+The six original query test files and two compatibility test files are under
 `src/test/java/ar/edu/utn/frc/tup/p4/usersservice/users/` and are named in section
-10.1. Existing M2M directory controllers/services and session storage are unchanged.
+10.1 and the final compatibility audit. Existing M2M directory controllers/services
+and session storage are unchanged.
 
 ### 10.7 Manual acceptance checklist for the subsequent integration task
 
@@ -396,5 +397,19 @@ Checkstyle reported zero violations and PMD passed; MySQL validated 73 migration
 Frontend service contracts were inspected read-only. No baseline test rerun or
 manual application/browser tests are claimed by this finalization.
 
-Post-integration results and limitations are maintained in
+Normal merge `d07c35187ecc40943db8028522eed24e1c3ca62c` integrated develop
+without conflicts. The same focused command passed again after the merge at
+10:53:10Z: **55 unit and 136 integration tests**, no failures/errors/skips.
+
+The exact **`./mvnw clean verify`** then completed with **BUILD SUCCESS** at
+**11:00:55Z** (07:35 min): **806 unit cases** (802 passed, 4 skipped) and
+**924 integration cases** (923 passed, 1 skipped), **0 failures and 0 errors**.
+The five existing GeoIP cases require the optional local MMDB database.
+Checkstyle: **0 violations**; PMD: **passed**. Flyway validated/applied **74
+migrations through V105**, retaining develop's TOTP schema changes. Only docs
+changed after these executions. Generated reports are not committed.
+
+The new totals supersede historical acceptance counts for this integrated branch.
+Detailed execution evidence, skip reasons, compatibility qualifications and CI
+trigger limitations are maintained in
 [the compatibility audit](AUDIT-users-pagination-backward-compatibility.md).

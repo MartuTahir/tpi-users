@@ -72,8 +72,11 @@ paths. No role/permission, authentication or authorization policy is redesigned.
 
 The fetched develop delta introduces TOTP second-factor functionality. Source
 comparison of that delta found no changes to the feature's users controllers,
-services, DTOs or repositories. Its authentication implementation must be retained
-by normal merge and exercised by the final complete regression suite.
+services, DTOs or repositories. Normal merge commit
+`d07c35187ecc40943db8028522eed24e1c3ca62c` retained that implementation without
+conflicts. The complete post-merge regression suite passed, including the new
+TOTP suites. The PR diff against develop contains no changes to authentication,
+shared security, migrations, build configuration, workflows or instruction files.
 
 ## Read-only frontend consumer inspection
 
@@ -113,10 +116,55 @@ Executed on 2026-10-16, finishing at 10:46:35Z:
 
 ### Post-integration verification
 
-Final results will be recorded after merging the fetched develop baseline and
-running the focused regressions followed by the exact `./mvnw clean verify`.
-Generated reports remain under ignored `target/`; they are not committed.
-The tracked build has no JaCoCo execution, so no coverage percentage is claimed.
+Both executions below ran on integration commit
+`d07c35187ecc40943db8028522eed24e1c3ca62c` on 2026-10-16. Only documentation
+was subsequently updated; no production or test code changed after verification.
+
+1. Repeated the exact focused command above after the merge: **BUILD SUCCESS**,
+   finished at **10:53:10Z**, elapsed **52.622 s**. Unit tests: **55**;
+   integration tests: **136**; **0 failures, 0 errors, 0 skips** in both phases.
+   Checkstyle: **0 violations**; PMD: **passed**; Flyway: **74 migrations**.
+2. Executed the required complete clean build with normal logging and no skip or
+   test-selection flags:
+
+   ```bash
+   ./mvnw clean verify
+   ```
+
+   **BUILD SUCCESS**, finished at **11:00:55Z**, elapsed **07:35 min**:
+
+   | Phase | Reported cases | Passed | Failures | Errors | Skipped |
+   |---|---:|---:|---:|---:|---:|
+   | Surefire / unit | 806 | 802 | 0 | 0 | 4 |
+   | Failsafe / integration | 924 | 923 | 0 | 0 | 1 |
+   | Total | 1,730 | 1,725 | 0 | 0 | 5 |
+
+   The existing skips are `MmdbGeoLocatorTest` (4) and `LoginHistoryGeoIT` (1):
+   their enablement condition requires `geo-data/dbip-city-lite.mmdb`, the optional
+   local GeoIP database. No test was disabled or bypassed for this delivery.
+   Checkstyle: **0 violations**; PMD 7.7.0 check: **passed**. MySQL 8.4
+   Testcontainers validated and applied **74 migrations through V105**, including
+   develop's TOTP migration; this feature adds no migration.
+
+Generated evidence remains under ignored `target/surefire-reports/`,
+`target/failsafe-reports/`, `target/checkstyle-result.xml` and `target/pmd.xml`;
+reports are not committed. The tracked build has no JaCoCo execution, so no
+coverage percentage is claimed. Historical implementation totals in the SPEC are
+not substituted for these new post-integration results.
+
+### Publication checks
+
+A subsequent explicit fetch of main, develop and the feature branch confirmed
+the same main/develop baseline SHAs. Develop is an ancestor of the integrated
+feature branch. The branch is published by a normal push, without rewriting
+existing commits. The review target is **develop**, never main.
+
+Workflow inspection found that `Check Pull Request` validates branch naming for
+PRs opened against develop. `Code checks CI` runs Maven only for PRs targeting
+main or `release/**`; `Docker Image CI` runs on pushes to main. Neither Maven nor
+image CI is expected for this develop PR under the current configuration. Actual
+GitHub check status must be read from the PR; the local success above is not a
+claim that GitHub executed Maven.
 
 ## Known limitations and review focus
 
@@ -128,8 +176,8 @@ The tracked build has no JaCoCo execution, so no coverage percentage is claimed.
 - Contains and concatenated-name searches can scan eligible rows. EXPLAIN tests
   provide diagnostics, not production latency guarantees; no speculative migration
   or index was added. Stable offset pages are not immutable concurrent snapshots.
-- Optional GeoIP database-dependent tests may be skipped by the existing suite;
-  final skips and reasons must be reported from the new execution.
+- The five optional GeoIP database-dependent cases were skipped as recorded above;
+  real-database GeoIP lookup remains unverified in this environment.
 - Manual application/browser and gateway end-to-end tests are follow-up work;
   none are claimed here.
 - `Code checks CI` currently targets only `main` and `release/**`, not `develop`.
