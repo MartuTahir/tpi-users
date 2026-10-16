@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class GlobalParameterChangeListenerTest {
 
-    private static final String DOMAIN_KEY = "institutional_email_domains";
+    private static final String DOMAIN_KEY = "PAR-26";
 
     private final ObjectMapper mapper = JsonMapper.builder().build();
 

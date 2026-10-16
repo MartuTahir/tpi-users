@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class BackofficeParameterClientTest {
 
-    private static final String PATH = "/api/backoffice/parameters/institutional_email_domains";
+    private static final String PATH = "/api/backoffice/parameters/PAR-26";
 
     private HttpServer server;
     private BackofficeParameterClient client;
@@ -47,7 +47,7 @@ class BackofficeParameterClientTest {
                 return;
             }
             respond(ex, status.get(), status.get() == 200
-                    ? "{\"key\":\"institutional_email_domains\","
+                    ? "{\"key\":\"PAR-26\","
                       + "\"value\":[\"frc.utn.edu.ar\"],\"version\":1}"
                     : "{\"status\":" + status.get() + ",\"code\":\"X\",\"message\":\"x\"}");
         });
@@ -64,7 +64,7 @@ class BackofficeParameterClientTest {
     private BackofficeParameterClient clientAgainst(String baseUrl) {
         BackofficeClientProperties props = new BackofficeClientProperties(
                 baseUrl, "/api/backoffice/parameters", "backoffice-service",
-                "backoffice.parameters.read", "institutional_email_domains",
+                "backoffice.parameters.read", "PAR-26",
                 Duration.ofMillis(500));
         return new BackofficeParameterClient((audience, scopes) -> {
             tokenRequest.set(audience + " " + String.join(",", scopes));
@@ -101,7 +101,7 @@ class BackofficeParameterClientTest {
 
     @Test
     void a_200_without_value_or_version_is_empty() {
-        rawBody.set("{\"key\":\"institutional_email_domains\"}");
+        rawBody.set("{\"key\":\"PAR-26\"}");
 
         assertThat(client.fetchDomainParameter()).isEmpty();
     }
@@ -118,7 +118,7 @@ class BackofficeParameterClientTest {
         BackofficeClientProperties props = new BackofficeClientProperties(
                 "http://localhost:" + server.getAddress().getPort(), "/api/backoffice/parameters",
                 "backoffice-service", "backoffice.parameters.read",
-                "institutional_email_domains", Duration.ofMillis(500));
+                "PAR-26", Duration.ofMillis(500));
         BackofficeParameterClient failing = new BackofficeParameterClient((audience, scopes) -> {
             throw new IllegalStateException("signing key unavailable");
         }, props);
