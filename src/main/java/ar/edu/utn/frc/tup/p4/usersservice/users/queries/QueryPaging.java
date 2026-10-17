@@ -8,6 +8,7 @@ import org.springframework.data.domain.Sort;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.LongSupplier;
 
 /** Bounded database paging with reviewed ordering and stable ties. */
 public final class QueryPaging {
@@ -17,6 +18,8 @@ public final class QueryPaging {
     public static final int LEGACY_DEFAULT_SIZE = Integer.parseInt(LEGACY_DEFAULT_SIZE_PARAMETER);
     /** Historical legacy limits, independent of new-route configuration. */
     public static final Sizes LEGACY_SIZES = new Sizes(LEGACY_DEFAULT_SIZE, QueryParameters.MAX_SIZE);
+    /** Cost heuristic, not a public cap: count first only for million-row offsets. */
+    private static final long COUNT_PREFLIGHT_OFFSET = 1_000_000L;
 
     private QueryPaging() {
         // Static page validation only.
@@ -56,6 +59,18 @@ public final class QueryPaging {
             return direction == null ? Sort.Direction.DESC : Sort.Direction.valueOf(direction.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException failure) {
             throw QueryParameters.invalid("direction", failure);
+        }
+    }
+
+    /**
+     * Avoid an impossible deep content query on additive routes, without another
+     * COUNT on ordinary pages or rejecting an actually populated deep page.
+     * @param page validated additive-route page
+     * @param filteredCount count with exactly the content visibility and filters
+     */
+    public static void preflight(PageRequest page, LongSupplier filteredCount) {
+        if (page.getOffset() >= COUNT_PREFLIGHT_OFFSET && page.getOffset() >= filteredCount.getAsLong()) {
+            throw ApiException.validation("Requested page is out of range.");
         }
     }
 

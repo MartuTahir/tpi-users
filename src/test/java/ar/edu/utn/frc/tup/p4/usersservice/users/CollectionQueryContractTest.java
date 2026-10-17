@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.PaginationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -63,7 +64,7 @@ class CollectionQueryContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"UNKNOWN", "active", "ACTIVE,", ",ACTIVE", "ACTIVE,,PENDING_EMAIL", "PENDING_EMAIL, ,ACTIVE"})
+    @ValueSource(strings = {"UNKNOWN", "active", "ACTIVE,INVALID", ",INVALID,"})
     void invalid_or_malformed_category_tokens_are_rejected(String raw) {
         var values = new LinkedMultiValueMap<String, String>();
         values.add("status", raw);
@@ -111,8 +112,40 @@ class CollectionQueryContractTest {
         values.put("status", List.of(" ".repeat(121) + "ACTIVE", " ".repeat(121) + "ACTIVE"));
         assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);
         values.put("status", List.of("", "ACTIVE"));
-        assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);
         values.put("status", List.of("ACTIVE", ""));
-        assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PENDING", "PENDING,", " ,PENDING", "PENDING,PENDING", ",, PENDING,\u00a0\u2003,"})
+    void empty_category_tokens_are_ignored_before_enum_conversion(String raw) {
+        var values = new LinkedMultiValueMap<String, String>();
+        values.add("status", raw);
+        assertThat(new QueryParameters(values, Set.of("status")).categories("status", RequestStatus.class))
+                .containsExactly(RequestStatus.PENDING);
+    }
+
+    @Test
+    void empty_and_repeated_occurrences_preserve_order_and_raw_processing_bounds() {
+        var values = new LinkedMultiValueMap<String, String>();
+        var query = new QueryParameters(values, Set.of("status"));
+        assertThat(query.categories("status", RequestStatus.class)).isEmpty();
+        values.add("status", null);
+        assertThat(query.categories("status", RequestStatus.class)).isEmpty();
+        values.put("status", List.of("PENDING,,APPROVED", "", "APPROVED,PENDING", " REJECTED,"));
+        assertThat(query.categories("status", RequestStatus.class))
+                .containsExactly(RequestStatus.PENDING, RequestStatus.APPROVED, RequestStatus.REJECTED);
+        values.put("status", List.of(", \t,", ",,", "\u00a0\u2003"));
+        assertThat(query.categories("status", RequestStatus.class)).isEmpty();
+        assertThat(QueryParameters.isLegacyPaging(values, Set.of("status"))).isFalse();
+        values.put("status", List.of(",".repeat(255)));
+        assertThat(query.categories("status", RequestStatus.class)).isEmpty();
+        values.put("status", List.of(",".repeat(256)));
+        assertThatThrownBy(() -> query.categories("status", RequestStatus.class)).isInstanceOf(ApiException.class);
+        values.put("status", java.util.Collections.nCopies(257, ""));
+        assertThatThrownBy(() -> query.categories("status", RequestStatus.class)).isInstanceOf(ApiException.class);
+        values.put("status", List.of("PENDING,".repeat(1000)));
+        assertThatThrownBy(() -> query.categories("status", RequestStatus.class)).isInstanceOf(ApiException.class);
     }
 }

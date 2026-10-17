@@ -133,34 +133,45 @@ public final class QueryParameters {
      * @param <E> allowed enum type
      * @param key category parameter
      * @param type explicit endpoint enum
-     * @return distinct OR values; absent or a single blank yields an empty list
+     * @return distinct OR values in first-seen order, ignoring empty tokens
      */
     public <E extends Enum<E>> List<E> categories(String key, Class<E> type) {
         List<String> raw = values.get(key);
         if (raw == null) {
             return List.of();
         }
-        long length = raw.size() - 1L;
-        for (String occurrence : raw) {
-            length += occurrence.length();
-        }
-        if (length > CATEGORY_LENGTH) {
-            throw invalid(key);
-        }
-        if (raw.size() == 1 && raw.getFirst().matches("(?U)\\s*")) {
-            return List.of();
-        }
+        requireCategoryBudget(key, raw);
         Set<E> selected = new LinkedHashSet<>();
         for (String occurrence : raw) {
+            if (occurrence == null) {
+                continue;
+            }
             for (String token : occurrence.split(",", -1)) {
+                String normalized = token.replaceAll("(?U)^\\s+|\\s+$", "");
+                if (normalized.isEmpty()) {
+                    continue;
+                }
                 try {
-                    selected.add(Enum.valueOf(type, token.strip()));
+                    selected.add(Enum.valueOf(type, normalized));
                 } catch (IllegalArgumentException failure) {
                     throw invalid(key, failure);
                 }
             }
         }
         return List.copyOf(selected);
+    }
+
+    private static void requireCategoryBudget(String key, List<String> raw) {
+        if (raw.size() > CATEGORY_LENGTH + 1) {
+            throw invalid(key);
+        }
+        long length = raw.size() - 1L;
+        for (String occurrence : raw) {
+            length += occurrence == null ? 0 : occurrence.length();
+            if (length > CATEGORY_LENGTH) {
+                throw invalid(key);
+            }
+        }
     }
 
     /**

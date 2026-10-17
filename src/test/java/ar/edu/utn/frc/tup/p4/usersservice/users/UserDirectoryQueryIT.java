@@ -1,11 +1,15 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserCollectionService;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.util.UUID;
@@ -24,6 +29,7 @@ import java.util.Comparator;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -35,6 +41,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
+    @Autowired UserCollectionService collections;
+    @Autowired EntityManager entityManager;
     private User admin;
     private User manager;
     private MockMvc mvc;
@@ -96,13 +104,41 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
         user(marker, "Pending", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
         user(marker, "Active", Role.GESTOR, AccountStatus.ACTIVE);
         user(marker, "Hidden", Role.STUDENT, AccountStatus.ACTIVE);
-        for (String selection : List.of("", " \t", "\u00a0\u2003", "ACTIVE,PENDING_EMAIL,ACTIVE")) {
+        for (String selection : List.of("", " \t", "\u00a0\u2003", ", ,", "ACTIVE,,PENDING_EMAIL,ACTIVE,")) {
             mvc.perform(query(manager, "/paged", "size=1").param("q", marker).param("status", selection))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2))
                     .andExpect(jsonPath("$.total_pages").value(2));
         }
         mvc.perform(query(manager, "/paged", "status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE").param("q", marker))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        mvc.perform(query(manager, "/paged", "size=1&page=1").param("q", marker).param("status", "", "ACTIVE,,PENDING_EMAIL"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2))
+                .andExpect(jsonPath("$.content.length()").value(1));
+        mvc.perform(query(manager, "/paged", "unexpected=value").param("status", ", ,"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @Test
+    void impossible_extreme_page_executes_only_actor_and_filtered_count() throws Exception {
+        entityManager.clear();
+        var parameters = new LinkedMultiValueMap<String, String>();
+        parameters.add("q", UUID.randomUUID().toString());
+        parameters.add("page", "20000000");
+        parameters.add("size", "100");
+        var statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long before = statistics.getPrepareStatementCount();
+            assertThatThrownBy(() -> collections.list(admin.getId(), parameters))
+                    .isInstanceOf(ApiException.class).hasMessage("Requested page is out of range.");
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2);
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+        mvc.perform(query(admin, "/paged", "page=20000000&size=100"))
+                .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }
 
     @Test
@@ -225,8 +261,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"role=ADMIN", "sort=passwordHash", "sort=role", "status=UNKNOWN", "status=ACTIVE,,PENDING_EMAIL",
-            "status=ACTIVE,", "status=,ACTIVE", "status=&status=ACTIVE", "q=a&q=b", "page=-1", "size=0", "size=101",
+    @ValueSource(strings = {"role=ADMIN", "sort=passwordHash", "sort=role", "status=UNKNOWN", "status=ACTIVE,INVALID",
+            "status=PENDING", "status=active", "status=,INVALID", "q=a&q=b", "page=-1", "size=0", "size=101",
             "page=2147483647&size=100", "page=oops", "createdFrom=2026-01-01", "direction=sideways", "q=missing&page=1"})
     void invalid_parameters_are_validation_problem_details(String parameters) throws Exception {
         mvc.perform(query(admin, "/paged", parameters)).andExpect(status().isBadRequest())

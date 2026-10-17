@@ -107,17 +107,48 @@ class RequestCollectionIT extends AbstractIntegrationTest {
         row("-approved").approve(manager.getId());
         requests.flush();
         for (String route : new String[]{"/paged", "/summary"}) {
-            for (String raw : new String[]{"", " \t", "\u00a0\u2003", "PENDING,APPROVED,PENDING"}) {
+            for (String raw : new String[]{"", " \t", "\u00a0\u2003", ",,", "PENDING,,APPROVED,PENDING"}) {
                 mvc.perform(query(manager, route, "email=" + prefix).param("status", raw))
                         .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
             }
             mvc.perform(query(manager, route, "email=" + prefix + "&status=PENDING&status=PENDING&status=PENDING&status=PENDING&status=PENDING"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
             mvc.perform(query(manager, route, "email=" + prefix).param("status", "PENDING,"))
-                    .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+            mvc.perform(query(manager, route, "email=" + prefix).param("status", " ,PENDING", "", "PENDING"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
             mvc.perform(query(manager, route, "email=" + prefix).param("status", " ".repeat(256)))
                     .andExpect(status().isBadRequest());
         }
+        mvc.perform(query(manager, "/paged", "email=" + prefix + "&size=1&page=1").param("status", "PENDING,,APPROVED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2))
+                .andExpect(jsonPath("$.content.length()").value(1));
+        mvc.perform(query(manager, "/summary", "unexpected=value").param("status", ", ,"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @Test
+    void impossible_extreme_page_is_rejected_before_any_content_query() throws Exception {
+        row("-pending");
+        entityManager.clear();
+        var parameters = new LinkedMultiValueMap<String, String>();
+        parameters.add("email", prefix);
+        parameters.add("page", "20000000");
+        parameters.add("size", "100");
+        var statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long before = statistics.getPrepareStatementCount();
+            assertThatThrownBy(() -> collections.list(manager.getId(), parameters))
+                    .isInstanceOf(ApiException.class).hasMessage("Requested page is out of range.");
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2); // Actor and filtered COUNT only.
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+        mvc.perform(query(manager, "/paged", "email=" + prefix + "&page=20000000&size=100"))
+                .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }
 
     @Test
@@ -171,6 +202,18 @@ class RequestCollectionIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
         mvc.perform(query(manager, "/summary", "email=" + prefix + "&requestedBy=" + UUID.randomUUID()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+    }
+
+    @Test
+    void email_search_is_case_and_accent_insensitive_without_treating_literals_as_wildcards() throws Exception {
+        WhitelistRequest match = row("-ÁlVarez%_!");
+        row("-alvarez-other");
+        for (String route : new String[]{"/paged", "/summary"}) {
+            mvc.perform(query(manager, route, "").param("email", (prefix + "-alvarez%_!").toUpperCase(java.util.Locale.ROOT)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        }
+        mvc.perform(query(manager, "/paged", "").param("email", prefix + "-alvarez%_!"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(match.getId().toString()));
     }
 
     @Test
@@ -267,7 +310,7 @@ class RequestCollectionIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"status=UNKNOWN", "status=PENDING,,EXPIRED", "requestedBy=1-1-1-1-1", "requestedBy=garbage",
+    @ValueSource(strings = {"status=UNKNOWN", "status=PENDING,INVALID", "requestedBy=1-1-1-1-1", "requestedBy=garbage",
             "email=a&email=b", "expiresFrom=2026-01-01", "resolvedFrom=2026-09-02T00:00:00Z&resolvedTo=2026-09-01T00:00:00Z",
             "sort=reason", "sort=requestedBy", "direction=sideways", "size=101", "page=-1", "role=ADMIN"})
     void invalid_page_parameters_are_problem_details(String parameters) throws Exception {

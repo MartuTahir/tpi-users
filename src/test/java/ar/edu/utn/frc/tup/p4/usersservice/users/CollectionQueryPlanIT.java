@@ -17,6 +17,13 @@ class CollectionQueryPlanIT extends AbstractIntegrationTest {
     void actual_database_and_searched_columns_use_mysql_84_case_and_accent_insensitive_collation() {
         assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.4.");
         assertThat(jdbc.queryForObject("SELECT @@collation_server", String.class)).isEqualTo("utf8mb4_0900_ai_ci");
+        assertThat(jdbc.queryForObject("SELECT @@collation_database", String.class)).isEqualTo("utf8mb4_0900_ai_ci");
+        var tables = jdbc.queryForList("""
+                SELECT TABLE_NAME, TABLE_COLLATION FROM information_schema.TABLES
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('users','email_whitelist','whitelist_requests','login_history')
+                """);
+        assertThat(tables).hasSize(4);
+        assertThat(tables).allSatisfy(table -> assertThat(table.get("TABLE_COLLATION")).isEqualTo("utf8mb4_0900_ai_ci"));
         var columns = jdbc.queryForList("""
                 SELECT CONCAT(TABLE_NAME, '.', COLUMN_NAME) AS searched_column, COLLATION_NAME AS collation_name
                 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND
@@ -46,7 +53,8 @@ class CollectionQueryPlanIT extends AbstractIntegrationTest {
             "SELECT COUNT(*) FROM email_whitelist WHERE deleted_at IS NULL AND email LIKE '%plan-99%' ESCAPE '!'"
                     + " AND role IN ('GESTOR','PROFESSOR')",
             "SELECT id FROM users WHERE deleted_at IS NULL AND (email LIKE '%ana%' ESCAPE '!'"
-                    + " OR CONCAT(first_names,' ',last_names) LIKE '%ana%' ESCAPE '!') ORDER BY created_at DESC,id DESC LIMIT 20",
+                    + " OR CONCAT(CONCAT(COALESCE(first_names,''),' '),COALESCE(last_names,'')) LIKE '%ana%' ESCAPE '!')"
+                    + " ORDER BY created_at DESC,id DESC LIMIT 20",
             "SELECT COUNT(*) FROM whitelist_requests WHERE status='PENDING' AND created_at >= '2026-09-01'",
             "SELECT status,COUNT(*) FROM whitelist_requests WHERE status IN ('PENDING','APPROVED')"
                     + " AND requested_email LIKE '%plan%' ESCAPE '!' GROUP BY status",

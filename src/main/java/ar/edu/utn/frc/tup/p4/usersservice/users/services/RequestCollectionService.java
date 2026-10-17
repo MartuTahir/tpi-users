@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CollectionPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RequestSummaryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.RequestQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
@@ -47,7 +48,10 @@ public class RequestCollectionService {
     public CollectionPageResponse<WhitelistRequestResponse> list(UUID actor, MultiValueMap<String, String> parameters) {
         reviewers.requireReviewer(actor);
         QueryParameters input = RequestQuery.input(parameters, true);
-        return CollectionPageResponse.from(requests.findAll(RequestQuery.predicate(input), RequestQuery.page(input, pagination.sizes()))
+        var predicate = RequestQuery.predicate(input);
+        var page = RequestQuery.page(input, pagination.sizes());
+        QueryPaging.preflight(page, () -> requests.count(predicate));
+        return CollectionPageResponse.from(requests.findAll(predicate, page)
                 .map(WhitelistRequestResponse::from));
     }
 

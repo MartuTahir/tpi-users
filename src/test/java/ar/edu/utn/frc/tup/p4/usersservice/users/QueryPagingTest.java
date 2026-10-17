@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.util.LinkedMultiValueMap;
 
@@ -47,6 +48,26 @@ class QueryPagingTest {
                 new QueryPaging.Sizes(20, 100), Map.of("createdAt", List.of("createdAt")), "createdAt");
         assertThat(result.getOffset()).isEqualTo((long) page * size);
         assertThat(result.getPageSize()).isEqualTo(size);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 9999})
+    void ordinary_offsets_do_not_execute_an_additional_count(int page) {
+        QueryPaging.preflight(PageRequest.of(page, 100), () -> {
+            throw new AssertionError("Ordinary pages must keep their existing query path.");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {10000, 20000000})
+    void deep_page_count_rejects_only_unpopulated_offsets(int page) {
+        var request = PageRequest.of(page, 100);
+        long offset = request.getOffset();
+        QueryPaging.preflight(request, () -> offset + 1);
+        for (long count : new long[]{0, offset - 1, offset}) {
+            assertThatThrownBy(() -> QueryPaging.preflight(request, () -> count))
+                    .isInstanceOf(ApiException.class).hasMessage("Requested page is out of range.");
+        }
     }
 
     @Test

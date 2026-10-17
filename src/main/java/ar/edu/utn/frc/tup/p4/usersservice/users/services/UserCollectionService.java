@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CollectionPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.DirectoryQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,7 @@ public class UserCollectionService {
     public CollectionPageResponse<UserListItemResponse> list(UUID actor, MultiValueMap<String, String> parameters) {
         User caller = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         DirectoryQuery query = DirectoryQuery.from(parameters, caller.getRole(), pagination.sizes());
+        QueryPaging.preflight(query.page(), () -> users.count(query.predicate()));
         return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(UserCollectionService::project));
     }
 
