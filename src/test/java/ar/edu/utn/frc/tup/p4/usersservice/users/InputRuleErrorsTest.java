@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserDirectoryService;
@@ -83,8 +84,8 @@ class InputRuleErrorsTest {
 
     @Test
     void an_address_outside_the_institutional_domains_lists_them_and_keeps_the_detail() {
-        InstitutionalEmailPolicy policy = new InstitutionalEmailPolicy(
-                new RegistrationProperties(List.of("frc.utn.edu.ar", "utn.edu.ar"), Duration.ofDays(7)));
+        InstitutionalEmailPolicy policy = new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
+                new RegistrationProperties(List.of("frc.utn.edu.ar", "utn.edu.ar"), Duration.ofDays(7))));
 
         ApiException error = catchThrowableOfType(ApiException.class, () -> policy.validate("ana@gmail.com"));
 
