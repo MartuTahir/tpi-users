@@ -43,8 +43,21 @@ mvn test
 mvn verify
 ```
 
-- Corre todas las validaciones de PMD y otras configuradas.
+- Runs Checkstyle during `validate`, PMD during `process-test-classes`, then unit tests,
+  integration tests, and the remaining `verify` checks.
 - Resultados en consola y reportes en `target/site/`.
+
+Failsafe runs integration tests in one reusable JVM fork by default. Each fork owns its
+own MySQL and Redis containers and may start Kafka containers for broker-specific tests,
+so every extra fork multiplies container and memory use. On a host with RAM to spare you can
+run the integration tests in parallel forks, each fully isolated from the others:
+
+```bash
+mvn verify -Dit.forkCount=2
+```
+
+Check free memory first (`free -g`); the default stays at one fork because the build also
+runs inside memory-limited containers.
 
 ---
 

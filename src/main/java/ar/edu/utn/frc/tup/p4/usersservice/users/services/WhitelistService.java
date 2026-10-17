@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.queries.WhitelistQuery;
 import org.springframework.util.MultiValueMap;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
@@ -53,9 +52,6 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
-    /** Compatibility-constructor lifetime for legacy registration links. */
-    private static final long DEFAULT_REGISTRATION_INVITATION_TTL_DAYS = 7;
-
     /** Roles that can be authorized through the whitelist. */
     private static final Set<Role> WHITELISTABLE_ROLES = EnumSet.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR);
 
@@ -154,72 +150,6 @@ public class WhitelistService {
         this.staffInvitationProperties = invitationConfig;
         this.institutionalEmailPolicy = emailPolicy;
         this.frontUrl = frontendUrl;
-    }
-
-    /**
-     * Performs the WhitelistService operation.
-     * This implementation preserves the contract for subclasses.
-     * @param whitelistRepository the whitelistRepository value
-     * @param requestRepository the requestRepository value
-     * @param userRepository the userRepository value
-     * @param mailPublisher the mailPublisher value
-     * @param eventPublisher the eventPublisher value
-     * @param topicProperties the topicProperties value
-     * @param expirationService the expirationService value
-     * @param notificationPort the outbox port for staff notifications
-     * @param frontendUrl public frontend URL used in invitation links
-     */
-    public WhitelistService(EmailWhitelistRepository whitelistRepository,
-                            WhitelistRequestRepository requestRepository,
-                            UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher,
-                            AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService,
-                            StaffNotificationPort notificationPort,
-                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
-        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher, topicProperties,
-                expirationService, notificationPort, null, new StaffInvitationPolicy(),
-                new StaffInvitationProperties(), new InstitutionalEmailPolicy(
-                        new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))),
-                new ReviewerAuthorization(userRepository), frontendUrl);
-    }
-
-    /**
-     * Performs the WhitelistService operation.
-     * This implementation preserves the contract for subclasses.
-     * @param whitelistRepository the whitelistRepository value
-     * @param requestRepository the requestRepository value
-     * @param userRepository the userRepository value
-     * @param mailPublisher the mailPublisher value
-     * @param eventPublisher the eventPublisher value
-     * @param topicProperties the topicProperties value
-     * @param expirationService the expirationService value
-     * @param frontendUrl the frontendUrl value
-     */
-    public WhitelistService(EmailWhitelistRepository whitelistRepository,
-                            WhitelistRequestRepository requestRepository,
-                            UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher,
-                            AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService,
-                            String frontendUrl) {
-        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
-                topicProperties, expirationService, new StaffNotificationPort() {
-                    @Override public void requestSubmitted(UUID requestId, String requestedEmail, String reason) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                    @Override public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
-                                                          RequestStatus result, String reason, UUID requesterUserId) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                    @Override public void staffInvitationIssued(UUID invitationId, String email, Role role,
-                                                                String firstNames, String rawLink, java.time.Instant expiresAt) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                }, frontendUrl);
     }
 
     /**

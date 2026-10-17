@@ -178,6 +178,51 @@ image CI is expected for this develop PR under the current configuration. Actual
 GitHub check status must be read from the PR; the local success above is not a
 claim that GitHub executed Maven.
 
+## Second review and latest develop integration (2026-10-17)
+
+Starting from feature HEAD `9204e065a6a9aae6e21af078342dafb0ea085d98`, the second
+review corrected size-validation precedence, made default sort keys explicit,
+added defensive Criteria `COALESCE` for full names, centralized the intentionally
+separate legacy size policy, extracted database-backed reviewer authorization,
+clarified optional category parsing and restored useful authorization Javadocs.
+The actual MySQL name columns remain `NOT NULL`; schema guarantees were not
+weakened to construct unsupported nullable fixtures.
+
+Develop `a414150e6fa9d553e1332bc1690eb9210ff96075` was integrated by a normal
+non-fast-forward merge. The two conflicts in `WhitelistService` and its role test
+were resolved individually. Develop's dynamic institutional-domain provider and
+removal of obsolete constructors were preserved, together with the pagination
+actor-reuse policy. The pagination fixture was adapted to the combined service
+constructor. New develop security contracts, scopes, configuration and **V106**
+were retained.
+
+The complete, unfiltered **`./mvnw clean verify`** finished with **BUILD SUCCESS**
+at **2026-10-17T20:29:24Z**, elapsed **05:50 min**:
+
+| Phase | Reported cases | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Surefire / unit | 993 | 989 | 0 | 0 | 4 |
+| Failsafe / integration | 1,036 | 1,035 | 0 | 0 | 1 |
+| Total | 2,029 | 2,024 | 0 | 0 | 5 |
+
+Final XML totals and the Failsafe summary agree with the log. Focused runs are
+not added to these totals. The five skips remain the optional-MMDB cases already
+identified above. Checkstyle had **0 violations**; PMD **7.7.0** passed; all **8**
+architecture checks passed. MySQL 8.4 Testcontainers applied **75 migrations
+through V106**, and Redis, Kafka and Garage integration suites ran. Only
+documentation changed after this full build. Generated reports remain ignored.
+
+Affected coverage includes `QueryPagingTest` (19), `CollectionQueryContractTest`
+(20), `ReviewerAuthorizationTest` (5), `PaginationConfigurationIT` (5),
+`UserDirectoryQueryIT` (46), `RequestCollectionIT` (32),
+`LegacyHttpCompatibilityIT` (26), `PaginatedCollectionCompatibilityIT` (10),
+`WhitelistSearchIT` (20), `AccessHistoryQueryIT` (22), `CollectionQueryPlanIT` (2)
+and `OpenApiIT` (14), all without failures, errors or skips. Custom configuration
+tests confirm additive defaults/maxima **8/12** while filtered and unfiltered
+legacy routes retain **10/100**. Presence of a new key, even blank, still enables
+strict validation. This record supersedes the October 16 verification totals;
+historical merge evidence above remains historical, not the latest baseline.
+
 ## Known limitations and review focus
 
 - Session pagination is deferred: Redis's expiration-scored index cannot correctly

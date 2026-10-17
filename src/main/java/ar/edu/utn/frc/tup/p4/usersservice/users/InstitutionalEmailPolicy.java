@@ -1,31 +1,29 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
 import java.util.Locale;
 
 /**
  * SPEC §16.1: self-registration limited to configured institutional domains.
  * Kept apart from RegistrationService so other roles can reuse
- * {@code validate(email)} without changing this class.
- * Domains come from {@code users.registration.allowed-domains}.
+ * {@code validate(email)} without changing this class. Domains come from
+ * {@link InstitutionalDomainsProvider}, so a Backoffice change applies without
+ * a redeploy.
  */
 @Component
 public class InstitutionalEmailPolicy {
 
-    /** Normalized institutional domains allowed for self-registration. */
-    private final List<String> allowedDomains;
+    /** The current institutional domains, from the provider. */
+    private final InstitutionalDomainsProvider domains;
 
     /**
-     * Loads the allowed domains from registration properties.
-     *
-     * @param properties registration configuration holding allowed domains
+     * @param domainsProvider provider holding the current institutional domains
      */
-    public InstitutionalEmailPolicy(RegistrationProperties properties) {
-        this.allowedDomains = normalize(properties.allowedDomains());
+    public InstitutionalEmailPolicy(InstitutionalDomainsProvider domainsProvider) {
+        this.domains = domainsProvider;
     }
 
     /**
@@ -37,7 +35,7 @@ public class InstitutionalEmailPolicy {
         if (!isAllowed(email)) {
             throw ApiException.emailNotWhitelisted(
                     "Registration accepts only institutional e-mails ("
-                    + String.join(", ", allowedDomains) + ").");
+                    + String.join(", ", domains.domains()) + ").");
         }
     }
 
@@ -50,7 +48,7 @@ public class InstitutionalEmailPolicy {
      */
     public boolean isAllowed(String email) {
         String domain = domainOf(email);
-        return domain != null && allowedDomains.contains(domain);
+        return domain != null && domains.domains().contains(domain);
     }
 
     /**
@@ -69,22 +67,5 @@ public class InstitutionalEmailPolicy {
         }
         String domain = email.substring(at + 1).trim().toLowerCase(Locale.ROOT);
         return domain.isEmpty() ? null : domain;
-    }
-
-    /**
-     * Normalizes configured domains for case- and prefix-insensitive matching.
-     *
-     * @param domains raw domains from configuration
-     * @return normalized domain list
-     */
-    private static List<String> normalize(List<String> domains) {
-        if (domains == null) {
-            return List.of();
-        }
-        return domains.stream()
-                .filter(d -> d != null && !d.isBlank())
-                .map(d -> d.trim().toLowerCase(Locale.ROOT))
-                .map(d -> d.startsWith("@") ? d.substring(1) : d)
-                .toList();
     }
 }

@@ -90,7 +90,7 @@ public class AdminBootstrap implements ApplicationRunner {
                           TransactionTemplate transactionTemplate,
                           AccountEventPublisher eventPublisher,
                           KafkaTopicsProperties topicProperties,
-                          @Value("${users.bootstrap.email:admin@frc.utn.edu.ar}") String bootstrapEmail,
+                          @Value("${users.bootstrap.email}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
                           @Value("${users.bootstrap.last-names:Inicial}") String adminLastNames,

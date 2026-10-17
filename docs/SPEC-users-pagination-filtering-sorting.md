@@ -251,7 +251,7 @@ refactoring. Do not weaken assertions or skip tests. Finally run `./mvnw clean v
 
 The following implementation record was inherited from the original feature
 commit and describes 2026-10-14, UTC. It is historical evidence, not a rerun on the
-integrated branch. Current verification is recorded in section 10.8.
+integrated branch. Current verification is recorded in section 10.9.
 
 | Unit | Executed RED | GREEN and refactoring/regressions |
 |---|---|---|
@@ -377,7 +377,7 @@ Production paths below are relative to
 - `users/queries/{QueryParameters,QueryPaging,CollectionPredicates,WhitelistQuery,DirectoryQuery,RequestQuery,HistoryQuery}.java`.
 - `users/controllers/{UserCollectionController,RequestCollectionController}.java`,
   plus enhanced `WhitelistController.java` and `AccessHistoryController.java`.
-- `users/services/{UserCollectionService,RequestCollectionService}.java`, plus
+- `users/services/{UserCollectionService,RequestCollectionService,ReviewerAuthorization}.java`, plus
   enhanced `WhitelistService.java` and `LoginHistoryService.java`.
 - `users/dto/{CollectionPageResponse,RequestSummaryResponse}.java`, plus additive
   `WhitelistRequestResponse.java` and the stored-timestamp getter in
@@ -436,7 +436,62 @@ Checkstyle: **0 violations**; PMD: **passed**. Flyway validated/applied **74
 migrations through V105**, retaining develop's TOTP schema changes. Only docs
 changed after these executions. Generated reports are not committed.
 
-The new totals supersede historical acceptance counts for this integrated branch.
+These totals describe the October 16 integration; section 10.9 supersedes them.
 Detailed execution evidence, skip reasons, compatibility qualifications and CI
 trigger limitations are maintained in
 [the compatibility audit](AUDIT-users-pagination-backward-compatibility.md).
+
+### 10.9 Second review and latest develop integration
+
+On **2026-10-17**, the second review was addressed from feature HEAD
+`9204e065a6a9aae6e21af078342dafb0ea085d98`:
+
+- `QueryPaging` validates size before negative-page and long-offset checks. Each
+  caller supplies an allowlisted default sort explicitly; direction and ID ties
+  retain their existing behavior.
+- Directory full-name searches use `COALESCE` for each component. Both columns
+  are `NOT NULL` in the actual MySQL schema, confirmed by an integration test;
+  nullable fixtures would violate that contract and were not introduced.
+- Legacy size **10/100** is centralized and remains independent of configurable
+  additive-route sizes. A MySQL HTTP suite with configured default **8** and
+  maximum **12** verifies both contracts, including filtered legacy requests.
+- A shared injected `ReviewerAuthorization` loads the active persisted actor
+  once, permits only ADMIN/GESTOR and returns the actor for reuse. Controller
+  guards, service checks, visibility and role-specific operations are retained.
+- Optional category selection accepts one entirely blank value as absent and
+  deduplicates valid values in first-seen order. Malformed empty tokens, unknown
+  enums, mixed blank occurrences and combined raw input over 255 characters are
+  rejected. Presence-based strict parsing for enhanced legacy routes is unchanged.
+- Useful endpoint summaries and override authorization warnings were restored.
+
+The size-precedence and category corrections were first demonstrated by failing
+tests and then made green. Focused `verify` passed at **20:22:22Z**, including
+**177 integration cases**, with no failures, errors or skips. The SQL null case
+cannot be reproduced on the supported `NOT NULL` schema; the defensive Criteria
+change is covered by real-database non-null, partial/full-name and email searches.
+
+A normal non-fast-forward merge integrated develop
+`a414150e6fa9d553e1332bc1690eb9210ff96075`. Two conflicts were resolved individually
+in `WhitelistService` and its role test: develop's dynamic institutional-domain
+policy and removal of obsolete constructors were retained alongside reviewer
+authorization and pagination. The pagination fixture was adapted to the combined
+constructor. Incoming emergency recovery, device scopes, configuration, error
+contracts and migration **V106** remain included.
+
+The exact **`./mvnw clean verify`** passed on the integrated tree at
+**2026-10-17T20:29:24Z**, elapsed **05:50 min**:
+
+| Phase | Reported cases | Passed | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|---:|
+| Surefire / unit | 993 | 989 | 0 | 0 | 4 |
+| Failsafe / integration | 1,036 | 1,035 | 0 | 0 | 1 |
+| Total | 2,029 | 2,024 | 0 | 0 | 5 |
+
+Totals agree with the final XML reports and Failsafe summary, without adding
+earlier focused runs. The five existing optional-MMDB skips are
+`MmdbGeoLocatorTest` (4) and `LoginHistoryGeoIT` (1). Checkstyle reported **0
+violations**, PMD **7.7.0** passed and `ArchitectureTest` passed all **8** checks.
+Testcontainers exercised MySQL **8.4**, Redis **7-alpine**, Kafka **3.8.0** and
+Garage **2.3.0**. Flyway applied **75 migrations through V106**; no pagination
+migration or speculative index was added. Only documentation changed after this
+full verification. No manual application or browser tests were performed.
