@@ -136,6 +136,23 @@ public class InvitationBatchService {
      */
     @Transactional
     public void handle(UUID eventId, CohortInvitationsRequestedPayload batch) {
+        handle(eventId, null, batch);
+    }
+
+    /** Applies a batch after reconciling its payload and envelope scope.
+     * @param eventId identifier of the E1 event, for idempotency
+     * @param envelopeOrganizationId organization carried by the Kafka envelope
+     * @param batch the request Courses published
+     */
+    @Transactional
+    public void handle(UUID eventId, UUID envelopeOrganizationId, CohortInvitationsRequestedPayload batch) {
+        if (envelopeOrganizationId != null && batch.organizationId() != null
+                && !envelopeOrganizationId.equals(batch.organizationId())) {
+            throw new IllegalStateException("Invitation event organization does not match its payload");
+        }
+        UUID reportedOrganizationId = batch.organizationId() != null
+                ? batch.organizationId() : envelopeOrganizationId;
+        Organization origin = originOrganization(reportedOrganizationId);
         // DEC-13: claim returns whether the id was inserted. A duplicate does
         // not throw, so this transaction is not left rollback-only. The claim
         // is made BEFORE any token is issued: a retry of the same eventId must
@@ -146,7 +163,6 @@ public class InvitationBatchService {
         }
 
         Duration requestedTtl = Duration.ofSeconds(batch.linkTtlSeconds());
-        Organization origin = originOrganization(batch.organizationId());
         List<ClassifiedEntryPayload> classified = new ArrayList<>();
         List<InvitationMail> pendingMails = new ArrayList<>();
         for (List<InvitationEntryPayload> chunk : chunk(batch.entries(), properties.batchSize())) {
@@ -217,7 +233,7 @@ public class InvitationBatchService {
     }
 
     private Organization originOrganization(UUID eventOrganizationId) {
-        UUID organizationId = courseOrigin.resolve(eventOrganizationId);
+        UUID organizationId = courseOrigin.resolveEvent(eventOrganizationId);
         if (organizationId == null) {
             throw new IllegalStateException("Course origin organization is not configured");
         }

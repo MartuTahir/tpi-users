@@ -99,10 +99,31 @@ public class SupportGrantController {
                                         @PathVariable UUID id,
                                         HttpServletRequest request,
                                         HttpServletResponse response) {
-        var issued = grants.issueSession(requirePerson(principal), id, clientContext.resolve(request));
+        if (principal == null || !principal.isPerson() || principal.sessionId() == null) {
+            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.accessDenied();
+        }
+        var issued = grants.issueSession(requirePerson(principal), id, clientContext.resolve(request),
+                principal.sessionId());
         response.addHeader(HttpHeaders.SET_COOKIE,
                 cookies.access(issued.accessToken(), issued.lifetime()).toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
         return new SupportSessionResponse(Math.max(1, issued.lifetime().toSeconds()));
+    }
+
+    /** Ends support and leaves the browser at platform login with no live refresh cookie.
+     * @param principal authenticated support identity
+     * @param response servlet response receiving expired session cookies
+     */
+    @PostMapping("/session/exit")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Ends the current support session and returns to platform login")
+    public void exitSupport(@AuthenticationPrincipal GatewayPrincipal principal, HttpServletResponse response) {
+        if (principal == null || !principal.isPerson() || principal.sessionId() == null) {
+            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.accessDenied();
+        }
+        grants.endSupportSession(principal.id(), principal.sessionId());
+        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
     }
 
     private UUID requirePerson(GatewayPrincipal principal) {

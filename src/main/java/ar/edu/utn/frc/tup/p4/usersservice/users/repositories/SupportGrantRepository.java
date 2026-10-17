@@ -32,4 +32,27 @@ public interface SupportGrantRepository extends JpaRepository<SupportGrant, UUID
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select grant from SupportGrant grant where grant.id = :id and grant.platformUserId = :platformUserId")
     Optional<SupportGrant> findByIdAndPlatformUserIdForUpdate(UUID id, UUID platformUserId);
+
+    /** Locks a currently bound grant for one actor, organization and browser SID.
+     * @param platformUserId platform account receiving support access
+     * @param organizationId granted organization
+     * @param supportSessionId current support browser session
+     * @return matching grant, if one exists
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select grant from SupportGrant grant where grant.platformUserId = :platformUserId "
+            + "and grant.organizationId = :organizationId and grant.supportSessionId = :supportSessionId")
+    Optional<SupportGrant> findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
+            UUID platformUserId, UUID organizationId, UUID supportSessionId);
+
+    /** Locks the grant associated with the support SID being ended.
+     * @param platformUserId platform account receiving support access
+     * @param supportSessionId current support browser session
+     * @return matching grant, if one exists
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select grant from SupportGrant grant where grant.platformUserId = :platformUserId "
+            + "and grant.supportSessionId = :supportSessionId")
+    Optional<SupportGrant> findByPlatformUserIdAndSupportSessionIdForUpdate(
+            UUID platformUserId, UUID supportSessionId);
 }

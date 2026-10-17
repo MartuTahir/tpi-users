@@ -18,6 +18,7 @@ import java.util.Base64;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Magic-link tokens for course invitations. Lives in {@code users/}, so it
@@ -51,6 +52,11 @@ public class InvitationTokenService {
 
     /** Key prefix of the wrong-code counter, per (cohort, e-mail). */
     private static final String ATTEMPTS_PREFIX = "invit:attempts:";
+
+    /** Key prefix of the persisted trusted organization for one course cohort. */
+    private static final String COHORT_ORIGIN_PREFIX = "invit:cohort-origin:";
+    /** A cohort's persisted link states may describe only one organization. */
+    private static final int MAX_COHORT_ORIGINS = 1;
 
     /** Key prefix of the revocation set, per cohort. */
     private static final String COHORT_PREFIX = "invit:cohort:";
@@ -134,6 +140,7 @@ public class InvitationTokenService {
         if (organizationId == null) {
             throw new IllegalArgumentException("organizationId is required for course invitations");
         }
+        persistCohortOrganization(courseCohortId, organizationId);
         String indexKey = indexKey(courseCohortId, email);
         if (resend) {
             invalidate(indexKey, courseCohortId);
@@ -230,6 +237,36 @@ public class InvitationTokenService {
         return findState(tokenKey(TokenHashing.sha256Base64Url(token)));
     }
 
+    /** Resolves a cohort's persisted organization for audit events.
+     * @param courseCohortId cohort being revoked
+     * @return unique persisted origin, or empty when no source was stored
+     */
+    public Optional<UUID> organizationForCohort(UUID courseCohortId) {
+        Set<UUID> origins = ephemeral.members(cohortKey(courseCohortId)).stream()
+                .map(hash -> findState(tokenKey(hash)))
+                .flatMap(Optional::stream)
+                .filter(state -> courseCohortId.equals(state.courseCohortId()))
+                .map(InvitationTokenState::organizationId)
+                .collect(Collectors.toSet());
+        if (origins.size() > MAX_COHORT_ORIGINS) {
+            throw new IllegalStateException("Invitation cohort has conflicting persisted organizations");
+        }
+        Optional<UUID> storedOrigin = ephemeral.find(cohortOriginKey(courseCohortId))
+                .map(InvitationTokenService::parseOrganizationId);
+        Optional<UUID> tokenOrigin = origins.stream().findFirst();
+        if (storedOrigin.isEmpty() && tokenOrigin.isEmpty()) {
+            return Optional.empty();
+        }
+        if (storedOrigin.isPresent() && tokenOrigin.isPresent() && !storedOrigin.get().equals(tokenOrigin.get())) {
+            throw new IllegalStateException("Invitation cohort origin does not match its live tokens");
+        }
+        UUID origin = storedOrigin.orElseGet(tokenOrigin::orElseThrow);
+        if (storedOrigin.isEmpty()) {
+            persistCohortOrganization(courseCohortId, origin);
+        }
+        return Optional.of(origin);
+    }
+
     /**
  * Reads and deletes the token in one atomic step, so exactly one caller
  * can redeem a link, however many times it is submitted.
@@ -255,6 +292,7 @@ public class InvitationTokenService {
             return;
         }
         String hash = TokenHashing.sha256Base64Url(token);
+        persistCohortOrganization(state.courseCohortId(), state.organizationId());
         ephemeral.save(tokenKey(hash), write(state), remaining);
         ephemeral.save(indexKey(state.courseCohortId(), state.email()), hash, remaining);
         ephemeral.addToSet(cohortKey(state.courseCohortId()), hash, properties.maxLinkTtl());
@@ -420,7 +458,30 @@ public class InvitationTokenService {
         return ATTEMPTS_PREFIX + courseCohortId + ":" + email;
     }
 
+    private void persistCohortOrganization(UUID courseCohortId, UUID organizationId) {
+        String key = cohortOriginKey(courseCohortId);
+        Optional<String> stored = ephemeral.find(key);
+        if (stored.isPresent() && !parseOrganizationId(stored.get()).equals(organizationId)) {
+            throw new IllegalStateException("Invitation cohort origin conflicts with its persisted source");
+        }
+        if (stored.isEmpty()) {
+            ephemeral.save(key, organizationId.toString(), properties.maxLinkTtl());
+        }
+    }
+
+    private static UUID parseOrganizationId(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Invitation cohort origin is unreadable", exception);
+        }
+    }
+
     private static String cohortKey(UUID courseCohortId) {
         return COHORT_PREFIX + courseCohortId;
+    }
+
+    private static String cohortOriginKey(UUID courseCohortId) {
+        return COHORT_ORIGIN_PREFIX + courseCohortId;
     }
 }

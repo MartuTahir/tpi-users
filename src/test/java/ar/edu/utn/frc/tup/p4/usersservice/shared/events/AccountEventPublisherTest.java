@@ -75,5 +75,10 @@ class AccountEventPublisherTest {
         JsonNode envelope = WRITER.readTree(eventCaptor.getValue().getPayload());
         assertThat(envelope.has("organization_id")).isTrue();
         assertThat(envelope.get("organization_id").isNull()).isTrue();
+        assertThat(eventCaptor.getValue().getTraceparent()).matches(
+                "00-[0-9a-f]{32}-[0-9a-f]{16}-01");
+        assertThat(eventCaptor.getValue().getRequestId()).matches("[A-Za-z0-9._-]{1,64}");
+        assertThat(MDC.get("traceparent")).isNull();
+        assertThat(MDC.get("requestId")).isNull();
     }
 }

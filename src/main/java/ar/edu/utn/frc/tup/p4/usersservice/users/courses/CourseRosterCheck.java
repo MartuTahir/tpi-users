@@ -9,8 +9,4 @@ import java.util.UUID;
  */
 public record CourseRosterCheck(RosterMembership membership, UUID organizationId) {
 
-    /** Returns the Courses organization, or the request source when absent. */
-    public UUID resolvedOrganizationId(UUID requestedOrganizationId) {
-        return organizationId == null ? requestedOrganizationId : organizationId;
-    }
 }

@@ -119,6 +119,19 @@ class InvitationTokenServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_persisted_cohort_origin_survives_link_revocation_for_a_repeat_audit() {
+        UUID sourceOrganizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), false);
+
+        assertThat(tokens.organizationForCohort(cohort)).contains(sourceOrganizationId);
+
+        tokens.revokeCohort(cohort);
+
+        assertThat(tokens.organizationForCohort(cohort)).contains(sourceOrganizationId);
+    }
+
+    @Test
     void restore_brings_a_consumed_token_back_while_it_is_still_valid() {
         InvitationTokenIssue issue = tokens.issueOrReuse(cohort, email, UUID.randomUUID(),
                 InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false);

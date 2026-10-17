@@ -55,6 +55,11 @@ class PendingCourseReconcilerTest {
         when(ephemeral.find(anyString())).thenAnswer(i -> Optional.ofNullable(redis.get(i.<String>getArgument(0))));
         org.mockito.Mockito.doAnswer(i -> redis.put(i.getArgument(0), i.getArgument(1)))
                 .when(ephemeral).save(anyString(), anyString(), any(Duration.class));
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
+            UUID reported = invocation.getArgument(0);
+            UUID requested = invocation.getArgument(1);
+            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
+        });
         codes = new InvitationCodeStore(ephemeral, new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)));
         reconciler = new PendingCourseReconciler(users, codes, roster, mails,
                 mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE));

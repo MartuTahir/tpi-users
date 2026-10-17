@@ -261,9 +261,8 @@ public class RegistrationService {
             throw ApiException.duplicateLegajo();
         }
         u.setLegajo(studentLegajo);
-        CourseRosterCheck proof = roster.checkScoped(invitationCode, u.getEmail(),
-                courseOrigin.courseOriginOrganizationId());
-        UUID sourceOrganizationId = proof.resolvedOrganizationId(courseOrigin.courseOriginOrganizationId());
+        CourseRosterCheck proof = roster.checkScoped(invitationCode, u.getEmail(), organizationId);
+        UUID sourceOrganizationId = roster.resolveRequestOrganization(proof.organizationId(), organizationId);
         if (proof.membership() != RosterMembership.MEMBER || sourceOrganizationId == null
                 || !sourceOrganizationId.equals(organizationId)) {
             throw ApiException.invalidInvitation();
@@ -438,7 +437,7 @@ public class RegistrationService {
 
     private RosterMembership checkRosterForOrganization(String code, String email, UUID organizationId) {
         CourseRosterCheck result = roster.checkScoped(code, email, organizationId);
-        UUID sourceOrganizationId = result.resolvedOrganizationId(organizationId);
+        UUID sourceOrganizationId = roster.resolveRequestOrganization(result.organizationId(), organizationId);
         return Objects.equals(sourceOrganizationId, organizationId)
                 ? result.membership() : RosterMembership.NOT_MEMBER;
     }

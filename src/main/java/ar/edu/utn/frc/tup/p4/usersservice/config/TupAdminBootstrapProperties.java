@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /** Configuration for the initial administrator seeded inside TUP.
  *
  * @param email configured login address, empty to disable the seed
- * @param password optional configured password, empty to generate one
+ * @param password required configured password when the seed email is set
  * @param firstNames administrator first names
  * @param lastNames administrator last names
  * @param termsVersion legal terms version accepted by the seeded account

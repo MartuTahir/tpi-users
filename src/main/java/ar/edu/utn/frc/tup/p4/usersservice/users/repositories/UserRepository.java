@@ -256,6 +256,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     /**
      * Active admins and managers, with one preference flag when a row exists.
+     * Reviewers are restricted to the request's organization, including the platform namespace.
+     * @param organizationId organization owning the request, null for platform scope
      * A missing flag is null and means the notice stays on.
      * @param roles the roles allowed to review a request
      * @param key the preference that can turn the notice off
@@ -267,8 +269,11 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             left join NotificationPreference p
                 on p.userId = u.id and p.preferenceKey = :key
             where u.deletedAt is null and u.role in :roles
+              and ((:organizationId is null and u.organizationId is null)
+                   or u.organizationId = :organizationId)
             """)
-    List<ReviewerNotice> findActiveReviewersWithPreference(@Param("roles") Collection<Role> roles,
+    List<ReviewerNotice> findActiveReviewersWithPreference(@Param("organizationId") UUID organizationId,
+                                                            @Param("roles") Collection<Role> roles,
                                                             @Param("key") PreferenceKey key);
 
     /**

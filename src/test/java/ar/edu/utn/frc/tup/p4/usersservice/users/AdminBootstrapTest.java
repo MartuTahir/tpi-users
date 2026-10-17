@@ -12,9 +12,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -70,13 +75,37 @@ class AdminBootstrapTest {
     }
 
     @Test
-    void a_missing_configured_password_generates_one_that_meets_the_policy() {
+    void a_missing_password_fails_closed_without_generating_a_secret() {
         when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
         when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
-        bootstrap("").run(null);
+        assertThatThrownBy(() -> bootstrap("").run(null)).isInstanceOf(IllegalStateException.class);
 
-        verify(repo).saveAndFlush(any());
+        verify(repo, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void bootstrap_never_logs_the_configured_email_or_password() {
+        when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+        when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(),
+                eq("private-platform@example.test"))).thenReturn(Optional.of(mock(User.class)));
+        Logger logger = (Logger) LoggerFactory.getLogger(AdminBootstrap.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard,
+                    "private-platform@example.test", "Secret-Platform-Password-987!", "Admin", "Initial", "v1")
+                    .run(null);
+
+            assertThat(appender.list).allSatisfy(event -> {
+                assertThat(event.getFormattedMessage()).doesNotContain("private-platform@example.test");
+                assertThat(event.getFormattedMessage()).doesNotContain("Secret-Platform-Password-987!");
+            });
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 
     @Test

@@ -105,6 +105,7 @@ class InvitationTokenServiceTest {
                 COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(3)), TUP_ID);
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.of(hash));
         when(ephemeral.find(startsWith("invit:token:"))).thenReturn(Optional.of(mapper.writeValueAsString(state)));
+        when(ephemeral.find("invit:cohort-origin:" + COHORT)).thenReturn(Optional.of(TUP_ID.toString()));
         org.mockito.Mockito.clearInvocations(ephemeral);
 
         InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.EXISTING,

@@ -132,6 +132,12 @@ public interface EphemeralTokenService {
      */
     void deleteSession(UUID userId, String sessionId);
 
+    /** Revokes a browser session and its refresh family when one exists.
+     * @param userId session owner
+     * @param sessionId SID from the authenticated browser token
+     */
+    void revokeSessionAndFamily(UUID userId, String sessionId);
+
     // `users/` needs the counter for `/resend-activation`: a PUBLIC endpoint
     // that sends mail, exactly like `/password/reset`, and the only one of the
     // two that had no budget of its own. The gateway's per-IP bucket does not

@@ -106,6 +106,22 @@ public interface TokenStore {
     void deleteSession(UUID userId, String sid);
 
     /**
+     * Revokes one browser session and the refresh family linked to it.
+     * Support entry uses this when it replaces either a platform or support SID.
+     * @param userId session owner
+     * @param sid session identifier from the validated current token
+     */
+    default void revokeSessionAndFamily(UUID userId, String sid) {
+        if (sid == null || sid.isBlank()) {
+            return;
+        }
+        findSession(userId, sid).map(SessionData::familyId)
+                .filter(familyId -> familyId != null && !familyId.isBlank())
+                .ifPresent(this::revokeFamily);
+        deleteSession(userId, sid);
+    }
+
+    /**
      * Returns the most recently active session id of a user, for compatibility
      * with callers that predate the concurrent-session list.
      *

@@ -32,6 +32,7 @@ class AdminBootstrapIT extends AbstractIntegrationTest {
     static void enableBootstrap(DynamicPropertyRegistry registry) {
         registry.add("users.bootstrap.enabled", () -> "true");
         registry.add("users.bootstrap.email", () -> "admin-bootstrap-it@frc.utn.edu.ar");
+        registry.add("users.bootstrap.password", () -> "IT-Secret-Password-42!");
     }
 
     @Autowired AdminBootstrap bootstrap;

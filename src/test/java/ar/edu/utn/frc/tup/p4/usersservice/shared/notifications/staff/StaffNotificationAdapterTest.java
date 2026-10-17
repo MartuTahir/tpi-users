@@ -36,7 +36,10 @@ class StaffNotificationAdapterTest {
         StaffNotificationPort adapter = new StaffNotificationAdapter(mails, users, preferences);
         UUID adminId = UUID.randomUUID();
         UUID managerId = UUID.randomUUID();
-        when(users.findActiveReviewersWithPreference(any(), eq(PreferenceKey.STAFF_ACCESS_REQUESTED)))
+        UUID requestId = UUID.randomUUID();
+        UUID sourceOrganizationId = UUID.randomUUID();
+        when(users.findActiveReviewersWithPreference(eq(sourceOrganizationId), any(),
+                eq(PreferenceKey.STAFF_ACCESS_REQUESTED)))
                 .thenReturn(List.of(notice(adminId, "admin@utn.edu.ar", false),
                         notice(managerId, "manager@utn.edu.ar", null)));
         User manager = mock(User.class);
@@ -47,12 +50,15 @@ class StaffNotificationAdapterTest {
         when(preferences.isEnabled(managerId, PreferenceKey.STAFF_ACCESS_APPROVED)).thenReturn(false);
         when(preferences.isEnabled(managerId, PreferenceKey.STAFF_ACCESS_REJECTED)).thenReturn(true);
 
-        adapter.requestSubmitted(UUID.randomUUID(), "new@utn.edu.ar", "course request");
+        adapter.requestSubmitted(requestId, sourceOrganizationId, "new@utn.edu.ar", "course request");
 
-        verify(mails).send(EmailType.WHITELIST_SUBMISSION, managerId, "manager@utn.edu.ar",
+        verify(users).findActiveReviewersWithPreference(eq(sourceOrganizationId), any(),
+                eq(PreferenceKey.STAFF_ACCESS_REQUESTED));
+        verify(mails).send(EmailType.WHITELIST_SUBMISSION, "whitelist", requestId, sourceOrganizationId,
+                "manager@utn.edu.ar",
                 Map.of("emailSolicitado", "new@utn.edu.ar", "reason", "course request"));
-        verify(mails, never()).send(eq(EmailType.WHITELIST_SUBMISSION), eq(adminId),
-                eq("admin@utn.edu.ar"), any());
+        verify(mails, never()).send(eq(EmailType.WHITELIST_SUBMISSION), eq("whitelist"), eq(requestId),
+                eq(sourceOrganizationId), eq("admin@utn.edu.ar"), any());
         verify(users, never()).findAll();
 
         adapter.requestResolved(UUID.randomUUID(), "new@utn.edu.ar", "Prof", RequestStatus.APPROVED,

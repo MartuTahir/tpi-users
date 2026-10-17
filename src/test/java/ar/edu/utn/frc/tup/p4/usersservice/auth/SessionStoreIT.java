@@ -81,6 +81,20 @@ class SessionStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void replacing_a_browser_session_revokes_its_refresh_family_and_removes_its_sid() {
+        UUID userId = UUID.randomUUID();
+        String sid = UUID.randomUUID().toString();
+        String familyId = UUID.randomUUID().toString();
+        store.saveSession(userId, session(sid, familyId), TTL);
+        store.saveRefresh("browser-jti", new TokenStore.RefreshData(userId, sid, familyId), TTL);
+
+        store.revokeSessionAndFamily(userId, sid);
+
+        assertThat(store.findSession(userId, sid)).isEmpty();
+        assertThat(store.isFamilyRevoked(familyId)).isTrue();
+    }
+
+    @Test
     void bulk_deletion_removes_all_indexed_per_session_keys() {
         UUID userId = UUID.randomUUID();
         String key = "session:" + userId + ":orphan";

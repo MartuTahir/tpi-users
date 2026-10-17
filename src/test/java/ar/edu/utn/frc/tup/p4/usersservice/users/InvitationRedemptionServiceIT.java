@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService.CourseCheck;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -49,6 +50,11 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
     @MockitoSpyBean OutboxRepository outbox;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean CourseRosterClient roster;
+
+    @BeforeEach
+    void resolveCoursesOriginFromItsResponse() {
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";

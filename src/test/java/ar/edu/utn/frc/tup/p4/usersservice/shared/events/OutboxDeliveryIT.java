@@ -137,13 +137,17 @@ class OutboxDeliveryIT {
 
     @Test
     void failureBackoffThenSuccessPreservesTheEventContract() {
-        OutboxEvent event = save("key");
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        String requestId = "retry-request-42";
+        OutboxEvent event = save("key", traceparent, requestId);
         OutboxClaim first = store.claimBatch(1).getFirst();
         when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
         publisher.publish(first);
         OutboxEvent failed = row(event);
         assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(failed.getTraceparent()).isEqualTo(traceparent);
+        assertThat(failed.getRequestId()).isEqualTo(requestId);
         assertThat(failed.getAttempts()).isEqualTo(1);
         assertThat(failed.getNextAttemptAt()).isAfter(Instant.now());
         assertThat(failed.getLeaseToken()).isNull();
@@ -155,8 +159,16 @@ class OutboxDeliveryIT {
         makeRetryDue(event);
         OutboxClaim retry = store.claimBatch(1).getFirst();
         assertSameContract(first, retry);
-        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
+        AtomicReference<ProducerRecord<String, String>> sent = new AtomicReference<>();
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
+            sent.set(invocation.getArgument(0));
+            return CompletableFuture.completedFuture(null);
+        });
         publisher.publish(retry);
+        assertThat(sent.get().headers().lastHeader("traceparent").value())
+                .isEqualTo(traceparent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(sent.get().headers().lastHeader("X-Request-Id").value())
+                .isEqualTo(requestId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(row(event).getPublishedAt()).isNotNull();
     }
@@ -637,6 +649,8 @@ class OutboxDeliveryIT {
         assertThat(retry.topic()).isEqualTo(first.topic());
         assertThat(retry.messageKey()).isEqualTo(first.messageKey());
         assertThat(retry.payload()).isEqualTo(first.payload());
+        assertThat(retry.traceparent()).isEqualTo(first.traceparent());
+        assertThat(retry.requestId()).isEqualTo(first.requestId());
     }
 
     private static void await(CountDownLatch latch) {

@@ -41,6 +41,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -74,6 +75,11 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         appender = new ListAppender<>();
         appender.start();
         root.addAppender(appender);
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
+            UUID reported = invocation.getArgument(0);
+            UUID requested = invocation.getArgument(1);
+            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
+        });
     }
 
     @AfterEach

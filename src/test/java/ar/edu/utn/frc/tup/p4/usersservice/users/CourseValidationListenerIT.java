@@ -10,15 +10,22 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseValidationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.internals.RecordHeader;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CourseValidationListenerIT extends AbstractIntegrationTest {
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final UUID OTHER_ORG_ID = UUID.fromString("00000000-0000-4000-8000-000000000002");
 
     @Autowired CourseValidationListener listener;
     @Autowired UserRepository repo;
@@ -30,18 +37,24 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
 
     private User pendingCourse(String email) {
-        User u = User.create("Ana", "P", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(TUP_ID, "Ana", "P", email, "$2a$12$h", Role.STUDENT, "v1");
         u.activate();                     // -> PENDING_COURSE
         return repo.saveAndFlush(u);
     }
 
     private String envelope(String eventId, UUID userId, String result) {
+        return envelope(eventId, userId, result, TUP_ID);
+    }
+
+    private String envelope(String eventId, UUID userId, String result, UUID organizationId) {
         return """
                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
+                "organization_id":%s,
                 "payload":{"enrollment_id":"%s","course_cohort_id":"%s","student_id":"%s",
                            "validation_type":"%s","enrolled_at":"2026-09-07T11:59:00Z"}}
-               """.formatted(eventId, UUID.randomUUID(), COHORT_ID, userId, result);
+               """.formatted(eventId, organizationId == null ? "null" : "\"" + organizationId + "\"",
+                UUID.randomUUID(), COHORT_ID, userId, result);
     }
 
     @Test
@@ -133,6 +146,30 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void missing_or_cross_organization_context_has_no_effect_and_does_not_claim_the_event() {
+        User user = pendingCourse("cv-cross-org@utn.edu.ar");
+        String eventId = UUID.randomUUID().toString();
+        long outboxBefore = outbox.count();
+        long processedBefore = processedEvents.count();
+
+        assertThatThrownBy(() -> listener.consume(envelope(eventId, user.getId(), "ROSTER_MATCH", OTHER_ORG_ID)))
+                .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> listener.consume(envelope(eventId, user.getId(), "ROSTER_MATCH", null)))
+                .isInstanceOf(RuntimeException.class);
+
+        assertThat(repo.findById(user.getId())).get().extracting(User::getAccountStatus)
+                .isEqualTo(AccountStatus.PENDING_COURSE);
+        assertThat(processedEvents.existsById(eventId)).isFalse();
+        assertThat(processedEvents.count()).isEqualTo(processedBefore);
+        assertThat(outbox.count()).isEqualTo(outboxBefore);
+
+        listener.consume(envelope(eventId, user.getId(), "ROSTER_MATCH", TUP_ID));
+        assertThat(repo.findById(user.getId())).get().extracting(User::getAccountStatus)
+                .isEqualTo(AccountStatus.ACTIVE);
+        assertThat(processedEvents.existsById(eventId)).isTrue();
+    }
+
+    @Test
     void an_event_for_an_ALREADY_ACTIVE_account_does_not_fail() {
         User u = pendingCourse("cv3@utn.edu.ar");
         u.activateAfterCourseValidation();
@@ -185,9 +222,10 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         String numericTimestamp = """
               {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                "timestamp":1790000000.123456789,"producer":"tema-02-cursos-matricula",
+               "organization_id":"%s",
                "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"%s",
                           "enrolled_at":1790000000.0}}
-              """.formatted(UUID.randomUUID(), u.getId(), COHORT_ID);
+              """.formatted(UUID.randomUUID(), TUP_ID, u.getId(), COHORT_ID);
 
         listener.consume(numericTimestamp);
 
@@ -219,6 +257,28 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         assertThat(enablingResolvedCountFor(u)).isEqualTo(1);
     }
 
+    @Test
+    void Kafka_trace_headers_reach_the_outbox_and_are_cleared_after_consumption() {
+        User user = pendingCourse("cv-trace@utn.edu.ar");
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        String requestId = "course-event-42";
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("courses.events", 0, 0,
+                user.getId().toString(), envelope(UUID.randomUUID().toString(), user.getId(), "ROSTER_MATCH"));
+        record.headers().add(new RecordHeader("traceparent", traceparent.getBytes(StandardCharsets.UTF_8)));
+        record.headers().add(new RecordHeader("X-Request-Id", requestId.getBytes(StandardCharsets.UTF_8)));
+
+        listener.consumeRecord(record);
+
+        var mailEvent = outbox.findAll().stream()
+                .filter(event -> EmailType.WHITELISTING_RESOLVED.eventType().equals(event.getEventType()))
+                .filter(event -> user.getId().equals(event.getAggregateId()))
+                .findFirst().orElseThrow();
+        assertThat(mailEvent.getTraceparent()).isEqualTo(traceparent);
+        assertThat(mailEvent.getRequestId()).isEqualTo(requestId);
+        assertThat(MDC.get("traceparent")).isNull();
+        assertThat(MDC.get("requestId")).isNull();
+    }
+
     private long enablingResolvedCountFor(User u) {
         return outbox.findAll().stream()
                 .filter(e -> EmailType.WHITELISTING_RESOLVED.eventType().equals(e.getEventType())
@@ -233,10 +293,11 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         String withExtraFields = """
               {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
+               "organization_id":"%s",
                "campo_nuevo_de_cursos":"loquesea",
                "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"c-1",
                           "otro_campo_nuevo":42}}
-              """.formatted(UUID.randomUUID(), u.getId());
+              """.formatted(UUID.randomUUID(), TUP_ID, u.getId());
 
         listener.consume(withExtraFields);
 

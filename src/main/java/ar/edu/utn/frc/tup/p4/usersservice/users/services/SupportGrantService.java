@@ -23,7 +23,7 @@ import java.util.UUID;
 
 /** Creates, revokes and uses short-lived organization support grants. */
 // Checkstyle requires parameter and return tags, exceeding PMD's Javadoc size cap for these APIs.
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class SupportGrantService {
 
@@ -135,6 +135,19 @@ public class SupportGrantService {
      */
     @Transactional
     public IssuedSupportSession issueSession(UUID platformUserId, UUID grantId, ClientContext context) {
+        return issueSession(platformUserId, grantId, context, null);
+    }
+
+    /** Issues support access while replacing the browser's previous SID.
+     * @param platformUserId active platform user receiving the session
+     * @param grantId grant owned by that user
+     * @param context trusted browser metadata
+     * @param previousSessionId current validated browser SID, if present
+     * @return the signed token and its effective lifetime
+     */
+    @Transactional
+    public IssuedSupportSession issueSession(UUID platformUserId, UUID grantId, ClientContext context,
+                                             String previousSessionId) {
         User platformUser = requireActivePlatformUser(platformUserId);
         SupportGrant grant = grants.findByIdAndPlatformUserIdForUpdate(grantId, platformUser.getId())
                 .orElseThrow(ApiException::routeNotFound);
@@ -159,13 +172,26 @@ public class SupportGrantService {
             deleteSupportSession(grant);
             throw ApiException.routeNotFound();
         }
+        UUID previousGrantSession = grant.getSupportSessionId();
         UUID sessionId = UUID.randomUUID();
         String accessToken = ephemeral.issueSupportSession(new EphemeralTokenService.SupportSessionRequest(
                 platformUser.getId(), List.of(platformUser.getRole()), platformUser.getAccountStatus(),
                 platformUser.mustChangePassword(), platformUser.isFirstLogin(), organization.getId(),
                 sessionId, lifetime, context));
-        if (grant.getSupportSessionId() != null) {
-            ephemeral.deleteSession(platformUser.getId(), grant.getSupportSessionId().toString());
+        if (previousSessionId != null && !previousSessionId.isBlank()) {
+            ephemeral.revokeSessionAndFamily(platformUser.getId(), previousSessionId);
+            UUID previousSupportSession = tryParseSessionId(previousSessionId);
+            if (previousSupportSession != null) {
+                grants.findByPlatformUserIdAndSupportSessionIdForUpdate(platformUser.getId(), previousSupportSession)
+                        .filter(previousGrant -> previousGrant.clearSession(previousSupportSession))
+                        .ifPresent(previousGrant -> {
+                            grants.save(previousGrant);
+                        });
+            }
+        }
+        if (previousGrantSession != null && !previousGrantSession.equals(sessionId)
+                && !previousGrantSession.toString().equals(previousSessionId)) {
+            ephemeral.deleteSession(platformUser.getId(), previousGrantSession.toString());
         }
         Instant expiresAt = now.plus(lifetime);
         grant.replaceSession(sessionId, expiresAt);
@@ -174,6 +200,65 @@ public class SupportGrantService {
         grants.save(grant);
 
         return new IssuedSupportSession(accessToken, lifetime);
+    }
+
+    /** Ends the current support browser session and returns the caller to platform login.
+     * @param platformUserId validated platform person
+     * @param sessionId current support SID
+     */
+    @Transactional
+    public void endSupportSession(UUID platformUserId, String sessionId) {
+        User platformUser = requireActivePlatformUser(platformUserId);
+        UUID parsedSessionId = parseSessionId(sessionId);
+        SupportGrant grant = grants.findByPlatformUserIdAndSupportSessionIdForUpdate(
+                        platformUser.getId(), parsedSessionId)
+                .orElseThrow(ApiException::routeNotFound);
+        if (!grant.clearSession(parsedSessionId)) {
+            throw ApiException.routeNotFound();
+        }
+        grants.save(grant);
+        ephemeral.revokeSessionAndFamily(platformUser.getId(), sessionId);
+    }
+
+    /** Checks a grant against the exact current browser support session.
+     * @param platformUserId actor from the authenticated delegated identity
+     * @param organizationId organization from the protected resource
+     * @param sessionId SID carried by the validated support access token
+     * @return a small current-grant projection
+     */
+    @Transactional
+    public CurrentGrant currentGrant(UUID platformUserId, UUID organizationId, UUID sessionId) {
+        User user = requireActivePlatformUser(platformUserId);
+        SupportGrant grant = grants.findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
+                        user.getId(), organizationId, sessionId)
+                .orElseThrow(ApiException::routeNotFound);
+        Instant now = Instant.now();
+        Organization organization = organizations.findById(organizationId)
+                .filter(item -> item.getStatus() == Organization.Status.ACTIVE)
+                .orElseThrow(ApiException::routeNotFound);
+        if (!grant.isActiveAt(now) || grant.getSupportSessionUntil() == null
+                || !grant.getSupportSessionUntil().isAfter(now)
+                || !organization.getId().equals(grant.getOrganizationId())) {
+            throw ApiException.routeNotFound();
+        }
+        return new CurrentGrant(grant.getId(), user.getId(), organization.getId(), grant.getExpiresAt());
+    }
+
+    @SuppressWarnings("PMD.PreserveStackTrace") // Malformed context deliberately maps to a uniform 404.
+    private static UUID parseSessionId(String sessionId) {
+        try {
+            return UUID.fromString(sessionId);
+        } catch (RuntimeException exception) {
+            throw ApiException.routeNotFound();
+        }
+    }
+
+    private static UUID tryParseSessionId(String sessionId) {
+        try {
+            return UUID.fromString(sessionId);
+        } catch (RuntimeException exception) {
+            return null;
+        }
     }
 
     private User requireActivePlatformUser(UUID userId) {
@@ -202,4 +287,12 @@ public class SupportGrantService {
      * @param lifetime effective token, cookie and Redis lifetime
      */
     public record IssuedSupportSession(String accessToken, Duration lifetime) { }
+
+    /** Stable O12 lookup result for a current support session.
+     * @param grantId persisted concession identifier
+     * @param platformUserId platform actor receiving the concession
+     * @param organizationId granted organization
+     * @param expiresAt concession expiry
+     */
+    public record CurrentGrant(UUID grantId, UUID platformUserId, UUID organizationId, Instant expiresAt) { }
 }

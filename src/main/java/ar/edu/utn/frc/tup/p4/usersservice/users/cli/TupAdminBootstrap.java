@@ -19,11 +19,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.Locale;
 
 /** Idempotently seeds the first administrator for the TUP organization. */
@@ -35,9 +30,6 @@ public class TupAdminBootstrap implements ApplicationRunner {
 
     /** Logger for startup seed outcomes. */
     private static final Logger LOG = LoggerFactory.getLogger(TupAdminBootstrap.class);
-    /** Random bytes used when the seed password is generated. */
-    private static final int GENERATED_PASSWORD_BYTES = 18;
-
     /** User persistence for creating the initial administrator. */
     private final UserRepository users;
     /** Organization persistence for resolving TUP. */
@@ -89,6 +81,11 @@ public class TupAdminBootstrap implements ApplicationRunner {
             LOG.info("TUP_ADMIN_BOOTSTRAP skipped: TUP_ADMIN_BOOTSTRAP_EMAIL is not configured.");
             return;
         }
+        String clear = properties.password();
+        if (clear == null || clear.isBlank()) {
+            throw new IllegalStateException("TUP_ADMIN_BOOTSTRAP_PASSWORD must be configured securely.");
+        }
+        PasswordPolicy.validate(clear);
         Organization tup = organizations.findBySlug("tup")
                 .orElseThrow(() -> new IllegalStateException("The V106 TUP organization seed is missing."));
         if (users.countByOrganizationIdAndRoleAndDeletedAtIsNull(tup.getId(), Role.ADMIN) > 0) {
@@ -97,13 +94,10 @@ public class TupAdminBootstrap implements ApplicationRunner {
 
         String normalizedEmail = email.toLowerCase(Locale.ROOT);
         if (users.findByOrganizationIdAndEmailAndDeletedAtIsNull(tup.getId(), normalizedEmail).isPresent()) {
-            LOG.warn("TUP_ADMIN_BOOTSTRAP omitted: {} already exists in TUP with another role.", email);
+            LOG.warn("TUP_ADMIN_BOOTSTRAP omitted: the configured address already exists in TUP.");
             return;
         }
 
-        boolean generated = properties.password() == null || properties.password().isBlank();
-        String clear = generated ? generate() : properties.password();
-        PasswordPolicy.validate(clear);
         User admin = User.createAdminForOrganization(tup.getId(), properties.firstNames(), properties.lastNames(),
                 normalizedEmail, encoder.encode(clear), properties.termsVersion());
         emailScopeGuard.assertAvailable(tup.getId(), normalizedEmail, admin.getId());
@@ -111,20 +105,5 @@ public class TupAdminBootstrap implements ApplicationRunner {
         events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,
                 "user", admin.getId(), new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
 
-        if (generated) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    LOG.warn("TUP initial ADMIN created; email: {}; generated password shown only once: {}",
-                            email, clear);
-                }
-            });
-        }
-    }
-
-    private String generate() {
-        byte[] bytes = new byte[GENERATED_PASSWORD_BYTES];
-        new SecureRandom().nextBytes(bytes);
-        return "Aa1" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

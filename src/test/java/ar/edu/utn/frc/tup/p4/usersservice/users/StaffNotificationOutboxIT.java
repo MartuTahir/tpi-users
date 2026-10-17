@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference.PreferenceKey;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
@@ -20,6 +22,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -34,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class StaffNotificationOutboxIT extends AbstractIntegrationTest {
 
     @Autowired private UserRepository users;
+    @Autowired private OrganizationRepository organizations;
     @Autowired private EmailWhitelistRepository whitelist;
     @Autowired private StaffInvitationRepository invitations;
     @Autowired private WhitelistRequestRepository requests;
@@ -44,18 +48,48 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
     @Autowired private OutboxRepository outbox;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private ObjectMapper objectMapper;
+
+    @Test
+    void requestNotificationsStayWithinTheirOrganizationAndKeepTheRequestOrigin() throws Exception {
+        UUID requestOrganizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        Organization otherOrganization = organizations.saveAndFlush(Organization.create(
+                "staff-notice-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20),
+                "Other organization"));
+        User requester = activeOrganizationUser(Role.PROFESSOR, "org-requester", requestOrganizationId);
+        User sameOrganizationReviewer = activeOrganizationUser(Role.ADMIN, "org-reviewer", requestOrganizationId);
+        User otherOrganizationReviewer = activeOrganizationUser(Role.GESTOR, "other-reviewer",
+                otherOrganization.getId());
+        User platformReviewer = activeUser(Role.ADMIN, "platform-reviewer");
+
+        UUID requestId = whitelistService.request(requester.getId(), uniqueEmail("org-request"), "Review TUP");
+
+        List<OutboxEvent> notices = events("EMAIL_WHITELIST_SUBMISSION", Set.of(requestId));
+        assertThat(notices).hasSize(1);
+        var envelope = objectMapper.readTree(notices.getFirst().getPayload());
+        assertThat(envelope.path("organization_id").asText()).isEqualTo(requestOrganizationId.toString());
+        assertThat(envelope.path("payload").path("to").asText())
+                .isEqualTo(sameOrganizationReviewer.getEmail());
+        assertThat(envelope.path("payload").path("to").asText())
+                .doesNotContain(otherOrganizationReviewer.getEmail(), platformReviewer.getEmail());
+    }
 
     @Test
     void requestResolutionAndInvitationCommitEventsAtomically() {
-        User requester = activeUser(Role.PROFESSOR, "requester");
-        User reviewer = activeUser(Role.ADMIN, "reviewer");
-        User manager = activeUser(Role.GESTOR, "manager");
+        Organization organization = organizations.saveAndFlush(Organization.create(
+                "staff-atomic-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20),
+                "Staff notification test"));
+        User requester = activeOrganizationUser(Role.PROFESSOR, "requester", organization.getId());
+        User reviewer = activeOrganizationUser(Role.ADMIN, "reviewer", organization.getId());
+        User manager = activeOrganizationUser(Role.GESTOR, "manager", organization.getId());
         preferences.updatePreference(requester.getId(), PreferenceKey.STAFF_ACCESS_APPROVED, false);
         String inviteeEmail = uniqueEmail("invited");
 
         UUID requestId = whitelistService.request(requester.getId(), inviteeEmail, "Staff access");
-        assertThat(events("EMAIL_WHITELIST_SUBMISSION", Set.of(reviewer.getId(), manager.getId())))
-                .hasSize(2);
+        List<OutboxEvent> submissionNotices = events("EMAIL_WHITELIST_SUBMISSION", Set.of(requestId));
+        assertThat(submissionNotices).hasSize(2)
+                .anySatisfy(event -> assertThat(event.getPayload()).contains(reviewer.getEmail()))
+                .anySatisfy(event -> assertThat(event.getPayload()).contains(manager.getEmail()));
 
         AtomicInvitation committed = resolveAndInvite(
                 reviewer.getId(), requestId, inviteeEmail, false);
@@ -106,6 +140,15 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
 
     private User activeUser(Role role, String prefix) {
         User user = User.create(prefix, "Staff", uniqueEmail(prefix),
+                passwordEncoder.encode("strong-password-1"), role, "terms-v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        return users.saveAndFlush(user);
+    }
+
+    private User activeOrganizationUser(Role role, String prefix, UUID organizationId) {
+        User user = User.createForOrganization(organizationId, "Org", "Staff", uniqueEmail(prefix),
                 passwordEncoder.encode("strong-password-1"), role, "terms-v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);

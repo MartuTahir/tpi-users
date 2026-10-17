@@ -12,6 +12,10 @@ public class SupportAccessCookieWriter {
 
     /** Name of the access cookie shared with the gateway. */
     private static final String ACCESS_COOKIE = "fu_at";
+    /** Name of the platform refresh cookie, cleared at the support boundary. */
+    private static final String REFRESH_COOKIE = "fu_rt";
+    /** Path used by the regular session writer for refresh tokens. */
+    private static final String REFRESH_PATH = "/api/users/";
 
     /** Deployment cookie policy used for secure transport. */
     private final CookieProperties properties;
@@ -40,5 +44,23 @@ public class SupportAccessCookieWriter {
                 .path("/")
                 .maxAge(lifetime)
                 .build();
+    }
+
+    /** Clears the previous browser access token on support exit.
+     * @return expired access cookie
+     */
+    public ResponseCookie clearAccess() {
+        return ResponseCookie.from(ACCESS_COOKIE, "")
+                .httpOnly(true).secure(properties.secure()).sameSite("Strict").path("/")
+                .maxAge(Duration.ZERO).build();
+    }
+
+    /** Clears the platform refresh cookie at the same path used during login.
+     * @return expired refresh cookie
+     */
+    public ResponseCookie clearRefresh() {
+        return ResponseCookie.from(REFRESH_COOKIE, "")
+                .httpOnly(true).secure(properties.secure()).sameSite("Strict").path(REFRESH_PATH)
+                .maxAge(Duration.ZERO).build();
     }
 }

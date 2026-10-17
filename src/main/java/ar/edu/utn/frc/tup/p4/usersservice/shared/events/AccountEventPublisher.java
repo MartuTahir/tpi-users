@@ -102,9 +102,10 @@ public class AccountEventPublisher {
             EventSource source,
             Object payload) {
         Objects.requireNonNull(source, "Event source is required");
-        EventEnvelope<Object> envelope =
-                EventEnvelope.create(eventType, eventVersion, source.organizationId(), payload);
-        try {
+        try (MDCTraceContext.Scope ignored = MDCTraceContext.open(
+                MDCTraceContext.traceparent(), MDCTraceContext.requestId())) {
+            EventEnvelope<Object> envelope =
+                    EventEnvelope.create(eventType, eventVersion, source.organizationId(), payload);
             outbox.save(OutboxEvent.pending(
                     envelope.eventId(),
                     envelope.eventType(),
@@ -141,15 +142,18 @@ public class AccountEventPublisher {
             String aggregateType,
             UUID aggregateId,
             String serializedEnvelope) {
-        outbox.save(OutboxEvent.pending(
-                envelope.eventId(),
-                envelope.eventType(),
-                aggregateType,
-                aggregateId,
-                topic,
-                messageKey,
-                serializedEnvelope)
-                .withCorrelation(MDCTraceContext.traceparent(), MDCTraceContext.requestId()));
+        try (MDCTraceContext.Scope ignored = MDCTraceContext.open(
+                MDCTraceContext.traceparent(), MDCTraceContext.requestId())) {
+            outbox.save(OutboxEvent.pending(
+                    envelope.eventId(),
+                    envelope.eventType(),
+                    aggregateType,
+                    aggregateId,
+                    topic,
+                    messageKey,
+                    serializedEnvelope)
+                    .withCorrelation(MDCTraceContext.traceparent(), MDCTraceContext.requestId()));
+        }
     }
 
     /** Identifies a persisted non-user aggregate and its owning organization.

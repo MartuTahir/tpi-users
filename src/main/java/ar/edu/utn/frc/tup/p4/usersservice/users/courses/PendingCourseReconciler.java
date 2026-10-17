@@ -145,7 +145,7 @@ public class PendingCourseReconciler {
             RosterMembership membership;
             try {
                 var result = roster.checkScoped(code.get(), email, organizationId);
-                UUID sourceOrganizationId = result.resolvedOrganizationId(organizationId);
+                UUID sourceOrganizationId = roster.resolveRequestOrganization(result.organizationId(), organizationId);
                 membership = organizationId.equals(sourceOrganizationId)
                         ? result.membership() : RosterMembership.NOT_MEMBER;
             } catch (RuntimeException e) {

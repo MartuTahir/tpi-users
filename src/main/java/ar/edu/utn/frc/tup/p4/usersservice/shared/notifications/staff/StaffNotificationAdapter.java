@@ -52,17 +52,18 @@ public class StaffNotificationAdapter implements StaffNotificationPort {
 
     /**
      * Notifies active ADMIN and GESTOR users unless they opted out.
-     * @param requestId request id used as a stable logical source
+     * @param requestId request id used as the persisted event source
+     * @param organizationId organization of the request row
      * @param requestedEmail requested professor email
      * @param reason request explanation
      */
     @Override
-    public void requestSubmitted(UUID requestId, String requestedEmail, String reason) {
-        users.findActiveReviewersWithPreference(REVIEWERS, PreferenceKey.STAFF_ACCESS_REQUESTED)
+    public void requestSubmitted(UUID requestId, UUID organizationId, String requestedEmail, String reason) {
+        users.findActiveReviewersWithPreference(organizationId, REVIEWERS, PreferenceKey.STAFF_ACCESS_REQUESTED)
                 .stream()
                 .filter(reviewer -> wantsNotice(reviewer, PreferenceKey.STAFF_ACCESS_REQUESTED))
                 .forEach(reviewer -> mails.send(EmailType.WHITELIST_SUBMISSION,
-                        reviewer.getUserId(), reviewer.getEmail(),
+                        "whitelist", requestId, organizationId, reviewer.getEmail(),
                         Map.of("emailSolicitado", emptyIfNull(requestedEmail),
                                 "reason", emptyIfNull(reason))));
     }

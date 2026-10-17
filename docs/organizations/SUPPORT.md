@@ -7,7 +7,9 @@ must authenticate a person session before forwarding these calls.
 |---|---|---|
 | `POST /api/users/platform/support-grants` | Create a grant for a platform user and an active organization. | `201` with `id`, `platform_user_id`, `organization_id`, and `expires_at`. |
 | `DELETE /api/users/platform/support-grants/{id}` | Revoke a grant and delete its current Redis session. | `204`. |
-| `POST /api/users/platform/support-grants/{id}/session` | Issue the grant owner's scoped support session. | `200` with `expires_in`; sets only the `fu_at` cookie. |
+| `POST /api/users/platform/support-grants/{id}/session` | Issue the grant owner's scoped support session. | `200` with `expires_in`; replaces the browser SID, revokes its refresh family, sets `fu_at`, and clears `fu_rt`. |
+| `POST /api/users/platform/support-grants/session/exit` | End the current support session. | `204`; revokes the SID and clears both cookies. The frontend returns to `/platform/login`. |
+| `GET /api/users/internal/support-grants/active?organization_id=…&session_id=…` | Check the delegated actor's current grant for O12. Requires `users.support-grants.read` and `X-Delegated-User`. | `200` with the active grant; no-store. Missing, expired, revoked, or mismatched context returns the same 404. |
 
 Create requests use snake_case JSON:
 
@@ -29,11 +31,23 @@ return the same 404 response when requesting a support session.
 A support session is a normal person access token scoped to the granted
 `org_id`, with the additional `support: true` claim. Its JWT expiry, access
 cookie `Max-Age`, and Redis session lifetime are all bounded by both the
-configured access-token TTL and the remaining grant lifetime. There is no
-support refresh token: the endpoint leaves the platform `fu_rt` cookie alone.
-Reissuing a session for the same grant deletes the earlier support session.
-Revocation immediately removes the recorded Redis session; natural grant
-expiry is also the Redis session expiry.
+configured access-token TTL and the remaining grant lifetime. Entering support
+deletes the browser's prior SID and revokes its refresh family, including a
+platform family; it also expires the platform `fu_rt` cookie. This is a
+browser-wide switch because all tabs share the same cookies. Switching between
+two grants deletes the prior support SID before setting the new cookie.
+
+There is no refresh or automatic return from support. When the access token
+expires, the frontend sends the user to `/platform/login`. The explicit exit
+endpoint revokes the current SID, clears both cookies, and also returns to
+`/platform/login`. Revocation immediately removes the recorded Redis session;
+natural grant expiry is also the Redis session expiry.
+
+The internal grant lookup is uncached and binds the grant to the exact
+`platform_user_id`, `organization_id`, and current support `session_id`. Callers
+must pass the SID from the validated support token with the delegated actor.
+All invalid contexts share the route-not-found response so callers cannot
+enumerate another person's grants.
 
 `support_grants` stores the required reason, organization, grant actor, target
 platform user, expiry, revocation and current support session. The append-only

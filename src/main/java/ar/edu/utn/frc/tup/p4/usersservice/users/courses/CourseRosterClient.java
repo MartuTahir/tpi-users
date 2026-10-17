@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -47,7 +48,7 @@ public class CourseRosterClient {
     /** Gateway URL, path, audience, scope and timeout. */
     private final CourseClientProperties props;
 
-    /** Temporary trusted organization source until Courses returns its own. */
+    /** Temporary TUP-only compatibility source for replies without an origin. */
     private final CourseOriginProperties courseOrigin;
 
     /** Reads the optional organization_id in a Courses response. */
@@ -85,7 +86,7 @@ public class CourseRosterClient {
      *         Courses did not answer
      */
     public RosterMembership check(String invitationCode, String email) {
-        return checkScoped(invitationCode, email, courseOrigin.courseOriginOrganizationId()).membership();
+        return checkScoped(invitationCode, email, null).membership();
     }
 
     /** Looks up a roster with trusted context and captures an optional source id.
@@ -95,25 +96,22 @@ public class CourseRosterClient {
      * @return membership and an organization id when Courses supplied it
      */
     public CourseRosterCheck checkScoped(String invitationCode, String email, UUID organizationId) {
-        if (organizationId == null) {
-            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
-        }
         URI uri = UriComponentsBuilder.fromUriString(props.baseUrl() + props.rosterMembershipPath())
                 // Template variables, not literal values: only expanded
                 // variables are strictly encoded, and a literal '+' left in the
                 // query is read back by Courses as a space.
                 .queryParam("invitationCode", "{invitationCode}")
                 .queryParam("email", "{email}")
-                .queryParam("organization_id", "{organizationId}")
                 .encode()
-                .buildAndExpand(invitationCode, email, organizationId)
+                .buildAndExpand(invitationCode, email)
                 .toUri();
-        try {
+        try (MDCTraceContext.Scope ignored = MDCTraceContext.open(MDC.get("traceparent"), requestId())) {
             return rest.get()
                     .uri(uri)
                     .header(HttpHeaders.AUTHORIZATION,
                             "Bearer " + serviceTokens.tokenFor(props.audience(), Set.of(props.scope())))
-                    .header(IdentityHeaders.REQUEST_ID, requestId())
+                    .header(IdentityHeaders.REQUEST_ID, MDCTraceContext.requestId())
+                    .header("traceparent", MDCTraceContext.traceparent())
                     .exchange((request, response) -> {
                         int status = response.getStatusCode().value();
                         if (status == HTTP_NOT_FOUND) {
@@ -130,6 +128,15 @@ public class CourseRosterClient {
             LOG.warn("COURSE_ROSTER_LOOKUP_FAILED cause={}", exception.getClass().getSimpleName());
             return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
         }
+    }
+
+    /** Resolves response context under the TUP-only compatibility rule.
+     * @param reportedOrganizationId origin returned by Courses
+     * @param requestedOrganizationId organization requested by the caller
+     * @return the trusted origin, or null if no valid context exists
+     */
+    public UUID resolveRequestOrganization(UUID reportedOrganizationId, UUID requestedOrganizationId) {
+        return courseOrigin.resolveRequest(reportedOrganizationId, requestedOrganizationId);
     }
 
     private UUID organizationId(byte[] body) {

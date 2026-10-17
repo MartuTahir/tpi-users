@@ -246,6 +246,12 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
         tokens.deleteSession(userId, sessionId);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void revokeSessionAndFamily(UUID userId, String sessionId) {
+        tokens.revokeSessionAndFamily(userId, sessionId);
+    }
+
     /**
  * Progressive-lockout rate limit, delegated to TokenStore.
  * @param bucket the counter namespace

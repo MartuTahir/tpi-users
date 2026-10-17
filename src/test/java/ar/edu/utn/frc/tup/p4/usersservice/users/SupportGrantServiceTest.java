@@ -79,6 +79,7 @@ class SupportGrantServiceTest {
                 platformUserId, Instant.now(), Instant.now().plus(Duration.ofHours(2)));
         UUID sessionId = UUID.randomUUID();
         Duration lifetime = Duration.ofMinutes(25);
+        String previousBrowserSessionId = UUID.randomUUID().toString();
         ClientContext context = new ClientContext("192.0.2.10", "test-agent");
         when(grants.findByIdAndPlatformUserIdForUpdate(grant.getId(), platformUserId))
                 .thenReturn(Optional.of(grant));
@@ -86,7 +87,7 @@ class SupportGrantServiceTest {
         when(ephemeral.issueSupportSession(any(EphemeralTokenService.SupportSessionRequest.class)))
                 .thenReturn("signed-support-token");
 
-        var issued = service.issueSession(platformUserId, grant.getId(), context);
+        var issued = service.issueSession(platformUserId, grant.getId(), context, previousBrowserSessionId);
 
         assertThat(issued.accessToken()).isEqualTo("signed-support-token");
         assertThat(issued.lifetime()).isEqualTo(lifetime);
@@ -102,6 +103,7 @@ class SupportGrantServiceTest {
         assertThat(request.getValue().sessionId()).isEqualTo(grant.getSupportSessionId());
         assertThat(request.getValue().lifetime()).isEqualTo(lifetime);
         assertThat(request.getValue().context()).isEqualTo(context);
+        verify(ephemeral).revokeSessionAndFamily(platformUserId, previousBrowserSessionId);
         ArgumentCaptor<SupportGrantAudit> audit = ArgumentCaptor.forClass(SupportGrantAudit.class);
         verify(audits).save(audit.capture());
         assertThat(audit.getValue().getAction()).isEqualTo(SupportGrantAuditAction.USED);
@@ -112,11 +114,87 @@ class SupportGrantServiceTest {
     void missing_grant_is_hidden_as_not_found_and_does_not_issue_a_session() {
         when(grants.findByIdAndPlatformUserIdForUpdate(grantId, platformUserId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.issueSession(platformUserId, grantId, ClientContext.NONE))
+        assertThatThrownBy(() -> service.issueSession(platformUserId, grantId, ClientContext.NONE, null))
                 .isInstanceOf(ApiException.class);
 
         verify(ephemeral, never()).issueSupportSession(any());
         verify(permissions, never()).requireUse(any(), any());
+    }
+
+    @Test
+    void switching_to_a_second_grant_revokes_the_current_browser_session() {
+        SupportGrant nextGrant = SupportGrant.create(platformUserId, organizationId, "INC-45",
+                platformUserId, Instant.now(), Instant.now().plus(Duration.ofHours(2)));
+        UUID currentSupportSession = UUID.randomUUID();
+        UUID previousSessionForNextGrant = UUID.randomUUID();
+        String currentBrowserSid = currentSupportSession.toString();
+        SupportGrant currentGrant = SupportGrant.create(platformUserId, organizationId, "INC-44A",
+                platformUserId, Instant.now(), Instant.now().plus(Duration.ofHours(2)));
+        currentGrant.replaceSession(currentSupportSession, Instant.now().plus(Duration.ofMinutes(20)));
+        nextGrant.replaceSession(previousSessionForNextGrant, Instant.now().plus(Duration.ofMinutes(20)));
+        when(grants.findByIdAndPlatformUserIdForUpdate(nextGrant.getId(), platformUserId))
+                .thenReturn(Optional.of(nextGrant));
+        when(grants.findByPlatformUserIdAndSupportSessionIdForUpdate(platformUserId, currentSupportSession))
+                .thenReturn(Optional.of(currentGrant));
+        when(ephemeral.supportSessionLifetime(any(Duration.class))).thenReturn(Duration.ofMinutes(20));
+        when(ephemeral.issueSupportSession(any(EphemeralTokenService.SupportSessionRequest.class)))
+                .thenReturn("second-support-token");
+
+        service.issueSession(platformUserId, nextGrant.getId(), ClientContext.NONE, currentBrowserSid);
+
+        verify(ephemeral).revokeSessionAndFamily(platformUserId, currentBrowserSid);
+        verify(ephemeral).deleteSession(platformUserId, previousSessionForNextGrant.toString());
+        assertThat(currentGrant.getSupportSessionId()).isNull();
+        assertThat(nextGrant.getSupportSessionId()).isNotEqualTo(previousSessionForNextGrant);
+    }
+
+    @Test
+    void ending_support_closes_the_browser_session_and_returns_to_platform_login() {
+        SupportGrant grant = SupportGrant.create(platformUserId, organizationId, "INC-46",
+                platformUserId, Instant.now(), Instant.now().plus(Duration.ofHours(1)));
+        UUID supportSessionId = UUID.randomUUID();
+        grant.replaceSession(supportSessionId, Instant.now().plus(Duration.ofMinutes(10)));
+        when(grants.findByPlatformUserIdAndSupportSessionIdForUpdate(platformUserId, supportSessionId))
+                .thenReturn(Optional.of(grant));
+
+        service.endSupportSession(platformUserId, supportSessionId.toString());
+
+        assertThat(grant.getSupportSessionId()).isNull();
+        verify(ephemeral).revokeSessionAndFamily(platformUserId, supportSessionId.toString());
+        verify(audits, never()).save(any(SupportGrantAudit.class));
+    }
+
+    @Test
+    void active_grant_lookup_requires_the_exact_user_organization_and_browser_session() {
+        SupportGrant grant = SupportGrant.create(platformUserId, organizationId, "INC-47",
+                platformUserId, Instant.now(), Instant.now().plus(Duration.ofHours(1)));
+        UUID sessionId = UUID.randomUUID();
+        grant.replaceSession(sessionId, Instant.now().plus(Duration.ofMinutes(20)));
+        when(grants.findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
+                platformUserId, organizationId, sessionId)).thenReturn(Optional.of(grant));
+
+        var current = service.currentGrant(platformUserId, organizationId, sessionId);
+
+        assertThat(current.grantId()).isEqualTo(grant.getId());
+        assertThat(current.expiresAt()).isEqualTo(grant.getExpiresAt());
+    }
+
+    @Test
+    void an_absent_or_expired_grant_uses_the_uniform_not_found_response() {
+        UUID sessionId = UUID.randomUUID();
+        SupportGrant expired = SupportGrant.create(platformUserId, organizationId, "INC-48",
+                platformUserId, Instant.now().minus(Duration.ofHours(2)), Instant.now().minus(Duration.ofHours(1)));
+        expired.replaceSession(sessionId, Instant.now().minus(Duration.ofMinutes(1)));
+        when(grants.findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
+                platformUserId, organizationId, sessionId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.currentGrant(platformUserId, organizationId, sessionId))
+                .isInstanceOf(ApiException.class);
+
+        when(grants.findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
+                platformUserId, organizationId, sessionId)).thenReturn(Optional.of(expired));
+        assertThatThrownBy(() -> service.currentGrant(platformUserId, organizationId, sessionId))
+                .isInstanceOf(ApiException.class);
     }
 
     @Test

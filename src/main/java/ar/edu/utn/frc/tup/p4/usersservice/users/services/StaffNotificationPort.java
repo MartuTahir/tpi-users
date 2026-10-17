@@ -13,8 +13,9 @@ public interface StaffNotificationPort {
      * @param requestedEmail address requesting access
      * @param reason optional request reason
      * @param requestId request identifier
+     * @param organizationId organization of the persisted request, or null for platform scope
      */
-    void requestSubmitted(UUID requestId, String requestedEmail, String reason);
+    void requestSubmitted(UUID requestId, UUID organizationId, String requestedEmail, String reason);
 
     /**
      * @param requestedEmail address requesting access

@@ -129,6 +129,20 @@ public class SupportGrant {
         this.supportSessionUntil = Objects.requireNonNull(sessionUntil, "sessionUntil is required");
     }
 
+    /** Clears this grant's current browser session only when the SID matches.
+     * @param sessionId session identifier being ended
+     * @return true when this grant owned that current session
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public boolean clearSession(UUID sessionId) {
+        if (supportSessionId == null || !supportSessionId.equals(sessionId)) {
+            return false;
+        }
+        supportSessionId = null;
+        supportSessionUntil = null;
+        return true;
+    }
+
     /** Revokes this grant once and clears its active support session.
      * @param actorUserId platform account revoking the grant
      * @param now revocation instant

@@ -17,7 +17,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonExcep
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.internals.RecordHeader;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -25,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -171,6 +175,31 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
                 .startsWith("https://app.tpi.utn.frc/o/tup/invitation#token=");
         assertThat(newMails.get(0).path("to").asText()).isEqualTo(newEmail);
         assertThat(tokenIssuedAuditsFor(cohort)).isEqualTo(2);
+    }
+
+    @Test
+    void Kafka_trace_headers_are_restored_for_all_derived_outbox_events() {
+        String email = uniqueEmail("trace");
+        UUID cohort = UUID.randomUUID();
+        UUID entry = UUID.randomUUID();
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        String requestId = "invitation-event-42";
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("courses.events", 0, 0,
+                cohort.toString(), envelopeWith(UUID.randomUUID(), cohort, false, entry.toString(), email));
+        record.headers().add(new RecordHeader("traceparent", traceparent.getBytes(StandardCharsets.UTF_8)));
+        record.headers().add(new RecordHeader("X-Request-Id", requestId.getBytes(StandardCharsets.UTF_8)));
+
+        listener.consumeRecord(record);
+
+        List<OutboxEvent> derived = outbox.findAll().stream()
+                .filter(event -> cohort.equals(event.getAggregateId()) || entry.equals(event.getAggregateId()))
+                .toList();
+        assertThat(derived).isNotEmpty().allSatisfy(event -> {
+            assertThat(event.getTraceparent()).isEqualTo(traceparent);
+            assertThat(event.getRequestId()).isEqualTo(requestId);
+        });
+        assertThat(MDC.get("traceparent")).isNull();
+        assertThat(MDC.get("requestId")).isNull();
     }
 
     @Test

@@ -238,7 +238,8 @@ public class WhitelistService {
                             String frontendUrl) {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
                 topicProperties, expirationService, new StaffNotificationPort() {
-                    @Override public void requestSubmitted(UUID requestId, String requestedEmail, String reason) {
+                    @Override public void requestSubmitted(UUID requestId, UUID organizationId,
+                                                          String requestedEmail, String reason) {
                         // This compatibility constructor does not publish mail.
                     }
                     @Override public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
@@ -420,7 +421,7 @@ public class WhitelistService {
 
         // GESTOR now attends the review queue too, so it hears about new
         // requests as well.
-        staffNotifications.requestSubmitted(r.getId(), r.getRequestedEmail(), reason);
+        staffNotifications.requestSubmitted(r.getId(), r.getOrganizationId(), r.getRequestedEmail(), reason);
         return r.getId();
     }
 
