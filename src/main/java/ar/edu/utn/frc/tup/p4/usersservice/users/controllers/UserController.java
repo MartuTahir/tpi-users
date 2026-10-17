@@ -92,9 +92,9 @@ public class UserController {
     }
 
     /**
-     * Exit of the onboarding tour step. Exempt from both fine-grained gates
-     * (non-negotiable 4). With GitHub enabled this alone does NOT clear
-     * first_login — that needs a successful link (DEC-GL-14).
+     * Exit of the onboarding tour step. NOT exempt from TERMS: the gate order
+     * puts TERMS before ONBOARDING (gates.guard.ts), so exempting it too
+     * would let a direct API call skip acceptance (DEC-T01).
      * @param p the authenticated caller
      * @param r the tour completion flag
      */

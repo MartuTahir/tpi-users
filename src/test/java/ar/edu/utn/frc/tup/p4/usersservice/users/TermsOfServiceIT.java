@@ -232,6 +232,61 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                         && a.getVersionCode().equals(active.getVersionCode()));
     }
 
+    /**
+     * A bootstrap-style ADMIN (DEC-T08) is born with BOTH mustChangePassword
+     * and a null acceptedTermsVersion at once. The password-change endpoint
+     * is the PASSWORD gate's own exit, so it must stay reachable regardless
+     * of TERMS - without that exemption this 403s with terms-pending before
+     * ever reaching PasswordService, and the account can never clear its
+     * one-time bootstrap password. Found by manually reproducing this exact
+     * account shape against a real stack: curl isolated it to this endpoint
+     * alone (GET /me and POST /me/terms/accept already worked), ruling out
+     * a session/auth problem before looking at the gate annotation.
+     */
+    @Test
+    void bootstrap_admin_can_change_password_before_accepting_terms() throws Exception {
+        publishNow(uniqueCode("v-bootstrap"), null);
+        User admin = User.createAdmin("Admin", "Inicial", email("bootstrap-admin"),
+                encoder.encode(PASSWORD), null);
+        admin = users.saveAndFlush(admin);
+
+        mvc.perform(post("/api/users/auth/password/change")
+                        .header("X-Principal-Type", "user").header("X-User-Id", admin.getId().toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType("application/json")
+                        .content("{\"current_password\":\"" + PASSWORD + "\","
+                                + "\"new_password\":\"a-brand-new-password-1\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(users.findById(admin.getId()).orElseThrow().mustChangePassword()).isFalse();
+    }
+
+    /**
+     * Follow-up of the scenario above: once the gate ORDER puts TERMS before
+     * ONBOARDING (gates.guard.ts), the onboarding-completion endpoint no
+     * longer needs its own TERMS exemption - a caller can only reach it once
+     * terms are already accepted by construction. Confirms the exemption
+     * removed from {@code /me/onboarding} still leaves it correctly blocked
+     * when terms are pending, instead of silently letting a direct API call
+     * skip acceptance (DEC-T01: always blocking, no exception).
+     */
+    @Test
+    void onboarding_stays_blocked_by_terms_once_the_gate_order_resolves_terms_first() throws Exception {
+        publishNow(uniqueCode("v-onb-order"), null);
+        User user = User.create("Ana", "Perez", email("onb-order"), encoder.encode(PASSWORD),
+                Role.STUDENT, null);
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user = users.saveAndFlush(user);
+
+        mvc.perform(patch("/api/users/me/onboarding")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"tour_ok\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-pending")));
+    }
+
     @Test
     void scenario_3_an_account_that_already_accepted_passes_with_no_gate() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v3"), null);

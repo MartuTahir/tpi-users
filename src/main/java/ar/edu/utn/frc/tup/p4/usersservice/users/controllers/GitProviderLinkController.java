@@ -100,7 +100,9 @@ public class GitProviderLinkController {
      */
     @Operation(summary = "Starts the provider linking flow",
             description = "Returns the provider consent URL. Exit of the onboarding gate, "
-                    + "exempt from PASSWORD and ONBOARDING (both, non-negotiable 4).")
+                    + "exempt from PASSWORD and ONBOARDING (both, non-negotiable 4). NOT exempt "
+                    + "from TERMS: the gate order puts TERMS before ONBOARDING, so this is only "
+                    + "reachable once terms are already accepted.")
     @ApiResponse(responseCode = "200", description = "Consent URL issued.")
     @ApiResponse(responseCode = "409", description = "`type`: `provider-already-linked`.")
     @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
