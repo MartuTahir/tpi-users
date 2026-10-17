@@ -11,6 +11,9 @@ public final class IdentityHeaders {
     /** Header containing the authenticated user's roles. */
     public static final String USER_ROLES     = "X-User-Roles";
 
+    /** Header containing the gateway-validated organization context, when present. */
+    public static final String ORGANIZATION_ID = "X-Organization-Id";
+
     /** Header containing the validated user session identifier. */
     public static final String SESSION_ID     = "X-Session-Id";
 

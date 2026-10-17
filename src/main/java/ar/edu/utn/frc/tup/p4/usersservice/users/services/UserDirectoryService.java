@@ -20,8 +20,13 @@ import java.util.Set;
 import java.util.UUID;
 
 /** Read-only user directory for other services (#141). */
+// Each contextual overload documents every parameter for Checkstyle.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class UserDirectoryService {
+
+    /** Legacy service calls without explicit context remain limited to TUP. */
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     /** Shortest accepted search term. */
     public static final int MIN_QUERY = 2;
@@ -58,6 +63,19 @@ public class UserDirectoryService {
      */
     @Transactional(readOnly = true)
     public UserDirectoryPageResponse search(String query, int page, int size) {
+        return search(query, page, size, TUP_ID);
+    }
+
+    /** Searches active accounts inside the gateway-validated organization context.
+     *
+     * @param query search term
+     * @param page zero-based page index
+    * @param size page size
+    * @param organizationId validated context, or null for the legacy TUP scope
+    * @return the requested page, possibly empty
+    */
+    @Transactional(readOnly = true)
+    public UserDirectoryPageResponse search(String query, int page, int size, UUID organizationId) {
         String term = query == null ? "" : query.trim();
         if (term.length() < MIN_QUERY || term.length() > MAX_QUERY) {
             throw ApiException.validation("q must be 2..100 characters");
@@ -72,7 +90,8 @@ public class UserDirectoryService {
         if (words.size() > MAX_WORDS) {
             throw ApiException.validation("q must have at most " + MAX_WORDS + " words");
         }
-        Page<User> result = users.searchActive(null, escapeLike(term),
+        UUID scope = organizationId == null ? TUP_ID : organizationId;
+        Page<User> result = users.searchActive(scope.toString(), escapeLike(term),
                 word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),
                 PageRequest.of(page, size));
         List<UserDirectoryEntry> content = result.getContent().stream()
@@ -90,7 +109,20 @@ public class UserDirectoryService {
      */
     @Transactional(readOnly = true)
     public UserIdentityResponse lookup(UUID userId) {
-        User user = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::userNotFound);
+        return lookup(userId, TUP_ID);
+    }
+
+    /** Resolves identity only inside the gateway-validated organization context.
+     *
+     * @param userId account to resolve
+     * @param organizationId validated context, or null for the legacy TUP scope
+     * @return the account identity
+     */
+    @Transactional(readOnly = true)
+    public UserIdentityResponse lookup(UUID userId, UUID organizationId) {
+        UUID scope = organizationId == null ? TUP_ID : organizationId;
+        User user = users.findByOrganizationIdAndIdAndDeletedAtIsNull(scope, userId)
+                .orElseThrow(ApiException::userNotFound);
         return new UserIdentityResponse(user.getId().toString(), user.getRole(), user.getAccountStatus(),
                 user.getFirstNames(), user.getLastNames(),
                 UserBatchService.composeFullName(user.getFirstNames(), user.getLastNames()));
@@ -104,9 +136,21 @@ public class UserDirectoryService {
      */
     @Transactional(readOnly = true)
     public List<UserByIdResponse> byIds(List<UUID> ids) {
+        return byIds(ids, TUP_ID);
+    }
+
+    /** Resolves names only inside the gateway-validated organization context.
+     *
+     * @param ids account identifiers to resolve
+     * @param organizationId validated context, or null for the legacy TUP scope
+     * @return one row per distinct id in request order
+     */
+    @Transactional(readOnly = true)
+    public List<UserByIdResponse> byIds(List<UUID> ids, UUID organizationId) {
+        UUID scope = organizationId == null ? TUP_ID : organizationId;
         Set<UUID> distinct = new LinkedHashSet<>(ids);
         Map<UUID, User> found = new HashMap<>();
-        for (User user : users.findByIdInAndDeletedAtIsNull(distinct)) {
+        for (User user : users.findByOrganizationIdAndIdInAndDeletedAtIsNull(scope, distinct)) {
             found.put(user.getId(), user);
         }
         return distinct.stream().map(id -> {

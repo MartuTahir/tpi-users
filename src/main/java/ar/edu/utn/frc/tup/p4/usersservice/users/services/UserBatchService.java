@@ -32,6 +32,9 @@ import java.util.UUID;
 @Service
 public class UserBatchService {
 
+    /** Legacy roster lookup is restricted to TUP. */
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     /** Maximum character length of a valid email address per RFC 5321 / D3. */
     public static final int MAX_EMAIL_LENGTH = 254;
 
@@ -126,7 +129,7 @@ public class UserBatchService {
     }
 
     private Map<String, User> loadUsersByEmail(Set<String> validNormalized) {
-        List<User> matchedUsers = users.findByActiveEmailIn(null, validNormalized);
+        List<User> matchedUsers = users.findByActiveEmailIn(TUP_ID, validNormalized);
         Map<String, User> byEmail = new HashMap<>(matchedUsers.size());
         for (User user : matchedUsers) {
             byEmail.put(user.getEmail().toLowerCase(Locale.ROOT), user);
@@ -156,7 +159,7 @@ public class UserBatchService {
         if (unmatched.isEmpty()) {
             return Set.of();
         }
-        List<String> found = whitelist.findActiveEmailsIn(null, unmatched);
+        List<String> found = whitelist.findActiveEmailsIn(TUP_ID.toString(), unmatched);
         Set<String> invited = new HashSet<>(found.size());
         for (String email : found) {
             if (email != null) {

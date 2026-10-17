@@ -53,12 +53,15 @@ class GatewayIdentityFilterTest {
         req.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
         req.addHeader(IdentityHeaders.SERVICE_ID, "courses-service");
         req.addHeader(IdentityHeaders.SERVICE_SCOPES, "MS,users.profile.read");
+        UUID organizationId = UUID.randomUUID();
+        req.addHeader(IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
 
         Authentication auth = run(req);
 
         assertThat(auth.getAuthorities()).extracting(GrantedAuthority::getAuthority)
                 .containsExactlyInAnyOrder("ROLE_MS", "users.profile.read");
         assertThat(((GatewayPrincipal) auth.getPrincipal()).serviceId()).isEqualTo("courses-service");
+        assertThat(((GatewayPrincipal) auth.getPrincipal()).organizationId()).isEqualTo(organizationId);
         assertThat(((GatewayPrincipal) auth.getPrincipal()).isPerson()).isFalse();
     }
 

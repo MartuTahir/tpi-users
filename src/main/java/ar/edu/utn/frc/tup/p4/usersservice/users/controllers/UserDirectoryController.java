@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByIdsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +31,7 @@ import java.util.UUID;
 @SecurityRequirement(name = OpenApiConfig.SERVICE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}")
+@SuppressWarnings("PMD.CommentSize")
 public class UserDirectoryController {
 
     /** Directory service. */
@@ -42,8 +45,9 @@ public class UserDirectoryController {
     }
 
     /**
-     * Global search over ACTIVE accounts of the four roles.
+     * Searches ACTIVE accounts in the validated organization context.
      *
+     * @param principal validated gateway identity and organization context
      * @param q term, 2 to 100 characters: prefix of a name, legajo or e-mail
      * @param page zero-based page index
      * @param size page size, default 20, at most 50
@@ -56,7 +60,8 @@ public class UserDirectoryController {
                         `Ana Lopez` and `Lopez Ana` find the same account; the whole term also
                         matches the legajo or e-mail by prefix. Only `ACTIVE`, non-deleted accounts
                         of any role. `page` is 0-based, `size` defaults to 20 (max 50). Ordered by
-                        last names, first names, id.
+                        last names, first names, id. The gateway-validated `X-Organization-Id`
+                        scopes every result. Calls without that header keep the legacy TUP scope.
 
                         **Missing scope is `403 access-denied`, not 401** (the issue asked for 401):
                         401 means "no validated identity" and sends a person to the login screen
@@ -68,36 +73,42 @@ public class UserDirectoryController {
     @PreAuthorize("hasAuthority('users.directory.search')")
     @GetMapping("/search")
     public UserDirectoryPageResponse search(
+            @AuthenticationPrincipal GatewayPrincipal principal,
             @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + UserDirectoryService.DEFAULT_SIZE) int size) {
-        return directory.search(q, page, size);
+        return directory.search(q, page, size, principal.organizationId());
     }
 
     /**
      * Identity of one account, to validate a recipient.
      *
+     * @param principal validated gateway identity and organization context
      * @param userId the account id
      * @return role, account status and name
      */
     @Operation(summary = "Identity lookup (service scope `users.identity.lookup`)",
                description = """
                         Returns `role` and `account_status` (any status; the caller decides what is
-                        usable). `404 user-not-found` when the id does not exist or the account was
-                        deleted. Missing scope is `403 access-denied`, not 401; no identity is 401.""")
+                        usable). `404 user-not-found` when the id does not exist, is deleted, or
+                        belongs to another organization. The gateway-validated `X-Organization-Id`
+                        scopes the lookup; calls without that header keep the legacy TUP scope.
+                        Missing scope is `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = "200", description = "The account's identity.")
     @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
     @ApiResponse(responseCode = "404", description = "Unknown or deleted account. `type`: `user-not-found`.")
     @PreAuthorize("hasAuthority('users.identity.lookup')")
     @GetMapping("/lookup/{userId}")
-    public UserIdentityResponse lookup(@PathVariable UUID userId) {
-        return directory.lookup(userId);
+    public UserIdentityResponse lookup(@AuthenticationPrincipal GatewayPrincipal principal,
+                                       @PathVariable UUID userId) {
+        return directory.lookup(userId, principal.organizationId());
     }
 
     /**
      * Names for a batch of ids.
      *
+     * @param principal validated gateway identity and organization context
      * @param request 1 to 200 ids
      * @return one row per distinct id with {@code found}
      */
@@ -105,15 +116,18 @@ public class UserDirectoryController {
                description = """
                         `user_ids` must hold 1..200 ids. One row per distinct id in request order;
                         `found: false` rows carry only `user_id`. `found: true` means a non-deleted
-                        account in ANY status: check `account_status`. Missing scope is
-                        `403 access-denied`, not 401; no identity is 401.""")
+                        account in ANY status: check `account_status`. The gateway-validated
+                        `X-Organization-Id` scopes all ids; ids from another organization are
+                        returned with `found: false`. Calls without that header keep the legacy TUP
+                        scope. Missing scope is `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = "200", description = "One row per distinct id.")
     @ApiResponse(responseCode = "400", description = "`user_ids` missing, empty or over 200. `type`: `validation`.")
     @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
     @PreAuthorize("hasAuthority('users.directory.by-ids')")
     @PostMapping("/by-ids")
-    public List<UserByIdResponse> byIds(@Valid @RequestBody ByIdsRequest request) {
-        return directory.byIds(request.userIds());
+    public List<UserByIdResponse> byIds(@AuthenticationPrincipal GatewayPrincipal principal,
+                                        @Valid @RequestBody ByIdsRequest request) {
+        return directory.byIds(request.userIds(), principal.organizationId());
     }
 }

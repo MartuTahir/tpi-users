@@ -50,11 +50,11 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         if (USER_PRINCIPAL.equals(principalType)) {
             authenticate(new GatewayPrincipal(USER_PRINCIPAL,
                             UUID.fromString(req.getHeader(IdentityHeaders.USER_ID)), null,
-                            req.getHeader(IdentityHeaders.SESSION_ID)),
+                            req.getHeader(IdentityHeaders.SESSION_ID), organizationIdFrom(req)),
                     rolesFrom(req.getHeader(IdentityHeaders.USER_ROLES)));
         } else if (SERVICE_PRINCIPAL.equals(principalType)) {
             authenticate(new GatewayPrincipal(SERVICE_PRINCIPAL, null,
-                            req.getHeader(IdentityHeaders.SERVICE_ID), null),
+                            req.getHeader(IdentityHeaders.SERVICE_ID), null, organizationIdFrom(req)),
                     scopesFrom(req.getHeader(IdentityHeaders.SERVICE_SCOPES)));
         }
         // Third case: no headers -> public route.
@@ -98,5 +98,10 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
             return List.of();
         }
         return Arrays.stream(header.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private UUID organizationIdFrom(HttpServletRequest request) {
+        String organizationId = request.getHeader(IdentityHeaders.ORGANIZATION_ID);
+        return organizationId == null || organizationId.isBlank() ? null : UUID.fromString(organizationId);
     }
 }

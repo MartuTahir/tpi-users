@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -41,6 +43,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
 
     private static final String PATH = "/api/users/by-emails";
     private static final int MAX_BODY_BYTES = 262_144;
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort
     int port;
@@ -50,6 +53,9 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
 
     @Autowired
     EmailWhitelistRepository whitelistRepository;
+
+    @Autowired
+    OrganizationRepository organizationRepository;
 
     @Autowired
     UserProfileDetailsRepository profileDetailsRepository;
@@ -187,13 +193,16 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
         userRepository.saveAndFlush(deletedButInvited);
 
         // Registered user who also has an active whitelist row -> REGISTERED wins over INVITED.
-        whitelistRepository.saveAndFlush(EmailWhitelist.create(studentEmail, Role.STUDENT, admin.getId()));
-        whitelistRepository.saveAndFlush(EmailWhitelist.create(invitedEmail, Role.PROFESSOR, admin.getId()));
         whitelistRepository.saveAndFlush(
-                EmailWhitelist.create(deletedUserWhitelistedEmail, Role.PROFESSOR, admin.getId()));
+                EmailWhitelist.createForOrganization(TUP_ID, studentEmail, Role.STUDENT, admin.getId()));
+        whitelistRepository.saveAndFlush(
+                EmailWhitelist.createForOrganization(TUP_ID, invitedEmail, Role.PROFESSOR, admin.getId()));
+        whitelistRepository.saveAndFlush(
+                EmailWhitelist.createForOrganization(
+                        TUP_ID, deletedUserWhitelistedEmail, Role.PROFESSOR, admin.getId()));
 
         EmailWhitelist deletedWl = whitelistRepository.saveAndFlush(
-                EmailWhitelist.create(deletedWhitelistEmail, Role.GESTOR, admin.getId()));
+                EmailWhitelist.createForOrganization(TUP_ID, deletedWhitelistEmail, Role.GESTOR, admin.getId()));
         deletedWl.remove();
         whitelistRepository.saveAndFlush(deletedWl);
 
@@ -268,6 +277,30 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void legacy_course_batch_is_limited_to_tup_when_email_exists_in_another_organization() throws Exception {
+        Organization organizationB = organizationRepository.saveAndFlush(
+                Organization.create("batch-org-b-" + UUID.randomUUID().toString().substring(0, 8), "Organization B"));
+        String sharedEmail = "shared-" + UUID.randomUUID() + "@utn.edu.ar";
+        String bOnlyInvite = "invite-b-" + UUID.randomUUID() + "@utn.edu.ar";
+        User tupUser = saveUser("TUP", "User", sharedEmail, Role.STUDENT, AccountStatus.ACTIVE);
+        User otherOrganizationUser = userRepository.saveAndFlush(User.createForOrganization(
+                organizationB.getId(), "Other", "User", sharedEmail,
+                "$2a$04$abcdefghijklmnopqrstuuW9f0Y5dO5W6E9d5J3g7V8x9Z0a1b2c3", Role.STUDENT, "v1"));
+        whitelistRepository.saveAndFlush(EmailWhitelist.createForOrganization(
+                organizationB.getId(), bOnlyInvite, Role.PROFESSOR, UUID.randomUUID()));
+
+        HttpResponse<String> response = sendAsService("MS,users.roster.read",
+                objectMapper.writeValueAsString(Map.of("emails", List.of(sharedEmail, bOnlyInvite))));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode rows = objectMapper.readTree(response.body());
+        assertThat(rows.get(0).get("user_id").asText()).isEqualTo(tupUser.getId().toString());
+        assertThat(rows.get(0).get("user_id").asText()).isNotEqualTo(otherOrganizationUser.getId().toString());
+        assertThat(rows.get(0).get("status").asText()).isEqualTo("REGISTERED");
+        assertNonRegisteredRow(rows.get(1), bOnlyInvite, "NOT_FOUND");
+    }
+
+    @Test
     void openApi_documents_by_emails_endpoint_scope_and_415_response() throws Exception {
         HttpRequest req = HttpRequest.newBuilder(uri("/api/users/public/v3/api-docs")).GET().build();
         HttpResponse<String> res = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
@@ -283,7 +316,8 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
     }
 
     private User saveUser(String firstNames, String lastNames, String email, Role role, AccountStatus status) {
-        User user = User.create(
+        User user = User.createForOrganization(
+                TUP_ID,
                 firstNames,
                 lastNames,
                 email,

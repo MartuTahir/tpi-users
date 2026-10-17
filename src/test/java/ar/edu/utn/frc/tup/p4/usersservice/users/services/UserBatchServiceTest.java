@@ -24,7 +24,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -36,6 +36,8 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 class UserBatchServiceTest {
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Mock
     private UserRepository users;
@@ -75,12 +77,12 @@ class UserBatchServiceTest {
         User admin = userWithStatus("Root", "Admin", "admin@utn.edu.ar", Role.ADMIN, AccountStatus.ACTIVE);
         Instant anaLogin = Instant.parse("2026-10-05T20:15:30Z");
 
-        when(users.findByActiveEmailIn(null, Set.of(
+        when(users.findByActiveEmailIn(TUP_ID, Set.of(
                 "invitado@utn.edu.ar", "ana+tag@utn.edu.ar", "missing@utn.edu.ar", "admin@utn.edu.ar")))
                 .thenReturn(List.of(ana, admin));
         when(profileDetails.findLastLoginByUserIds(Set.of(ana.getId(), admin.getId())))
                 .thenReturn(List.of(projection(ana.getId(), anaLogin)));
-        when(whitelist.findActiveEmailsIn(null, Set.of("invitado@utn.edu.ar", "missing@utn.edu.ar")))
+        when(whitelist.findActiveEmailsIn(TUP_ID.toString(), Set.of("invitado@utn.edu.ar", "missing@utn.edu.ar")))
                 .thenReturn(List.of("invitado@utn.edu.ar"));
 
         List<UserBatchResponse> rows = service.byEmails(List.of(
@@ -126,7 +128,7 @@ class UserBatchServiceTest {
         User pendingEmailProf = userWithStatus(
                 "María", "López", "maria@utn.edu.ar", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
 
-        when(users.findByActiveEmailIn(null, Set.of("juan@utn.edu.ar", "maria@utn.edu.ar")))
+        when(users.findByActiveEmailIn(TUP_ID, Set.of("juan@utn.edu.ar", "maria@utn.edu.ar")))
                 .thenReturn(List.of(pendingStudent, pendingEmailProf));
         when(profileDetails.findLastLoginByUserIds(Set.of(pendingStudent.getId(), pendingEmailProf.getId())))
                 .thenReturn(List.of());
@@ -134,7 +136,7 @@ class UserBatchServiceTest {
         List<UserBatchResponse> rows = service.byEmails(
                 List.of("juan@utn.edu.ar", "maria@utn.edu.ar"));
 
-        verify(whitelist, never()).findActiveEmailsIn(isNull(), any());
+        verify(whitelist, never()).findActiveEmailsIn(eq(TUP_ID.toString()), any());
         assertThat(rows)
                 .extracting(UserBatchResponse::status)
                 .containsExactly(BatchEmailStatus.REGISTERED, BatchEmailStatus.REGISTERED);
@@ -145,9 +147,9 @@ class UserBatchServiceTest {
 
     @Test
     void skips_last_login_query_when_no_user_matches() {
-        when(users.findByActiveEmailIn(null, Set.of("invited@utn.edu.ar", "unknown@utn.edu.ar")))
+        when(users.findByActiveEmailIn(TUP_ID, Set.of("invited@utn.edu.ar", "unknown@utn.edu.ar")))
                 .thenReturn(List.of());
-        when(whitelist.findActiveEmailsIn(null, Set.of("invited@utn.edu.ar", "unknown@utn.edu.ar")))
+        when(whitelist.findActiveEmailsIn(TUP_ID.toString(), Set.of("invited@utn.edu.ar", "unknown@utn.edu.ar")))
                 .thenReturn(List.of("invited@utn.edu.ar"));
 
         List<UserBatchResponse> rows = service.byEmails(
@@ -166,7 +168,7 @@ class UserBatchServiceTest {
         User onlyLast = userWithStatus(null, "Pérez", "last@utn.edu.ar", Role.STUDENT, AccountStatus.ACTIVE);
         User bothEmpty = userWithStatus("  ", null, "empty@utn.edu.ar", Role.STUDENT, AccountStatus.ACTIVE);
 
-        when(users.findByActiveEmailIn(isNull(), any()))
+        when(users.findByActiveEmailIn(eq(TUP_ID), any()))
                 .thenReturn(List.of(both, onlyFirst, onlyLast, bothEmpty));
         when(profileDetails.findLastLoginByUserIds(any())).thenReturn(List.of());
 
