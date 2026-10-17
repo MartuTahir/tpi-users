@@ -48,6 +48,16 @@ public final class ErrorTypes {
     public static final URI ACCESS_DENIED          = URI.create(BASE + "access-denied");
     /** The operation would remove the last active administrator. */
     public static final URI LAST_ADMIN             = URI.create(BASE + "last-admin");
+    /** A change would give someone a permission the actor does not hold. */
+    public static final URI PERMISSION_ESCALATION   = URI.create(BASE + "permission-escalation");
+    /** A permission code that the catalogue does not declare. */
+    public static final URI UNKNOWN_PERMISSION      = URI.create(BASE + "unknown-permission");
+    /** A permission whose scope the account cannot hold. */
+    public static final URI PERMISSION_WRONG_SCOPE  = URI.create(BASE + "permission-wrong-scope");
+    /** The change would leave an organization without an administrator. */
+    public static final URI LAST_ORG_ADMIN          = URI.create(BASE + "last-org-admin");
+    /** The change clashes with the current state of packs or assignments. */
+    public static final URI PERMISSION_CONFLICT     = URI.create(BASE + "permission-conflict");
     /** The requested account-state transition is not permitted. */
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */

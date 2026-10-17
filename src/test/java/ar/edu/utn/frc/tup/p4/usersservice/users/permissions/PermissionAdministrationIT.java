@@ -8,9 +8,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException.Rule;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     @Autowired private InitialPackAssignment initial;
     @Autowired private PermissionAdministration administration;
     @Autowired private EffectivePermissionService effective;
+    @Autowired private PermissionAuditRepository audit;
 
     @BeforeEach
     void seedSystemPacks() {
@@ -293,5 +296,47 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         assertThat(effective.snapshot(gestor).orElseThrow().version()).isEqualTo(version);
         assertThat(permissionsOf(gestor)).doesNotContain(UsersPermissions.PACK_WRITE);
         assertThat(permissionsOf(gestor)).hasSize(FactoryPack.GESTOR.permissions().size());
+    }
+
+    @Test
+    void everyEffectiveChangeLeavesAnAuditLineAndAnEventButARejectedOneLeavesNothing() {
+        UUID org = organization();
+        UUID admin = orgAdmin(org);
+        UUID student = account(org, Role.STUDENT);
+        long events = countOutboxEvents(student, "PERMISSIONS_CHANGED");
+
+        administration.addPermission(admin, student, UsersPermissions.USERS_READ);
+
+        assertThat(countOutboxEvents(student, "PERMISSIONS_CHANGED")).isEqualTo(events + 1);
+        JsonNode envelope = outboxEnvelope(findOutboxEvent(student, "PERMISSIONS_CHANGED"));
+        assertThat(envelope.get("payload").get("scope").asText()).isEqualTo("user");
+        assertThat(envelope.get("payload").get("user_id").asText()).isEqualTo(student.toString());
+        assertThat(envelope.get("payload").has("permissions")).isFalse();
+        assertThat(audit.findByTargetUserId(student)).singleElement().satisfies(entry -> {
+            assertThat(entry.getOperation()).isEqualTo("permission added");
+            assertThat(entry.getVersionAfter()).isEqualTo(effective.snapshot(student).orElseThrow().version());
+        });
+
+        long auditBefore = audit.findByTargetUserId(student).size();
+        UUID weak = account(org, Role.STUDENT);
+        administration.addPermission(admin, weak, UsersPermissions.ACCESS_WRITE);
+        assertRule(() -> administration.addPermission(weak, student, UsersPermissions.AUDIT_READ), Rule.ESCALATION);
+        assertThat(audit.findByTargetUserId(student)).hasSize((int) auditBefore);
+        assertThat(countOutboxEvents(student, "PERMISSIONS_CHANGED")).isEqualTo(events + 1);
+    }
+
+    @Test
+    void editingAPackLeavesOneEventForThePackNotOnePerHolder() {
+        UUID org = organization();
+        UUID admin = orgAdmin(org);
+        UUID pack = administration.createPack(admin, "events", "Events", null, Set.of()).getId();
+        administration.assignPack(admin, account(org, Role.STUDENT), pack);
+        administration.assignPack(admin, account(org, Role.STUDENT), pack);
+
+        administration.replacePackPermissions(admin, pack, Set.of(UsersPermissions.USERS_READ));
+
+        assertThat(countOutboxEvents(pack, "PERMISSIONS_CHANGED")).isEqualTo(1);
+        assertThat(outboxPayload(findOutboxEvent(pack, "PERMISSIONS_CHANGED")).get("scope").asText())
+                .isEqualTo("pack");
     }
 }

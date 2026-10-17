@@ -12,11 +12,12 @@ import java.util.UUID;
  * @param organizationId the organization concerned, null for the platform
  * @param actorId who made the change, null when the system did
  * @param operation what was done, in words for the audit
+ * @param detail the permission code or the pack key concerned
  */
 // Javadoc kept whole: each @param needs its own line.
 @SuppressWarnings("PMD.CommentSize")
 public record AccessChanged(Scope scope, UUID userId, UUID packId, UUID organizationId, UUID actorId,
-                            String operation) {
+                            String operation, String detail) {
 
     /** How wide a change is, as in the {@code PERMISSIONS_CHANGED} event. */
     public enum Scope {

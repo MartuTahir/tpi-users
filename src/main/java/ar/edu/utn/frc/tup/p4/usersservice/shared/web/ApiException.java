@@ -251,6 +251,36 @@ public final class ApiException extends RuntimeException {
                 "Last ADMIN", "The platform cannot be left without an active ADMIN.");
     }
 
+    /** @return a 403 for a change that would give someone a permission the actor does not hold */
+    public static ApiException permissionEscalation() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PERMISSION_ESCALATION,
+                "Permission escalation", "You cannot grant permissions you do not hold.");
+    }
+
+    /** @return a 422 for a permission code that the catalogue does not declare */
+    public static ApiException unknownPermission() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_UNKNOWN_PERMISSION,
+                "Unknown permission", "A permission is not in the catalogue.");
+    }
+
+    /** @return a 422 for a permission or pack the kind of account cannot hold */
+    public static ApiException permissionWrongScope() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_PERMISSION_WRONG_SCOPE,
+                "Wrong permission scope", "This kind of account cannot hold that permission or pack.");
+    }
+
+    /** @return a 409 for a change that would leave an organization without an administrator */
+    public static ApiException lastOrgAdmin() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ORG_ADMIN,
+                "Last administrator", "The organization cannot be left without an administrator.");
+    }
+
+    /** @return a 409 for a change that clashes with the current packs or assignments */
+    public static ApiException permissionConflict() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PERMISSION_CONFLICT,
+                "Conflict", "The change clashes with the current packs or assignments.");
+    }
+
     /** @return a 409 for an e-mail already used by an active account */
     public static ApiException duplicateEmail() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_DUPLICATE_EMAIL,

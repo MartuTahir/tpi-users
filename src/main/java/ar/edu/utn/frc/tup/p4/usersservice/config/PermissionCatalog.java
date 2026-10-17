@@ -200,6 +200,15 @@ public final class PermissionCatalog {
     }
 
     /**
+     * Lists every declared permission with its label and scope.
+     *
+     * @return the permissions, sorted by code
+     */
+    public List<Entry> entries() {
+        return byCode.values().stream().sorted(java.util.Comparator.comparing(Entry::code)).toList();
+    }
+
+    /**
      * Counts the declared permissions.
      *
      * @return how many permissions the catalogue holds

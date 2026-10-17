@@ -1,0 +1,21 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+/**
+ * A permission as the screen that builds packs shows it.
+ *
+ * @param code the permission code
+ * @param label Spanish name
+ * @param description Spanish explanation
+ * @param scope organization or platform
+ * @param service the service that declared it
+ */
+@JsonInclude(JsonInclude.Include.ALWAYS)
+public record CatalogueEntryResponse(
+        @JsonProperty("code") String code,
+        @JsonProperty("label") String label,
+        @JsonProperty("description") String description,
+        @JsonProperty("scope") String scope,
+        @JsonProperty("service") String service) { }

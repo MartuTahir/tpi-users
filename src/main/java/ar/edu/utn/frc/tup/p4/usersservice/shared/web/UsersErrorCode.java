@@ -62,6 +62,16 @@ public enum UsersErrorCode {
     USERS_ENDPOINT_REMOVED(ErrorTypes.ENDPOINT_REMOVED, HttpStatus.GONE),
     /** The operation would leave the platform without an ADMIN. */
     USERS_LAST_ADMIN(ErrorTypes.LAST_ADMIN, HttpStatus.CONFLICT),
+    /** The change would give someone a permission the actor does not hold. */
+    USERS_PERMISSION_ESCALATION(ErrorTypes.PERMISSION_ESCALATION, HttpStatus.FORBIDDEN),
+    /** The permission code is not in the catalogue. */
+    USERS_UNKNOWN_PERMISSION(ErrorTypes.UNKNOWN_PERMISSION, HttpStatus.UNPROCESSABLE_ENTITY),
+    /** The account kind cannot hold the permission or pack. */
+    USERS_PERMISSION_WRONG_SCOPE(ErrorTypes.PERMISSION_WRONG_SCOPE, HttpStatus.UNPROCESSABLE_ENTITY),
+    /** The change would leave the organization without an administrator. */
+    USERS_LAST_ORG_ADMIN(ErrorTypes.LAST_ORG_ADMIN, HttpStatus.CONFLICT),
+    /** The change clashes with the current state of packs or assignments. */
+    USERS_PERMISSION_CONFLICT(ErrorTypes.PERMISSION_CONFLICT, HttpStatus.CONFLICT),
     /** The account-state change is not allowed; {@code from}, {@code to}. */
     USERS_INVALID_TRANSITION(ErrorTypes.INVALID_TRANSITION, HttpStatus.CONFLICT),
     /** An active account already has that e-mail. */

@@ -149,7 +149,7 @@ public class PermissionAdministration {
         List<UUID> holders = assignments.findUserIdsByPackId(packId);
         versions.advance(holders);
         events.publishEvent(new AccessChanged(AccessChanged.Scope.PACK, null, packId, actor.organizationId(),
-                actorId, "pack permissions replaced"));
+                actorId, "pack permissions replaced", pack.getKey()));
     }
 
     /**
@@ -194,7 +194,7 @@ public class PermissionAdministration {
         EscalationGuard.requireNoEscalation(actor.permissions(), before,
                 new AccessGrants(packSets, before.extras(), before.denials()));
         assignments.save(UserPackAssignment.of(targetId, packId, actorId, clock.instant()));
-        changed(target, actorId, "pack assigned");
+        changed(target, actorId, "pack assigned", pack.getKey());
     }
 
     /**
@@ -221,7 +221,7 @@ public class PermissionAdministration {
         } else {
             remove.run();
         }
-        changed(target, actorId, "pack removed");
+        changed(target, actorId, "pack removed", pack.getKey());
     }
 
     /**
@@ -271,7 +271,7 @@ public class PermissionAdministration {
         EscalationGuard.requireNoEscalation(actor.permissions(), before,
                 new AccessGrants(before.packs(), extras, denials));
         mutate(target, () -> grants.delete(grant));
-        changed(target, actorId, "permission cleared");
+        changed(target, actorId, "permission cleared", code);
     }
 
     private void setGrant(UUID actorId, UUID targetId, String code, UserPermissionGrant.Effect effect) {
@@ -294,7 +294,7 @@ public class PermissionAdministration {
                 }).orElseGet(() -> UserPermissionGrant.of(targetId, code, effect, actorId, clock.instant())));
         mutate(target, save);
         changed(target, actorId, effect == UserPermissionGrant.Effect.ALLOW ? "permission added"
-                : "permission denied");
+                : "permission denied", code);
     }
 
     // Runs a change that may remove an administrator under the organization lock.
@@ -306,10 +306,10 @@ public class PermissionAdministration {
         }
     }
 
-    private void changed(User target, UUID actorId, String operation) {
+    private void changed(User target, UUID actorId, String operation, String detail) {
         versions.advance(List.of(target.getId()));
         events.publishEvent(new AccessChanged(AccessChanged.Scope.USER, target.getId(), null,
-                target.getOrganizationId(), actorId, operation));
+                target.getOrganizationId(), actorId, operation, detail));
     }
 
     private PermissionPack newPack(Actor actor, String key, String name, String description, Set<String> codes,

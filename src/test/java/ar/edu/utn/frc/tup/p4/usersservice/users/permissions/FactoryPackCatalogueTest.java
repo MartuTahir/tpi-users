@@ -35,7 +35,7 @@ class FactoryPackCatalogueTest {
     }
 
     @Test
-    void everyPermissionOfUsersIsHeldByAtLeastOnePackOrIsAdministrationOfPlatformAccounts() {
+    void everyPermissionOfUsersIsHeldByAtLeastOnePack() {
         var held = new java.util.HashSet<String>();
         for (FactoryPack pack : FactoryPack.values()) {
             held.addAll(pack.permissions());
@@ -44,7 +44,6 @@ class FactoryPackCatalogueTest {
                 .filter(code -> code.startsWith("users.") || code.startsWith("platform."))
                 .filter(code -> !held.contains(code)).toList();
 
-        assertThat(usersOwned).containsExactlyInAnyOrder("platform.access.read", "platform.access.write",
-                "platform.support.write");
+        assertThat(usersOwned).isEmpty();
     }
 }

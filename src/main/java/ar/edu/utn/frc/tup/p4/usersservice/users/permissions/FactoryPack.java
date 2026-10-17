@@ -12,8 +12,11 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissi
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ORGANIZATION_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PACK_READ;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PACK_WRITE;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCESS_READ;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCESS_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_SUPPORT_ACCESS;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_SUPPORT_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ROLES_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.STAFF_INVITATIONS_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.USERS_CREATE;
@@ -52,7 +55,8 @@ public enum FactoryPack {
             PACK_READ, PACK_WRITE, ACCESS_READ, ACCESS_WRITE))),
 
     /** Operates the platform; held by platform accounts only. */
-    PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_WRITE, PLATFORM_SUPPORT_ACCESS));
+    PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_WRITE, PLATFORM_SUPPORT_ACCESS,
+            PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE));
 
     /** The kind of account that may hold this pack. */
     private final AccountKind holder;
