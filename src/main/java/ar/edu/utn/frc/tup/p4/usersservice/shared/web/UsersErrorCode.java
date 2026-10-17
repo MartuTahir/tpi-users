@@ -163,6 +163,22 @@ public enum UsersErrorCode {
     /** The password confirming a sensitive action is wrong. */
     USERS_INVALID_PASSWORD(ErrorTypes.INVALID_PASSWORD, HttpStatus.BAD_REQUEST),
 
+    /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
+    USERS_TERMS_COOLDOWN_NOT_ELAPSED(ErrorTypes.TERMS_COOLDOWN_NOT_ELAPSED, HttpStatus.CONFLICT),
+    /** DEC-T05 scenario 7c: another version is already SCHEDULED. */
+    USERS_TERMS_VERSION_ALREADY_SCHEDULED(
+            ErrorTypes.TERMS_VERSION_ALREADY_SCHEDULED, HttpStatus.CONFLICT),
+    /** A non-DRAFT version cannot be deleted (DEC-T14). */
+    USERS_TERMS_VERSION_NOT_DELETABLE(ErrorTypes.TERMS_VERSION_NOT_DELETABLE, HttpStatus.CONFLICT),
+    /** The TERMS gate: the current version must be accepted before continuing. */
+    USERS_TERMS_PENDING(ErrorTypes.TERMS_PENDING, HttpStatus.FORBIDDEN),
+    /** No live terms version matches the given id or versionCode. */
+    USERS_TERMS_VERSION_NOT_FOUND(ErrorTypes.TERMS_VERSION_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** The version is not a DRAFT, so it cannot be scheduled. */
+    USERS_TERMS_VERSION_NOT_DRAFT(ErrorTypes.TERMS_VERSION_NOT_DRAFT, HttpStatus.CONFLICT),
+    /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
+    USERS_TERMS_VERSION_NOT_SCHEDULED(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED, HttpStatus.CONFLICT),
+
     /** Field code: a required field is missing or blank. */
     VALIDATION_REQUIRED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: shorter than allowed; {@code min}. */
