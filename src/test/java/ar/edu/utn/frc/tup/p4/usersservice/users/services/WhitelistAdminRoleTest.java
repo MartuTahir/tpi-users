@@ -50,6 +50,7 @@ class WhitelistAdminRoleTest {
                 mock(StaffNotificationPort.class), null, new StaffInvitationPolicy(properties), properties,
                 new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
                         new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
+                new ReviewerAuthorization(users),
                 "https://app.example");
     }
 
