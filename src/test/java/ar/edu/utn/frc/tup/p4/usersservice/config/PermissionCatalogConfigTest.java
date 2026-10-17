@@ -47,7 +47,7 @@ class PermissionCatalogConfigTest {
         runner.withPropertyValues("users.permissions.catalog-path=" + file).run(context -> {
             assertThat(context.getStartupFailure()).isNull();
             PermissionCatalog catalog = context.getBean(PermissionCatalog.class);
-            assertThat(catalog.size()).isEqualTo(3);
+            assertThat(catalog.size()).isEqualTo(4);
             assertThat(catalog.contains("course.cohort.write")).isTrue();
         });
     }

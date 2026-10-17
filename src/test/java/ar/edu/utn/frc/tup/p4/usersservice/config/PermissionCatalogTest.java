@@ -25,9 +25,9 @@ class PermissionCatalogTest {
     void acceptsTheFileComposeRendersAndVerifiesItsRevision() throws IOException {
         PermissionCatalog catalog = PermissionCatalog.parse(resource("rendered-by-compose.json"));
 
-        assertThat(catalog.revision()).isEqualTo("269c1f700b77dde61a16ddd6aa4a429b1d5197c6d54902a1b0d2489f986fb173");
-        assertThat(catalog.codes()).containsExactlyInAnyOrder(
-                "course.cohort.read", "course.cohort.write", "platform.organization.write");
+        assertThat(catalog.revision()).isEqualTo("3c7719e4493ee47e7b454443146e01f812bad89107732284e052f8413149b9f8");
+        assertThat(catalog.codes()).containsExactlyInAnyOrder("course.cohort.read", "course.cohort.write",
+                "platform.organization.write", "users.whitelist-requests.resolve");
         assertThat(catalog.find("course.cohort.read")).get()
                 .extracting(PermissionCatalog.Entry::label, PermissionCatalog.Entry::scope,
                         PermissionCatalog.Entry::service)
@@ -35,6 +35,33 @@ class PermissionCatalogTest {
         assertThat(catalog.find("platform.organization.write")).get()
                 .extracting(PermissionCatalog.Entry::description)
                 .isEqualTo("Dar de alta organizaciones \"nuevas\" \\ ¿ñ? 😀 con\ttab");
+    }
+
+    @Test
+    void aThirdActionCarriesItsReasonAndAPlainOneDoesNot() throws IOException {
+        PermissionCatalog catalog = PermissionCatalog.parse(resource("rendered-by-compose.json"));
+
+        assertThat(catalog.find("users.whitelist-requests.resolve")).get()
+                .extracting(PermissionCatalog.Entry::reason)
+                .isEqualTo("GESTOR and ADMIN resolve requests; PROFESSOR only creates them");
+        assertThat(catalog.find("course.cohort.read")).get().extracting(PermissionCatalog.Entry::reason).isNull();
+    }
+
+    @Test
+    void aThirdActionWithoutAReasonIsRejected() {
+        assertThatThrownBy(() -> PermissionCatalog.parse(catalogWith("users.users.resolve", "organization")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("needs a non-empty text 'reason'");
+    }
+
+    @Test
+    void aBlankReasonIsRejectedEvenOnAPlainAction() {
+        String content = catalogWith("course.cohort.read", "organization")
+                .replace("\"service\":\"s\"", "\"service\":\"s\",\"reason\":\" \"");
+
+        assertThatThrownBy(() -> PermissionCatalog.parse(content))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("needs a non-empty text 'reason'");
     }
 
     @Test

@@ -1,5 +1,5 @@
 {
-  "revision": "269c1f700b77dde61a16ddd6aa4a429b1d5197c6d54902a1b0d2489f986fb173",
+  "revision": "3c7719e4493ee47e7b454443146e01f812bad89107732284e052f8413149b9f8",
   "permissions": [
     {
       "code": "course.cohort.read",
@@ -21,6 +21,14 @@
       "description": "Dar de alta organizaciones \"nuevas\" \\ \u00bf\u00f1? \ud83d\ude00 con\ttab",
       "scope": "platform",
       "service": "users-service"
+    },
+    {
+      "code": "users.whitelist-requests.resolve",
+      "label": "Solicitudes: resolver",
+      "description": "Aprobar o rechazar solicitudes de alta",
+      "scope": "organization",
+      "service": "users-service",
+      "reason": "GESTOR and ADMIN resolve requests; PROFESSOR only creates them"
     }
   ]
 }

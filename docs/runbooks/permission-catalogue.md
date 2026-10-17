@@ -9,8 +9,8 @@ this service at `/etc/tpi/permissions.json` (`USERS_PERMISSIONS_CATALOG_PATH`). 
 
 `PermissionCatalogConfig` reads the file once and `PermissionCatalog.parse` validates it:
 
-- exactly the keys `revision` and `permissions`, and per permission `code`, `label`, `description`, `scope`, `service`;
-- `code` is three lowercase parts, no wildcard; `scope` is `organization` or `platform`; no duplicated code;
+- exactly the keys `revision` and `permissions`, and per permission `code`, `label`, `description`, `scope`, `service` plus the optional `reason`;
+- `code` is three lowercase parts, no wildcard; `scope` is `organization` or `platform`; no duplicated code; a third action (anything but `read` or `write`) carries a non-empty `reason`, and a `reason` on a plain action is never blank;
 - `revision` equals the SHA-256 Users recomputes from the content (the same canonical JSON compose hashes), so an edited
   or truncated file is rejected.
 

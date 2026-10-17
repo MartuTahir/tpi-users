@@ -38,6 +38,9 @@ final class PermissionCatalogRevision {
             field(json, "code", entry.code()).append(',');
             field(json, "description", entry.description()).append(',');
             field(json, "label", entry.label()).append(',');
+            if (entry.reason() != null) {
+                field(json, "reason", entry.reason()).append(',');
+            }
             field(json, "scope", entry.scope()).append(',');
             field(json, "service", entry.service());
             json.append('}');

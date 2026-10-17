@@ -33,8 +33,11 @@ public final class PermissionCatalog {
     /** Keys of the file root. */
     private static final Set<String> ROOT_KEYS = Set.of("revision", "permissions");
 
-    /** Keys of each permission. */
+    /** Keys every permission has. */
     private static final Set<String> ENTRY_KEYS = Set.of("code", "label", "description", "scope", "service");
+
+    /** Actions that need no justification; any other is a third action and carries a reason. */
+    private static final Set<String> PLAIN_ACTIONS = Set.of("read", "write");
 
     /** Reads the file; only used while parsing. */
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -58,8 +61,10 @@ public final class PermissionCatalog {
      * @param description Spanish explanation shown next to the label
      * @param scope {@code organization} or {@code platform}
      * @param service the service that declared it
+     * @param reason why two roles differ today; required for a third action, otherwise {@code null}
      */
-    public record Entry(String code, String label, String description, String scope, String service) { }
+    public record Entry(String code, String label, String description, String scope, String service,
+            String reason) { }
 
     /**
      * Returns the catalogue used when no file is configured: no permission exists.
@@ -80,7 +85,7 @@ public final class PermissionCatalog {
      */
     public static PermissionCatalog parse(String json) {
         JsonNode root = read(json);
-        requireKeys(root, ROOT_KEYS, "the catalogue");
+        requireKeys(root, ROOT_KEYS, Set.of(), "the catalogue");
         String declared = text(root, "revision", "the catalogue");
         JsonNode permissions = root.get("permissions");
         if (!permissions.isArray()) {
@@ -119,7 +124,7 @@ public final class PermissionCatalog {
         if (!node.isObject()) {
             throw new IllegalArgumentException("each permission must be an object");
         }
-        requireKeys(node, ENTRY_KEYS, "permission " + node.path("code").asText("?"));
+        requireKeys(node, ENTRY_KEYS, Set.of("reason"), "permission " + node.path("code").asText("?"));
         String code = text(node, "code", "a permission");
         if (!CODE.matcher(code).matches()) {
             throw new IllegalArgumentException("invalid permission code '" + code + "'");
@@ -129,17 +134,22 @@ public final class PermissionCatalog {
         if (!SCOPES.contains(scope)) {
             throw new IllegalArgumentException(where + " has scope '" + scope + "', expected one of " + SCOPES);
         }
+        String action = code.substring(code.lastIndexOf('.') + 1);
+        String reason = node.has("reason") || !PLAIN_ACTIONS.contains(action) ? text(node, "reason", where) : null;
         return new Entry(code, text(node, "label", where), text(node, "description", where), scope,
-                text(node, "service", where));
+                text(node, "service", where), reason);
     }
 
-    private static void requireKeys(JsonNode node, Set<String> expected, String where) {
+    private static void requireKeys(JsonNode node, Set<String> required, Set<String> optional, String where) {
         Set<String> actual = new HashSet<>();
         for (Iterator<String> it = node.fieldNames(); it.hasNext();) {
             actual.add(it.next());
         }
-        if (!actual.equals(expected)) {
-            throw new IllegalArgumentException(where + " must have exactly the keys " + expected + ", found " + actual);
+        Set<String> allowed = new HashSet<>(required);
+        allowed.addAll(optional);
+        if (!actual.containsAll(required) || !allowed.containsAll(actual)) {
+            throw new IllegalArgumentException(where + " must have the keys " + required
+                    + (optional.isEmpty() ? "" : " and optionally " + optional) + ", found " + actual);
         }
     }
 
