@@ -114,6 +114,37 @@ class InstitutionalDomainsProviderTest {
     }
 
     @Test
+    void a_bare_suffix_is_dropped_so_it_cannot_make_a_whole_tld_institutional() {
+        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+
+        domains.reconcile(List.of("com", "utn.edu.ar", "http://x.edu.ar", "a b.edu.ar", "-bad.edu.ar"), 1);
+
+        assertThat(domains.domains()).containsExactly("utn.edu.ar");
+        assertThat(domains.version()).isEqualTo(1);
+    }
+
+    @Test
+    void a_value_with_no_valid_domain_never_applies() {
+        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+
+        boolean waiting = domains.reconcile(List.of("com", "localhost"), 1);
+
+        assertThat(waiting).isFalse();
+        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
+        assertThat(domains.version()).isZero();
+    }
+
+    @Test
+    void reconcile_reports_a_lower_read_waiting_for_confirmation() {
+        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+        domains.reconcile(List.of("utn.edu.ar"), 5);
+
+        assertThat(domains.reconcile(List.of("frc.utn.edu.ar"), 1)).isTrue();
+        assertThat(domains.reconcile(List.of("frc.utn.edu.ar"), 1)).isFalse();
+        assertThat(domains.reconcile(List.of("utn.edu.ar"), 6)).isFalse();
+    }
+
+    @Test
     void an_empty_or_null_value_never_replaces_the_current_domains() {
         InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
 

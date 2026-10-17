@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.parameters;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Single source of truth for the institutional email domains. Seeded from the
@@ -14,6 +17,13 @@ import java.util.Locale;
  */
 @Component
 public class InstitutionalDomainsProvider {
+
+    /** Logs ignored values by count and version; never the domains. */
+    private static final Logger LOG = LoggerFactory.getLogger(InstitutionalDomainsProvider.class);
+
+    /** Two or more lowercase labels and an alphabetic top-level label. */
+    private static final Pattern DOMAIN = Pattern.compile(
+            "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$");
 
     /** Domains configured at launch, before the parameter is fetched. */
     private final List<String> seed;
@@ -51,28 +61,54 @@ public class InstitutionalDomainsProvider {
     }
 
     /**
-     * Aligns the cache with Backoffice, the source of truth. A lower version
-     * (a raced read or a reset Backoffice) applies only when the next read
-     * answers the same version and domains. Empty values never apply.
+     * Aligns the cache with Backoffice. A lower version (a raced read or a reset
+     * Backoffice) applies only when the next read answers the same value.
      *
      * @param fetchedDomains the domains Backoffice answered
      * @param fetchedVersion the version Backoffice answered
+     * @return whether a lower read is now waiting for a confirming read
      */
-    public synchronized void reconcile(List<String> fetchedDomains, int fetchedVersion) {
+    public synchronized boolean reconcile(List<String> fetchedDomains, int fetchedVersion) {
         List<String> normalized = normalize(fetchedDomains);
         if (normalized.isEmpty()) {
-            return;
+            LOG.warn("INSTITUTIONAL_DOMAINS_VALUE_IGNORED reason=no-valid-domain version={}", fetchedVersion);
+            return false;
         }
         LowerRead read = new LowerRead(fetchedVersion, normalized);
         if (fetchedVersion < currentVersion && !read.equals(pending)) {
             pending = read;
-            return;
+            return true;
         }
         if (fetchedVersion != currentVersion || !normalized.equals(currentDomains)) {
             this.currentDomains = normalized;
             this.currentVersion = fetchedVersion;
         }
         pending = LowerRead.NONE;
+        return false;
+    }
+
+    /**
+     * Lowercases, trims and strips a leading {@code @} from every domain, then
+     * keeps only syntactically valid domains, so a bare suffix such as
+     * {@code com} can never make a whole top-level domain institutional.
+     *
+     * @param domains the raw domains to normalize
+     * @return the normalized valid domains, never null
+     */
+    private static List<String> normalize(List<String> domains) {
+        if (domains == null) {
+            return List.of();
+        }
+        List<String> candidates = domains.stream()
+                .filter(domain -> domain != null && !domain.isBlank())
+                .map(domain -> domain.trim().toLowerCase(Locale.ROOT))
+                .map(domain -> domain.startsWith("@") ? domain.substring(1) : domain)
+                .toList();
+        List<String> valid = candidates.stream().filter(domain -> DOMAIN.matcher(domain).matches()).toList();
+        if (valid.size() < candidates.size()) {
+            LOG.warn("INSTITUTIONAL_DOMAINS_INVALID_ENTRIES dropped={}", candidates.size() - valid.size());
+        }
+        return valid;
     }
 
     /**
@@ -85,23 +121,5 @@ public class InstitutionalDomainsProvider {
 
         /** No lower read is waiting; never equal to a real read. */
         static final LowerRead NONE = new LowerRead(-1, List.of());
-    }
-
-    /**
-     * Lowercases, trims and strips a leading {@code @} from every domain,
-     * dropping nulls and blanks.
-     *
-     * @param domains the raw domains to normalize
-     * @return the normalized domains, never null
-     */
-    private static List<String> normalize(List<String> domains) {
-        if (domains == null) {
-            return List.of();
-        }
-        return domains.stream()
-                .filter(domain -> domain != null && !domain.isBlank())
-                .map(domain -> domain.trim().toLowerCase(Locale.ROOT))
-                .map(domain -> domain.startsWith("@") ? domain.substring(1) : domain)
-                .toList();
     }
 }
