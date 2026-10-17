@@ -12,9 +12,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -69,6 +71,8 @@ public class AuthController {
     private final SessionCookieService cookies;
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
 
     /**
      * Builds the controller with its collaborators.
@@ -77,13 +81,16 @@ public class AuthController {
      * @param incomingPasswordService the password reset service.
      * @param incomingCookies         the session cookie builder.
      * @param incomingClientContext   reads the client IP and user agent.
+     * @param incomingDeviceCookies   hands the browser its device id.
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
-                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext) {
+                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext,
+                          DeviceCookieService incomingDeviceCookies) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
         this.clientContext = incomingClientContext;
+        this.deviceCookies = incomingDeviceCookies;
     }
 
     /**
@@ -186,8 +193,10 @@ public class AuthController {
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
+        ClientContext client = clientContext.resolve(request);
+        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), client);
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 
@@ -224,8 +233,10 @@ public class AuthController {
     @PostMapping("/google")
     public SessionResponse google(@Valid @RequestBody GoogleLoginRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request));
+        ClientContext client = clientContext.resolve(request);
+        TokenResponse tokens = auth.loginWithGoogle(req.credential(), client);
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 

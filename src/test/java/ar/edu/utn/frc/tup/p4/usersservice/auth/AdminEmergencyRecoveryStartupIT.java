@@ -12,6 +12,8 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.cli.AdminEmergencyRecoveryRunner;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsRefresher;
+import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.GlobalParameterChangeListener;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -52,7 +54,9 @@ class AdminEmergencyRecoveryStartupIT extends AbstractIntegrationTest {
                         .allSatisfy(container -> assertThat(container.isRunning()).isFalse());
                 assertThat(context.getBeansOfType(ScheduledAnnotationBeanPostProcessor.class).values())
                         .allSatisfy(processor -> assertThat(processor.getScheduledTasks()).isEmpty());
-                assertThat(context.containsBean("eurekaClient")).isFalse();
+                 assertThat(context.containsBean("eurekaClient")).isFalse();
+                 assertThat(context.getBeansOfType(InstitutionalDomainsRefresher.class)).isEmpty();
+                 assertThat(context.getBeansOfType(GlobalParameterChangeListener.class)).isEmpty();
                 inspectedBeforeRunners.set(true);
             }
         });

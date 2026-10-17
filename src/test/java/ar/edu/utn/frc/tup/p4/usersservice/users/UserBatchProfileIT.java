@@ -155,10 +155,10 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
 
         byte[] overByOneByte = paddedJsonBody(MAX_BODY_BYTES + 1);
         HttpResponse<String> failOverByOne = sendBytesAsService(overByOneByte, false);
-        assertProblem(failOverByOne, 400, "https://tpi.utn.frc/errors/validation");
+        assertProblem(failOverByOne, 413, "https://tpi.utn.frc/errors/validation");
 
         HttpResponse<String> failChunkedOver = sendBytesAsService(overByOneByte, true);
-        assertProblem(failChunkedOver, 400, "https://tpi.utn.frc/errors/validation");
+        assertProblem(failChunkedOver, 413, "https://tpi.utn.frc/errors/validation");
     }
 
     @Test

@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.AdminEmergencyCodeRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -85,6 +87,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     private final List<UUID> created = new ArrayList<>();
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String DEVICE = UUID.randomUUID().toString();
     @LocalServerPort int port;
 
     @TestConfiguration
@@ -119,6 +122,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     @Autowired AuthService auth;
     @MockitoSpyBean HikariDataSource dataSource;
     @Autowired StringRedisTemplate redis;
+    @MockitoSpyBean DeviceHistoryStore devices;
+    @Autowired CookieProperties cookieProperties;
 
     @Test
     void bothEmergencyEntryPointsReachAdmissionWithoutHoldingAJdbcConnection() throws Exception {
@@ -137,17 +142,21 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
                 return invocation.callRealMethod();
             }).when(codeStore).consume(eq(admin.getId()), any(), any());
             if (contextual) {
-                auth.verifyTwoFactor(challenge, issued.code(), ClientContext.NONE);
+                auth.verifyTwoFactor(challenge, issued.code(), new ClientContext(null, null, DEVICE));
             } else {
                 auth.verifyTwoFactor(challenge, issued.code());
             }
             assertThat(sessions.findSessions(admin.getId())).hasSize(1);
+            if (contextual) {
+                assertThat(devices.devicesOf(admin.getId(), Instant.now())).containsOnlyKeys(DEVICE);
+                org.mockito.Mockito.verify(devices).record(eq(admin.getId()), eq(DEVICE), any(), any());
+            }
         }
     }
 
     @AfterEach
     void retireFixtures() {
-        reset(outbox, codeStore, sessions, ephemeral, credentials, signer, dataSource);
+        reset(outbox, codeStore, sessions, ephemeral, credentials, signer, dataSource, devices);
         for (UUID id : created) {
             jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
                     id.toString());
@@ -214,6 +223,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> post(String path, String body) throws Exception {
         return CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/users/public/auth/" + path))
+                .header("Cookie", "fu_did=" + DEVICE)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build(),
                 HttpResponse.BodyHandlers.ofString());
     }
@@ -231,7 +241,14 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
 
     private void invalid(HttpResponse<String> response) throws Exception {
         assertThat(response.statusCode()).isEqualTo(400);
-        assertThat(JSON.readTree(response.body()).get("type").asText()).endsWith("invalid-code");
+        assertThat(response.headers().firstValue("Content-Type")).hasValueSatisfying(value ->
+                assertThat(value).startsWith("application/problem+json"));
+        var body = JSON.readTree(response.body());
+        assertThat(body.get("type").asText()).endsWith("invalid-code");
+        assertThat(body.path("code").asText()).isEqualTo("USERS_INVALID_CODE");
+        assertThat(body.path("params").isObject()).isTrue();
+        assertThat(body.path("errors").isArray()).isTrue();
+        assertThat(Instant.parse(body.path("timestamp").asText())).isNotNull();
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
     }
 
@@ -248,11 +265,14 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         invalid(verify(UUID.randomUUID().toString(), issued.code()));
         assertThat(post("login", "{\"email\":\"" + admin.getEmail() + "\",\"password\":\"wrong\"}").statusCode())
                 .isEqualTo(401);
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).isEmpty();
         var response = verify(challenge(admin), issued.code());
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactly("expires_in");
-        assertThat(response.headers().allValues("Set-Cookie")).anyMatch(s -> s.startsWith("fu_at=") && s.contains("HttpOnly"))
-                .anyMatch(s -> s.startsWith("fu_rt=") && s.contains("HttpOnly"));
+        assertSessionCookies(response);
+        assertThat(sessions.findSessions(admin.getId())).hasSize(1);
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).containsOnlyKeys(DEVICE);
+        org.mockito.Mockito.verify(devices).record(eq(admin.getId()), eq(DEVICE), any(), any());
         assertThat(jdbc.queryForObject("SELECT used_at IS NOT NULL FROM admin_emergency_code WHERE id = ?",
                 Boolean.class, issued.reference().toString())).isTrue();
         var event = findOutboxEvent(admin.getId(), "ADMIN_MFA_EMERGENCY_USED");
@@ -292,6 +312,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         User other = account(Role.ADMIN, AccountStatus.ACTIVE);
         var first = recovery.issue(admin.getId(), SECRET);
         invalid(verify(challenge(other), first.code()));
+        assertThat(sessions.findSessions(other.getId())).isEmpty();
+        assertThat(devices.devicesOf(other.getId(), Instant.now())).isEmpty();
         var next = recovery.issue(admin.getId(), SECRET);
         invalid(verify(challenge(admin), first.code()));
         String challenge = challenge(admin);
@@ -312,6 +334,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).isEmpty();
+        org.mockito.Mockito.verify(devices, never()).record(eq(admin.getId()), any(), any(), any());
         assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
                 Boolean.class, issued.reference().toString())).isTrue();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
@@ -351,6 +375,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        org.mockito.Mockito.verify(devices, never()).record(eq(admin.getId()), any(), any(), any());
         assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
                 Boolean.class, issued.reference().toString())).isTrue();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
@@ -396,6 +421,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        org.mockito.Mockito.verify(devices, never()).record(eq(admin.getId()), any(), any(), any());
         assertThat(jdbc.queryForObject("SELECT used_at IS NOT NULL FROM admin_emergency_code WHERE id = ?",
                 Boolean.class, issued.reference().toString())).isTrue();
         invalid(verify(challenge(admin), issued.code()));
@@ -439,6 +466,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
             }
             assertThat(sessions.findSessions(admin.getId())).hasSize(1);
             assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+            assertThat(devices.devicesOf(admin.getId(), Instant.now())).containsOnlyKeys(DEVICE);
+            org.mockito.Mockito.verify(devices).record(eq(admin.getId()), eq(DEVICE), any(), any());
         }
     }
 
@@ -547,6 +576,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(transientRejections("LOGIN_BUDGET_REJECTED")).isEqualTo(rejected + 19);
         assertThat(sessions.findSessions(admin.getId())).isEmpty();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).isEmpty();
+        org.mockito.Mockito.verify(devices, never()).record(eq(admin.getId()), any(), any(), any());
         org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
     }
 
@@ -655,7 +686,53 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).isEmpty();
+        org.mockito.Mockito.verify(devices, never()).record(eq(admin.getId()), any(), any(), any());
         invalid(verify(challenge(admin), issued.code()));
+    }
+
+    @Test
+    void deviceHistoryFailureDoesNotUndoAuditedRecoveryOrPreventItsSession() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        doThrow(new IllegalStateException("Injected device-history failure"))
+                .when(devices).record(eq(admin.getId()), eq(DEVICE), any(), any());
+        assertSessionCookies(verify(challenge(admin), issued.code()));
+        assertThat(sessions.findSessions(admin.getId())).hasSize(1);
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        invalid(verify(challenge(admin), issued.code()));
+        assertThat(sessions.findSessions(admin.getId())).hasSize(1);
+    }
+
+    @Test
+    void loginCompletionSqlFailureCannotReuseTheCommittedFactorOrRecordADevice() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        doThrow(new IllegalStateException("Injected login-completion SQL failure"))
+                .when(AopTestUtils.<CredentialService>getUltimateTargetObject(credentials)).recordLogin(admin.getId());
+        var response = verify(challenge(admin), issued.code());
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(devices.devicesOf(admin.getId(), Instant.now())).isEmpty();
+        org.mockito.Mockito.verify(devices, never()).record(eq(admin.getId()), any(), any(), any());
+        reset(credentials);
+        invalid(verify(challenge(admin), issued.code()));
+    }
+
+    private void assertSessionCookies(HttpResponse<String> response) throws Exception {
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactly("expires_in");
+        assertThat(response.headers().allValues("Set-Cookie")).hasSize(3)
+                .anyMatch(cookie -> cookie.startsWith("fu_at=") && cookie.contains("Path=/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_rt=") && cookie.contains("Path=/api/users/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_did=" + DEVICE + ";") && cookie.contains("Path=/api/;"))
+                .allSatisfy(cookie -> {
+                    assertThat(cookie).contains("HttpOnly", "SameSite=Strict", "Max-Age=");
+                    assertThat(cookie.contains("Secure")).isEqualTo(cookieProperties.secure());
+                });
     }
 
     @Test

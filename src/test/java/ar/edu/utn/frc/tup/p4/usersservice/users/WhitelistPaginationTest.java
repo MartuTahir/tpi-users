@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -9,11 +12,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.usersservice.users.controllers.WhitelistController;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistRequestExpirationService;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +40,8 @@ import org.springframework.security.web.method.annotation.AuthenticationPrincipa
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -58,7 +66,11 @@ class WhitelistPaginationTest {
     private final User actor = User.createAdmin("Test", "Administrator", "manager@example.com", "$2a$12$h", "v1");
     private final WhitelistService service = new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
             mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
-            mock(WhitelistRequestExpirationService.class), "https://app.example");
+            mock(WhitelistRequestExpirationService.class), mock(StaffNotificationPort.class), null,
+            new StaffInvitationPolicy(), new StaffInvitationProperties(),
+            new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
+                    new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)))),
+            "https://app.example");
     private MockMvc mvc;
 
     @BeforeEach
@@ -68,7 +80,7 @@ class WhitelistPaginationTest {
                 new GatewayPrincipal("user", actor.getId(), null), null, List.of()));
         mvc = MockMvcBuilders.standaloneSetup(new WhitelistController(service))
                 .addPlaceholderValue("app.api.private-path", "/api/users")
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler(Clock.systemUTC()))
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
     }
 

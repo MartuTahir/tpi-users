@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.InvitationRedeemRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.InvitationRedeemService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -32,14 +34,20 @@ public class InvitationRedeemController {
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
 
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
+
     /**
      * @param invitationRedeemService redeem orchestration
      * @param clientContextResolver reads the client IP and user agent
+     * @param deviceCookieService hands the browser its device id
      */
     public InvitationRedeemController(InvitationRedeemService invitationRedeemService,
-                                      ClientContextResolver clientContextResolver) {
+                                      ClientContextResolver clientContextResolver,
+                                      DeviceCookieService deviceCookieService) {
         this.invitations = invitationRedeemService;
         this.clientContext = clientContextResolver;
+        this.deviceCookies = deviceCookieService;
     }
 
     /**
@@ -64,7 +72,9 @@ public class InvitationRedeemController {
     @PostMapping("/redeem")
     public SessionResponse redeem(@Valid @RequestBody InvitationRedeemRequest req,
                                   HttpServletRequest request, HttpServletResponse response) {
-        return invitations.redeem(req.token(), req.invitationCode(),
-                clientContext.resolve(request), response);
+        ClientContext client = clientContext.resolve(request);
+        SessionResponse session = invitations.redeem(req.token(), req.invitationCode(), client, response);
+        deviceCookies.write(response, client);
+        return session;
     }
 }

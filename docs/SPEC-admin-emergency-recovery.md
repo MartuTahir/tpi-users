@@ -8,10 +8,16 @@ Independent manual verification (#9382) is **pending**; use the
 [runbook](runbooks/admin-emergency-recovery.md). The three earlier local
 investigation/ADR/validation documents are preserved historical material.
 
-AC1 and AC2 have automated Users coverage. AC3 includes durable audit and a tested,
-disabled-by-default Users email producer. **Notifications acceptance and delivery
-remain pending**: the dedicated external catalog/template is absent in the reviewed
-snapshot. Keep the activation flag off until that contract is deployed and verified.
+| Acceptance criterion | Current status |
+|---|---|
+| AC1 — restricted emergency issuance | Implemented, pending independent human acceptance verification. |
+| AC2 — expiring, single-use factor after password verification | Implemented, pending independent human acceptance verification. |
+| AC3 — audit and administrator-to-administrator alerts | Partially implemented and explicitly deferred for this integration. Mandatory security audit is implemented; administrator alert delivery is postponed. |
+
+The tested optional Users email producer remains dormant and disabled by default.
+This integration does not activate notifications, add consumer/template support or
+claim end-to-end delivery. Full AC3 acceptance and the complete HU remain pending;
+the original acceptance criterion and approved security policy are unchanged.
 
 ## Policy
 
@@ -82,9 +88,12 @@ join the same datasource transaction.
 4. Only after this SQL transaction commits does the normal session/token path
    run in a separate REQUIRED transaction. No suspended outer transaction holds
    an extra connection during emergency consumption or rejection recording.
-   The controller subsequently writes the existing session cookies and
-   `expires_in` body. A successful factor-use event is not proof that a session
-   response reached the browser.
+   The shared session-issuance path preserves develop's device-history write after
+   Redis session persistence and token signing. The controller resolves one
+   `ClientContext`, passes it to authentication and writes the existing session
+   cookies plus `fu_did`, with the unchanged `expires_in`-only body. Ordinary 2FA,
+   Google and invitation logins retain the same device path. A successful
+   factor-use event is not proof that a session response reached the browser.
 
 SQL and Redis are **not a distributed transaction**. The safe tradeoffs are:
 
@@ -97,6 +106,7 @@ SQL and Redis are **not a distributed transaction**. The safe tradeoffs are:
 | Throttle clearing, Redis session writes, signing, completion transaction or response fails after consumption commit | Code remains spent with durable use evidence; no replay; start over with operator reissuance when needed |
 | Independent rejection audit also fails | Original operation still fails closed; evidence cannot be guaranteed while its SQL infrastructure is unavailable |
 | Kafka is unavailable | Committed outbox evidence remains; existing leased/fenced retry and parking policy applies; no immediate publication or delivery guarantee |
+| Device-history persistence fails after session/token issuance | Existing best-effort device tracking does not fail the login; mandatory emergency consumption and audit remain committed |
 
 Tests inject both SQL **pre-commit** and actual JDBC `Connection.commit()` failures
 before delegating to the server; they do not simulate every ambiguous network or
@@ -327,7 +337,7 @@ These review regressions use automated fixtures only. No interactive issuance or
 independent manual acceptance was performed. Quality rules, migration history,
 external services and repository directives remain unchanged.
 
-### Automated verification after PR review
+### Automated verification after PR review (before develop integration)
 
 `./mvnw clean verify` completed with **BUILD SUCCESS** on
 **2026-10-17 at 10:47:46 UTC**, taking **7 minutes 59 seconds**, with no test
@@ -356,3 +366,49 @@ layout assignment failed. The fixture now waits for `/garage status` to succeed
 before assignment, polling in the initializing thread. Its 8 cases passed in
 isolation and in the final complete build. No avatar production behavior or test
 assertions were changed.
+
+### Develop integration — 2026-10-17
+
+The integration baseline is develop `d2c8a434d33ab246ae35e2d7c1804c5dae240d57`,
+merged normally into the previously reviewed feature HEAD
+`dc317c9e93b0486a8f72f16a128b4a69aa07a02a`. The constructor conflict in
+`AuthService` was resolved by retaining both emergency recovery/TransactionTemplate
+and `DeviceHistoryService`. The auto-merged controller retains device cookies and
+the emergency-code API description; application configuration retains every develop
+property and the default-off emergency notification flag. No Flyway version
+collision occurred and no historical migration was changed.
+
+The new Backoffice domain refresher and parameter listener are excluded only in
+the emergency issuance process, preserving CLI isolation from asynchronous work.
+Normal service startup keeps both components. Regression coverage combines real
+SQL/Redis emergency login with cookie and device assertions, pool-of-two concurrent
+redemption, mandatory-audit/JDBC/session/signing/completion failures, best-effort
+device-store failure and ordinary TOTP/recovery, Google and invitation logins.
+Invalid-code responses also retain develop's additive Problem Details fields.
+
+AC1 and AC2 remain implemented but pending independent human verification. AC3 is
+partially implemented and intentionally deferred: mandatory audit remains required,
+administrator notifications stay default-off, and no external acceptance or email
+delivery is claimed. No manual application or interactive issuance tests were run.
+
+The final `./mvnw clean verify` completed with **BUILD SUCCESS** on
+2026-10-17 at 11:46:17 UTC, in 5 minutes 34 seconds, without test skips/exclusions
+added for the merge or weakened quality gates:
+
+| Suite | Reported | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| Surefire | 946 | 0 | 0 | 4 |
+| Failsafe | 873 | 0 | 0 | 1 |
+| Total | 1,819 | 0 | 0 | 5 |
+
+There were **1,814 successful executions** and the same five pre-existing optional
+DB-IP skips (`MmdbGeoLocatorTest`: four; `LoginHistoryGeoIT`: one). All 31 emergency
+recovery integration cases, the isolated CLI startup, four ordinary transaction
+cases and eight dormant notification-producer cases passed. Device-store,
+device-signal, context/cookie, Google, invitation, refresh and revocation regression
+suites passed. Checkstyle reported zero violations, PMD 7.7.0 passed and all eight
+architecture checks passed. Flyway validated 75 migrations through V106 against
+real MySQL 8.4.11; Redis 7-alpine, Kafka 3.8.0 and Garage v2.3.0 Testcontainers also
+ran. The environment remained Java 21.0.12.1, Boot 4.1.1, Testcontainers 2.0.5 and
+Docker 29.1.3 on WSL Ubuntu. This local verification is not GitHub CI or human
+acceptance evidence.

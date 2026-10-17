@@ -10,7 +10,11 @@ It does not describe the older command that creates a new administrator.
 **Independent verification #9382: NOT EXECUTED / NOT ACCEPTED.** An independent
 person must execute the applicable checklist in an authorized validation
 environment and record non-secret results. Automated tests do not fill these boxes.
-Administrator alert delivery is an explicit external Notifications dependency.
+**AC1 and AC2:** implemented, pending independent human acceptance verification.
+**AC3:** partially implemented and explicitly deferred. Mandatory audit remains
+implemented; administrator-to-administrator alert delivery is postponed and full
+AC3 acceptance has not been achieved. The optional producer remains default-off;
+this integration claims neither complete HU acceptance nor end-to-end mail delivery.
 
 ## Operator prerequisites
 
@@ -50,6 +54,8 @@ bootstrap, the legacy runner, outbox polling, Kafka listener startup, scheduled
 reconciliation/purge/expiration/asset work, geo downloads and discovery, even if
 installation configuration or command arguments enable them. This isolation only
 applies to the issuance process; the serving installation continues normal work.
+The develop integration also excludes the Backoffice domain refresh executor and
+its parameter-change listener from this one-shot process.
 
 The command asks for the existing ADMIN UUID, confirmation `VERIFIED` after
 independent identity verification, and the installation recovery secret. It
@@ -79,9 +85,12 @@ second factor: that mode has different account-creation semantics.
    valid, submit `challenge_id` and the emergency `code` to the existing gateway
    route `POST /api/users/public/auth/2fa/verify`. JSON fields and the route are
    unchanged. Hyphens, whitespace and case are normalized.
-3. Success returns the standard `expires_in` body and `fu_at` / `fu_rt` HttpOnly
-   session cookies. No bearer tokens are added to the JSON body. Existing TOTP
-   configuration and other sessions remain in place.
+3. Success returns the standard `expires_in` body, `fu_at` / `fu_rt` HttpOnly
+   session cookies and develop's `fu_did` HttpOnly device cookie. The same resolved
+   client context reaches authentication and cookie issuance; device history is
+   recorded after successful session persistence and signing. Cookie paths,
+   SameSite and Secure policy are unchanged. No bearer tokens are added to the
+   JSON body. Existing TOTP configuration and other sessions remain in place.
 4. A second use, wrong-owner challenge, retired/expired code or changed account
    eligibility returns `invalid-code` with no new cookies. Existing login-factor
    throttling applies. Obtain a fresh password challenge if its lifetime elapsed;
@@ -134,30 +143,26 @@ keeps the last ADMIN recoverable. Operators must inspect the mandatory USED audi
 `alert_status`; successful login is not evidence of an alert. Mandatory audit
 persistence still fails closed. No additional per-request warning log is emitted.
 
-## Activate the gated email producer
+## Deferred administrator notifications — keep disabled
 
 The property `users.admin-emergency-recovery.notifications-enabled` (environment
 `ADMIN_EMERGENCY_NOTIFICATIONS_ENABLED`) defaults to `false`. Keep it disabled
-until the Notifications team agrees and deploys the dedicated
+throughout this integration and its manual acceptance. A future, separately scoped
+activation would require the Notifications team to agree and deploy the dedicated
 `EMAIL_ADMIN_MFA_EMERGENCY_USED` version-1 catalog entry, subject/template and
 required safe variables. Follow the [contract and pinned source evidence](../SPEC-admin-emergency-recovery.md#external-notifications-contract-gap).
 The separate in-app allowlist is not the mail consumer's gate: the immediate
 mail blocker is its missing dedicated catalog entry and `UNKNOWN_TEMPLATE`
 terminal outcome.
 
-1. Obtain compatible consumer/template deployment and idempotency evidence.
-2. In the authorized validation environment, enable the property using the
-   installation's existing configuration mechanism and restart Users as needed.
-3. Recover a fixture account with another eligible ADMIN. Observe one committed
-   request per eligible recipient on the existing notifications topic, with
-   `payload.to`, the recovery reference as `payload.correlation_id`, and variables
-   `adminId`, `recoveryReference`, `occurredAt`. Record only non-secret metadata;
-   mailbox addresses are personal data and need not be copied into evidence.
-4. Confirm downstream acceptance and delivery independently. Users' outbox
-   publication is not proof of either. SMTP acceptance is not inbox receipt.
-5. Verify the disabled case still commits mandatory USED evidence without an
-   emergency mail intent. Disabling stops new intents only: it does not cancel
-   already queued/published/parked events or backfill disabled-period uses.
+Do not activate the producer or run enabled-delivery acceptance for this iteration.
+Existing automated producer tests remain as future-compatible implementation
+evidence. Verify the disabled case still commits mandatory USED evidence without
+an emergency mail intent. Disabling stops new intents only: it does not cancel
+already queued/published/parked events or backfill disabled-period uses. Recovery
+does not require Notifications availability or another eligible administrator.
+
+## Bounded rejection evidence
 
 Missing/unreadable password challenges and login-budget refusal/failure do not
 write outbox rows. Observe `users.auth.emergency.rejections` through the existing
@@ -193,7 +198,11 @@ clears the LOGIN budget; failures do not. Other accounts retain independent budg
 - Ambiguous SQL commit: inspect durable state first; do not infer rollback from a
   transport error. A failed request does not proceed to session issuance.
 - Database/audit unavailable: fail closed. Rejection evidence may itself be
-   unavailable; do not claim complete evidence during that outage.
+  unavailable; do not claim complete evidence during that outage.
+- Device-history unavailable: develop's existing best-effort tracking does not
+  prevent login. It cannot undo committed emergency consumption/audit. A session
+  or signing failure before tracking produces no successful device record. A
+  signing/response failure can leave existing server-side session metadata.
 - Enabled mail-intent persistence failure: fail closed and roll back code use,
   mandatory USED audit and earlier mail intents together. A fresh password
   challenge may be needed because Redis is not enlisted in the SQL transaction.
@@ -221,6 +230,8 @@ PASS/FAIL/NOT RUN for each row. Leave all rows unaccepted until executed.
 | Password prerequisite | Wrong password or absent/expired challenge cannot use the code | NOT RUN |
 | Same-account binding | Another account's valid password challenge cannot use the code | NOT RUN |
 | Successful recovery | Standard cookie/body contract; durable reference and used event; no secret in evidence | NOT RUN |
+| Device tracking | Successful recovery/TOTP/ordinary recovery/Google/invitation session records the same device as `fu_did`; preserve cookie security attributes | NOT RUN |
+| Failed recovery device tracking | Invalid factor or mandatory-audit failure creates no session or successful device record | NOT RUN |
 | Single use and concurrency | Replay fails; concurrent requests yield at most one successful use/session | NOT RUN |
 | Expiry | Code denied at and after its exclusive 15-minute expiry; fresh challenge cannot extend it | NOT RUN |
 | Reissuance | Earlier outstanding code denied; latest code works once | NOT RUN |
@@ -228,13 +239,13 @@ PASS/FAIL/NOT RUN for each row. Leave all rows unaccepted until executed.
 | Purpose isolation | Emergency code cannot disable TOTP, regenerate ordinary codes or authorize another operation | NOT RUN |
 | Compatibility | Normal email/TOTP/ordinary recovery, refresh/logout, prior sessions and legacy recovery command retain behavior | NOT RUN |
 | Mandatory-evidence fault | No session before consumed code and used event commit; permitted failure injection only | NOT RUN |
-| Enabled mail-intent fault | Code, USED and earlier intents roll back together; no session | NOT RUN |
+| Enabled mail-intent fault | Dormant producer retains atomicity, covered by automated tests | AC3 DEFERRED — NOT RUN |
 | Post-commit response failure | Code remains spent and evidence remains; reissue instead of resurrecting | NOT RUN |
 | Kafka outage/recovery | SQL evidence persists; existing outbox retries/parking and stable event ID observed | NOT RUN |
 | Recipient selection | Only other ACTIVE, non-deleted ADMINs with usable mailboxes included; audit exposes IDs only | NOT RUN |
 | Default-off gate | USED mandatory; DELIVERY_DISABLED and no emergency mail intents when recipients exist | NOT RUN |
-| Enabled producer | Compatible consumer deployed; one version-1 intent per recipient, correct topic/key and safe variables | EXTERNAL DEPENDENCY — NOT RUN |
-| Notifications acceptance/delivery | Dedicated agreed contract deployed and delivery evidence obtained | EXTERNAL DEPENDENCY — NOT RUN |
+| Enabled producer | Future compatible consumer/catalog/template and idempotency evidence required; do not activate in this iteration | AC3 DEFERRED — NOT RUN |
+| Notifications acceptance/delivery | Dedicated agreed contract and delivery acceptance remain outstanding | AC3 DEFERRED — NOT RUN |
 
 **Acceptance record:** #9382 remains pending. Automated tests and this prepared
 checklist are implementation evidence, not independent execution or acceptance.

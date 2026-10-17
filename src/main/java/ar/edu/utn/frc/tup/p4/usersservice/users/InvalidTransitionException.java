@@ -9,6 +9,12 @@ public class InvalidTransitionException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
+    /** The status the account had. */
+    private final AccountStatus fromStatus;
+
+    /** The status that was requested. */
+    private final AccountStatus toStatus;
+
     /**
      * Creates the exception describing the rejected transition.
      *
@@ -17,5 +23,17 @@ public class InvalidTransitionException extends RuntimeException {
      */
     public InvalidTransitionException(AccountStatus from, AccountStatus to) {
         super("Invalid transition: " + from + " -> " + to);
+        this.fromStatus = from;
+        this.toStatus = to;
+    }
+
+    /** @return the status the account had */
+    public final AccountStatus getFromStatus() {
+        return fromStatus;
+    }
+
+    /** @return the status that was requested */
+    public final AccountStatus getToStatus() {
+        return toStatus;
     }
 }

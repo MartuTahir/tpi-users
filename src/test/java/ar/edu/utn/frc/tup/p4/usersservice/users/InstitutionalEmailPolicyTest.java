@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import org.junit.jupiter.api.Test;
@@ -13,7 +14,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InstitutionalEmailPolicyTest {
 
     private static InstitutionalEmailPolicy policy(String... domains) {
-        return new InstitutionalEmailPolicy(new RegistrationProperties(List.of(domains), java.time.Duration.ofDays(7)));
+        RegistrationProperties properties =
+                new RegistrationProperties(List.of(domains), java.time.Duration.ofDays(7));
+        return new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(properties));
     }
 
     @Test
