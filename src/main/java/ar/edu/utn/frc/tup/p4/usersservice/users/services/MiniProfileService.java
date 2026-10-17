@@ -80,7 +80,7 @@ public class MiniProfileService {
         Set<UUID> distinct = new LinkedHashSet<>(ids);
         Map<UUID, User> activeUsers = new HashMap<>();
         for (User user : users.findByIdInAndDeletedAtIsNull(distinct)) {
-            if (user.getDeletedAt() == null && user.getAccountStatus() == AccountStatus.ACTIVE) {
+            if (user.getAccountStatus() == AccountStatus.ACTIVE) {
                 activeUsers.put(user.getId(), user);
             }
         }

@@ -111,13 +111,12 @@ class MiniProfileServiceTest {
         User withoutAvatar = activeUser();
         User pending = activeUser();
         pending.forceStatusForTest(AccountStatus.PENDING_EMAIL);
-        User deleted = activeUser();
-        deleted.deactivate();
+        UUID deleted = UUID.randomUUID();
         UUID missing = UUID.randomUUID();
         List<UUID> ids = List.of(pending.getId(), withAvatar.getId(), missing, withAvatar.getId(),
-                withoutAvatar.getId(), deleted.getId());
+                withoutAvatar.getId(), deleted);
         when(users.findByIdInAndDeletedAtIsNull(anyCollection()))
-                .thenReturn(List.of(withAvatar, pending, withoutAvatar, deleted));
+                .thenReturn(List.of(withAvatar, pending, withoutAvatar));
         when(images.readUrl(avatarRef)).thenReturn("https://storage/avatar");
 
         List<MiniProfileByIdResponse> result = service.findAll(ids);
@@ -128,7 +127,7 @@ class MiniProfileServiceTest {
                         "https://storage/avatar"),
                 MiniProfileByIdResponse.notFound(missing.toString()),
                 MiniProfileByIdResponse.found(withoutAvatar.getId().toString(), "Ana", "Perez", null, null),
-                MiniProfileByIdResponse.notFound(deleted.getId().toString()));
+                MiniProfileByIdResponse.notFound(deleted.toString()));
         verify(users, times(1)).findByIdInAndDeletedAtIsNull(new LinkedHashSet<>(ids));
         verify(images).readUrl(avatarRef);
         verify(images).readUrl(null);

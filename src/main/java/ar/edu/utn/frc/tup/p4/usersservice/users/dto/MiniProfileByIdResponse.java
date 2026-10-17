@@ -16,14 +16,12 @@ public sealed interface MiniProfileByIdResponse
     /** @return whether an active account was found */
     boolean found();
 
-    /**
-     * Creates a row for an active account.
-     *
+    /** Creates an active account row.
      * @param id requested account id
      * @param firstNames given names
      * @param lastNames family names
-     * @param githubUsername linked GitHub username, or {@code null}
-     * @param avatarUrl presigned one-hour avatar URL, or {@code null}
+     * @param githubUsername GitHub username or {@code null}
+     * @param avatarUrl avatar URL or {@code null}
      * @return a row with all six response keys
      */
     static Found found(String id, String firstNames, String lastNames, String githubUsername, String avatarUrl) {
@@ -31,7 +29,7 @@ public sealed interface MiniProfileByIdResponse
     }
 
     /**
-     * Creates a row that does not reveal whether the account is missing, deleted or inactive.
+     * Creates an unavailable account row without revealing its state.
      *
      * @param id requested account id
      * @return a row with only the id and found flag
@@ -40,17 +38,14 @@ public sealed interface MiniProfileByIdResponse
         return new NotFound(id, false);
     }
 
-    /**
-     * A found profile row always serializes all six keys, including null optional values.
-     *
+    /** A found row contains all six keys; optional values may be null.
      * @param id requested account id
      * @param found always {@code true}
      * @param firstNames given names
      * @param lastNames family names
-     * @param githubUsername linked GitHub username, or {@code null}
-     * @param avatarUrl presigned one-hour avatar URL, or {@code null}
+     * @param githubUsername GitHub username or {@code null}
+     * @param avatarUrl avatar URL or {@code null}
      */
-    @SuppressWarnings("PMD.CommentSize")
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record Found(
             String id,

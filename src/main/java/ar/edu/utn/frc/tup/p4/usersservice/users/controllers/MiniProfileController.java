@@ -74,7 +74,7 @@ public class MiniProfileController {
             description = """
                     `user_ids` must contain 1..200 UUIDs. The response has one row per distinct id,
                     ordered by first appearance. Only ACTIVE, non-deleted accounts are found;
-                    missing, deleted and inactive accounts all return `{\"id\": ..., \"found\": false}`.
+                    missing, deleted and inactive accounts all return `{"id": ..., "found": false}`.
                     Found rows contain only id, found, names, GitHub username and a one-hour avatar URL.
                     A person may call this endpoint, or a service token must have the dedicated
                     `users.profile.mini.read` scope; that scope does not grant the full profile.
