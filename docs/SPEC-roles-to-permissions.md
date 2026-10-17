@@ -192,7 +192,7 @@ Contents of the Users permissions in each pack (definitions in `FactoryPack`, br
 | `PROFESSOR` | `users.users.read`, `users.whitelist-requests.write` |
 | `GESTOR` | the matrix of section 8.1: eight permissions |
 | `ADMIN` | the matrix of section 8.1: **12** permissions, everything but `users.whitelist-requests.write` (only a professor could ask for a whitelisting) |
-| `ORG_ADMIN` | the 12 of `ADMIN` plus `users.organization`, `users.pack` and `users.access`, each `read` and `write`: **18**. This is our reading of the contract's "administers one organization"; it is not confirmed |
+| `ORG_ADMIN` | the 12 of `ADMIN` plus `users.organization`, `users.pack` and `users.access`, each `read` and `write`: **18**. This is our reading of the contract's "administers one organization"; confirmed by the user on 17/10 and changeable later |
 | `PLATFORM_SUPER_ADMIN` | `platform.organization.write` and `platform.support.access` |
 
 Invariants to design and test (P2, P3a):
@@ -717,6 +717,19 @@ Our deliverables are the **gate of every wave**: the per-repository plan says no
 
 **Caveats of the plan.** Market has only `/ping` in `main` and desktop only a README: their tasks come from a card describing another branch and cannot be verified. The eleven external clones expose only a shallow `main`. The R4-D review still lists contradictions in the pages (single pull request against two issues, accounting as pilot in the agreement and wave 2 in the plan, roadmap order), which are corrections for the document owner.
 
+### 20.5 Pull requests and merge order [D, 17/10]
+
+No pull request is opened until everything is integrated. Then there is one per branch, to `develop`, merged in this order, each keeping `develop` green by local verification:
+
+| # | Repo | Branch | Why this position |
+|---|---|---|---|
+| 1 | `tpi-system-compose` | `feature/permissions-catalogue` | Registry key, scope and mount. Independent of Users' code and harmless before Users reads the file |
+| 2 | `tpi-users` | `feature/permission-catalogue-loader` | Reads the file the mount delivers; works with the path unset |
+| 3 | `tpi-users` | `feature/permission-packs-core` | Stacked on 2 because it uses `PermissionCatalog`; retarget to `develop` after 2 merges |
+| 4 | `tpi-users` | `feature/authz-starter` | Independent directory, nothing depends on it yet; merged or shared when ordered (decision 14) |
+
+Later ones (persistence after O1, the endpoints, the gateway route, the frontend) go after these, in the order of the task table.
+
 ## 21. Decision register
 
 ### 21.1 Closed on 2026-10-16
@@ -737,7 +750,8 @@ Our deliverables are the **gate of every wave**: the per-repository plan says no
 | # | Point | State | Who decides |
 |---|---|---|---|
 | **S1** | What a platform account may do in a support session | Agreed in coordination on read-only (13.2); not yet confirmed. The `support` mark is defined in D-O3 and the starter does not read it | Organization front |
-| **S2** | Line 270 of `multitenancy/joint-agreement.md` in the complement still says: `| Starter | Lo mantiene el grupo de identidad, módulo propio en repositorio propio | Ok |`. Its section 10 and the package author's answer say directory in `tpi-users`. Nobody has edited it | The owner of that document has to; the user asks | The user |
+| **S2** | Line 270 of `multitenancy/joint-agreement.md` in the complement still says: `Starter \| Lo mantiene el grupo de identidad, módulo propio en repositorio propio \| Ok`. Its section 10 and the package author's answer say directory in `tpi-users`. Not edited yet | The user will correct it themselves | The user |
+| **S5** | Who builds O1 (organization model) if the organization front has not started it. The branches a relayed reply mentioned do not exist here | O1 is that front's task and the baseline of Users migrations has one owner; it is size L and it is the critical path of P2, P3a, P4 and P5. Recommended: ask that front or Ramiro whether O1 started and, if not, take it here together with the baseline and the Flyway range, on branch `feature/org-model` | The user, with the organization front |
 
 ### 21.3 Closed since the previous draft
 
