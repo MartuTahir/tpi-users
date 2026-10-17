@@ -103,6 +103,12 @@ public final class ErrorTypes {
     public static final URI AVATAR_NOT_UPLOADED      = URI.create(BASE + "avatar-not-uploaded");
     /** Another avatar change for the same user was saved first. */
     public static final URI AVATAR_CONFLICT          = URI.create(BASE + "avatar-conflict");
+    /** The banner content type, size or bytes are not allowed. */
+    public static final URI INVALID_BANNER           = URI.create(BASE + "invalid-banner");
+    /** The banner object was never uploaded (or the upload URL expired). */
+    public static final URI BANNER_NOT_UPLOADED      = URI.create(BASE + "banner-not-uploaded");
+    /** Another banner change for the same user was saved first. */
+    public static final URI BANNER_CONFLICT          = URI.create(BASE + "banner-conflict");
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
     /** The asset type or size is not allowed, or its bytes do not match. */
@@ -157,6 +163,27 @@ public final class ErrorTypes {
     public static final URI GOOGLE_EMAIL_UNUSABLE    = URI.create(BASE + "google-email-unusable");
     /** Google sign-in is not configured. */
     public static final URI GOOGLE_UNAVAILABLE       = URI.create(BASE + "google-unavailable");
+    /** TOTP was asked for on an account that already has it active. */
+    public static final URI TOTP_ALREADY_ACTIVE      = URI.create(BASE + "totp-already-active");
+    /** A TOTP action was asked for on an account that does not have it active. */
+    public static final URI TOTP_NOT_ACTIVE          = URI.create(BASE + "totp-not-active");
+    /** A TOTP code was confirmed but no setup is waiting for it. */
+    public static final URI TOTP_SETUP_REQUIRED      = URI.create(BASE + "totp-setup-required");
+    /** Two setups of the same account raced and this one lost. */
+    public static final URI TOTP_SETUP_CONFLICT      = URI.create(BASE + "totp-setup-conflict");
+    /** The password given to confirm an identity-sensitive action is wrong. */
+    public static final URI INVALID_PASSWORD         = URI.create(BASE + "invalid-password");
+
+    /** The request {@code Accept} header cannot be satisfied (406). */
+    public static final URI NOT_ACCEPTABLE           = URI.create(BASE + "not-acceptable");
+    /** A write conflicts with existing data and is neither an e-mail nor a legajo. */
+    public static final URI CONFLICT                 = URI.create(BASE + "conflict");
+    /** Unexpected failure; the body carries no internal detail. */
+    public static final URI INTERNAL_ERROR           = URI.create(BASE + "internal-error");
+    /** A dependency of this service did not answer (generic 503). */
+    public static final URI SERVICE_UNAVAILABLE      = URI.create(BASE + "service-unavailable");
+    /** A dependency of this service answered something unusable (generic 502). */
+    public static final URI BAD_GATEWAY              = URI.create(BASE + "bad-gateway");
 
     private ErrorTypes() { }
 }

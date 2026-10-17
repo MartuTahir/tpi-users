@@ -1,0 +1,64 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+/**
+ * The profile card any signed-in person may open for another account. It is
+ * not {@link UserService#profile}: that endpoint is closed to a STUDENT on
+ * purpose (CA2 of US #224), and what is open here is a separate, smaller
+ * contract with no field a role could unlock.
+ */
+@Service
+public class MiniProfileService {
+
+    /** User persistence. */
+    private final UserRepository users;
+    /** Extended profile data; only its description is read here. */
+    private final UserProfileDetailsRepository details;
+    /** Presigns the avatar and banner read URLs. */
+    private final ProfileImageStorage images;
+
+    /**
+     * @param userRepository user persistence
+     * @param profileDetailsRepository extended profile data
+     * @param imageStorage profile image storage
+     */
+    public MiniProfileService(UserRepository userRepository,
+                              UserProfileDetailsRepository profileDetailsRepository,
+                              ProfileImageStorage imageStorage) {
+        this.users = userRepository;
+        this.details = profileDetailsRepository;
+        this.images = imageStorage;
+    }
+
+    /**
+     * Returns the card of an active account. A missing, deactivated or not yet
+     * active account all answer the same 404, so the response never reveals
+     * which of them it was.
+     *
+     * @param id the account whose card is requested
+     * @return the card fields; image URLs and description are {@code null} when absent
+     */
+    @Transactional(readOnly = true)
+    public MiniProfileResponse find(UUID id) {
+        User u = users.findByIdAndDeletedAtIsNull(id)
+                .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
+                .orElseThrow(ApiException::routeNotFound);
+        String description = details.findByUserIdAndDeletedAtIsNull(id)
+                .map(UserProfileDetails::getDescription)
+                .orElse(null);
+        return new MiniProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+                u.getGithubUsername(), images.readUrl(u.getAvatarRef()),
+                images.readUrl(u.getBannerRef()), description);
+    }
+}

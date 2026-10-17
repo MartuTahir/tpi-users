@@ -1,0 +1,299 @@
+package ar.edu.utn.frc.tup.p4.usersservice.auth;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The login over real HTTP for a user who answers with an authenticator app:
+ * what the first phase says, that no e-mail is queued, and what the second
+ * phase accepts and refuses. RANDOM_PORT for the same reason as
+ * SessionCookieIT: it reads raw Set-Cookie headers.
+ */
+@Import(LoginTotpIT.TestClock.class)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class LoginTotpIT extends AbstractIntegrationTest {
+
+    private static final String PASSWORD = "validpassword1";
+    private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
+    private static final HttpClient CLIENT = HttpClient.newHttpClient();
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Replaces the system clock for this test class only. */
+    @TestConfiguration
+    static class TestClock {
+        @Bean
+        @Primary
+        MutableClock testClock() {
+            return new MutableClock(START);
+        }
+    }
+
+    @LocalServerPort int port;
+    @Autowired TotpService totp;
+    @Autowired UserRepository users;
+    @Autowired PasswordEncoder encoder;
+    @Autowired UserTotpRepository totps;
+    @Autowired SecretCipher cipher;
+    @Autowired MutableClock clock;
+    @Autowired OutboxRepository outbox;
+
+    @BeforeEach
+    void resetClock() {
+        clock.set(START);
+    }
+
+    private User newUser() {
+        User user = User.create("Ana", "Perez", "http" + UUID.randomUUID() + "@utn.edu.ar",
+                encoder.encode(PASSWORD), Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return users.saveAndFlush(user);
+    }
+
+    private String codeNow(UUID userId) {
+        byte[] secret = cipher.decrypt(userId, totps.findByUserIdAndDisabledAtIsNull(userId).orElseThrow().sealed());
+        return TotpGenerator.code(secret, TotpGenerator.step(clock.instant()));
+    }
+
+    /** Enrols, confirms and moves on a step; returns the user and the recovery codes. */
+    private record Enrolled(User user, List<String> recoveryCodes) { }
+
+    private Enrolled userWithTotp() {
+        User user = newUser();
+        totp.setup(user.getId(), PASSWORD);
+        List<String> codes = totp.confirm(user.getId(), codeNow(user.getId()));
+        clock.advance(Duration.ofSeconds(TotpGenerator.PERIOD_SECONDS));
+        return new Enrolled(user, codes);
+    }
+
+    private HttpResponse<String> post(String path, String body) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JsonNode login(User user) throws Exception {
+        HttpResponse<String> response = post("/api/users/public/auth/login",
+                "{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}");
+        assertThat(response.statusCode()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
+    private HttpResponse<String> verify(String challengeId, String code) throws Exception {
+        return post("/api/users/public/auth/2fa/verify",
+                "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + code + "\"}");
+    }
+
+    private String typeOf(HttpResponse<String> response) throws IOException {
+        return JSON.readTree(response.body()).get("type").asText();
+    }
+
+    private boolean mailQueuedFor(String email) {
+        return outbox.findAll().stream().anyMatch(e -> e.getPayload().contains(email));
+    }
+
+    @Test
+    void aUserWithoutTotpSeesTheEmailMethodAndTheMaskedAddress() throws Exception {
+        User user = newUser();
+
+        JsonNode body = login(user);
+
+        assertThat(body.get("second_factor").asText()).isEqualTo("EMAIL");
+        assertThat(body.get("masked_email").asText()).isNotBlank();
+        assertThat(body.get("channel").asText()).isEqualTo("INSTITUTIONAL");
+        assertThat(mailQueuedFor(user.getEmail())).isTrue();
+    }
+
+    @Test
+    void aUserWithTotpIsToldToUseTheAppAndNoEmailIsQueued() throws Exception {
+        User user = userWithTotp().user();
+
+        JsonNode body = login(user);
+
+        assertThat(body.get("second_factor").asText()).isEqualTo("TOTP");
+        assertThat(body.get("challenge_id").asText()).isNotBlank();
+        assertThat(body.get("masked_email").isNull()).isTrue();
+        assertThat(body.get("channel").isNull()).isTrue();
+        assertThat(body.get("alternate_available").asBoolean()).isFalse();
+        assertThat(body.get("message").asText()).contains("app");
+        assertThat(mailQueuedFor(user.getEmail())).isFalse();
+    }
+
+    @Test
+    void theAppCodeCompletesTheLoginAndSetsTheCookies() throws Exception {
+        User user = userWithTotp().user();
+        String challenge = login(user).get("challenge_id").asText();
+
+        HttpResponse<String> response = verify(challenge, codeNow(user.getId()));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().allValues("set-cookie")).anyMatch(c -> c.startsWith("fu_at="))
+                .anyMatch(c -> c.startsWith("fu_rt="));
+    }
+
+    @Test
+    void theSameCodeCannotBeUsedForASecondLogin() throws Exception {
+        User user = userWithTotp().user();
+        String code = codeNow(user.getId());
+        assertThat(verify(login(user).get("challenge_id").asText(), code).statusCode()).isEqualTo(200);
+
+        HttpResponse<String> replay = verify(login(user).get("challenge_id").asText(), code);
+
+        assertThat(replay.statusCode()).isEqualTo(400);
+        assertThat(typeOf(replay)).endsWith("invalid-code");
+    }
+
+    @Test
+    void aWrongCodeAnswersLikeAnUnknownChallenge() throws Exception {
+        User user = userWithTotp().user();
+        String challenge = login(user).get("challenge_id").asText();
+
+        HttpResponse<String> wrong = verify(challenge, "000000");
+        HttpResponse<String> unknown = verify(UUID.randomUUID().toString(), "000000");
+
+        assertThat(wrong.statusCode()).isEqualTo(unknown.statusCode()).isEqualTo(400);
+        assertThat(typeOf(wrong)).isEqualTo(typeOf(unknown)).endsWith("invalid-code");
+        assertThat(JSON.readTree(wrong.body()).get("title")).isEqualTo(JSON.readTree(unknown.body()).get("title"));
+    }
+
+    @Test
+    void aRecoveryCodeLogsInOnceInAnyFormat() throws Exception {
+        Enrolled enrolled = userWithTotp();
+        String recovery = enrolled.recoveryCodes().get(0);
+
+        HttpResponse<String> first = verify(login(enrolled.user()).get("challenge_id").asText(),
+                recovery.toLowerCase().replace("-", ""));
+        HttpResponse<String> second = verify(login(enrolled.user()).get("challenge_id").asText(), recovery);
+
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(second.statusCode()).isEqualTo(400);
+        assertThat(typeOf(second)).endsWith("invalid-code");
+    }
+
+    @Test
+    void aRecoveryCodePastedWithSpacesOrALineBreakStillWorks() throws Exception {
+        Enrolled enrolled = userWithTotp();
+        List<String> codes = enrolled.recoveryCodes();
+
+        HttpResponse<String> spaced = verify(login(enrolled.user()).get("challenge_id").asText(),
+                codes.get(0).replace("-", " "));
+        HttpResponse<String> wrapped = verify(login(enrolled.user()).get("challenge_id").asText(),
+                " " + codes.get(1) + "\\n");
+
+        assertThat(spaced.statusCode()).isEqualTo(200);
+        assertThat(wrapped.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void aCodeThatIsNeitherSixDigitsNorARecoveryCodeFailsValidation() throws Exception {
+        User user = userWithTotp().user();
+        String challenge = login(user).get("challenge_id").asText();
+
+        HttpResponse<String> response = verify(challenge, "abc");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(typeOf(response)).endsWith("validation");
+    }
+
+    @Test
+    void theAlternateMailboxEndpointRefusesAnAppChallengeLikeAnUnknownOne() throws Exception {
+        User user = userWithTotp().user();
+        String challenge = login(user).get("challenge_id").asText();
+
+        HttpResponse<String> forApp = post("/api/users/public/auth/2fa/alternate",
+                "{\"challenge_id\":\"" + challenge + "\",\"channel\":\"INSTITUTIONAL\"}");
+        HttpResponse<String> unknown = post("/api/users/public/auth/2fa/alternate",
+                "{\"challenge_id\":\"" + UUID.randomUUID() + "\",\"channel\":\"INSTITUTIONAL\"}");
+
+        assertThat(forApp.statusCode()).isEqualTo(unknown.statusCode()).isEqualTo(400);
+        assertThat(typeOf(forApp)).isEqualTo(typeOf(unknown)).endsWith("invalid-code");
+        assertThat(mailQueuedFor(user.getEmail())).isFalse();
+    }
+
+    @Test
+    void repeatedWrongCodesEndInTooManyAttempts() throws Exception {
+        User user = userWithTotp().user();
+        // A failed code does not consume the challenge, and every login spends
+        // the separate budget of issued challenges, so one challenge is enough.
+        String challenge = login(user).get("challenge_id").asText();
+
+        boolean locked = false;
+        for (int i = 0; i < 12 && !locked; i++) {
+            locked = verify(challenge, "000000").statusCode() == 429;
+        }
+
+        assertThat(locked).as("a 429 appears after repeated failures").isTrue();
+        assertThat(verify(challenge, codeNow(user.getId())).statusCode())
+                .as("a valid code is refused while locked").isEqualTo(429);
+    }
+
+    @Test
+    void twoRequestsWithTheSameCodeLetExactlyOneIn() throws Exception {
+        User user = userWithTotp().user();
+        String code = codeNow(user.getId());
+        int racers = 5;
+        List<String> challenges = new ArrayList<>();
+        for (int i = 0; i < racers; i++) {
+            challenges.add(login(user).get("challenge_id").asText());
+        }
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(racers);
+        try {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (String challenge : challenges) {
+                results.add(pool.submit(() -> {
+                    start.await();
+                    return verify(challenge, code).statusCode();
+                }));
+            }
+            start.countDown();
+            int winners = 0;
+            for (Future<Integer> result : results) {
+                winners += result.get() == 200 ? 1 : 0;
+            }
+            assertThat(winners).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+}

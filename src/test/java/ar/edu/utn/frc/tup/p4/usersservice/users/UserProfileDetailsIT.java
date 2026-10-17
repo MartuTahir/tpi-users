@@ -13,9 +13,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsServi
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +37,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
     @Autowired PasswordEncoder encoder;
     @Autowired AuthService auth;
     @Autowired TestOtpSpy otpSpy;
+    @Autowired JdbcTemplate jdbc;
 
     private User createActiveUser(String email) {
         User user = User.create("Ana", "Perez", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
@@ -62,7 +65,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
 
         profileDetails.update(user.getId(),
                 new UpdateUserProfileDetailsRequest("AR", "Córdoba", "America/Argentina/Cordoba",
-                        "Backend student, UTN FRC.", true));
+                        "Backend student, UTN FRC.", true, null, null));
         var response = profileDetails.get(user.getId());
 
         assertThat(response.country()).isEqualTo("AR");
@@ -77,7 +80,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("badcountry" + SUF);
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest("ZZ", null, null, null, null)))
+                new UpdateUserProfileDetailsRequest("ZZ", null, null, null, null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).country()).isNull();
@@ -88,7 +91,7 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         User user = createActiveUser("badtz" + SUF);
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null, null)))
+                new UpdateUserProfileDetailsRequest(null, null, "Argentina/Invalido", null, null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).timeZone()).isNull();
@@ -98,10 +101,10 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
     void a_blank_description_clears_it_and_the_rest_of_the_profile_is_kept() {
         User user = createActiveUser("clear" + SUF);
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest("AR", "Córdoba", null, "Bio original.", null));
+                new UpdateUserProfileDetailsRequest("AR", "Córdoba", null, "Bio original.", null, null, null));
 
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, null, "   ", null));
+                new UpdateUserProfileDetailsRequest(null, null, null, "   ", null, null, null));
         var response = profileDetails.get(user.getId());
 
         assertThat(response.description()).isNull();
@@ -113,10 +116,10 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
     void html_in_the_description_is_rejected_and_the_previous_one_survives() {
         User user = createActiveUser("html" + SUF);
         profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, null, "Bio original.", null));
+                new UpdateUserProfileDetailsRequest(null, null, null, "Bio original.", null, null, null));
 
         assertThatThrownBy(() -> profileDetails.update(user.getId(),
-                new UpdateUserProfileDetailsRequest(null, null, null, "<b>hola</b>", null)))
+                new UpdateUserProfileDetailsRequest(null, null, null, "<b>hola</b>", null, null, null)))
                 .isInstanceOf(ApiException.class);
 
         assertThat(profileDetails.get(user.getId()).description()).isEqualTo("Bio original.");
@@ -149,5 +152,37 @@ class UserProfileDetailsIT extends AbstractIntegrationTest {
         var response = profileDetails.get(user.getId());
         assertThat(response.firstAccessAt()).isEqualTo(firstAccess);
         assertThat(response.lastAccessAt()).isAfter(firstAccess);
+    }
+
+    @Test
+    void workplace_and_social_links_are_saved_and_archived_in_the_audit_row_on_update() {
+        User user = createActiveUser("links" + SUF);
+        profileDetails.update(user.getId(), new UpdateUserProfileDetailsRequest(null, null, null, null, null,
+                "Mercado Libre", List.of("https://github.com/ana", "https://ana.dev")));
+
+        profileDetails.update(user.getId(), new UpdateUserProfileDetailsRequest(null, null, null, null, null,
+                "Globant", List.of("https://linkedin.com/in/ana-gomez")));
+
+        var response = profileDetails.get(user.getId());
+        assertThat(response.workplace()).isEqualTo("Globant");
+        assertThat(response.socialLinks()).containsExactly("https://linkedin.com/in/ana-gomez");
+        var archived = jdbc.queryForMap("SELECT a.workplace, a.social_links FROM user_profile_details_audit a "
+                + "JOIN user_profile_details d ON d.id = a.id WHERE d.user_id = ? ORDER BY a.version DESC LIMIT 1",
+                user.getId().toString());
+        assertThat(archived.get("workplace")).isEqualTo("Mercado Libre");
+        assertThat((String) archived.get("social_links"))
+                .contains("https://github.com/ana").contains("https://ana.dev");
+    }
+
+    @Test
+    void omitting_social_links_keeps_the_stored_ones() {
+        User user = createActiveUser("keeplinks" + SUF);
+        profileDetails.update(user.getId(), new UpdateUserProfileDetailsRequest(null, null, null, null, null,
+                null, List.of("https://github.com/ana")));
+
+        profileDetails.update(user.getId(),
+                new UpdateUserProfileDetailsRequest(null, "Córdoba", null, null, null, null, null));
+
+        assertThat(profileDetails.get(user.getId()).socialLinks()).containsExactly("https://github.com/ana");
     }
 }

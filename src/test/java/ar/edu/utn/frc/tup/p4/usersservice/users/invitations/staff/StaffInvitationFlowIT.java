@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Autowired StaffInvitationTokenService tokens;
     @Autowired EphemeralTokenService ephemeral;
     @Autowired UserRepository users;
+    @Autowired EmailWhitelistRepository whitelist;
     @Autowired WebApplicationContext context;
 
     @Test
@@ -125,5 +128,82 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("validation")))
                 .andExpect(jsonPath("$.detail").value("The password confirmation does not match."));
+    }
+
+    @Test
+    void anAdminInvitationRegistersVerifiesAndOpensASession() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String email = "staff-admin-flow-" + UUID.randomUUID() + "@utn.edu.ar";
+        StaffInvitationTokenService.Issued issued = issueAdminInvitation(email);
+
+        mvc.perform(post("/api/users/public/staff-invitations/peek")
+                        .contentType("application/json").content("{\"token\":\"" + issued.rawToken() + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andExpect(jsonPath("$.next_step").value("register"));
+        register(mvc, issued).andExpect(status().isOk())
+                .andExpect(jsonPath("$.next_step").value("verify_email"));
+
+        var verified = verifyOtp(mvc, issued)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.next_step").value("portal"))
+                .andReturn();
+
+        assertThat(verified.getResponse().getHeaders("Set-Cookie"))
+                .anyMatch(header -> header.startsWith("fu_at="));
+        User account = users.findByEmailIn(java.util.List.of(email)).get(0);
+        assertThat(account.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void anAdminInvitationPromotesAnAccountThatIsStillPendingEmail() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String email = "staff-admin-pending-" + UUID.randomUUID() + "@utn.edu.ar";
+        users.saveAndFlush(User.create("Ana", "Diaz", email, "hash", Role.PROFESSOR, "v1"));
+        StaffInvitationTokenService.Issued issued = issueAdminInvitation(email);
+
+        register(mvc, issued).andExpect(status().isOk());
+        verifyOtp(mvc, issued).andExpect(status().isOk())
+                .andExpect(jsonPath("$.next_step").value("portal"));
+
+        User account = users.findByEmailIn(java.util.List.of(email)).get(0);
+        assertThat(account.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
+    void anAdminInvitationRejectsANonInstitutionalAddressAtRegistration() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        StaffInvitationTokenService.Issued issued =
+                issueAdminInvitation("staff-admin-external-" + UUID.randomUUID() + "@example.test");
+
+        register(mvc, issued).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("email-not-whitelisted")));
+    }
+
+    private StaffInvitationTokenService.Issued issueAdminInvitation(String email) {
+        UUID inviterId = UUID.randomUUID();
+        EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.create(email, Role.ADMIN, inviterId));
+        return tokens.issue(entry, inviterId, null, null);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions register(
+            MockMvc mvc, StaffInvitationTokenService.Issued issued) throws Exception {
+        return mvc.perform(post("/api/users/public/staff-invitations/register")
+                .contentType("application/json")
+                .content("""
+                        {"token":"%s","first_names":"Ana","last_names":"Diaz",
+                         "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
+                         "terms_version":"v1"}
+                        """.formatted(issued.rawToken())));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions verifyOtp(
+            MockMvc mvc, StaffInvitationTokenService.Issued issued) throws Exception {
+        String code = ephemeral.find("invit:staff:otp:" + issued.invitation().getWhitelistEntryId()).orElseThrow();
+        return mvc.perform(post("/api/users/public/staff-invitations/verify-otp")
+                .contentType("application/json")
+                .content("{\"token\":\"" + issued.rawToken() + "\",\"code\":\"" + code + "\"}"));
     }
 }

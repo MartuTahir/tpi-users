@@ -18,28 +18,31 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.regex.Pattern;
+import java.util.Map;
 
 /**
  * Enforces a maximum request body size across both fixed-length and chunked
- * requests, answering HTTP 400 {@code validation} in {@code problem+json}.
+ * requests, answering HTTP 413 {@code PAYLOAD_TOO_LARGE} in {@code problem+json}.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)
 public class RequestBodyLimitFilter extends OncePerRequestFilter {
 
-    /** Pattern matching safe correlation identifiers echoed in problem bodies. */
-    private static final Pattern VALID_REQUEST_ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
-
     /** Maximum allowed request body size in bytes. */
     private final long maxBodyBytes;
 
+    /** Writes the 413 problem body. */
+    private final ProblemJsonWriter problemWriter;
+
     /**
      * @param configuredMaxBodyBytes maximum allowed request body size in bytes
+     * @param writer writes the problem body of the rejection
      */
     public RequestBodyLimitFilter(
-            @Value("${app.http.max-body-bytes:262144}") long configuredMaxBodyBytes) {
+            @Value("${app.http.max-body-bytes:262144}") long configuredMaxBodyBytes,
+            ProblemJsonWriter writer) {
         this.maxBodyBytes = configuredMaxBodyBytes;
+        this.problemWriter = writer;
     }
 
     /**
@@ -71,6 +74,21 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
         }
     }
 
+    /**
+     * Finds the byte-cap signal in an exception chain, if any.
+     *
+     * @param throwable the exception to inspect
+     * @return the signal, or null when the chain does not contain one
+     */
+    static BodyLimitExceededException bodyLimitCause(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            if (current instanceof BodyLimitExceededException exceeded) {
+                return exceeded;
+            }
+        }
+        return null;
+    }
+
     private static boolean isBodyLimitExceeded(Throwable throwable) {
         for (Throwable current = throwable; current != null; current = current.getCause()) {
             if (current instanceof BodyLimitExceededException) {
@@ -80,30 +98,26 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
         return false;
     }
 
-    private static void writeBodyTooLarge(HttpServletRequest req, HttpServletResponse res)
+    private void writeBodyTooLarge(HttpServletRequest req, HttpServletResponse res)
             throws IOException {
-        res.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-        res.setContentType("application/problem+json");
-        res.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        String requestId = req.getHeader("X-Request-Id");
-        String requestIdField = requestId != null && VALID_REQUEST_ID.matcher(requestId).matches()
-                ? ",\"request_id\":\"" + requestId + "\""
-                : "";
-        res.getWriter().write(
-                "{\"type\":\"" + ErrorTypes.VALIDATION + "\","
-                + "\"title\":\"Invalid request\","
-                + "\"status\":400,"
-                + "\"detail\":\"The request body exceeds the maximum allowed size.\","
-                + "\"instance\":\"" + req.getRequestURI() + "\""
-                + requestIdField + "}");
+        problemWriter.write(req, res, UsersErrorCode.PAYLOAD_TOO_LARGE, "Invalid request",
+                "The request body exceeds the maximum allowed size.", Map.of("max", maxBodyBytes));
     }
 
     /** Internal signal thrown as soon as a stream read would pass the byte cap. */
-    private static final class BodyLimitExceededException extends IOException {
+    static final class BodyLimitExceededException extends IOException {
         private static final long serialVersionUID = 1L;
 
-        private BodyLimitExceededException() {
+        /** The cap that was exceeded, reported back in {@code params.max}. */
+        private final long maxBytes;
+
+        private BodyLimitExceededException(long cap) {
             super("Request body exceeds the maximum allowed size.");
+            this.maxBytes = cap;
+        }
+
+        long cap() {
+            return maxBytes;
         }
     }
 
@@ -167,7 +181,7 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
                 return -1;
             }
             if (bytesRead >= maxBytes) {
-                throw new BodyLimitExceededException();
+                throw new BodyLimitExceededException(maxBytes);
             }
             bytesRead++;
             return value;
@@ -183,7 +197,7 @@ public class RequestBodyLimitFilter extends OncePerRequestFilter {
                 if (probe == -1) {
                     return -1;
                 }
-                throw new BodyLimitExceededException();
+                throw new BodyLimitExceededException(maxBytes);
             }
             int allowed = (int) Math.min(length, maxBytes - bytesRead);
             int count = delegate.read(buffer, offset, allowed);

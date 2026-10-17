@@ -43,6 +43,11 @@ public enum EmailType {
     COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
     /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
     LOGIN_NOTICE("EMAIL_LOGIN_NOTICE"),
+    /**
+     * Suspicious login from an unknown device or place.
+     * Vars: firstNames, fecha, dispositivo, ubicacion.
+     */
+    NEW_DEVICE_LOGIN("EMAIL_NEW_DEVICE_LOGIN"),
     /** Security notice: password changed. Vars: firstNames. */
     SECURITY_PASSWORD_CHANGED("EMAIL_PASSWORD_CHANGED"),
     /** Security notice: session remotely closed. Vars: firstNames. */

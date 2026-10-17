@@ -110,6 +110,10 @@ public class User extends BaseSoftDeletableEntity {
     @Column(name = "avatar_ref")
     private String avatarRef;
 
+    /** Banner reference when set. */
+    @Column(name = "banner_ref")
+    private String bannerRef;
+
     /** Whether the account has not completed first-login onboarding yet. */
     @Column(name = "first_login")
     private boolean firstLogin;
@@ -300,6 +304,24 @@ public class User extends BaseSoftDeletableEntity {
     public void clearAvatar() {
         // PMD NullAssignment: intentional - no photo means no reference.
         this.avatarRef = null;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Points the profile banner at a new storage object.
+     *
+     * @param key the object key of the uploaded banner
+     */
+    public void changeBanner(String key) {
+        this.bannerRef = key;
+        setUpdatedAt(Instant.now());
+    }
+
+    /** Removes the profile banner reference. */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void clearBanner() {
+        // PMD NullAssignment: intentional - no banner means no reference.
+        this.bannerRef = null;
         setUpdatedAt(Instant.now());
     }
 
@@ -617,6 +639,15 @@ public class User extends BaseSoftDeletableEntity {
      */
     public String getAvatarRef() {
         return avatarRef;
+    }
+
+    /**
+     * Returns the banner reference when set.
+     *
+     * @return the banner ref, or {@code null}
+     */
+    public String getBannerRef() {
+        return bannerRef;
     }
 
     /**

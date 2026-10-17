@@ -56,7 +56,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
 
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
-            if (failExchange.get()) throw ApiException.providerUnavailable();
+            if (failExchange.get()) throw ApiException.providerUnavailable(GitProvider.GITHUB);
             return new GitProviderIdentity("ext-" + authorizationCode, "octocat", authorEmail.get());
         }
 

@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.core.ResponseBytes;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -292,6 +294,53 @@ class AvatarServiceTest {
             "other/" + userId + "/" + UUID.randomUUID() + ".png"}) {
             assertThatThrownBy(() -> service.confirm(userId, bad))
                     .satisfies(t -> assertApi(t, 403, ErrorTypes.ACCESS_DENIED));
+        }
+    }
+
+    @Test
+    void promote_invitation_deletes_pending_only_after_commit() {
+        String tokenHash = "invitation-hash";
+        String pending = "pending/invitation/" + tokenHash + "/" + UUID.randomUUID() + ".png";
+        String promoted = AvatarRules.invitationKeyToFinal(pending, tokenHash, userId);
+        headReturns("image/png", (long) PNG.length);
+        storedBytesAre(PNG);
+        TransactionSynchronizationManager.initSynchronization();
+
+        try {
+            assertThat(service.promoteInvitation(tokenHash, pending, userId)).isEqualTo(promoted);
+            verify(s3, never()).deleteObject(any(DeleteObjectRequest.class));
+
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+
+            ArgumentCaptor<DeleteObjectRequest> deletion = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+            verify(s3).deleteObject(deletion.capture());
+            assertThat(deletion.getValue().key()).isEqualTo(pending);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    void promote_invitation_keeps_pending_after_rollback_and_deletes_promoted_copy() {
+        String tokenHash = "invitation-hash";
+        String pending = "pending/invitation/" + tokenHash + "/" + UUID.randomUUID() + ".png";
+        String promoted = AvatarRules.invitationKeyToFinal(pending, tokenHash, userId);
+        headReturns("image/png", (long) PNG.length);
+        storedBytesAre(PNG);
+        TransactionSynchronizationManager.initSynchronization();
+
+        try {
+            assertThat(service.promoteInvitation(tokenHash, pending, userId)).isEqualTo(promoted);
+            TransactionSynchronizationManager.getSynchronizations().forEach(
+                    synchronization -> synchronization.afterCompletion(
+                            TransactionSynchronization.STATUS_ROLLED_BACK));
+
+            ArgumentCaptor<DeleteObjectRequest> deletion = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+            verify(s3).deleteObject(deletion.capture());
+            assertThat(deletion.getValue().key()).isEqualTo(promoted);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
         }
     }
 

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
@@ -23,6 +24,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -80,6 +82,9 @@ public class AuthService {
     /** Remembers which browser each login came from. */
     private final DeviceHistoryService deviceHistory;
 
+    /** Tells whether a user answers the challenge with an authenticator app. */
+    private final TotpService totp;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -93,6 +98,7 @@ public class AuthService {
      * @param otpProperties the 2FA code settings
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
+     * @param totpService tells whether a user answers with an authenticator app
      * @param deviceHistoryService remembers which browser each login came from
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
@@ -100,7 +106,7 @@ public class AuthService {
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier,
+                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
                        DeviceHistoryService deviceHistoryService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
@@ -113,6 +119,7 @@ public class AuthService {
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
         this.deviceHistory = deviceHistoryService;
+        this.totp = totpService;
     }
 
     /**
@@ -176,11 +183,18 @@ public class AuthService {
                 otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
-        secondFactor.generateChallenge(verifiedCredentials.userId(), verifiedCredentials.email(),
-                verifiedCredentials.firstNames());
+        // The router decides once and says which factor it started. With TOTP it
+        // sent nothing: the code is already on the phone.
+        SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
+                verifiedCredentials.email(), verifiedCredentials.firstNames());
+        if (method == SecondFactorMethod.TOTP) {
+            return new LoginResponse(challengeId, "Ingresá el código de tu app de autenticación.",
+                    null, null, false, SecondFactorMethod.TOTP);
+        }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
         return new LoginResponse(challengeId, "Te enviamos un code por email.",
-                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate);
+                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
+                SecondFactorMethod.EMAIL);
     }
 
     /**
@@ -196,6 +210,11 @@ public class AuthService {
         UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
+        // No code is mailed to an app user, so there is nothing to send elsewhere.
+        // It answers like an unknown challenge and spends none of the 2fa budget.
+        if (totp.isActive(userId)) {
+            throw ApiException.invalidCode();
+        }
         var backup = credentials.backupMailbox(userId);
         if (backup.accountEmail() == null) {
             throw ApiException.invalidCode();
@@ -257,8 +276,8 @@ public class AuthService {
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
         credentials.recordLogin(userId);
-        // HU #4068 - queued, written after this transaction commits.
-        credentials.recordLoginHistory(userId, client);
+        // HU #4068 & #4076 - recorded, with the new-device alert, in this transaction.
+        credentials.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
 
         return issueTokenPair(userId, client);
     }
@@ -268,6 +287,11 @@ public class AuthService {
      * looks the account up by Google's id and never by address, never creates
      * an account and never links one. No code is sent to any mailbox: whoever
      * holds that Google account signs in without a password and without a code.
+     *
+     * <p>A second factor is not asked here either, not even when the account has
+     * TOTP active: signing in with Google is its own factor, by a product
+     * decision (see {@code docs/SPEC-totp-second-factor.md}). Enforcing TOTP
+     * here is a separate change to this method and to the contract of the route.
      *
      * <p>The attempts are counted per Google id, once for every valid token and
      * before the account is looked up. Only a sign-in that issues a session
@@ -302,7 +326,7 @@ public class AuthService {
 
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject());
         credentials.recordLogin(account.userId());
-        credentials.recordLoginHistory(account.userId(), client);
+        credentials.recordLoginHistory(account.userId(), client, LoginAlertPolicy.NOTIFY_IF_NEW);
         return issueTokenPair(account.userId(), client);
     }
 
@@ -373,7 +397,7 @@ public class AuthService {
     @Transactional
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
-        credentials.recordLoginHistory(userId, client);
+        credentials.recordLoginHistory(userId, client, LoginAlertPolicy.RECORD_ONLY);
         return issueTokenPair(userId, client);
     }
 

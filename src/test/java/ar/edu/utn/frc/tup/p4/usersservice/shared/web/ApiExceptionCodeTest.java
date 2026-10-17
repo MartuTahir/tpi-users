@@ -1,0 +1,179 @@
+package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
+
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Modifier;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Pins, factory by factory, the {@code type} the front already maps and the
+ * {@code code} of the issue #159 catalog. The expectations are written by hand
+ * from the catalog on purpose: deriving them from the code would prove nothing.
+ */
+class ApiExceptionCodeTest {
+
+    private record Case(ApiException error, String slug, UsersErrorCode code, int status) { }
+
+    @SuppressWarnings("deprecation")
+    private static List<Case> cases() {
+        return List.of(
+                new Case(ApiException.validation("x"), "validation", UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.whitelistRequestExpired(), "whitelist-request-expired",
+                        UsersErrorCode.USERS_WHITELIST_REQUEST_EXPIRED, 400),
+                new Case(ApiException.invalidCredentials(), "invalid-credentials",
+                        UsersErrorCode.USERS_INVALID_CREDENTIALS, 401),
+                new Case(ApiException.sessionClosed(), "session-closed", UsersErrorCode.USERS_SESSION_CLOSED, 401),
+                new Case(ApiException.sessionSuperseded(), "session-superseded",
+                        UsersErrorCode.USERS_SESSION_SUPERSEDED, 401),
+                new Case(ApiException.routeNotFound(), "route-not-found", UsersErrorCode.ROUTE_NOT_FOUND, 404),
+                new Case(ApiException.invalidLink(), "invalid-link", UsersErrorCode.USERS_INVALID_LINK, 400),
+                new Case(ApiException.invalidCode(), "invalid-code", UsersErrorCode.USERS_INVALID_CODE, 400),
+                new Case(ApiException.pendingAccount(AccountStatus.PENDING_COURSE), "pending-account",
+                        UsersErrorCode.USERS_PENDING_ACCOUNT, 403),
+                new Case(ApiException.passwordChangeRequired(), "password-change-required",
+                        UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED, 403),
+                new Case(ApiException.onboardingPending(), "onboarding-pending",
+                        UsersErrorCode.USERS_ONBOARDING_PENDING, 403),
+                new Case(ApiException.emailNotWhitelisted("x"), "email-not-whitelisted",
+                        UsersErrorCode.USERS_EMAIL_NOT_WHITELISTED, 403),
+                new Case(ApiException.endpointRemoved(), "endpoint-removed",
+                        UsersErrorCode.USERS_ENDPOINT_REMOVED, 410),
+                new Case(ApiException.accessDenied(), "access-denied", UsersErrorCode.FORBIDDEN, 403),
+                new Case(ApiException.lastAdmin(), "last-admin", UsersErrorCode.USERS_LAST_ADMIN, 409),
+                new Case(ApiException.duplicateEmail(), "duplicate-email", UsersErrorCode.USERS_DUPLICATE_EMAIL, 409),
+                new Case(ApiException.alreadyRegistered(), "already-registered",
+                        UsersErrorCode.USERS_ALREADY_REGISTERED, 409),
+                new Case(ApiException.alreadyRegisteredAsOtherRole("PROFESSOR"), "already-registered-other-role",
+                        UsersErrorCode.USERS_ALREADY_REGISTERED_OTHER_ROLE, 409),
+                new Case(ApiException.duplicateLegajo(), "duplicate-legajo",
+                        UsersErrorCode.USERS_DUPLICATE_LEGAJO, 409),
+                new Case(ApiException.tooManyAttempts(Duration.ofSeconds(5)), "too-many-attempts",
+                        UsersErrorCode.USERS_TOO_MANY_ATTEMPTS, 429),
+                new Case(ApiException.providerNotSupported(), "provider-not-supported",
+                        UsersErrorCode.USERS_PROVIDER_NOT_SUPPORTED, 400),
+                new Case(ApiException.invalidLinkState(), "invalid-link-state",
+                        UsersErrorCode.USERS_INVALID_LINK_STATE, 400),
+                new Case(ApiException.linkUserMismatch(), "link-user-mismatch",
+                        UsersErrorCode.USERS_LINK_USER_MISMATCH, 409),
+                new Case(ApiException.providerAlreadyLinked(GitProvider.GITHUB), "provider-already-linked",
+                        UsersErrorCode.USERS_PROVIDER_ALREADY_LINKED, 409),
+                new Case(ApiException.providerAccountTaken(GitProvider.GITHUB), "provider-account-taken",
+                        UsersErrorCode.USERS_PROVIDER_ACCOUNT_TAKEN, 409),
+                new Case(ApiException.emailMismatch(GitProvider.GITHUB, "u", "a@b.c", "d@e.f"),
+                        "github-email-mismatch", UsersErrorCode.USERS_GITHUB_EMAIL_MISMATCH, 409),
+                new Case(ApiException.providerNotLinked(), "provider-not-linked",
+                        UsersErrorCode.USERS_PROVIDER_NOT_LINKED, 404),
+                new Case(ApiException.providerUnavailable(GitProvider.GITHUB), "provider-unavailable",
+                        UsersErrorCode.BAD_GATEWAY, 502),
+                new Case(ApiException.providerInvalidIdentity(), "provider-invalid-identity",
+                        UsersErrorCode.USERS_PROVIDER_INVALID_IDENTITY, 502),
+                new Case(ApiException.githubEmailUnavailable(), "github-email-unavailable",
+                        UsersErrorCode.USERS_GITHUB_EMAIL_UNAVAILABLE, 502),
+                new Case(ApiException.githubEmailPermissionRequired(), "github-email-permission-required",
+                        UsersErrorCode.USERS_GITHUB_EMAIL_PERMISSION_REQUIRED, 502),
+                new Case(ApiException.invalidAvatar("x"), "invalid-avatar",
+                        UsersErrorCode.USERS_INVALID_AVATAR, 400),
+                new Case(ApiException.avatarNotUploaded(), "avatar-not-uploaded",
+                        UsersErrorCode.USERS_AVATAR_NOT_UPLOADED, 400),
+                new Case(ApiException.avatarConflict(), "avatar-conflict", UsersErrorCode.USERS_AVATAR_CONFLICT, 409),
+                new Case(ApiException.invalidBanner("x"), "invalid-banner",
+                        UsersErrorCode.USERS_INVALID_BANNER, 400),
+                new Case(ApiException.bannerNotUploaded(), "banner-not-uploaded",
+                        UsersErrorCode.USERS_BANNER_NOT_UPLOADED, 404),
+                new Case(ApiException.bannerConflict(), "banner-conflict", UsersErrorCode.USERS_BANNER_CONFLICT, 409),
+                new Case(ApiException.storageUnavailable(), "storage-unavailable",
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.invalidAsset("x"), "invalid-asset", UsersErrorCode.USERS_INVALID_ASSET, 400),
+                new Case(ApiException.assetNotUploaded(), "asset-not-uploaded",
+                        UsersErrorCode.USERS_ASSET_NOT_UPLOADED, 400),
+                new Case(ApiException.userNotFound(), "user-not-found", UsersErrorCode.USERS_USER_NOT_FOUND, 404),
+                new Case(ApiException.assetNotFound(), "asset-not-found", UsersErrorCode.USERS_ASSET_NOT_FOUND, 404),
+                new Case(ApiException.assetBusy(Duration.ofSeconds(1)), "asset-busy",
+                        UsersErrorCode.USERS_ASSET_BUSY, 429),
+                new Case(ApiException.storageQuotaExceeded(), "storage-quota-exceeded",
+                        UsersErrorCode.USERS_STORAGE_QUOTA_EXCEEDED, 507),
+                new Case(ApiException.invalidInvitation(), "invalid-invitation",
+                        UsersErrorCode.USERS_INVALID_INVITATION, 404),
+                new Case(ApiException.invitationLocked(), "invitation-locked",
+                        UsersErrorCode.USERS_INVITATION_LOCKED, 409),
+                new Case(ApiException.courseUnavailable(), "course-unavailable",
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.secondaryEmailTaken(), "secondary-email-taken",
+                        UsersErrorCode.USERS_SECONDARY_EMAIL_TAKEN, 409),
+                new Case(ApiException.institutionalEmail(), "institutional-email",
+                        UsersErrorCode.USERS_INSTITUTIONAL_EMAIL, 400),
+                new Case(ApiException.secondaryAlreadyVerified(), "secondary-already-verified",
+                        UsersErrorCode.USERS_SECONDARY_ALREADY_VERIFIED, 409),
+                new Case(ApiException.secondaryNotFound(), "secondary-not-found",
+                        UsersErrorCode.USERS_SECONDARY_NOT_FOUND, 404),
+                new Case(ApiException.pendingMismatch(), "pending-mismatch",
+                        UsersErrorCode.USERS_PENDING_MISMATCH, 400),
+                new Case(ApiException.secondaryNotVerified(), "secondary-not-verified",
+                        UsersErrorCode.USERS_SECONDARY_NOT_VERIFIED, 409),
+                new Case(ApiException.totpAlreadyActive(), "totp-already-active",
+                        UsersErrorCode.USERS_TOTP_ALREADY_ACTIVE, 409),
+                new Case(ApiException.totpNotActive(), "totp-not-active", UsersErrorCode.USERS_TOTP_NOT_ACTIVE, 409),
+                new Case(ApiException.totpSetupConflict(), "totp-setup-conflict",
+                        UsersErrorCode.USERS_TOTP_SETUP_CONFLICT, 409),
+                new Case(ApiException.invalidPassword(), "invalid-password",
+                        UsersErrorCode.USERS_INVALID_PASSWORD, 400),
+                new Case(ApiException.totpSetupRequired(), "totp-setup-required",
+                        UsersErrorCode.USERS_TOTP_SETUP_REQUIRED, 409),
+                new Case(ApiException.replacementRequired(), "replacement-required",
+                        UsersErrorCode.USERS_REPLACEMENT_REQUIRED, 409),
+                new Case(ApiException.googleUnlinkRequired(), "google-unlink-required",
+                        UsersErrorCode.USERS_GOOGLE_UNLINK_REQUIRED, 409),
+                new Case(ApiException.googleAlreadyLinked(), "google-already-linked",
+                        UsersErrorCode.USERS_GOOGLE_ALREADY_LINKED, 409),
+                new Case(ApiException.googleSubjectTaken(), "google-subject-taken",
+                        UsersErrorCode.USERS_GOOGLE_SUBJECT_TAKEN, 409),
+                new Case(ApiException.invalidGoogleCredential(), "invalid-google-credential",
+                        UsersErrorCode.USERS_INVALID_GOOGLE_CREDENTIAL, 400),
+                new Case(ApiException.googleNotLinked(), "google-not-linked",
+                        UsersErrorCode.USERS_GOOGLE_NOT_LINKED, 401),
+                new Case(ApiException.googleLinkNotFound(), "google-not-linked",
+                        UsersErrorCode.USERS_GOOGLE_NOT_LINKED, 404),
+                new Case(ApiException.googleEmailUnusable(), "google-email-unusable",
+                        UsersErrorCode.USERS_GOOGLE_EMAIL_UNUSABLE, 409),
+                new Case(ApiException.googleUnavailable(), "google-unavailable",
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503));
+    }
+
+    @Test
+    void every_factory_keeps_its_public_type_and_status_and_has_the_catalog_code() {
+        for (Case c : cases()) {
+            assertThat(c.error().getType().toString())
+                    .as("type of %s", c.code())
+                    .isEqualTo("https://tpi.utn.frc/errors/" + c.slug());
+            assertThat(c.error().getCode()).as("code of %s", c.slug()).isEqualTo(c.code());
+            assertThat(c.error().getStatus().value()).as("status of %s", c.slug()).isEqualTo(c.status());
+        }
+    }
+
+    @Test
+    void the_table_covers_every_public_factory() {
+        long factories = Arrays.stream(ApiException.class.getDeclaredMethods())
+                .filter(m -> Modifier.isPublic(m.getModifiers()) && Modifier.isStatic(m.getModifiers()))
+                .filter(m -> m.getReturnType() == ApiException.class)
+                .count();
+
+        // googleNotLinked and googleLinkNotFound are two factories of the same code; every other row is one.
+        assertThat((long) cases().size()).isEqualTo(factories);
+    }
+
+    @Test
+    void the_status_a_code_is_normally_answered_with_matches_its_factories_except_the_two_google_ones() {
+        for (Case c : cases()) {
+            if (c.code() == UsersErrorCode.USERS_GOOGLE_NOT_LINKED && c.status() == 404) {
+                continue;
+            }
+            assertThat(c.code().defaultStatus().value()).as("default status of %s", c.code()).isEqualTo(c.status());
+        }
+    }
+}

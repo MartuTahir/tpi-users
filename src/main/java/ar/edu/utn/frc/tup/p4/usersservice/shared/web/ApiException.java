@@ -37,6 +37,15 @@ public final class ApiException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 
+    /** What separates the words of a root extra such as {@code retry_after_seconds}. */
+    private static final char SNAKE_CASE_SEPARATOR = '_';
+
+    /** Name of the {@code params} entry that tells which dependency failed. */
+    private static final String PARAM_DEPENDENCY = "dependency";
+
+    /** Name of the {@code params} entry that tells which git provider is involved. */
+    private static final String PARAM_PROVIDER = "provider";
+
     /** What replaces the hidden part of a masked e-mail address. */
     private static final String EMAIL_MASK = "***";
 
@@ -44,27 +53,69 @@ public final class ApiException extends RuntimeException {
     private final HttpStatus status;
     /** RFC 9457 problem type URI, distinct per error. */
     private final URI type;
+    /** Stable, front-facing identifier of the error. */
+    private final UsersErrorCode code;
     /** Short, developer-facing summary of the problem. */
     private final String title;
     /** Extra fields merged into the JSON error body. */
     private final Map<String, Object> extras = new LinkedHashMap<>();
+    /** Named variables of the message, in camelCase. */
+    private final Map<String, Object> params = new LinkedHashMap<>();
 
     /**
+     * An error whose {@code type} is the one its code already carries.
+     *
      * @param httpStatus HTTP status to report
-     * @param problemType RFC 9457 problem type URI
+     * @param errorCode stable identifier of the error
      * @param shortTitle short, developer-facing summary
      * @param detail developer-facing detail, passed as the exception message
      */
-    private ApiException(HttpStatus httpStatus, URI problemType, String shortTitle, String detail) {
+    private ApiException(HttpStatus httpStatus, UsersErrorCode errorCode, String shortTitle, String detail) {
+        this(httpStatus, errorCode.type(), errorCode, shortTitle, detail);
+    }
+
+    /**
+     * An error that keeps a {@code type} the front already knows although
+     * several of them share the same code.
+     *
+     * @param httpStatus HTTP status to report
+     * @param problemType RFC 9457 problem type URI
+     * @param errorCode stable identifier of the error
+     * @param shortTitle short, developer-facing summary
+     * @param detail developer-facing detail, passed as the exception message
+     */
+    private ApiException(HttpStatus httpStatus, URI problemType, UsersErrorCode errorCode,
+                         String shortTitle, String detail) {
         super(detail);
         this.status = httpStatus;
         this.type = problemType;
+        this.code = errorCode;
         this.title = shortTitle;
     }
 
+    // Adds a root extra (snake_case, read by the front) and mirrors it in `params`.
     private ApiException with(String key, Object value) {
         extras.put(key, value);
+        return param(toCamelCase(key), value);
+    }
+
+    private ApiException param(String name, Object value) {
+        params.put(name, value);
         return this;
+    }
+
+    private static String toCamelCase(String snakeCase) {
+        StringBuilder camel = new StringBuilder(snakeCase.length());
+        boolean upperNext = false;
+        for (char c : snakeCase.toCharArray()) {
+            if (c == SNAKE_CASE_SEPARATOR) {
+                upperNext = true;
+            } else {
+                camel.append(upperNext ? Character.toUpperCase(c) : c);
+                upperNext = false;
+            }
+        }
+        return camel.toString();
     }
 
     /**
@@ -72,12 +123,12 @@ public final class ApiException extends RuntimeException {
      * @return a 400 for a request that failed validation
      */
     public static ApiException validation(String detail) {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.VALIDATION, "Invalid request", detail);
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.VALIDATION_ERROR, "Invalid request", detail);
     }
 
     /** @return a controlled 400 for an expired whitelist request */
     public static ApiException whitelistRequestExpired() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.WHITELIST_REQUEST_EXPIRED,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_WHITELIST_REQUEST_EXPIRED,
                 "Whitelist request expired", "The request has expired and cannot be approved or rejected.");
     }
 
@@ -87,7 +138,7 @@ public final class ApiException extends RuntimeException {
      * @return a 401 for a login attempt with a wrong username or password
      */
     public static ApiException invalidCredentials() {
-        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.INVALID_CREDENTIALS,
+        return new ApiException(HttpStatus.UNAUTHORIZED, UsersErrorCode.USERS_INVALID_CREDENTIALS,
                 "Invalid credentials", "Wrong username or password.");
     }
 
@@ -100,7 +151,7 @@ public final class ApiException extends RuntimeException {
      * @return a 401 for a session that is no longer active
      */
     public static ApiException sessionClosed() {
-        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_CLOSED,
+        return new ApiException(HttpStatus.UNAUTHORIZED, UsersErrorCode.USERS_SESSION_CLOSED,
                 "Session closed", "The session is no longer active. Sign in again.");
     }
 
@@ -113,7 +164,7 @@ public final class ApiException extends RuntimeException {
      */
     @Deprecated(forRemoval = false)
     public static ApiException sessionSuperseded() {
-        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.SESSION_SUPERSEDED,
+        return new ApiException(HttpStatus.UNAUTHORIZED, UsersErrorCode.USERS_SESSION_SUPERSEDED,
                 "Session superseded", "You signed in on another device.");
     }
 
@@ -123,7 +174,7 @@ public final class ApiException extends RuntimeException {
      * @return a 404 for a route that does not exist
      */
     public static ApiException routeNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.ROUTE_NOT_FOUND,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.ROUTE_NOT_FOUND,
                 "Route not found", "The requested route does not exist.");
     }
 
@@ -135,7 +186,7 @@ public final class ApiException extends RuntimeException {
      * @return a 400 for an invalid or expired link
      */
     public static ApiException invalidLink() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_LINK,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_LINK,
                 "Invalid link", "The link is not valid or has expired. Request a new one.");
     }
 
@@ -145,7 +196,7 @@ public final class ApiException extends RuntimeException {
      * @return a 400 for an invalid or expired code
      */
     public static ApiException invalidCode() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_CODE,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_CODE,
                 "Invalid code", "The code is wrong or has expired.");
     }
 
@@ -154,20 +205,20 @@ public final class ApiException extends RuntimeException {
      * @return a 403 for an account pending validation
      */
     public static ApiException pendingAccount(AccountStatus status) {
-        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PENDING_ACCOUNT,
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PENDING_ACCOUNT,
                 "Account pending validation", "The account is not active.")
                 .with("account_status", status.name());
     }
 
     /** @return a 403 requiring a password change before continuing */
     public static ApiException passwordChangeRequired() {
-        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.PASSWORD_CHANGE_REQUIRED,
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,
                 "Password change required", "You must change your password before continuing.");
     }
 
     /** @return a 403 requiring onboarding to be completed */
     public static ApiException onboardingPending() {
-        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.ONBOARDING_PENDING,
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_ONBOARDING_PENDING,
                 "Onboarding pending", "Complete the onboarding before continuing.");
     }
 
@@ -176,7 +227,7 @@ public final class ApiException extends RuntimeException {
      * @return a 403 for an e-mail that is not whitelisted
      */
     public static ApiException emailNotWhitelisted(String detail) {
-        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.EMAIL_NOT_WHITELISTED,
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_EMAIL_NOT_WHITELISTED,
                 "E-mail not whitelisted", detail);
     }
 
@@ -184,25 +235,25 @@ public final class ApiException extends RuntimeException {
      * @return a 410 for a route that used to register staff without an invitation
      */
     public static ApiException endpointRemoved() {
-        return new ApiException(HttpStatus.GONE, ErrorTypes.ENDPOINT_REMOVED,
+        return new ApiException(HttpStatus.GONE, UsersErrorCode.USERS_ENDPOINT_REMOVED,
                 "Endpoint removed", "Staff registration requires an invitation link.");
     }
 
     /** @return a 403 for an operation the caller is not allowed to perform */
     public static ApiException accessDenied() {
-        return new ApiException(HttpStatus.FORBIDDEN, ErrorTypes.ACCESS_DENIED,
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.FORBIDDEN,
                 "Access denied", "You do not have permission for this operation.");
     }
 
     /** @return a 409 for an operation that would leave the platform without an ADMIN */
     public static ApiException lastAdmin() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.LAST_ADMIN,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ADMIN,
                 "Last ADMIN", "The platform cannot be left without an active ADMIN.");
     }
 
     /** @return a 409 for an e-mail already used by an active account */
     public static ApiException duplicateEmail() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.DUPLICATE_EMAIL,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_DUPLICATE_EMAIL,
                 "Duplicate e-mail", "An active account with that e-mail already exists.");
     }
 
@@ -214,7 +265,7 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for an email that already belongs to an account with the requested role
      */
     public static ApiException alreadyRegistered() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.ALREADY_REGISTERED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_ALREADY_REGISTERED,
                 "Already registered", "An account with that email is already registered.");
     }
 
@@ -226,7 +277,7 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for an email that already belongs to an account with a different role
      */
     public static ApiException alreadyRegisteredAsOtherRole(String currentRole) {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.ALREADY_REGISTERED_OTHER_ROLE,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_ALREADY_REGISTERED_OTHER_ROLE,
                 "Already registered",
                 "An account with that email is already registered with another role.")
                 .with("current_role", currentRole);
@@ -239,7 +290,7 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for a legajo already used by any account
      */
     public static ApiException duplicateLegajo() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.DUPLICATE_LEGAJO,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_DUPLICATE_LEGAJO,
                 "Duplicate legajo", "An account with that legajo already exists.");
     }
 
@@ -248,20 +299,20 @@ public final class ApiException extends RuntimeException {
      * @return a 429 for a caller that exceeded an attempt limit
      */
     public static ApiException tooManyAttempts(Duration retryAfter) {
-        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.TOO_MANY_ATTEMPTS,
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, UsersErrorCode.USERS_TOO_MANY_ATTEMPTS,
                 "Too many attempts", "Attempt limit exceeded. Try again later.")
                 .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 400 for a git hosting provider that is not supported */
     public static ApiException providerNotSupported() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.PROVIDER_NOT_SUPPORTED,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_PROVIDER_NOT_SUPPORTED,
                 "Provider not supported", "That git hosting provider is not available.");
     }
 
     /** @return a 400 for an invalid or expired OAuth link state */
     public static ApiException invalidLinkState() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_LINK_STATE,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_LINK_STATE,
                 "Invalid link state", "The link state is not valid or has expired.");
     }
 
@@ -271,7 +322,7 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for an authorization started by another session
      */
     public static ApiException linkUserMismatch() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.LINK_USER_MISMATCH,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LINK_USER_MISMATCH,
                 "Link user mismatch", "This authorization was started by another session.");
     }
 
@@ -284,10 +335,11 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for a provider that is already linked to this user
      */
     public static ApiException providerAlreadyLinked(GitProvider provider) {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ALREADY_LINKED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PROVIDER_ALREADY_LINKED,
                 "Cuenta ya vinculada",
                 "Ya tenés una cuenta de " + providerLabel(provider)
-                        + " vinculada a esta cuenta.");
+                        + " vinculada a esta cuenta.")
+                .param(PARAM_PROVIDER, provider.name());
     }
 
     /**
@@ -298,10 +350,11 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for a provider account already linked to another user
      */
     public static ApiException providerAccountTaken(GitProvider provider) {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.PROVIDER_ACCOUNT_TAKEN,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PROVIDER_ACCOUNT_TAKEN,
                 "Cuenta ya usada por otra cuenta",
                 "Esa cuenta de " + providerLabel(provider)
-                        + " ya está vinculada a otra cuenta.");
+                        + " ya está vinculada a otra cuenta.")
+                .param(PARAM_PROVIDER, provider.name());
     }
 
     /**
@@ -318,12 +371,12 @@ public final class ApiException extends RuntimeException {
      */
     public static ApiException emailMismatch(GitProvider provider, String providerUsername,
                                              String providerEmail, String accountEmail) {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GITHUB_EMAIL_MISMATCH,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_GITHUB_EMAIL_MISMATCH,
                 "Correo de " + providerLabel(provider) + " no coincide",
                 "El correo verificado de " + providerLabel(provider)
                         + " no coincide con el de tu cuenta. Corregilo en "
                         + providerLabel(provider) + " y volvé a intentar.")
-                .with("provider", provider.name())
+                .with(PARAM_PROVIDER, provider.name())
                 .with("provider_username", providerUsername)
                 .with("provider_email", maskEmail(providerEmail))
                 .with("account_email", maskEmail(accountEmail));
@@ -355,14 +408,18 @@ public final class ApiException extends RuntimeException {
 
     /** @return a 404 for a provider with no active link */
     public static ApiException providerNotLinked() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.PROVIDER_NOT_LINKED,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_PROVIDER_NOT_LINKED,
                 "Provider not linked", "There is no active link for that provider.");
     }
 
-    /** @return a 502 for a git hosting provider that did not respond */
-    public static ApiException providerUnavailable() {
+    /**
+     * @param provider the git hosting provider that did not answer
+     * @return a 502 for a git hosting provider that did not respond
+     */
+    public static ApiException providerUnavailable(GitProvider provider) {
         return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.PROVIDER_UNAVAILABLE,
-                "Provider unavailable", "The git hosting provider did not respond.");
+                UsersErrorCode.BAD_GATEWAY, "Provider unavailable", "The git hosting provider did not respond.")
+                .param(PARAM_DEPENDENCY, provider.name().toLowerCase(Locale.ROOT));
     }
 
     /**
@@ -372,19 +429,19 @@ public final class ApiException extends RuntimeException {
      * @return a 502 for a provider identity with an invalid username
      */
     public static ApiException providerInvalidIdentity() {
-        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.PROVIDER_INVALID_IDENTITY,
+        return new ApiException(HttpStatus.BAD_GATEWAY, UsersErrorCode.USERS_PROVIDER_INVALID_IDENTITY,
                 "Provider invalid identity", "The git hosting provider returned an invalid username.");
     }
 
     /** @return a 502 when GitHub has no primary verified email for author attribution */
     public static ApiException githubEmailUnavailable() {
-        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_UNAVAILABLE,
+        return new ApiException(HttpStatus.BAD_GATEWAY, UsersErrorCode.USERS_GITHUB_EMAIL_UNAVAILABLE,
                 "Correo de GitHub no disponible", "GitHub no devolvió un correo principal verificado.");
     }
 
     /** @return a 502 when the user has not granted the GitHub email permission */
     public static ApiException githubEmailPermissionRequired() {
-        return new ApiException(HttpStatus.BAD_GATEWAY, ErrorTypes.GITHUB_EMAIL_PERMISSION_REQUIRED,
+        return new ApiException(HttpStatus.BAD_GATEWAY, UsersErrorCode.USERS_GITHUB_EMAIL_PERMISSION_REQUIRED,
                 "Se requiere permiso de correo de GitHub", "Autoriza el acceso al correo de GitHub y vuelve a vincular la cuenta.");
     }
 
@@ -393,26 +450,49 @@ public final class ApiException extends RuntimeException {
      * @return a 400 for an avatar with a disallowed content type or size
      */
     public static ApiException invalidAvatar(String detail) {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_AVATAR,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_AVATAR,
                 "Invalid avatar", detail);
     }
 
     /** @return a 400 for an avatar object that is not in the storage */
     public static ApiException avatarNotUploaded() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.AVATAR_NOT_UPLOADED,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_AVATAR_NOT_UPLOADED,
                 "Avatar not uploaded", "No uploaded avatar was found for that key.");
     }
 
     /** @return a 409 for an avatar change that lost to a concurrent one */
     public static ApiException avatarConflict() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.AVATAR_CONFLICT,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_AVATAR_CONFLICT,
                 "Avatar conflict", "Another avatar change was saved first. Reload and try again.");
+    }
+
+    /**
+     * @param detail why the banner is rejected
+     * @return a 400 for a banner with a disallowed content type, size or content
+     */
+    public static ApiException invalidBanner(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_BANNER,
+                "Invalid banner", detail);
+    }
+
+    /** @return a 404 for a banner object that is not in the storage */
+    public static ApiException bannerNotUploaded() {
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_BANNER_NOT_UPLOADED,
+                "Banner not uploaded", "No uploaded banner was found for that key.");
+    }
+
+    /** @return a 409 for a banner change that lost to a concurrent one */
+    public static ApiException bannerConflict() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_BANNER_CONFLICT,
+                "Banner conflict", "Another banner change was saved first. Reload and try again.");
     }
 
     /** @return a 503 for an object storage that is not configured or did not respond */
     public static ApiException storageUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,
-                "Storage unavailable", "The object storage is not available. Try again later.");
+                UsersErrorCode.SERVICE_UNAVAILABLE,
+                "Storage unavailable", "The object storage is not available. Try again later.")
+                .param(PARAM_DEPENDENCY, "storage");
     }
 
     /**
@@ -420,25 +500,25 @@ public final class ApiException extends RuntimeException {
      * @return a 400 for an asset type, size or content that is not allowed
      */
     public static ApiException invalidAsset(String detail) {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_ASSET,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_ASSET,
                 "Invalid asset", detail);
     }
 
     /** @return a 400 for an asset object that is not in the storage */
     public static ApiException assetNotUploaded() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.ASSET_NOT_UPLOADED,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_ASSET_NOT_UPLOADED,
                 "Asset not uploaded", "No uploaded asset was found for that key.");
     }
 
     /** @return a 404 for a user id with no non-deleted account */
     public static ApiException userNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.USER_NOT_FOUND,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_USER_NOT_FOUND,
                 "Not Found", "user not found");
     }
 
     /** @return a 404 for a hash that has no asset */
     public static ApiException assetNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.ASSET_NOT_FOUND,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_ASSET_NOT_FOUND,
                 "Asset not found", "No asset exists for that hash.");
     }
 
@@ -447,14 +527,14 @@ public final class ApiException extends RuntimeException {
      * @return a 429 for a confirm that found every processing slot taken
      */
     public static ApiException assetBusy(Duration retryAfter) {
-        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, ErrorTypes.ASSET_BUSY,
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, UsersErrorCode.USERS_ASSET_BUSY,
                 "Asset processing is busy", "Asset processing is saturated; retry shortly.")
                 .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
     /** @return a 507 for a write refused by an exhausted bucket quota */
     public static ApiException storageQuotaExceeded() {
-        return new ApiException(HttpStatus.INSUFFICIENT_STORAGE, ErrorTypes.STORAGE_QUOTA_EXCEEDED,
+        return new ApiException(HttpStatus.INSUFFICIENT_STORAGE, UsersErrorCode.USERS_STORAGE_QUOTA_EXCEEDED,
                 "Storage quota exceeded", "The asset storage is full.");
     }
 
@@ -465,7 +545,7 @@ public final class ApiException extends RuntimeException {
      * @return a 404 for an unusable invitation link
      */
     public static ApiException invalidInvitation() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.INVALID_INVITATION,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_INVALID_INVITATION,
                 "Invalid invitation", "The invitation is not valid, has expired or was already used.");
     }
 
@@ -473,7 +553,7 @@ public final class ApiException extends RuntimeException {
      * @return a 409 for an invitation that exhausted its wrong-code budget
      */
     public static ApiException invitationLocked() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.INVITATION_LOCKED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_INVITATION_LOCKED,
                 "Invitation locked", "Too many wrong course codes. The invitation is no longer usable.");
     }
 
@@ -485,72 +565,109 @@ public final class ApiException extends RuntimeException {
      */
     public static ApiException courseUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.COURSE_UNAVAILABLE,
-                "Course service unavailable", "The course service did not answer. Try again later.");
+                UsersErrorCode.SERVICE_UNAVAILABLE,
+                "Course service unavailable", "The course service did not answer. Try again later.")
+                .param(PARAM_DEPENDENCY, "courses");
     }
 
     /** @return a 409 when another active account already stores that backup address */
     public static ApiException secondaryEmailTaken() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_EMAIL_TAKEN,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_SECONDARY_EMAIL_TAKEN,
                 "Secondary email taken", "That email is already a secondary address of another account.");
     }
 
     /** @return a 400 when the address is institutional or is the account email */
     public static ApiException institutionalEmail() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INSTITUTIONAL_EMAIL,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INSTITUTIONAL_EMAIL,
                 "Institutional email", "The address must be a personal email.");
     }
 
     /** @return a 409 when resend is asked and the backup is already verified */
     public static ApiException secondaryAlreadyVerified() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_ALREADY_VERIFIED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_SECONDARY_ALREADY_VERIFIED,
                 "Secondary email already verified", "That secondary email is already verified.");
     }
 
     /** @return a 404 when no backup address is stored */
     public static ApiException secondaryNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.SECONDARY_NOT_FOUND,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_SECONDARY_NOT_FOUND,
                 "Secondary email not found", "There is no secondary email on this account.");
     }
 
     /** @return a 400 when the confirm address is not the one waiting for the code */
     public static ApiException pendingMismatch() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.PENDING_MISMATCH,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_PENDING_MISMATCH,
                 "Pending email mismatch", "The email does not match the one that was requested.");
     }
 
     /** @return a 409 when the backup mailbox is not verified yet */
     public static ApiException secondaryNotVerified() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.SECONDARY_NOT_VERIFIED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_SECONDARY_NOT_VERIFIED,
                 "Secondary email not verified", "There is no verified secondary email.");
+    }
+
+    /** @return a 409 when the account already has TOTP active */
+    public static ApiException totpAlreadyActive() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TOTP_ALREADY_ACTIVE,
+                "TOTP already active", "This account already uses an authenticator app.");
+    }
+
+    /** @return a 409 when the account does not have TOTP active */
+    public static ApiException totpNotActive() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TOTP_NOT_ACTIVE,
+                "TOTP not active", "This account does not use an authenticator app.");
+    }
+
+    /** @return a 409 when two changes to the same enrolment raced and this one lost */
+    public static ApiException totpSetupConflict() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TOTP_SETUP_CONFLICT,
+                "TOTP change in progress", "Another change to the authenticator app of this account is in progress. Try again.");
+    }
+
+    /**
+     * A wrong password on a signed-in action. It is a 400 and not a 401 on purpose: a 401 sends
+     * the person to the login screen, and this one is not about the session.
+     *
+     * @return a 400 for the wrong current password
+     */
+    public static ApiException invalidPassword() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_PASSWORD,
+                "Invalid password", "The password is wrong.");
+    }
+
+    /** @return a 409 when a code was confirmed but no setup is pending */
+    public static ApiException totpSetupRequired() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TOTP_SETUP_REQUIRED,
+                "TOTP setup required", "Start the setup before confirming a code.");
     }
 
     /** @return a 409 when replacing the backup address was not accepted */
     public static ApiException replacementRequired() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.REPLACEMENT_REQUIRED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_REPLACEMENT_REQUIRED,
                 "Replacement required", "The current backup email would be replaced. Accept the replacement to continue.");
     }
 
     /** @return a 409 when unlinking Google was not accepted */
     public static ApiException googleUnlinkRequired() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_UNLINK_REQUIRED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_GOOGLE_UNLINK_REQUIRED,
                 "Google unlink required", "Saving this address unlinks the Google account. Accept to continue.");
     }
 
     /** @return a 409 when the account already has a Google account linked */
     public static ApiException googleAlreadyLinked() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_ALREADY_LINKED,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_GOOGLE_ALREADY_LINKED,
                 "Google already linked", "This account already has a Google account linked.");
     }
 
     /** @return a 409 when the Google account belongs to another active account */
     public static ApiException googleSubjectTaken() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_SUBJECT_TAKEN,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_GOOGLE_SUBJECT_TAKEN,
                 "Google account taken", "That Google account is linked to another account.");
     }
 
     /** @return a 400 when the Google token does not verify */
     public static ApiException invalidGoogleCredential() {
-        return new ApiException(HttpStatus.BAD_REQUEST, ErrorTypes.INVALID_GOOGLE_CREDENTIAL,
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_GOOGLE_CREDENTIAL,
                 "Invalid Google credential", "The Google credential could not be validated.");
     }
 
@@ -561,20 +678,20 @@ public final class ApiException extends RuntimeException {
      * @return a 401
      */
     public static ApiException googleNotLinked() {
-        return new ApiException(HttpStatus.UNAUTHORIZED, ErrorTypes.GOOGLE_NOT_LINKED,
+        return new ApiException(HttpStatus.UNAUTHORIZED, UsersErrorCode.USERS_GOOGLE_NOT_LINKED,
                 "Google account not linked",
                 "Sign in with your institutional email and link Google from your profile.");
     }
 
     /** @return a 404 when there is no linked Google account to remove */
     public static ApiException googleLinkNotFound() {
-        return new ApiException(HttpStatus.NOT_FOUND, ErrorTypes.GOOGLE_NOT_LINKED,
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_GOOGLE_NOT_LINKED,
                 "Google account not linked", "This account has no Google account linked.");
     }
 
     /** @return a 409 when Google's new address cannot be the backup */
     public static ApiException googleEmailUnusable() {
-        return new ApiException(HttpStatus.CONFLICT, ErrorTypes.GOOGLE_EMAIL_UNUSABLE,
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_GOOGLE_EMAIL_UNUSABLE,
                 "Google email unusable",
                 "Google reports an address that cannot be used. Unlink Google and link it again later.");
     }
@@ -582,7 +699,9 @@ public final class ApiException extends RuntimeException {
     /** @return a 503 when Google sign-in is not configured */
     public static ApiException googleUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.GOOGLE_UNAVAILABLE,
-                "Google sign-in unavailable", "Google sign-in is not available right now.");
+                UsersErrorCode.SERVICE_UNAVAILABLE,
+                "Google sign-in unavailable", "Google sign-in is not available right now.")
+                .param(PARAM_DEPENDENCY, "google");
     }
 
     /** @return the HTTP status to report */
@@ -600,8 +719,18 @@ public final class ApiException extends RuntimeException {
         return title;
     }
 
+    /** @return the stable, front-facing identifier of the error */
+    public UsersErrorCode getCode() {
+        return code;
+    }
+
     /** @return extra fields merged into the JSON error body */
     public Map<String, Object> getExtras() {
         return extras;
+    }
+
+    /** @return the named variables of the message, in camelCase */
+    public Map<String, Object> getParams() {
+        return params;
     }
 }
