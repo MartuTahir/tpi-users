@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +23,7 @@ import java.util.UUID;
  * new version. It never assigns a pack to anybody.
  */
 @Component
+@ConditionalOnProperty(name = "users.breakglass.run", havingValue = "false", matchIfMissing = true)
 public class FactoryPackSeeder implements ApplicationRunner {
 
     /** Startup log. */

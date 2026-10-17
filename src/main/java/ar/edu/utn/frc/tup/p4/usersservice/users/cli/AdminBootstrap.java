@@ -18,6 +18,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.Locale;
 
 /**
@@ -38,6 +40,9 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Logger for the bootstrap outcome. */
     private static final Logger LOG = LoggerFactory.getLogger(AdminBootstrap.class);
 
+    /** Random bytes behind a generated bootstrap password. */
+    private static final int GENERATED_PASSWORD_BYTES = 18;
+
     /** Repository used to check whether an active ADMIN exists. */
     private final UserRepository repo;
 
@@ -56,7 +61,7 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Configured administrator email. */
     private final String email;
 
-    /** Configured administrator password, required when bootstrap is enabled. */
+    /** Configured administrator password; empty means generate one. */
     private final String password;
 
     /** Configured administrator first names. */
@@ -81,7 +86,7 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param topicProperties Kafka topic properties
      * @param scopeGuard serializes platform/organization primary-email claims
      * @param bootstrapEmail configured administrator email
-     * @param bootstrapPassword configured password supplied by secure deployment configuration
+     * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
      * @param adminLastNames configured administrator last names
      * @param termsVersion terms version the created administrator accepts
@@ -91,7 +96,7 @@ public class AdminBootstrap implements ApplicationRunner {
                           AccountEventPublisher eventPublisher,
                           KafkaTopicsProperties topicProperties,
                           UserEmailScopeGuard scopeGuard,
-                          @Value("${users.bootstrap.email:admin@frc.utn.edu.ar}") String bootstrapEmail,
+                          @Value("${users.bootstrap.email}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
                           @Value("${users.bootstrap.last-names:Inicial}") String adminLastNames,
@@ -123,20 +128,19 @@ public class AdminBootstrap implements ApplicationRunner {
         if (repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN) > 0) {
             return; // idempotent
         }
-        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email.toLowerCase(Locale.ROOT)).isPresent()) {
-            LOG.warn("ADMIN_BOOTSTRAP omitted: the configured address already exists in the platform namespace.");
+        String normalizedEmail = email.toLowerCase(Locale.ROOT);
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalizedEmail).isPresent()) {
+            LOG.warn("ADMIN_BOOTSTRAP omitted: {} already exists in the platform namespace.", email);
             return;
         }
 
-        if (password == null || password.isBlank()) {
-            throw new IllegalStateException("ADMIN_BOOTSTRAP_PASSWORD must be configured securely.");
-        }
-        PasswordPolicy.validate(password);
+        boolean generated = password == null || password.isBlank();
+        String clear = generated ? generate() : password;
+        PasswordPolicy.validate(clear);
 
-        String normalizedEmail = email.toLowerCase(Locale.ROOT);
         tx.execute(s -> {
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
-                    encoder.encode(password), currentTermsVersion);
+                    encoder.encode(clear), currentTermsVersion);
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
 
@@ -146,5 +150,24 @@ public class AdminBootstrap implements ApplicationRunner {
 
             return admin.getId();
         });
+
+        if (generated) {
+            LOG.warn("""
+
+                ====================================================================
+                 INITIAL ADMIN CREATED (RF-USR-01)
+                   email:    {}
+                   password: {}
+                 Shown only once. Must be changed on first login.
+                 To set it yourself: ADMIN_BOOTSTRAP_PASSWORD env var.
+                ====================================================================
+                """, email, clear);
+        }
+    }
+
+    private String generate() {
+        byte[] bytes = new byte[GENERATED_PASSWORD_BYTES];
+        new SecureRandom().nextBytes(bytes);
+        return "Aa1" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

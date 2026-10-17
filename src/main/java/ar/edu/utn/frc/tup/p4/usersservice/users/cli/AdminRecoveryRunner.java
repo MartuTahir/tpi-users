@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
  * Server-only entry point for one-time administrator recovery.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.LOWEST_PRECEDENCE)
 @ConditionalOnProperty(name = "users.breakglass.run", havingValue = "true")
 // The constructor Javadoc needs one @param per dependency, which Checkstyle
 // requires and PMD then counts as an oversized comment.

@@ -17,6 +17,9 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <java.version>21</java.version>
+        <!-- Failsafe JVM forks. Each fork starts its own MySQL/Redis (and Kafka) containers, so
+             raise it only on hosts with RAM to spare: -Dit.forkCount=2 -->
+        <it.forkCount>1</it.forkCount>
         <checkstyle-maven-plugin.version>3.6.0</checkstyle-maven-plugin.version>
         <!-- The plugin bundles an old Checkstyle whose parser rejects Java 21 syntax
              (record patterns, pattern matching in switch). Pin a current engine. -->
@@ -235,6 +238,7 @@
                 </configuration>
                 <executions>
                     <execution>
+                        <phase>validate</phase>
                         <goals>
                             <goal>check</goal>
                         </goals>
@@ -261,6 +265,10 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <forkCount>${it.forkCount}</forkCount>
+                    <reuseForks>true</reuseForks>
+                </configuration>
                 <executions>
                     <execution>
                         <goals>
@@ -285,6 +293,7 @@
                 </configuration>
                 <executions>
                     <execution>
+                        <phase>process-test-classes</phase>
                         <goals>
                             <goal>check</goal>
                         </goals>

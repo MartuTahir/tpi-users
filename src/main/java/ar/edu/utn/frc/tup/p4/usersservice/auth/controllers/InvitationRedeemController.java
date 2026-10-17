@@ -2,8 +2,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.InvitationRedeemRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.InvitationRedeemService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -35,18 +37,24 @@ public class InvitationRedeemController {
     /** Resolves the organization selected by the public slug. */
     private final CredentialService credentials;
 
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
+
     /** Creates the public invitation redemption endpoint.
      *
      * @param invitationRedeemService redeem orchestration
      * @param clientContextResolver reads the client IP and user agent
      * @param credentialService resolves the public organization slug
+     * @param deviceCookieService hands the browser its device id
      */
     public InvitationRedeemController(InvitationRedeemService invitationRedeemService,
                                       ClientContextResolver clientContextResolver,
-                                      CredentialService credentialService) {
+                                      CredentialService credentialService,
+                                      DeviceCookieService deviceCookieService) {
         this.invitations = invitationRedeemService;
         this.clientContext = clientContextResolver;
         this.credentials = credentialService;
+        this.deviceCookies = deviceCookieService;
     }
 
     /**
@@ -71,8 +79,11 @@ public class InvitationRedeemController {
     @PostMapping("/redeem")
     public SessionResponse redeem(@Valid @RequestBody InvitationRedeemRequest req,
                                   HttpServletRequest request, HttpServletResponse response) {
+        ClientContext client = clientContext.resolve(request);
         var organization = credentials.requireActiveOrganization(req.organizationSlug());
-        return invitations.redeem(req.token(), req.invitationCode(), organization.id(),
-                clientContext.resolve(request), response);
+        SessionResponse session = invitations.redeem(req.token(), req.invitationCode(), organization.id(), client,
+                response);
+        deviceCookies.write(response, client);
+        return session;
     }
 }

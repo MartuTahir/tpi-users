@@ -219,7 +219,7 @@ public class InvitationBatchService {
         Map<String, Object> variables = Map.of(
                 "materia", batch.courseName(),
                 "enlace", baseUrl + "/o/" + origin.getSlug() + "/invitation#token=" + mail.secret(),
-                "vence_en_horas", String.valueOf(mail.ttl().toHours()));
+                "vence_en_horas", mail.ttl().toHours());
         mails.send(type, ROSTER_AGGREGATE, mail.rosterEntryId(), origin.getId(),
                 mail.rosterEntryId().toString(), mail.email(), variables);
     }

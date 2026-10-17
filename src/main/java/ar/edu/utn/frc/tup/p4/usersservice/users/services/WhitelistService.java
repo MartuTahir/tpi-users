@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPaylo
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
@@ -212,8 +213,8 @@ public class WhitelistService {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher, topicProperties,
                 expirationService, notificationPort, null, new StaffInvitationPolicy(),
                 new StaffInvitationProperties(), new InstitutionalEmailPolicy(
-                        new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))), null, frontendUrl);
+                        new InstitutionalDomainsProvider(new RegistrationProperties(List.of("frc.utn.edu.ar"),
+                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS)))), null, frontendUrl);
     }
 
     /**
@@ -255,13 +256,13 @@ public class WhitelistService {
     }
 
     /**
- * Adds an email to the whitelist with the requested role.
- *
- * @param actor the admin performing the change
- * @param email the email to whitelist
- * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
- * @return the id of the created whitelist entry
- */
+     * Adds an email to the whitelist with the requested role.
+     *
+     * @param actor the admin performing the change
+     * @param email the email to whitelist
+     * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
+     * @return the id of the created whitelist entry
+     */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
         requireAdminOrManager(actor);

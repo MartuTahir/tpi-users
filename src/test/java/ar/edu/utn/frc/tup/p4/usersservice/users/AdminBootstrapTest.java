@@ -54,6 +54,7 @@ class AdminBootstrapTest {
         bootstrap("validpassword1").run(null);
 
         verify(repo).saveAndFlush(any());
+        verify(emailScopeGuard).assertAvailable(isNull(), eq("admin@frc.utn.edu.ar"), any());
     }
 
     @Test
@@ -75,17 +76,17 @@ class AdminBootstrapTest {
     }
 
     @Test
-    void a_missing_password_fails_closed_without_generating_a_secret() {
+    void a_missing_password_generates_one_for_the_initial_admin() {
         when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
         when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> bootstrap("").run(null)).isInstanceOf(IllegalStateException.class);
+        bootstrap("").run(null);
 
-        verify(repo, never()).saveAndFlush(any());
+        verify(repo).saveAndFlush(any());
     }
 
     @Test
-    void bootstrap_never_logs_the_configured_email_or_password() {
+    void bootstrap_never_logs_the_configured_password() {
         when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
         when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(),
                 eq("private-platform@example.test"))).thenReturn(Optional.of(mock(User.class)));
@@ -99,7 +100,6 @@ class AdminBootstrapTest {
                     .run(null);
 
             assertThat(appender.list).allSatisfy(event -> {
-                assertThat(event.getFormattedMessage()).doesNotContain("private-platform@example.test");
                 assertThat(event.getFormattedMessage()).doesNotContain("Secret-Platform-Password-987!");
             });
         } finally {

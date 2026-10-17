@@ -81,30 +81,35 @@ public class AuthService {
     /** Checks the token Google handed to the browser. */
     private final GoogleIdentityVerifier googleVerifier;
 
+    /** Remembers which browser each login came from. */
+    private final DeviceHistoryService deviceHistory;
+
     /** Tells whether a user answers the challenge with an authenticator app. */
     private final TotpService totp;
 
     /**
- * Creates the service with its collaborators.
- *
- * @param credentialService the gateway to users/
- * @param secondFactorProvider the second-factor provider
- * @param tokenService the access token signer
- * @param tokenStore the session and refresh token store
- * @param ephemeralTokenService the store for short-lived values
- * @param jwtProperties the token lifetimes
- * @param rateLimitProperties the login and 2FA rate limits
- * @param otpProperties the 2FA code settings
- * @param geoLocator IP-to-place lookup shared with access history
- * @param googleIdentityVerifier checks the token Google handed to the browser
- * @param totpService tells whether a user answers with an authenticator app
- */
+     * Creates the service with its collaborators.
+     *
+     * @param credentialService the gateway to users/
+     * @param secondFactorProvider the second-factor provider
+     * @param tokenService the access token signer
+     * @param tokenStore the session and refresh token store
+     * @param ephemeralTokenService the store for short-lived values
+     * @param jwtProperties the token lifetimes
+     * @param rateLimitProperties the login and 2FA rate limits
+     * @param otpProperties the 2FA code settings
+     * @param geoLocator IP-to-place lookup shared with access history
+     * @param googleIdentityVerifier checks the token Google handed to the browser
+     * @param totpService tells whether a user answers with an authenticator app
+     * @param deviceHistoryService remembers which browser each login came from
+     */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService) {
+                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
+                       DeviceHistoryService deviceHistoryService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -115,6 +120,7 @@ public class AuthService {
         this.otpProps = otpProperties;
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
+        this.deviceHistory = deviceHistoryService;
         this.totp = totpService;
     }
 
@@ -434,7 +440,11 @@ public class AuthService {
                 client == null ? null : client.userAgent(),
                 client == null ? null : client.ipAddress(),
                 place.country(), place.city(), now, now), jwt.refreshTtl());
-        return issueWithSessionId(userId, sid, familyId);
+        TokenResponse issued = issueWithSessionId(userId, sid, familyId);
+        // After the session is stored: the pair is then never older than its session, which is
+        // how the attendance rules tell a device this login introduced from one already known.
+        deviceHistory.recordLogin(userId, client == null ? null : client.deviceId());
+        return issued;
     }
 
     /**

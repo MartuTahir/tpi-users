@@ -7,10 +7,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -60,6 +62,8 @@ public class AuthController {
     private final ClientContextResolver clientContext;
     /** Resolves the organization selected by the public URL. */
     private final CredentialService credentials;
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
 
     /** Builds the public authentication controller.
      *
@@ -68,15 +72,17 @@ public class AuthController {
      * @param incomingCookies session cookie builder
      * @param incomingClientContext client IP and user-agent resolver
      * @param credentialService resolver for organization scopes
+     * @param incomingDeviceCookies hands the browser its device id
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
                           SessionCookieService incomingCookies, ClientContextResolver incomingClientContext,
-                          CredentialService credentialService) {
+                          CredentialService credentialService, DeviceCookieService incomingDeviceCookies) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
         this.clientContext = incomingClientContext;
         this.credentials = credentialService;
+        this.deviceCookies = incomingDeviceCookies;
     }
 
     /**
@@ -178,10 +184,12 @@ public class AuthController {
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody OrganizationAuthRequests.VerifyTwoFactor req, HttpServletRequest request,
                                   HttpServletResponse response) {
+        ClientContext client = clientContext.resolve(request);
         CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
         TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), organization.id(),
-                clientContext.resolve(request));
+                client);
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 
@@ -218,10 +226,11 @@ public class AuthController {
     @PostMapping("/google")
     public SessionResponse google(@Valid @RequestBody OrganizationAuthRequests.GoogleLogin req, HttpServletRequest request,
                                   HttpServletResponse response) {
+        ClientContext client = clientContext.resolve(request);
         CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request),
-                organization.id());
+        TokenResponse tokens = auth.loginWithGoogle(req.credential(), client, organization.id());
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 

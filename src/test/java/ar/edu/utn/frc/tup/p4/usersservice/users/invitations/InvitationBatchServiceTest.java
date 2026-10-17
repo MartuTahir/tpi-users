@@ -172,8 +172,13 @@ class InvitationBatchServiceTest {
 
         service.handle(UUID.randomUUID(), batch("Ana@UTN.edu.ar"));
 
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<java.util.Map<String, Object>> variables = ArgumentCaptor.forClass(java.util.Map.class);
         verify(mails).send(eq(ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType.COURSE_INVITATION_EXISTING),
-                eq("roster-entry"), any(), eq(TUP_ID), anyString(), eq("ana@utn.edu.ar"), any());
+                eq("roster-entry"), any(), eq(TUP_ID), anyString(), eq("ana@utn.edu.ar"), variables.capture());
+        assertThat(variables.getValue().get("vence_en_horas"))
+                .as("the contract defines vence_en_horas as a number, not a string")
+                .isInstanceOf(Long.class);
         verify(events, times(1)).publish(eq("identity.audit.events"), anyString(),
                 eq("INVITATION_TOKEN_ISSUED"), eq(1),
                 argThat(source -> "roster-entry".equals(source.aggregateType())

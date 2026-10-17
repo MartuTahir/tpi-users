@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -107,7 +108,11 @@ class SessionCookieIT extends AbstractIntegrationTest {
                 .doesNotContain("refresh_token").contains("expires_in");
 
         List<String> setCookies = verificationResponse.headers().allValues("set-cookie");
-        assertThat(setCookies).hasSize(2);
+        // Access, refresh and the device id the browser did not have yet.
+        assertThat(setCookies).hasSize(3);
+        String deviceCookie = cookieFrom(verificationResponse, ClientContextResolver.DEVICE_COOKIE);
+        assertCommonAttributes(deviceCookie);
+        assertThat(deviceCookie).contains("Path=/api/;");
 
         String accessCookie = cookieFrom(verificationResponse, SessionCookieService.ACCESS_COOKIE);
         assertCommonAttributes(accessCookie);

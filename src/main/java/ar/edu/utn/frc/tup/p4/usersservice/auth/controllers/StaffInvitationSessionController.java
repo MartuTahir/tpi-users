@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.StaffInvitationSessionService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationVerifyOtpRequest;
@@ -27,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.public-path}/staff-invitations")
 public class StaffInvitationSessionController {
 
+    /** The step that means a session was issued, so the login succeeded. */
+    private static final String PORTAL_STEP = "portal";
+
     /** Opens the session after a successful mailbox code. */
     private final StaffInvitationSessionService sessions;
 
@@ -34,19 +39,24 @@ public class StaffInvitationSessionController {
     private final ClientContextResolver clientContext;
     /** Resolves public organization slugs through the users/auth boundary. */
     private final CredentialService credentials;
+    /** Hands the browser its device id after a new account signs in. */
+    private final DeviceCookieService deviceCookies;
 
     /** Creates the public staff-invitation session endpoint.
      *
      * @param invitationSessions opens a session after mailbox verification
      * @param clientContextResolver reads the client IP and user agent
      * @param credentialService resolves the public organization slug
+     * @param deviceCookieService hands the browser its device id
      */
     public StaffInvitationSessionController(StaffInvitationSessionService invitationSessions,
                                             ClientContextResolver clientContextResolver,
-                                            CredentialService credentialService) {
+                                            CredentialService credentialService,
+                                            DeviceCookieService deviceCookieService) {
         this.sessions = invitationSessions;
         this.clientContext = clientContextResolver;
         this.credentials = credentialService;
+        this.deviceCookies = deviceCookieService;
     }
 
     /**
@@ -67,8 +77,13 @@ public class StaffInvitationSessionController {
     public StaffInvitationStepResponse verify(@Valid @RequestBody StaffInvitationVerifyOtpRequest request,
                                               HttpServletRequest httpRequest,
                                               HttpServletResponse httpResponse) {
+        ClientContext client = clientContext.resolve(httpRequest);
         var organization = credentials.requireActiveOrganization(request.organizationSlug());
-        return sessions.verify(request.token(), request.code(), organization.id(),
-                clientContext.resolve(httpRequest), httpResponse);
+        StaffInvitationStepResponse step = sessions.verify(request.token(), request.code(), organization.id(), client,
+                httpResponse);
+        if (PORTAL_STEP.equals(step.nextStep())) {
+            deviceCookies.write(httpResponse, client);
+        }
+        return step;
     }
 }

@@ -64,7 +64,7 @@ class NotificationEventPublisherTest {
                 "ana@frc.utn.edu.ar", Map.of(
                         "materia", "Programacion IV",
                         "enlace", "https://app.tpi.utn.frc/invitation#token=fake",
-                        "vence_en_horas", "168"));
+                        "vence_en_horas", 168L));
 
         verify(outbox).publishSerialized(eq("notifications.events"), eq(entryId.toString()),
                 envelopeCaptor.capture(), eq("roster-entry"), eq(entryId), jsonCaptor.capture());
@@ -82,6 +82,9 @@ class NotificationEventPublisherTest {
                 .isTrue();
         assertThat(root.path("payload").path("correlation_id").asText()).isEqualTo(entryId.toString());
         assertThat(json).doesNotContain("eventId", "eventType", "eventVersion", "correlationId");
+        assertThat(root.path("payload").path("variables").path("vence_en_horas").isNumber())
+                .as("the contract defines vence_en_horas as a JSON number")
+                .isTrue();
 
         // The notifications-side read: a null eventId would be dead-lettered.
         EventEnvelope<NotificationEventPublisher.MailRequestedPayload> parsed =

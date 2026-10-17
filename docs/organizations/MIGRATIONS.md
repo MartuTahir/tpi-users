@@ -2,20 +2,22 @@
 
 ## Flyway allocation
 
-The Users Flyway baseline was checked before this change: 74 migration files,
-unique Flyway versions, and `V105` as the highest version. The organization
-model owns `V106` through `V110`; the permissions front starts at `V111`.
-Keep versions unique across dotted and underscored Flyway version components
-(for example, `V3_1` is version `3.1`).
+The integrated Users stream contains the baseline through `V105`, organization
+migrations `V106` through `V110`, permission migrations `V111` through `V113`,
+and organization support/outbox migrations `V150` through `V152`. The versions
+are unique. Keep versions unique across dotted and underscored Flyway version
+components (for example, `V3_1` is version `3.1`).
 
 | Versions | Owner | Scope |
 |---|---|---|
-| `V1`–`V105` | Users baseline owner (organization front) | Existing Users schema and history |
+| `V1`–`V101` | Users baseline owner (organization front) | Existing Users schema and history |
+| `V102`–`V105` | Users baseline owner (develop integration) | Login-history families, profile details, banner reference, and TOTP |
 | `V106`–`V110` | Organization front | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
-| `V111`–`V149`, `V160` onward | Permissions front | Permission catalog assignments, packs, direct grants/denials, permission audit, and permission query support |
-| `V150` | Organization events and support front (U3) | Temporary support grants |
-| `V151` | Organization events and support front (U3) | Append-only support grant audit |
-| `V152`–`V159` | Organization events and support front (U3) | Event outbox correlation metadata and reserved follow-up migrations |
+| `V111`–`V113` | Permissions front | Permission packs, direct grants/denials, and permission audit |
+| `V150`–`V151` | Organization events and support front (U3) | Temporary support grants and append-only grant audit |
+| `V152` | Organization events and support front (U3) | Event outbox correlation metadata |
+| `V114`–`V149`, `V153`–`V159` | Reserved | Available versions; no migration currently exists in these ranges |
+| `V160` onward | Permissions front | Future permission migrations |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by

@@ -12,9 +12,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /** Public password and second-factor entry for platform accounts. */
+// Checkstyle requires a tag for every constructor dependency, exceeding PMD's comment size cap.
+@SuppressWarnings("PMD.CommentSize")
 @RestController
 @RequestMapping("${app.api.public-path}/platform")
 public final class PlatformAuthController {
@@ -41,23 +45,30 @@ public final class PlatformAuthController {
     private final SessionCookieService cookies;
     /** Resolves the network and browser details for a session. */
     private final ClientContextResolver clientContext;
+    /** Issues the browser device cookie on a successful login. */
+    private final DeviceCookieService deviceCookies;
 
     /** Maximum accepted size of a refresh token cookie. */
     private static final int MAX_REFRESH_TOKEN_LENGTH = 4096;
 
-    /** Creates public platform authentication routes.
+    /**
+     * Creates public platform authentication routes.
      *
      * @param authService authentication flow
      * @param passwordService password recovery flow
      * @param cookieService session cookie builder
      * @param contextResolver client address and browser resolver
+     * @param deviceCookieService device cookie builder
      */
+    @SuppressWarnings("PMD.CommentSize")
     public PlatformAuthController(AuthService authService, PasswordService passwordService,
-                                  SessionCookieService cookieService, ClientContextResolver contextResolver) {
+                                  SessionCookieService cookieService, ClientContextResolver contextResolver,
+                                  DeviceCookieService deviceCookieService) {
         this.auth = authService;
         this.passwords = passwordService;
         this.cookies = cookieService;
         this.clientContext = contextResolver;
+        this.deviceCookies = deviceCookieService;
     }
 
     /** Starts password login for a platform account.
@@ -91,9 +102,10 @@ public final class PlatformAuthController {
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest request,
                                   HttpServletRequest incoming, HttpServletResponse outgoing) {
-        TokenResponse tokens = auth.verifyTwoFactor(request.challengeId(), request.code(),
-                clientContext.resolve(incoming));
+        ClientContext client = clientContext.resolve(incoming);
+        TokenResponse tokens = auth.verifyTwoFactor(request.challengeId(), request.code(), client);
         cookies.writeTo(outgoing, tokens);
+        deviceCookies.write(outgoing, client);
         return SessionResponse.from(tokens);
     }
 
@@ -125,8 +137,10 @@ public final class PlatformAuthController {
     @PostMapping("/google")
     public SessionResponse google(@Valid @RequestBody GoogleLoginRequest request,
                                  HttpServletRequest incoming, HttpServletResponse outgoing) {
-        TokenResponse tokens = auth.loginWithGoogle(request.credential(), clientContext.resolve(incoming));
+        ClientContext client = clientContext.resolve(incoming);
+        TokenResponse tokens = auth.loginWithGoogle(request.credential(), client);
         cookies.writeTo(outgoing, tokens);
+        deviceCookies.write(outgoing, client);
         return SessionResponse.from(tokens);
     }
 
