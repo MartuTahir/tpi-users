@@ -83,6 +83,12 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
                 IdentityHeaders.SERVICE_SCOPES, scopes, IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
     }
 
+    private HttpResponse<String> asUnscopedService(UUID id, String scopes) throws IOException, InterruptedException {
+        return get("/api/users/internal/authz/users/" + id + "/permissions",
+                IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.SERVICE_ID, "course-service",
+                IdentityHeaders.SERVICE_SCOPES, scopes);
+    }
+
     private HttpResponse<String> asPerson(UUID caller, String path) throws IOException, InterruptedException {
         return get(path, IdentityHeaders.PRINCIPAL_TYPE, "user", IdentityHeaders.USER_ID, caller.toString(),
                 IdentityHeaders.USER_ROLES, "PROFESSOR");
@@ -104,6 +110,31 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
         assertThat(body.get("organization_id").asText()).isEqualTo(organizationId.toString());
         assertThat(body.get("version").asLong()).isPositive();
         assertThat(permissions(body)).containsExactly("users.users.read", "users.whitelist-requests.write");
+    }
+
+    @Test
+    void anUnscopedServiceResolvesAccountsAcrossOrganizationsAndGetsEachTargetOrganization() throws Exception {
+        String slug = "e" + UUID.randomUUID().toString().substring(0, 8);
+        UUID organizationB = organizations.save(Organization.create(slug, "Org " + slug)).getId();
+        UUID professorB = account(organizationB, Role.PROFESSOR);
+        initial.forRole(professorB, Role.PROFESSOR);
+        UUID platformAccount = account(null, Role.ADMIN);
+        initial.give(platformAccount, FactoryPack.PLATFORM_SUPER_ADMIN);
+
+        HttpResponse<String> responseA = asUnscopedService(professor, "MS,users.authz.read");
+        HttpResponse<String> responseB = asUnscopedService(professorB, "MS,users.authz.read");
+        HttpResponse<String> platformResponse = asUnscopedService(platformAccount, "MS,users.authz.read");
+
+        assertThat(responseA.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(responseA.body()).get("organization_id").asText())
+                .isEqualTo(organizationId.toString());
+        assertThat(responseB.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(responseB.body()).get("organization_id").asText())
+                .isEqualTo(organizationB.toString());
+        assertThat(platformResponse.statusCode()).isEqualTo(200);
+        JsonNode platformBody = objectMapper.readTree(platformResponse.body());
+        assertThat(platformBody.has("organization_id")).isTrue();
+        assertThat(platformBody.get("organization_id").isNull()).isTrue();
     }
 
     @Test

@@ -134,8 +134,12 @@ class OrganizationResourceIsolationIT extends AbstractIntegrationTest {
                 "/api/users/internal/authz/users/" + sameEmailA.getId() + "/permissions",
                 organizationA, "MS,users.authz.read");
         assertThat(ownPermissions.statusCode()).isEqualTo(200);
-        assertRouteNotFound(serviceGet("/api/users/internal/authz/users/" + sameEmailB.getId() + "/permissions",
-                organizationA, "MS,users.authz.read"));
+        HttpResponse<String> otherPermissions = serviceGet(
+                "/api/users/internal/authz/users/" + sameEmailB.getId() + "/permissions",
+                organizationA, "MS,users.authz.read");
+        assertThat(otherPermissions.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(otherPermissions.body()).get("organization_id").asText())
+                .isEqualTo(organizationB.toString());
 
         HttpResponse<String> ownPreferences = serviceGet(
                 "/api/users/internal/notification-preferences/" + sameEmailA.getId(), organizationA,

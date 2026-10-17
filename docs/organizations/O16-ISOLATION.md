@@ -5,8 +5,9 @@ that it matches the gateway-injected `X-Organization-Id`. Service requests use
 that validated header; legacy service calls without that header use the fixed
 TUP organization, as the existing directory service contract specifies. The
 new contextual email route requires the header. Request bodies and query
-parameters never choose an organization. A target ID in another organization
-uses the same `route-not-found` problem as an absent or inactive target.
+parameters never choose an organization. An ordinary resource target ID in
+another organization uses the same `route-not-found` problem as an absent or
+inactive target.
 
 ## Private endpoint scope
 
@@ -40,7 +41,7 @@ uses the same `route-not-found` problem as an absent or inactive target.
 | `GET /api/users/admin/audit` | Filter audit rows and page totals by the caller's persisted organization before returning data. |
 | `POST /api/users/by-emails` | Preserve the legacy course facade, fixed to TUP. |
 | `POST /api/users/by-emails/contextual` | Require service organization context and classify each email only inside that organization. |
-| `GET /api/users/internal/authz/users/{id}/permissions` | Resolve the permission subject row and reject organization mismatches before snapshotting. |
+| `GET /api/users/internal/authz/users/{id}/permissions` | For a service caller with `users.authz.read`, resolve the active account globally by ID; the response carries that account's organization. |
 | `GET /api/users/internal/notification-preferences/{userId}` | Read preferences only for a subject in the service's validated organization. |
 | `POST /api/users/attendance/device-signals` | Validate the student row, then filter other users, class IDs, and cohort IDs to that organization. |
 
@@ -49,6 +50,20 @@ user ID. They do not accept a client-supplied target. Organization-scoped
 permission-pack administration already derives the actor organization from its
 persisted effective-permission snapshot and returns the same not-found rule for
 cross-organization targets.
+
+## Service permission lookup
+
+The gateway admits this route only for a service token with Users as its
+audience and the `users.authz.read` scope. A person token or a service token
+without that scope receives `403`. This lookup is the only organization guard
+exception: Users resolves the active account globally from `user_id`, without
+using `X-Organization-Id` and without falling back to TUP. A missing or deleted
+account receives the uniform `404` response.
+
+The response includes the target account's `organization_id`; it is `null` for
+a platform account. The consuming service must compare that value with the
+organization of its resource before authorizing the request. This lookup does
+not change the organization checks on any other Users endpoint.
 
 ## Email lookup contract
 

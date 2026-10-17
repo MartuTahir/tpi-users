@@ -134,8 +134,8 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
     }
 
     /**
-     * Checks the subject of the permission snapshot endpoint. Platform subjects stay in the
-     * platform namespace; an organization subject needs a matching gateway context.
+     * Resolves the subject of the service-only permission snapshot endpoint by its global account ID.
+     * The consumer compares the returned organization with its resource organization.
      *
      * @param principal gateway-validated service caller
      * @param userId permission subject identifier
@@ -146,17 +146,7 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
             throw ApiException.accessDenied();
         }
         User target = users.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::routeNotFound);
-        UUID contextOrganization = principal.organizationId();
-        if (contextOrganization != null) {
-            if (!contextOrganization.equals(target.getOrganizationId())) {
-                throw ApiException.routeNotFound();
-            }
-            return target.getOrganizationId();
-        }
-        if (target.getOrganizationId() == null || TUP_ID.equals(target.getOrganizationId())) {
-            return target.getOrganizationId();
-        }
-        throw ApiException.routeNotFound();
+        return target.getOrganizationId();
     }
 
     /**
