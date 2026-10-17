@@ -36,7 +36,6 @@ class ClientContextDeviceTest {
         ClientContext client = resolver.resolve(request(new Cookie("fu_did", DEVICE)));
 
         assertThat(client.deviceId()).isEqualTo(DEVICE);
-        assertThat(client.deviceIssued()).isFalse();
     }
 
     @Test
@@ -44,7 +43,6 @@ class ClientContextDeviceTest {
         ClientContext first = resolver.resolve(request());
         ClientContext second = resolver.resolve(request());
 
-        assertThat(first.deviceIssued()).isTrue();
         assertThat(first.deviceId()).matches("[0-9a-f-]{36}").isNotEqualTo(second.deviceId());
     }
 
@@ -52,7 +50,6 @@ class ClientContextDeviceTest {
     void a_cookie_that_is_not_a_uuid_is_replaced() {
         ClientContext client = resolver.resolve(request(new Cookie("fu_did", "not-a-device")));
 
-        assertThat(client.deviceIssued()).isTrue();
         assertThat(client.deviceId()).isNotEqualTo("not-a-device");
     }
 
@@ -60,7 +57,7 @@ class ClientContextDeviceTest {
     void the_cookie_is_written_with_the_flags_the_spec_asks_for() {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        cookies.write(response, new ClientContext("1.1.1.1", "ua", DEVICE, true));
+        cookies.write(response, new ClientContext("1.1.1.1", "ua", DEVICE));
 
         String header = response.getHeader(HttpHeaders.SET_COOKIE);
         assertThat(header).contains("fu_did=" + DEVICE)
@@ -72,7 +69,7 @@ class ClientContextDeviceTest {
     void a_browser_that_already_has_the_cookie_gets_the_same_id_with_a_renewed_life() {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        cookies.write(response, new ClientContext("1.1.1.1", "ua", DEVICE, false));
+        cookies.write(response, new ClientContext("1.1.1.1", "ua", DEVICE));
 
         assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).contains("fu_did=" + DEVICE)
                 .contains("Max-Age=" + Duration.ofDays(730).toSeconds());

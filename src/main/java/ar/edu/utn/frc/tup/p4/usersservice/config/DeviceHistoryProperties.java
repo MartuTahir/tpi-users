@@ -20,7 +20,7 @@ import java.time.Duration;
 @Validated
 @ConfigurationProperties(prefix = "users.device-history")
 public record DeviceHistoryProperties(
-        @DefaultValue("P730D") @NotNull @DurationMin(days = 1) Duration retention,
-        @DefaultValue("P730D") @NotNull @DurationMin(days = 1) Duration cookieTtl,
+        @DefaultValue("P365D") @NotNull @DurationMin(days = 1) Duration retention,
+        @DefaultValue("P365D") @NotNull @DurationMin(days = 1) Duration cookieTtl,
         @DefaultValue("50") @Positive int maxIdsPerLookup) {
 }

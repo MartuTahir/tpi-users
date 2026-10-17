@@ -17,7 +17,7 @@ again unchanged, so each login renews `Max-Age`; without one a new id is minted:
 | Value | random UUID, minted by `ClientContextResolver` |
 | Flags | `HttpOnly; Secure` (follows `users.cookie.secure`); `SameSite=Strict` |
 | Path | `/api/`, so it reaches every service behind the gateway |
-| Max-Age | `users.device-history.cookie-ttl` (default `P730D`), renewed on every login |
+| Max-Age | `users.device-history.cookie-ttl` (default `P365D`), renewed on every login |
 
 A value that is not a UUID is treated as missing and replaced. The cookie says nothing about the
 hardware: it only tells two logins of the same browser apart from two browsers.
@@ -33,7 +33,7 @@ user-devices:{userId}   -> hash  deviceId -> "firstSeenMs:expiresAtMs"
 ```
 
 `firstSeen` is kept on later logins; only the expiry moves. A pair lives
-`users.device-history.retention` (default `P730D`) from its last login. Expired pairs are ignored
+`users.device-history.retention` (default `P365D`) from its last login. Expired pairs are ignored
 on read, and the next login that touches either hash of a pair removes its expired pairs
 (`HDEL`); a hash is also dropped whole `retention` after its last write. **The right retention is still pending with the courses team**: keep it configurable.
 Raw device ids are never logged and never returned to the front.
@@ -97,7 +97,7 @@ say so.
 
 | Property | Default | Meaning |
 |---|---|---|
-| `users.device-history.retention` | `P730D` | life of a user-browser pair after its last login |
-| `users.device-history.cookie-ttl` | `P730D` | life of the `fu_did` cookie |
+| `users.device-history.retention` | `P365D` | life of a user-browser pair after its last login |
+| `users.device-history.cookie-ttl` | `P365D` | life of the `fu_did` cookie |
 | `users.device-history.max-ids-per-lookup` | `50` | most user ids listed for one device |
 | `users.scopes.catalog` | adds `users.attendance-device.read:users-service` | scope the course service requests |

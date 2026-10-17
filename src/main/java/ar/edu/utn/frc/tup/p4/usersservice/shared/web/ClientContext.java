@@ -8,11 +8,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
  * @param userAgent the raw {@code User-Agent} header, or {@code null} when absent
  * @param deviceId the browser's device id: the one it sent, or a new one minted for
  *                 this request; {@code null} when the caller has no browser
- * @param deviceIssued {@code true} when {@code deviceId} was minted for this request
- *                     and the response must hand it to the browser
  */
 @SuppressWarnings("PMD.CommentSize")
-public record ClientContext(String ipAddress, String userAgent, String deviceId, boolean deviceIssued) {
+public record ClientContext(String ipAddress, String userAgent, String deviceId) {
 
     /** A caller whose origin is unknown, e.g. a test or an internal call. */
     public static final ClientContext NONE = new ClientContext(null, null);
@@ -24,6 +22,6 @@ public record ClientContext(String ipAddress, String userAgent, String deviceId,
      * @param agent the raw {@code User-Agent} header, or {@code null} when absent
      */
     public ClientContext(String ip, String agent) {
-        this(ip, agent, null, false);
+        this(ip, agent, null);
     }
 }

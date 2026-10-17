@@ -61,9 +61,8 @@ public class ClientContextResolver {
         }
         String ip = client == null ? null : IpLiteral.canonical(client);
         String device = deviceCookie(request);
-        boolean issued = device == null;
         return new ClientContext(ip, request.getHeader("User-Agent"),
-                issued ? UUID.randomUUID().toString() : device, issued);
+                device == null ? UUID.randomUUID().toString() : device);
     }
 
     /**

@@ -28,6 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.public-path}/staff-invitations")
 public class StaffInvitationSessionController {
 
+    /** The step that means a session was issued, so the login succeeded. */
+    private static final String PORTAL_STEP = "portal";
+
     /** Opens the session after a successful mailbox code. */
     private final StaffInvitationSessionService sessions;
 
@@ -70,7 +73,9 @@ public class StaffInvitationSessionController {
                                               HttpServletResponse httpResponse) {
         ClientContext client = clientContext.resolve(httpRequest);
         StaffInvitationStepResponse step = sessions.verify(request.token(), request.code(), client, httpResponse);
-        deviceCookies.write(httpResponse, client);
+        if (PORTAL_STEP.equals(step.nextStep())) {
+            deviceCookies.write(httpResponse, client);
+        }
         return step;
     }
 }
