@@ -32,6 +32,14 @@ were not inspected and may need an explicit schema update.
 
 ### Observable validation extensions
 
+The second review centralizes the historical whitelist/history default 10 and
+maximum 100 without applying new-route `users.pagination.*` overrides to them.
+Both filtered and unfiltered paths retain those limits. New directory/request
+routes still use configured bounds. For their optional status filters, one blank
+value is absent, valid duplicates are deduplicated, malformed empty list tokens
+are rejected, and combined raw input is bounded at 255 characters. This does not
+change the key-presence rule below; the technical specification defines details.
+
 Whitelist and own history retain the original service path whenever no new key
 is present. Unknown extras, including repeated ones, remain ignored, and Spring's
 original `page`/`size` binding is preserved, including blank/repeated values.
@@ -118,7 +126,7 @@ Executed on 2026-10-16, finishing at 10:46:35Z:
 - MySQL 8.4 and Redis Testcontainers executed; Flyway validated 73 migrations.
 - Checkstyle: 0 violations. PMD: passed. Build: **SUCCESS**.
 
-### Post-integration verification
+### Original post-integration verification (2026-10-16)
 
 Both executions below ran on integration commit
 `d07c35187ecc40943db8028522eed24e1c3ca62c` on 2026-10-16. Only documentation

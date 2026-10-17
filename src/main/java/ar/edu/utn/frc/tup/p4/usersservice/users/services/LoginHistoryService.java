@@ -50,7 +50,7 @@ public class LoginHistoryService {
     private static final Logger LOG = LoggerFactory.getLogger(LoginHistoryService.class);
 
     /** Largest page the caller may request. */
-    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_PAGE_SIZE = QueryPaging.LEGACY_SIZES.maximumSize();
 
     /** Stores the history rows. */
     private final LoginHistoryRepository history;
@@ -259,6 +259,7 @@ public class LoginHistoryService {
     }
 
     /**
+     * Reads only the caller's active login history, retaining fixed ordering and IP privacy.
      * @param userId authenticated caller
      * @param parameters reviewed location, UTC date and paging filters
      * @return filtered own history without IP addresses

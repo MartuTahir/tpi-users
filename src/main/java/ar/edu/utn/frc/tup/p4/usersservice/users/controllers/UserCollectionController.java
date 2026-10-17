@@ -31,6 +31,7 @@ public class UserCollectionController {
     }
 
     /**
+     * Lists a filtered directory page; overrides must retain role authorization.
      * @param principal authenticated caller under the legacy directory policy
      * @param parameters reviewed filters, ordering and paging
      * @return filtered visible directory and database totals
@@ -39,6 +40,8 @@ public class UserCollectionController {
     @PreAuthorize("hasAnyRole('ADMIN','GESTOR','PROFESSOR')")
     @Operation(summary = "Filtered user directory page", description = "Zero-based pages; UTC semi-open date ranges; literal search. "
             + "Sort: createdAt, name, email, status. Defaults: size 20, createdAt DESC with ID tie breaker. "
+            + "Status accepts repeated/comma-separated values; a single blank means no selection, duplicates are deduplicated. "
+            + "Empty list tokens and unknown states are invalid; total raw category input is limited to 255 characters. "
             + "Invalid parameters and out-of-range pages return validation Problem Details (400).")
     public CollectionPageResponse<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal principal,
                                                             @RequestParam MultiValueMap<String, String> parameters) {

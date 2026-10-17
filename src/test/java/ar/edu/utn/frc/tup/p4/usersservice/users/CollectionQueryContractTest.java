@@ -48,10 +48,10 @@ class CollectionQueryContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ACTIVE,ACTIVE,ACTIVE,ACTIVE,ACTIVE", "PENDING_EMAIL"})
+    @ValueSource(strings = {"ACTIVE", "PENDING_EMAIL"})
     void category_token_count_and_raw_length_are_bounded(String raw) {
         LinkedMultiValueMap<String, String> values = new LinkedMultiValueMap<>();
-        values.add("status", raw.equals("PENDING_EMAIL") ? raw.repeat(22) : raw);
+        values.add("status", raw.repeat(52));
         QueryParameters query = new QueryParameters(values, Set.of("status"));
         assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
     }
@@ -63,9 +63,8 @@ class CollectionQueryContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "UNKNOWN", "active", "ACTIVE,", ",ACTIVE", "ACTIVE,,PENDING_EMAIL",
-            "ACTIVE,ACTIVE,ACTIVE,ACTIVE,ACTIVE"})
-    void invalid_or_empty_category_tokens_are_rejected(String raw) {
+    @ValueSource(strings = {"UNKNOWN", "active", "ACTIVE,", ",ACTIVE", "ACTIVE,,PENDING_EMAIL", "PENDING_EMAIL, ,ACTIVE"})
+    void invalid_or_malformed_category_tokens_are_rejected(String raw) {
         var values = new LinkedMultiValueMap<String, String>();
         values.add("status", raw);
         assertThatThrownBy(() -> new QueryParameters(values, Set.of("status")).categories("status", AccountStatus.class))
@@ -88,6 +87,32 @@ class CollectionQueryContractTest {
         values.put("status", List.of(" ".repeat(250) + "ACTIVE"));
         assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
         values.put("status", List.of("ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE"));
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\t", "\u00a0\u2003"})
+    void a_single_blank_category_filter_is_absent_but_does_not_change_key_presence(String raw) {
+        var values = new LinkedMultiValueMap<String, String>();
+        values.add("status", raw);
+        assertThat(new QueryParameters(values, Set.of("status")).categories("status", AccountStatus.class)).isEmpty();
+        assertThat(QueryParameters.isLegacyPaging(values, Set.of("status"))).isFalse();
+    }
+
+    @Test
+    void categories_deduplicate_in_first_seen_order_and_bound_combined_raw_input() {
+        var values = new LinkedMultiValueMap<String, String>();
+        values.put("status", List.of("ACTIVE,PENDING_EMAIL,ACTIVE", "PENDING_COURSE,ACTIVE", "DEACTIVATED"));
+        var query = new QueryParameters(values, Set.of("status"));
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE,
+                AccountStatus.PENDING_EMAIL, AccountStatus.PENDING_COURSE, AccountStatus.DEACTIVATED);
+        values.put("status", List.of(" ".repeat(122) + "ACTIVE", " ".repeat(122) + "ACTIVE"));
+        assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
+        values.put("status", List.of(" ".repeat(121) + "ACTIVE", " ".repeat(121) + "ACTIVE"));
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);
+        values.put("status", List.of("", "ACTIVE"));
+        assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
+        values.put("status", List.of("ACTIVE", ""));
         assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
     }
 }

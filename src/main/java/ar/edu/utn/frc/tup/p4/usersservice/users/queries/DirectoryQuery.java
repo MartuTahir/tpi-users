@@ -49,7 +49,7 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
                 .and((root, query, cb) -> statuses.isEmpty() ? cb.conjunction() : root.get("accountStatus").in(statuses))
                 .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
-        return new DirectoryQuery(predicate, QueryPaging.page(input, sizes, SORTS));
+        return new DirectoryQuery(predicate, QueryPaging.page(input, sizes, SORTS, CREATED));
     }
 
     private static Specification<User> visible(Role role) {
@@ -64,7 +64,7 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
     private static Specification<User> search(String phrase) {
         return (root, query, cb) -> phrase == null ? cb.conjunction() : cb.or(
                 cb.like(root.get(EMAIL), CollectionPredicates.pattern(phrase), '!'),
-                cb.like(cb.concat(cb.concat(root.get("firstNames"), " "), root.get("lastNames")),
+                cb.like(cb.concat(cb.concat(cb.coalesce(root.get("firstNames"), ""), " "), cb.coalesce(root.get("lastNames"), "")),
                         CollectionPredicates.pattern(phrase), '!'));
     }
 }

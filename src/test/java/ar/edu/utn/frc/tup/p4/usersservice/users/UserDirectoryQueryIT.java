@@ -77,6 +77,35 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void name_components_are_not_nullable_and_partial_full_name_search_uses_mysql_collation() throws Exception {
+        assertThat(jdbc.queryForList("""
+                SELECT IS_NULLABLE FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME IN ('first_names', 'last_names')
+                """, String.class)).containsExactly("NO", "NO");
+        User row = user("DefensiveÁna", "SurnameFixture", Role.PROFESSOR, AccountStatus.ACTIVE);
+        for (String phrase : List.of("defensiveana", "surnamefixture", "ANA surname", row.getEmail())) {
+            mvc.perform(query(manager, "/paged", "size=1").param("q", phrase))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                    .andExpect(jsonPath("$.content[0].id").value(row.getId().toString()));
+        }
+    }
+
+    @Test
+    void empty_status_is_absent_and_duplicate_statuses_do_not_change_visibility_or_counts() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        user(marker, "Pending", Role.PROFESSOR, AccountStatus.PENDING_EMAIL);
+        user(marker, "Active", Role.GESTOR, AccountStatus.ACTIVE);
+        user(marker, "Hidden", Role.STUDENT, AccountStatus.ACTIVE);
+        for (String selection : List.of("", " \t", "\u00a0\u2003", "ACTIVE,PENDING_EMAIL,ACTIVE")) {
+            mvc.perform(query(manager, "/paged", "size=1").param("q", marker).param("status", selection))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2))
+                    .andExpect(jsonPath("$.total_pages").value(2));
+        }
+        mvc.perform(query(manager, "/paged", "status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE").param("q", marker))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+    }
+
+    @Test
     void exact_legajo_and_creation_boundaries_exclude_soft_deleted_rows() throws Exception {
         User row = user("DateFixture", "Boundary", Role.PROFESSOR, AccountStatus.ACTIVE);
         jdbc.update("UPDATE users SET legajo = ?, created_at = ? WHERE id = ?", "pager-42", "2026-09-01 00:00:00", row.getId().toString());
@@ -197,11 +226,27 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"role=ADMIN", "sort=passwordHash", "sort=role", "status=UNKNOWN", "status=ACTIVE,,PENDING_EMAIL",
-            "status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE&status=ACTIVE", "q=a&q=b", "page=-1", "size=0", "size=101",
+            "status=ACTIVE,", "status=,ACTIVE", "status=&status=ACTIVE", "q=a&q=b", "page=-1", "size=0", "size=101",
             "page=2147483647&size=100", "page=oops", "createdFrom=2026-01-01", "direction=sideways", "q=missing&page=1"})
     void invalid_parameters_are_validation_problem_details(String parameters) throws Exception {
         mvc.perform(query(admin, "/paged", parameters)).andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @Test
+    void invalid_size_is_reported_before_overflow_on_each_strict_collection() throws Exception {
+        for (String route : List.of("/paged", "/whitelist", "/whitelist/requests/paged", "/me/access-history")) {
+            var request = query(admin, route, "page=5&size=2000000000");
+            if (route.equals("/whitelist")) {
+                request.param("email", "");
+            } else if (route.equals("/me/access-history")) {
+                request.param("city", "");
+            }
+            mvc.perform(request).andExpect(status().isBadRequest())
+                    .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                    .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()))
+                    .andExpect(jsonPath("$.detail").value("Invalid query parameter: size."));
+        }
     }
 }

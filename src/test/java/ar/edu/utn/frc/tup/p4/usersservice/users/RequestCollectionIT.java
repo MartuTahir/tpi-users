@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -32,6 +33,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Request pages and summary share filtered, persisted database states. */
 @Transactional
@@ -97,6 +99,55 @@ class RequestCollectionIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2))
                 .andExpect(jsonPath("$.pending").value(0));
         mvc.perform(query(manager, "", "")).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+    }
+
+    @Test
+    void empty_and_duplicate_status_filters_match_page_and_summary_contracts() throws Exception {
+        row("-pending");
+        row("-approved").approve(manager.getId());
+        requests.flush();
+        for (String route : new String[]{"/paged", "/summary"}) {
+            for (String raw : new String[]{"", " \t", "\u00a0\u2003", "PENDING,APPROVED,PENDING"}) {
+                mvc.perform(query(manager, route, "email=" + prefix).param("status", raw))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(2));
+            }
+            mvc.perform(query(manager, route, "email=" + prefix + "&status=PENDING&status=PENDING&status=PENDING&status=PENDING&status=PENDING"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+            mvc.perform(query(manager, route, "email=" + prefix).param("status", "PENDING,"))
+                    .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"));
+            mvc.perform(query(manager, route, "email=" + prefix).param("status", " ".repeat(256)))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void direct_service_calls_reject_unknown_deleted_and_non_reviewer_actors() throws Exception {
+        User deleted = actor(Role.ADMIN);
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", deleted.getId().toString());
+        for (UUID id : new UUID[]{deleted.getId(), UUID.randomUUID(), actor(Role.PROFESSOR).getId(), actor(Role.STUDENT).getId()}) {
+            var parameters = new LinkedMultiValueMap<String, String>();
+            assertThatThrownBy(() -> collections.list(id, parameters)).isInstanceOfSatisfying(ApiException.class,
+                    failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ACCESS_DENIED));
+            assertThatThrownBy(() -> collections.summary(id, parameters)).isInstanceOfSatisfying(ApiException.class,
+                    failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ACCESS_DENIED));
+        }
+        User student = actor(Role.STUDENT);
+        mvc.perform(get("/api/users/whitelist/requests/summary").header("X-Principal-Type", "user")
+                .header("X-User-Id", student.getId().toString()).header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void default_request_order_remains_created_at_descending_with_id_ties() throws Exception {
+        WhitelistRequest first = row("-first");
+        WhitelistRequest second = row("-second");
+        jdbc.update("UPDATE whitelist_requests SET created_at = ? WHERE id IN (?, ?)", "2026-09-01 00:00:00",
+                first.getId().toString(), second.getId().toString());
+        String json = mvc.perform(query(manager, "/paged", "email=" + prefix))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        java.util.List<String> ids = com.jayway.jsonpath.JsonPath.read(json, "$.content[*].id");
+        assertThat(ids).containsExactlyElementsOf(java.util.stream.Stream.of(first.getId(), second.getId())
+                .map(UUID::toString).sorted(java.util.Comparator.reverseOrder()).toList());
     }
 
     @Test

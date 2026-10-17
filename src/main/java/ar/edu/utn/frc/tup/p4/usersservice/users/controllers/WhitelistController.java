@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.WhitelistQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -88,6 +89,7 @@ public class WhitelistController {
     }
 
     /**
+     * Lists authorized emails. Overrides must retain role authorization.
      * @param p administrator or manager requesting the list
      * @param page zero-based page index, defaulting to 0
      * @param size page size between 1 and 100, defaulting to 10
@@ -110,7 +112,7 @@ public class WhitelistController {
     @PreAuthorize(ADMIN_OR_MANAGER)
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
-                                      @RequestParam(defaultValue = "10") int size,
+                                      @RequestParam(defaultValue = QueryPaging.LEGACY_DEFAULT_SIZE_PARAMETER) int size,
                                       @RequestParam MultiValueMap<String, String> parameters) {
         if (QueryParameters.isLegacyPaging(parameters, WhitelistQuery.FILTER_KEYS)) {
             return whitelist.list(p.id(), page, size);

@@ -52,7 +52,7 @@ public final class RequestQuery {
      * @return deterministic bounded request page
      */
     public static PageRequest page(QueryParameters input, QueryPaging.Sizes sizes) {
-        return QueryPaging.page(input, sizes, SORTS);
+        return QueryPaging.page(input, sizes, SORTS, "createdAt");
     }
 
     /**

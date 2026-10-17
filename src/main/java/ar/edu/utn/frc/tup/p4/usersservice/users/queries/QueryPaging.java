@@ -11,6 +11,13 @@ import java.util.Map;
 
 /** Bounded database paging with reviewed ordering and stable ties. */
 public final class QueryPaging {
+    /** Legacy HTTP default, independent of new-route configuration. */
+    public static final String LEGACY_DEFAULT_SIZE_PARAMETER = "10";
+    /** Legacy database default from the same HTTP contract. */
+    public static final int LEGACY_DEFAULT_SIZE = Integer.parseInt(LEGACY_DEFAULT_SIZE_PARAMETER);
+    /** Historical legacy limits, independent of new-route configuration. */
+    public static final Sizes LEGACY_SIZES = new Sizes(LEGACY_DEFAULT_SIZE, QueryParameters.MAX_SIZE);
+
     private QueryPaging() {
         // Static page validation only.
     }
@@ -19,20 +26,23 @@ public final class QueryPaging {
      * @param input validated client keys
      * @param defaults default and maximum sizes
      * @param sorts reviewed public-to-property mappings
+     * @param defaultSortKey explicit endpoint default, present in the mappings
      * @return bounded page request with an ID tie breaker
      */
-    public static PageRequest page(QueryParameters input, Sizes defaults, Map<String, List<String>> sorts) {
+    public static PageRequest page(QueryParameters input, Sizes defaults, Map<String, List<String>> sorts, String defaultSortKey) {
+        if (!sorts.containsKey(defaultSortKey)) {
+            throw new IllegalArgumentException("Default sort key must be allowed.");
+        }
         int page = input.integer("page", 0);
         int size = input.integer("size", defaults.defaultSize());
-        if (page < 0 || (long) page * size > Integer.MAX_VALUE) {
-            throw QueryParameters.invalid("page");
-        }
         if (size < 1 || size > defaults.maximumSize()) {
             throw QueryParameters.invalid("size");
         }
+        if (page < 0 || (long) page * size > Integer.MAX_VALUE) {
+            throw QueryParameters.invalid("page");
+        }
         String key = input.scalar("sort");
-        String defaultKey = sorts.containsKey("createdAt") ? "createdAt" : "loggedInAt";
-        List<String> fields = sorts.get(key == null ? defaultKey : key);
+        List<String> fields = sorts.get(key == null ? defaultSortKey : key);
         if (fields == null) {
             throw QueryParameters.invalid("sort");
         }

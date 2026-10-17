@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
+ * Configures additive routes; legacy routes retain their historical limits.
  * @param defaultSize fallback size for additive collections
  * @param maxSize maximum size for additive collections
  */

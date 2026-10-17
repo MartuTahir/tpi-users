@@ -2,7 +2,7 @@
 
 **Status:** finalized implementation contract; verification evidence is recorded below.
 **Original implementation baseline:** `develop`, `c4fc3d5e8bed63d25a021ad9dc2577bcfc5c7b78`.
-**Integration baseline:** `origin/develop`, `0bafc7d35e79d6718f8835d6f50495c58a13b642`.
+**Original integration baseline:** `origin/develop`, `0bafc7d35e79d6718f8835d6f50495c58a13b642`.
 **Branch:** `feature/users-pagination-filtering-sorting`.
 **Source:** `SPEC-tpi-users-paginacion-busqueda-filtros-ordenamiento.md`.
 
@@ -50,15 +50,29 @@ for pending and expired requests; existing properties and the legacy array remai
 - `size`: positive integer. Existing whitelist/history remain 1–100. New page
   routes use configurable `users.pagination.default-size` (20) and
   `users.pagination.max-size` (100), constrained to `1 <= default <= max <= 100`.
-- `sort`: one public key from the endpoint allowlist; default `createdAt`.
+  `QueryPaging.LEGACY_SIZES` centralizes the historical default 10 / maximum 100
+  for filtered and unfiltered legacy requests. Configuration applies only to new
+  routes: for example, default 8 / maximum 12 does not reject legacy size 100.
+  Strict parsing validates size before page sign/offset, calculating offsets in `long`.
+- `sort`: one public key from the endpoint allowlist; default `createdAt`, supplied
+  explicitly by directory, whitelist and request queries. History explicitly uses
+  `loggedInAt`. The declared default must exist in the allowlist; adding another
+  mapping cannot implicitly change endpoint defaults.
 - `direction`: `asc` or `desc`, case-insensitive; default `desc`.
 - Unique `id` is the final ordering key, in the same direction as the selected
   sort. History keeps `loggedInAt DESC, id DESC` and does not accept custom sort.
 - Page 0 of an empty filtered collection succeeds with zero totals. Any later
   page outside the filtered total-page range returns HTTP 400.
-- In strict processing, scalar parameters may appear once. Categorical parameters allow repeated or
-  comma-separated values, bounded by the number of domain states, with OR within
-  a field and AND between fields. Unknown parameters are rejected on enhanced
+- In strict processing, scalar parameters may appear once. Categorical parameters
+  allow repeated or comma-separated values, with OR within a field and AND between
+  fields. Missing status or one entirely blank value means no category selection.
+  Valid duplicates are deduplicated in first-seen order; only real domain states
+  can be selected. Unknown/case-mismatched states and empty list tokens (leading,
+  trailing or consecutive commas, or blank repeated occurrences) are rejected.
+  The combined raw budget is 255 characters, including separators between repeated
+  occurrences, before trimming or deduplication. Excessive blank input is invalid too.
+  These value semantics never change key-presence-based strict-mode selection.
+  Unknown parameters are rejected on enhanced
   query contracts when opted into, and always on new routes, including `role`,
   arbitrary property paths and `ip`. The legacy selection rule below takes precedence.
 - Text is trimmed and consecutive whitespace is collapsed. Blank text means no
@@ -115,8 +129,13 @@ filtering a page in memory.
 ## 5. Directory
 
 Filters: `q`, `legajo`, `status`, `createdFrom`, `createdTo`.
-`q` is contains on email OR full name (`firstNames + ' ' + lastNames`), using the
-normalized entire phrase; it is not independent token matching or prefix search.
+`q` is contains on email OR full name, using the normalized entire phrase; it is
+not independent token matching or prefix search. Criteria uses
+`COALESCE(firstNames, '') + ' ' + COALESCE(lastNames, '')` defensively. Both actual
+MySQL columns remain `NOT NULL` (V1 and the entity contract); nullable fixtures
+would violate the schema and are not manufactured by weakening constraints.
+MySQL integration tests verify that constraint and non-null partial/full names,
+email, case/accent-insensitive matching and literal LIKE escaping.
 `legajo` is exact, case/accent insensitive under database collation; null legajos
 never match a supplied value. No additional email/name-specific keys are needed.
 `status` accepts PENDING_EMAIL, PENDING_COURSE, ACTIVE, DEACTIVATED.
@@ -156,6 +175,10 @@ One database `GROUP BY status` uses the same `RequestQuery` predicate as the pag
 and fills absent states with zero. Counts use the complete matching dataset including
 an optional status filter, not only the current page. ADMIN/GESTOR and persisted
 actor checks are unchanged; no additional audience gets a summary privilege.
+`ReviewerAuthorization` is injected into request and whitelist services. It loads
+one nondeleted persisted ADMIN/GESTOR actor and returns it for reuse; missing,
+deleted and other-role actors retain `access-denied` semantics. Controller checks,
+row visibility and role-specific invitation policies remain independently enforced.
 
 ## 7. Own access history
 

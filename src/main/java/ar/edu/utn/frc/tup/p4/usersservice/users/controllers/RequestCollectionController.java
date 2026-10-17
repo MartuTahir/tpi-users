@@ -33,6 +33,7 @@ public class RequestCollectionController {
     }
 
     /**
+     * Lists the filtered review queue; overrides must retain reviewer authorization.
      * @param principal existing reviewer
      * @param parameters reviewed filters, ordering and paging
      * @return flat public page
@@ -42,6 +43,8 @@ public class RequestCollectionController {
             Page defaults to 0 and size to 20 (configurable, maximum 100). Filters: literal email, persisted status,
             requestedBy UUID and UTC createdFrom/To, expiresFrom/To, resolvedFrom/To (inclusive/exclusive).
             Sort: createdAt (default DESC), email, status, expiresAt, resolvedAt; direction asc or desc.
+            Status accepts repeated/comma-separated values, deduplicated in first-seen order. A single blank
+            means no selection; empty list tokens, unknown states and total raw input over 255 characters are invalid.
             Invalid input and out-of-range pages return validation Problem Details (400).""")
     public CollectionPageResponse<WhitelistRequestResponse> list(@AuthenticationPrincipal GatewayPrincipal principal,
                                                                 @RequestParam MultiValueMap<String, String> parameters) {
@@ -49,6 +52,7 @@ public class RequestCollectionController {
     }
 
     /**
+     * Counts filtered requests. Overrides must retain reviewer authorization.
      * @param principal existing reviewer
      * @param parameters the same filters as the page, without paging or ordering
      * @return whole-dataset persisted-state counts
@@ -56,6 +60,8 @@ public class RequestCollectionController {
     @GetMapping("/summary")
     @Operation(summary = "Filtered request state counts (ADMIN/GESTOR)", description = """
             Applies the same filters as /paged and counts the entire matching dataset by persisted state.
+            Status parsing matches /paged: a single blank is absent, valid duplicates are deduplicated,
+            and empty list tokens, unknown states or total raw input over 255 characters return 400.
             Overdue PENDING requests remain PENDING until the existing expiration process updates them.
             Paging and ordering parameters are rejected with validation Problem Details (400).""")
     public RequestSummaryResponse summary(@AuthenticationPrincipal GatewayPrincipal principal,

@@ -60,7 +60,7 @@ public class WhitelistService {
     private static final Set<Role> WHITELISTABLE_ROLES = EnumSet.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR);
 
     /** Maximum whitelist page size accepted from any caller. */
-    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_PAGE_SIZE = QueryPaging.LEGACY_SIZES.maximumSize();
 
     /** Aggregate type used by invitation mail requests before a user exists. */
     private static final String WHITELIST_AGGREGATE = "whitelist";
@@ -73,6 +73,9 @@ public class WhitelistService {
 
     /** User repository, used to find the reviewers and the requester. */
     private final UserRepository users;
+
+    /** Shared database-backed reviewer policy. */
+    private final ReviewerAuthorization reviewers;
 
     /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
@@ -120,6 +123,7 @@ public class WhitelistService {
      * @param invitationPolicy actor-to-target role policy
      * @param invitationConfig invitation configuration
      * @param emailPolicy institutional address validation
+     * @param reviewerAuthorization persisted ADMIN/GESTOR authorization
      */
     @Autowired
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
@@ -134,10 +138,12 @@ public class WhitelistService {
                             StaffInvitationPolicy invitationPolicy,
                             StaffInvitationProperties invitationConfig,
                             InstitutionalEmailPolicy emailPolicy,
+                            ReviewerAuthorization reviewerAuthorization,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
+        this.reviewers = reviewerAuthorization;
         this.mails = mailPublisher;
         this.events = eventPublisher;
         this.topics = topicProperties;
@@ -176,7 +182,8 @@ public class WhitelistService {
                 expirationService, notificationPort, null, new StaffInvitationPolicy(),
                 new StaffInvitationProperties(), new InstitutionalEmailPolicy(
                         new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))), frontendUrl);
+                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS))),
+                new ReviewerAuthorization(userRepository), frontendUrl);
     }
 
     /**
@@ -325,6 +332,7 @@ public class WhitelistService {
     }
 
     /**
+     * Lists a filtered database page under the unchanged reviewer visibility policy.
      * @param actor authenticated actor under existing policy
      * @param parameters bounded filter and page parameters
      * @return filtered database page
@@ -581,20 +589,12 @@ public class WhitelistService {
     }
 
     /**
-     * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
-     * restriction was until now only an {@code @PreAuthorize} on the
-     * controller, so calling this service directly (a future consumer, a
-     * test, another entry point) skipped it entirely.
-     *
+     * Retains service-level authorization for direct callers as well as HTTP endpoints.
      * @param actorId the id of the caller to check
      * @return the active persisted user whose role was authorized
      */
     private User requireAdminOrManager(UUID actorId) {
-        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
-        if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
-            throw ApiException.accessDenied();
-        }
-        return actor;
+        return reviewers.requireReviewer(actorId);
     }
 
     /**

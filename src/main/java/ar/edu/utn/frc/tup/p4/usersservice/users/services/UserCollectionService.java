@@ -31,6 +31,7 @@ public class UserCollectionService {
     }
 
     /**
+     * Pages the visible directory. Overrides must retain role authorization.
      * @param actor caller identifier
      * @param parameters reviewed query input
      * @return existing public directory projection in a page envelope

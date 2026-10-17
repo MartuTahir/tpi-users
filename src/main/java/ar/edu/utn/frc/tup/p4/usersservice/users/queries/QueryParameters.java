@@ -7,8 +7,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.ArrayList;
 import java.util.Set;
 
 /** Validates bounded collection parameters; callers supply fixed allowlists. */
@@ -133,26 +133,26 @@ public final class QueryParameters {
      * @param <E> allowed enum type
      * @param key category parameter
      * @param type explicit endpoint enum
-     * @return bounded OR values, empty if absent
+     * @return distinct OR values; absent or a single blank yields an empty list
      */
     public <E extends Enum<E>> List<E> categories(String key, Class<E> type) {
         List<String> raw = values.get(key);
         if (raw == null) {
             return List.of();
         }
-        int limit = type.getEnumConstants().length;
-        if (raw.size() > limit) {
+        long length = raw.size() - 1L;
+        for (String occurrence : raw) {
+            length += occurrence.length();
+        }
+        if (length > CATEGORY_LENGTH) {
             throw invalid(key);
         }
-        List<E> selected = new ArrayList<>();
+        if (raw.size() == 1 && raw.getFirst().matches("(?U)\\s*")) {
+            return List.of();
+        }
+        Set<E> selected = new LinkedHashSet<>();
         for (String occurrence : raw) {
-            if (occurrence.length() > CATEGORY_LENGTH) {
-                throw invalid(key);
-            }
             for (String token : occurrence.split(",", -1)) {
-                if (selected.size() >= limit) {
-                    throw invalid(key);
-                }
                 try {
                     selected.add(Enum.valueOf(type, token.strip()));
                 } catch (IllegalArgumentException failure) {

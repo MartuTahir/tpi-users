@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.HistoryQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -33,7 +34,7 @@ import java.util.UUID;
 public class AccessHistoryController {
 
     /** Default number of entries per page. */
-    private static final String DEFAULT_PAGE_SIZE = "10";
+    private static final String DEFAULT_PAGE_SIZE = QueryPaging.LEGACY_DEFAULT_SIZE_PARAMETER;
 
     /** Reads the login history. */
     private final LoginHistoryService loginHistory;
@@ -48,6 +49,7 @@ public class AccessHistoryController {
     }
 
     /**
+     * Lists the caller's own login history, newest first.
      * @param p the authenticated caller
      * @param page zero-based page index
      * @param size page size between 1 and 100
