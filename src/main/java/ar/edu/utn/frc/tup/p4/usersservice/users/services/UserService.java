@@ -146,10 +146,14 @@ public class UserService {
     public UserMeResponse me(UUID id) {
         User u = find(id);
         TermsVersion active = termsVersions.getActiveVersion().orElse(null);
-        boolean reacceptanceRequired = active != null
-                && active.getEnforcementDate() != null
-                && !active.getEnforcementDate().isAfter(clock.instant())
-                && !active.getVersionCode().equals(u.getAcceptedTermsVersion());
+        // DEC-T01: an account that never accepted ANYTHING is always blocking,
+        // with no grace period - the enforcementDate check below only governs
+        // RE-acceptance of a newer version once a prior one was accepted.
+        boolean reacceptanceRequired = active != null && (
+                u.getAcceptedTermsVersion() == null
+                || (active.getEnforcementDate() != null
+                        && !active.getEnforcementDate().isAfter(clock.instant())
+                        && !active.getVersionCode().equals(u.getAcceptedTermsVersion())));
         boolean newerTermsAvailable = active != null
                 && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
                 && !active.getVersionCode().equals(u.getTermsLastSeenVersion())

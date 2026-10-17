@@ -205,6 +205,15 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(endsWith("terms-pending")));
 
+        // DEC-T01: never accepted blocks even without an enforcementDate - the
+        // frontend gate relies on this flag to redirect proactively, not only
+        // on a reactive 403 from some other endpoint.
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", account.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_reacceptance_required").value(true));
+
         mvc.perform(post("/api/users/me/terms/accept")
                         .header("X-Principal-Type", "user").header("X-User-Id", account.getId().toString())
                         .header("X-User-Roles", "STUDENT")
