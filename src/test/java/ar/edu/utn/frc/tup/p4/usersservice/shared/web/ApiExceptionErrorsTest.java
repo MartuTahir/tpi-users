@@ -167,12 +167,29 @@ class ApiExceptionErrorsTest {
     }
 
     @Test
-    void an_input_that_is_not_a_json_property_reports_a_null_field() {
-        ApiException error = ApiException.invalidFormat("refreshToken must be a UUID", null);
+    void an_input_that_is_not_a_json_property_has_no_errors_item() {
+        ApiException error = ApiException.invalidFormat("refreshToken must be a UUID");
 
-        assertThat(error.getErrors()).hasSize(1);
-        assertThat(error.getErrors().get(0)).containsEntry("field", null)
-                .containsEntry("code", "VALIDATION_INVALID_FORMAT");
+        assertThat(error.getCode()).isEqualTo(UsersErrorCode.VALIDATION_ERROR);
+        assertThat(error.getStatus().value()).isEqualTo(400);
+        assertThat(error.getMessage()).isEqualTo("refreshToken must be a UUID");
+        assertThat(error.getErrors()).isEmpty();
+    }
+
+    @Test
+    void reflected_passes_null_and_values_up_to_the_cap_through_unchanged() {
+        String atCap = "a".repeat(ApiException.MAX_REFLECTED);
+
+        assertThat(ApiException.reflected(null)).isNull();
+        assertThat(ApiException.reflected("short")).isEqualTo("short");
+        assertThat(ApiException.reflected(atCap)).isEqualTo(atCap);
+    }
+
+    @Test
+    void reflected_cuts_a_longer_value_and_marks_the_cut() {
+        String over = "a".repeat(ApiException.MAX_REFLECTED + 1);
+
+        assertThat(ApiException.reflected(over)).isEqualTo("a".repeat(ApiException.MAX_REFLECTED) + "...");
     }
 
     @Test

@@ -245,7 +245,7 @@ public class WhitelistService {
             try {
                 effectiveRole = Role.valueOf(rawRole);
             } catch (IllegalArgumentException ignored) {
-                throw ApiException.invalidValue("Invalid staff role: '" + rawRole + "'.", FIELD_ROLE,
+                throw ApiException.invalidValue("Invalid staff role: '" + ApiException.reflected(rawRole) + "'.", FIELD_ROLE,
                         allowedRoles());
             }
         }

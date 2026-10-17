@@ -28,12 +28,6 @@ public class TokenController {
     /** The only grant type this endpoint supports. */
     private static final String GRANT_CLIENT_CREDENTIALS = "client_credentials";
 
-    /** Longest caller-supplied value echoed back in a {@code detail}. */
-    private static final int MAX_REFLECTED = 64;
-
-    /** Marks a reflected value that was cut. */
-    private static final String ELLIPSIS = "...";
-
     /** Service responsible for validating clients and issuing tokens. */
     private final ServiceClientService clients;
 
@@ -90,7 +84,7 @@ public class TokenController {
     @PostMapping("/token")
     public Map<String, Object> token(@Valid @RequestBody ClientCredentialsRequest request) {
         if (!GRANT_CLIENT_CREDENTIALS.equals(request.grantType())) {
-            throw ApiException.invalidValue("Unsupported grantType: " + reflected(request.grantType()),
+            throw ApiException.invalidValue("Unsupported grantType: " + ApiException.reflected(request.grantType()),
                     "grant_type", List.of(GRANT_CLIENT_CREDENTIALS));
         }
 
@@ -106,13 +100,5 @@ public class TokenController {
                 "access_token", token,
                 "token_type", "Bearer",
                 "expires_in", jwt.serviceTtl().toSeconds());
-    }
-
-    // Caps what is echoed so long input cannot flood the response or the logs.
-    private static String reflected(String value) {
-        if (value == null || value.length() <= MAX_REFLECTED) {
-            return value;
-        }
-        return value.substring(0, MAX_REFLECTED) + ELLIPSIS;
     }
 }

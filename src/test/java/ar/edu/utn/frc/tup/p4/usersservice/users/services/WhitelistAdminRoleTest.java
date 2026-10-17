@@ -120,6 +120,16 @@ class WhitelistAdminRoleTest {
     }
 
     @Test
+    void a_huge_role_is_capped_in_the_detail() {
+        UUID admin = actor(Role.ADMIN);
+        WhitelistService service = service(new StaffInvitationProperties());
+
+        assertThatThrownBy(() -> service.add(admin, INTERNAL, "R".repeat(5000)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getMessage()).startsWith("Invalid staff role: '").hasSizeLessThan(200));
+    }
+
+    @Test
     void a_role_outside_the_whitelist_is_rejected() {
         UUID admin = actor(Role.ADMIN);
         WhitelistService service = service(new StaffInvitationProperties());

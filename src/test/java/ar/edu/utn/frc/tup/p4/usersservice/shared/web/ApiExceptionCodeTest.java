@@ -165,6 +165,7 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.outOfRange("x", "f", 1, 2), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.belowMinimum("x", "f", 1), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.invalidFormat("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.invalidFormat("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.invalidValue("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.invalidValue("x", "f", List.of("a")), VALIDATION,
                         UsersErrorCode.VALIDATION_ERROR, 400),

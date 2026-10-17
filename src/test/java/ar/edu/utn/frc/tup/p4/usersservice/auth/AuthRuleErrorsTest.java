@@ -105,6 +105,25 @@ class AuthRuleErrorsTest {
     }
 
     @Test
+    void a_huge_audience_or_scope_is_capped_in_the_detail() {
+        UniformCostPasswordVerifier secrets = mock(UniformCostPasswordVerifier.class);
+        when(secrets.matches(any(), any())).thenReturn(true);
+        when(repository.findByClientIdAndDeletedAtIsNull(CLIENT_ID)).thenReturn(Optional.of(
+                ServiceClient.create(CLIENT_ID, "hash", "test", Set.of("users.read"), Set.of())));
+        ServiceClientService service = new ServiceClientService(repository, secrets, mock(TokenService.class),
+                new ScopeCatalog("users.read:users-service"));
+        String huge = "x".repeat(5000);
+
+        ApiException audience = catchThrowableOfType(ApiException.class,
+                () -> service.issueServiceToken(CLIENT_ID, "s", "users.read", huge));
+        ApiException scope = catchThrowableOfType(ApiException.class,
+                () -> service.issueServiceToken(CLIENT_ID, "s", huge, "ingest-service"));
+
+        assertThat(audience.getMessage()).startsWith("Declared audience '").hasSizeLessThan(200);
+        assertThat(scope.getMessage()).startsWith("Scope '").hasSizeLessThan(200);
+    }
+
+    @Test
     void a_service_token_request_without_scope_or_audience_is_required() {
         UniformCostPasswordVerifier secrets = mock(UniformCostPasswordVerifier.class);
         when(secrets.matches(any(), any())).thenReturn(true);

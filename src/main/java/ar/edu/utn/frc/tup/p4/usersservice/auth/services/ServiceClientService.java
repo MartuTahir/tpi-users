@@ -105,7 +105,8 @@ public class ServiceClientService {
         String derivedAudience = destinations.iterator().next();
         if (!derivedAudience.equals(audience)) {
             throw ApiException.invalidValue(
-                    "Declared audience '" + audience + "' does not match scope destination '"
+                    "Declared audience '" + ApiException.reflected(audience)
+                            + "' does not match scope destination '"
                             + derivedAudience + "'.", FIELD_AUDIENCE, List.of(derivedAudience));
         }
 
@@ -117,11 +118,12 @@ public class ServiceClientService {
         if (AssessmentTokenService.ASSESSMENT_SCOPES.contains(requestedScope)
                 || !allowedScopes.contains(requestedScope)) {
             throw ApiException.invalidValue(
-                    "Scope '" + requestedScope + "' is not allowed for this client.", FIELD_SCOPE);
+                    "Scope '" + ApiException.reflected(requestedScope) + "' is not allowed for this client.", FIELD_SCOPE);
         }
         if (!scopeCatalog.isIssuable(requestedScope)) {
             throw ApiException.invalidValue(
-                    "Scope '" + requestedScope + "' cannot be issued with client_credentials. Issuable scopes: "
+                    "Scope '" + ApiException.reflected(requestedScope)
+                            + "' cannot be issued with client_credentials. Issuable scopes: "
                             + scopeCatalog.issuableScopes(), FIELD_SCOPE, scopeCatalog.issuableScopes());
         }
     }

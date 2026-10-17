@@ -55,6 +55,12 @@ public final class ApiException extends RuntimeException {
     /** Name of the {@code params} entry that tells an upper bound. */
     private static final String PARAM_MAX = "max";
 
+    /** Longest caller-supplied value echoed back in a {@code detail}. */
+    public static final int MAX_REFLECTED = 64;
+
+    /** Marks a reflected value that was cut. */
+    private static final String ELLIPSIS = "...";
+
     /** Unit of a limit counted in characters. */
     public static final String UNIT_CHARACTERS = "characters";
 
@@ -271,6 +277,29 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
+     * Caps a caller-supplied value before it is concatenated into a {@code detail},
+     * so long input cannot flood the response or the logs.
+     *
+     * @param value the raw value, possibly null
+     * @return the value, or its first {@link #MAX_REFLECTED} characters followed by an ellipsis
+     */
+    public static String reflected(String value) {
+        if (value == null || value.length() <= MAX_REFLECTED) {
+            return value;
+        }
+        return value.substring(0, MAX_REFLECTED) + ELLIPSIS;
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @return a 400 for a malformed input that is not a JSON property (a cookie or header),
+     *         so {@code errors[]} stays empty
+     */
+    public static ApiException invalidFormat(String detail) {
+        return validation(detail);
+    }
+
+    /**
      * @param detail why the request is invalid
      * @param field wire name of the field with the wrong shape
      * @return a 400 for a value with an invalid format
@@ -282,7 +311,8 @@ public final class ApiException extends RuntimeException {
     /**
      * @param detail why the request is invalid
      * @param field wire name of the field with the unacceptable value
-     * @return a 400 for a value that is not acceptable; the value is never echoed
+     * @return a 400 for a value that is not acceptable; {@code params} never carries the
+     *         value, and a {@code detail} that mentions it must cap it with {@link #reflected}
      */
     public static ApiException invalidValue(String detail, String field) {
         return validation(detail, field, UsersErrorCode.VALIDATION_INVALID_VALUE, Map.of());
@@ -292,7 +322,8 @@ public final class ApiException extends RuntimeException {
      * @param detail why the request is invalid
      * @param field wire name of the field with the unacceptable value
      * @param allowed the values that would have been accepted, reported sorted as text
-     * @return a 400 for a value outside a closed set; the value is never echoed
+     * @return a 400 for a value outside a closed set; {@code params} never carries the
+     *         value, and a {@code detail} that mentions it must cap it with {@link #reflected}
      */
     public static ApiException invalidValue(String detail, String field, Collection<?> allowed) {
         return validation(detail, field, UsersErrorCode.VALIDATION_INVALID_VALUE,
