@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyCredentials;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.RecoveryCodes;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpKeyMaterial;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TotpProperties;
@@ -8,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.util.Base64;
+import java.nio.CharBuffer;
+import java.util.Arrays;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +29,13 @@ class AdminEmergencyCredentialsTest {
         assertThat(configured.authorized(null)).isFalse();
         assertThat(configured.authorized("wrong")).isFalse();
         assertThat(configured.authorized("installation-secret")).isTrue();
+        char[] owned = "installation-secret".toCharArray();
+        try {
+            assertThat(configured.authorized(CharBuffer.wrap(owned))).isTrue();
+        } finally {
+            Arrays.fill(owned, '\0');
+        }
+        assertThat(owned).containsOnly('\0');
     }
 
     @Test
@@ -33,11 +43,12 @@ class AdminEmergencyCredentialsTest {
         var credentials = new AdminEmergencyCredentials(encoder, "", ordinary);
         UUID owner = UUID.randomUUID();
         String code = credentials.generate();
+        assertThat(EmergencyCodeFormat.accepts(code)).isTrue();
         assertThat(credentials.digest(owner, code)).hasSize(64)
                 .isNotEqualTo(credentials.digest(UUID.randomUUID(), code)).isNotEqualTo(ordinary.hash(code));
         assertThat(credentials.digest(owner, code.toLowerCase().replace("-", " "))).isEqualTo(credentials.digest(owner, code));
-        assertThat(credentials.accepts(ordinary.generate())).isFalse();
-        assertThat(credentials.accepts("123456")).isFalse();
+        assertThat(EmergencyCodeFormat.accepts(ordinary.generate())).isFalse();
+        assertThat(EmergencyCodeFormat.accepts("123456")).isFalse();
         assertThat(ordinary.looksLikeCode(code)).isFalse();
     }
 }

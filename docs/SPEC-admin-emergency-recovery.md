@@ -33,6 +33,7 @@ snapshot. Keep the activation flag off until that contract is deployed and verif
 
 | Component | Responsibility |
 |---|---|
+| `AdminEmergencyEnvironment` | Early opt-in non-web guard and automatic isolation of unrelated runners, listeners, jobs and discovery before context creation |
 | `AdminEmergencyRecoveryRunner` | Explicit opt-in, interactive non-web command; identity confirmation; hidden installation-secret input; one code reveal; closes its application context |
 | `AdminEmergencyCredentials` | Existing BCrypt authority and `RecoveryCodes` CSPRNG/HMAC primitives, with an isolated emergency namespace |
 | `AdminEmergencyRecoveryService` | Eligibility, issuance, password-challenge ownership, existing login-factor throttling, consumption and safe audit orchestration |
@@ -41,6 +42,7 @@ snapshot. Keep the activation flag off until that contract is deployed and verif
 | `CredentialService` / implementation | Existing auth-to-users boundary; locked eligible account and minimal other-administrator mailbox snapshots |
 | `AuthService.verifyTwoFactor` | Narrow emergency branch; existing ordinary-factor and session issuance behavior |
 | `VerifyTwoFactorRequest` | Additional login-only format; existing normalization and redacted representation |
+| `EmergencyCodeFormat` | Shared emergency regex, routing recognition and digest normalization; ordinary factor syntax is unchanged |
 
 The displayed form is `EM-XXXXX-XXXXX-XXXXX-XXXXX`: 20 random characters from
 the existing 31-character recovery alphabet (approximately 99 bits). Hyphens,
@@ -64,8 +66,13 @@ join the same datasource transaction.
    digest, and writes `ADMIN_MFA_EMERGENCY_ISSUED` in one SQL transaction. The
    command receives plaintext only after commit. Failed issuance rolls back
    retirement as well as the new row and event.
-2. Login first resolves the existing Redis password challenge. The existing
-   `totp-login` per-user budget is checked, including emergency use without TOTP.
+2. Both public `AuthService.verifyTwoFactor` overloads dispatch without an outer
+   SQL transaction. Emergency login first resolves the Redis password challenge.
+   The existing `totp-login` per-user budget atomically counts each admitted
+   attempt, including wrong codes and emergency use without TOTP. Refused requests
+   do not enter SQL. Ordinary factors instead run verification and normal login
+   completion together in an explicit REQUIRED transaction, including history;
+   both overloads retain the same commit/rollback behavior without self-proxying.
 3. A `REQUIRES_NEW` SQL transaction locks and rechecks the account, conditionally
    updates one live, unexpired digest, atomically consumes the Redis challenge
    and checks its owner, snapshots eligible recipient mailboxes, queues optional
@@ -73,7 +80,9 @@ join the same datasource transaction.
    writes succeed or roll back together. Concurrent issuance and consumption
    serialize on that account; SQL predicates and constraints provide additional protection.
 4. Only after this SQL transaction commits does the normal session/token path
-   run. The controller subsequently writes the existing session cookies and
+   run in a separate REQUIRED transaction. No suspended outer transaction holds
+   an extra connection during emergency consumption or rejection recording.
+   The controller subsequently writes the existing session cookies and
    `expires_in` body. A successful factor-use event is not proof that a session
    response reached the browser.
 
@@ -83,14 +92,19 @@ SQL and Redis are **not a distributed transaction**. The safe tradeoffs are:
 |---|---|
 | Issuance row/event or SQL commit fails | No code is revealed; old committed code remains valid if retirement rolled back; inspect non-secret evidence before reissuing |
 | Missing/unreadable challenge or login-budget refusal/failure | No session and no durable write; fixed-cardinality rejection counter increments |
-| Challenge consumption, enabled mail intent, mandatory used event, or SQL pre-commit fails | No session; SQL code/audit/mail intents roll back; Redis challenge may already be spent, so start a fresh password login |
+| Challenge consumption, enabled mail intent, mandatory used event, SQL pre-commit or JDBC commit before server commit fails | No session; SQL code/audit/mail intents roll back; Redis challenge may already be spent, so start a fresh password login |
 | SQL commit outcome is ambiguous | No session is issued from the failed call; inspect the committed reference and audit, then reissue if needed; never clear `used_at` |
-| Throttle clearing, Redis session writes, signing, outer transaction or response fails after consumption commit | Code remains spent with durable use evidence; no replay; start over with operator reissuance when needed |
+| Throttle clearing, Redis session writes, signing, completion transaction or response fails after consumption commit | Code remains spent with durable use evidence; no replay; start over with operator reissuance when needed |
 | Independent rejection audit also fails | Original operation still fails closed; evidence cannot be guaranteed while its SQL infrastructure is unavailable |
 | Kafka is unavailable | Committed outbox evidence remains; existing leased/fenced retry and parking policy applies; no immediate publication or delivery guarantee |
 
-The tests inject a SQL **pre-commit** failure; they do not simulate every possible
-ambiguous network/commit outcome. The existing session implementation can leave
+Tests inject both SQL **pre-commit** and actual JDBC `Connection.commit()` failures
+before delegating to the server; they do not simulate every ambiguous network or
+lost-acknowledgment outcome. Redis proof is intentionally consumed before SQL
+commit: moving it to after-commit could commit use before discovering missing or
+wrong-owner proof. A rollback never restores that proof; a fresh password login
+is required. The LOGIN budget clears only after successful consumption commit.
+The existing session implementation can leave
 server-side session metadata after a later signing/response failure. The injected
 signing failure returns no cookies; delivery of a lost or partial HTTP response
 is inherently ambiguous. This feature does not redesign sessions, and an
@@ -124,6 +138,11 @@ request status logs remain unchanged. There is no anonymous/global shared lockou
 Admitted failures retain independent durable rejection attempts; issuance/use audit
 is mandatory and unchanged. This avoids durable amplification from public invalid
 or already-blocked requests without suppressing successful recovery evidence.
+The default Redis policy admits bursts of five attempts, then progressive locks
+starting at 30 seconds and doubling to a 15-minute cap (24-hour strike retention).
+The counter resets on lock, so another burst is available after lock expiry; this
+is not an absolute five attempts over the whole configured 15-minute window.
+The Lua increment and lock decision are atomic under concurrent wrong guesses.
 Invalid, expired, retired, used, wrong-owner and ineligible-account factors receive
 the same `invalid-code` problem response; malformed DTO input retains `validation`,
 and the existing limit returns 429. Infrastructure failures preserve their failure
@@ -140,6 +159,10 @@ delivery-time eligibility recheck. Empty recipients do not block recovery.
 `DELIVERY_DISABLED` for eligible recipients with the flag off, or `OUTBOX_QUEUED`
 after enabled intents are persisted. None means delivered. `recipient_ids` contains
 only snapshot UUIDs, never email addresses.
+Recovery without mail is intentional for the default-off gate and the last ADMIN;
+the runbook explicitly warns operators to inspect this durable status. Audit
+unavailability still blocks recovery. No extra credential-bearing or repeated
+warning logs are added to the public request path.
 
 ### Gated producer contract
 
@@ -165,6 +188,11 @@ poller are reused. There is no new SMTP or Kafka framework.
   payload. SQL consumption, mandatory audit and enabled intents are atomic;
   Kafka I/O happens only later. Delivery is at-least-once: acknowledgment before
   marking SQL published can cause duplicates; Notifications must be idempotent.
+  The shared correlation reference groups one recovery's alerts; it is not an
+  idempotency key. The pinned `MailDispatchService.dispatch` checks
+  `repository.findByEventId(envelope.eventId())`; `rememberCorrelation` only
+  attaches metadata. Three-recipient tests assert distinct IDs, recipient keys
+  and stable IDs/payloads across a failed and successful publication of every intent.
 - Disabling the flag stops new intents only. Already queued, parked or published
   events are not canceled; use existing outbox operations, never ad-hoc deletion.
   The flag does not backfill recoveries performed while disabled.
@@ -255,7 +283,7 @@ Run `./mvnw clean verify` for the complete unit, integration, migration, archite
 Checkstyle and PMD checks. Automated verification is separate from independent
 manual acceptance; see the runbook for evidence boundaries and #9382 sign-off.
 
-### Final automated verification
+### Baseline automated verification before PR review
 
 `./mvnw clean verify` completed with **BUILD SUCCESS** on
 **2026-10-16 at 19:23:58 UTC**, taking **8 minutes 3 seconds**.
@@ -266,7 +294,7 @@ manual acceptance; see the runbook for evidence boundaries and #9382 sign-off.
 | Failsafe | 838 | 0 | 0 | 1 |
 | Total | 1,642 | 0 | 0 | 5 |
 
-Current XML reports confirm **1,637 executed successes**. All five skips belong to
+The baseline XML reports confirmed **1,637 executed successes**. All five skips belong to
 the existing optional DB-IP fixture (`MmdbGeoLocatorTest` and `LoginHistoryGeoIT`);
 no emergency recovery test is skipped. The feature contributes 40 dedicated cases,
 including the added emergency Kafka scenario; the new email enum member also adds
@@ -280,3 +308,51 @@ successful rerun. Quality configurations and architecture rules were not changed
 
 Independent #9382 acceptance and external Notifications delivery remain pending
 regardless of automated results.
+
+### PR review findings and regression evidence
+
+| Observation | Classification and decision | Automated evidence |
+|---|---|---|
+| 1. Missing failed-attempt increment | Not confirmed. The existing Redis Lua admission operation already increments every admitted attempt atomically; adding another increment would double-count. The budget bounds bursts, not all attempts across an entire window after a lock expires. | Sequential wrong guesses observe counters 1 through 5. A 24-request concurrent burst admits 5 invalid guesses and blocks 19. |
+| 2. Unbounded durable rejection growth | Not confirmed for the reviewed implementation. Challenge lookup and LOGIN admission precede durable failure recording. Unknown and blocked requests use three fixed-cardinality metric series. | Unknown-request and blocked-request loops leave the outbox unchanged; the concurrent burst persists exactly 5 rejection events and no session. |
+| 3. Suspended outer JDBC transaction | Confirmed resource-exhaustion risk. Both public verification overloads now dispatch without opening an outer transaction. Ordinary verification and completion share an explicit REQUIRED transaction; emergency consumption commits independently before completion starts. | The new admission assertion failed against the previous implementation because a transaction was already active. Both entry points now reach admission with no transaction or active pool connection; two synchronized HTTP requests complete with a pool of 2. Behavioral ordinary-flow tests verify commit and rollback for both overloads. |
+| 4. Redis consumption before SQL commit | Intentional fail-closed cross-store boundary. Redis is not enlisted in MySQL. Restoring a challenge or accepting it after SQL use would weaken single-use behavior. A failed SQL transaction can require fresh password proof; this is now explicit operational guidance. | Mandatory-audit, precommit callback and actual JDBC `commit()` failure tests show no USED/code mutation or session, an unavailable old challenge, and successful recovery with a fresh password challenge. A postcommit completion failure leaves the code spent. |
+| 5. Runner order does not isolate startup | Confirmed defect. A Boot environment postprocessor now rejects missing/web mode before context creation and forces unrelated runners, listeners, jobs, discovery and downloads off before lifecycle startup. Runner ordering is no longer relied upon. | Actual non-web Boot startup observes only the emergency runner, stopped Kafka containers, zero scheduled tasks and no Eureka client, even with conflicting true command-line flags. It then closes at the headless console guard without issuance. Unit cases reject missing, servlet and reactive modes and preserve normal/legacy configuration. |
+| 6. Shared correlation could deduplicate recipients | Not confirmed. Correlation identifies the common recovery operation; each recipient gets its own event ID and aggregate key. The pinned Notifications `MailDispatchService` deduplicates on `eventId`, not correlation. | Exactly 3 recipients produce distinct event IDs and recipient keys with one shared reference. Each event survives a failed broker attempt and succeeds on retry with the original ID and payload; USED remains singular. |
+| 7. Recovery without email delivery | Intentional availability policy. The last administrator must remain recoverable, and Notifications support remains an external default-off dependency. Mandatory USED evidence records `NO_ELIGIBLE_RECIPIENTS`, `DELIVERY_DISABLED` or `OUTBOX_QUEUED`. The runbook now prominently warns that recovery does not imply email delivery. | Default-off, empty-recipient, recipient-filtering and enabled-producer tests preserve mandatory audit and recovery behavior. External delivery and independent last-admin acceptance remain pending. |
+| 8. Immutable installation-secret copy | Bounded hardening applied. The runner passes a `CharBuffer` over its owned array and wipes that array in `finally`, removing its explicit String copy. Spring Security 7.1.1 still calls `CharSequence.toString()` internally before BCrypt; complete heap zeroization is not claimed. | The actual BCrypt authorization test accepts a CharBuffer and verifies the owned array can be wiped. Dependency bytecode inspection confirms the remaining internal conversion. |
+| 9. Duplicated emergency format | Maintainability improvement applied. A pure `EmergencyCodeFormat` owns emergency syntax, normalization and routing; the DTO shares its regex and generation shares its prefix. Ordinary-factor syntax is preserved. | Parameterized cases cover case/separator normalization, valid alphabet, excluded symbols, malformed length/prefix, null/empty input and unchanged TOTP/ordinary recovery acceptance. |
+
+These review regressions use automated fixtures only. No interactive issuance or
+independent manual acceptance was performed. Quality rules, migration history,
+external services and repository directives remain unchanged.
+
+### Automated verification after PR review
+
+`./mvnw clean verify` completed with **BUILD SUCCESS** on
+**2026-10-17 at 10:47:46 UTC**, taking **7 minutes 59 seconds**, with no test
+exclusions or skip flags.
+
+| Suite | Reported cases | Failures | Errors | Skipped |
+|---|---:|---:|---:|---:|
+| Surefire | 828 | 0 | 0 | 4 |
+| Failsafe | 845 | 0 | 0 | 1 |
+| Total | 1,673 | 0 | 0 | 5 |
+
+There are **1,668 executed successes**. The five existing skips are the optional
+DB-IP cases in `MmdbGeoLocatorTest` and `LoginHistoryGeoIT`; no emergency test is
+skipped. The XML reports include 29 recovery cases, 8 notification cases, the
+actual CLI startup regression and 4 behavioral transaction cases. All 8
+architecture checks pass. Checkstyle reports zero violations and PMD 7.7.0 passes.
+
+The build ran under WSL Ubuntu with Java 21.0.12.1, Spring Boot 4.1.1,
+Testcontainers 2.0.5 and Docker 29.1.3. Real containers included MySQL 8.4.11,
+Redis `7-alpine`, Kafka `3.8.0` and Garage `v2.3.0`. Flyway validated 75 migrations
+through V106.
+
+Earlier complete runs exposed a pre-existing `AvatarStorageIT` startup race:
+Garage's S3 port and local node ID became available before its RPC server, so
+layout assignment failed. The fixture now waits for `/garage status` to succeed
+before assignment, polling in the initializing thread. Its 8 cases passed in
+isolation and in the final complete build. No avatar production behavior or test
+assertions were changed.

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -13,7 +14,7 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
      * letters or digits of a recovery code, or a prefixed emergency code.
      */
     public static final String CODE_FORMAT = TotpGenerator.CODE_REGEX + "|[A-Za-z0-9]{10}"
-            + "|[Ee][Mm][23456789ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz]{20}";
+            + "|" + EmergencyCodeFormat.REGEX;
 
     /** What is dropped from a pasted code: hyphens and any whitespace. */
     private static final java.util.regex.Pattern SEPARATORS = java.util.regex.Pattern.compile("[\\s-]");

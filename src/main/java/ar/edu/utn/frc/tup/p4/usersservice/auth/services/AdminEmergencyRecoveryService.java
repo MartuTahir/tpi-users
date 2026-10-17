@@ -80,7 +80,7 @@ public final class AdminEmergencyRecoveryService {
      * @param secret installation recovery secret
      * @return a code revealed only after its issuance audit commits
      */
-    public Issued issue(UUID userId, String secret) {
+    public Issued issue(UUID userId, CharSequence secret) {
         Objects.requireNonNull(userId, "userId");
         if (!material.authorized(secret)) {
             reject(userId, "INSTALLATION_SECRET_REJECTED");
@@ -110,15 +110,6 @@ public final class AdminEmergencyRecoveryService {
             throw new SecurityException("Emergency recovery denied.");
         }
         return issued;
-    }
-
-    /**
-     * Identifies the isolated login credential namespace.
-     * @param code supplied factor
-     * @return whether it uses the emergency format
-     */
-    public boolean accepts(String code) {
-        return material.accepts(code);
     }
 
     /**

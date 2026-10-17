@@ -39,22 +39,17 @@ already supplied through its usual protected configuration mechanism:
 ```bash
 java -jar target/tpi-users-2.1.0.jar \
   --spring.main.web-application-type=none \
-  --users.admin-emergency-recovery.run=true \
-  --users.bootstrap.enabled=false \
-  --users.breakglass.run=false \
-  --users.outbox.poller-enabled=false \
-  --users.kafka.listener-auto-startup=false \
-  --users.courses.reconcile-enabled=false \
-  --users.whitelist.requests.expiration-job-enabled=false \
-  --users.login-history.purge-enabled=false \
-  --app.geo.auto-download=false \
-  --eureka.client.enabled=false
+  --users.admin-emergency-recovery.run=true
 ```
 
 Use the installation's packaged artifact path when it differs. Building the jar
 is `./mvnw clean verify`; no deployment definition or published port is required
-for this one-shot non-web process. Disabling the CLI's poller does not disable
-the serving installation's outbox delivery.
+for this one-shot non-web process. An early Boot environment hook requires the
+explicit non-web setting before creating the context. It automatically disables
+bootstrap, the legacy runner, outbox polling, Kafka listener startup, scheduled
+reconciliation/purge/expiration/asset work, geo downloads and discovery, even if
+installation configuration or command arguments enable them. This isolation only
+applies to the issuance process; the serving installation continues normal work.
 
 The command asks for the existing ADMIN UUID, confirmation `VERIFIED` after
 independent identity verification, and the installation recovery secret. It
@@ -63,9 +58,12 @@ event, then displays the reference, UTC expiry and code once. It exits and close
 its context. Missing console, web mode, absent/wrong installation-secret hash,
 ineligible account or mandatory SQL/audit failure prevents issuance/reveal.
 
-The input `char[]` is wiped in `finally`. BCrypt verification requires a temporary
-immutable Java `String`, and the generated code is also an in-memory string; the
-implementation cannot promise complete heap zeroization. Keep heap dumps and
+The input `char[]` is passed as a `CharBuffer` and wiped in `finally`; the runner
+does not create its own immutable copy. Spring Security 7.1.1's BCrypt encoder
+inherits a `matches` implementation that calls `CharSequence.toString()`, so
+verification still requires an internal immutable copy. The generated code is
+also an in-memory string; the implementation cannot promise complete heap
+zeroization. Keep heap dumps and
 terminal capture out of the recovery procedure. The actual non-web Boot/headless
 guard is automated; interactive success and secure handoff remain #9382 work.
 
@@ -130,6 +128,12 @@ not block use; `DELIVERY_DISABLED` means the default-off gate prevented requests
 `OUTBOX_QUEUED` means mail intents committed, not that delivery occurred. Do not
 interpret the legacy `EMAIL_BREAKGLASS_ALERT` as this recovery alert.
 
+**Operational warning:** recovery can succeed without any email being requested
+when delivery is disabled or no eligible other ADMIN exists. This intentionally
+keeps the last ADMIN recoverable. Operators must inspect the mandatory USED audit's
+`alert_status`; successful login is not evidence of an alert. Mandatory audit
+persistence still fails closed. No additional per-request warning log is emitted.
+
 ## Activate the gated email producer
 
 The property `users.admin-emergency-recovery.notifications-enabled` (environment
@@ -164,6 +168,13 @@ retain scraped metrics and existing request-status evidence when investigating
 repeated public rejections. No supplied UUID or code becomes a metric label.
 Admitted account-bound failures still attempt durable rejection evidence within
 the existing per-user login budget. Successful issuance/use evidence is mandatory.
+The Redis Lua check atomically increments every admitted attempt, including wrong
+codes. With the default configuration, five attempts are admitted before a lock;
+requests during the lock do not add SQL rejection rows. On lock expiry a new burst
+is available, with progressive locks (30 seconds, doubling to 15 minutes; strikes
+retained for 24 hours). This is bounded bursts with lockouts, not an absolute five
+attempts across the entire 15-minute window. Successful committed consumption
+clears the LOGIN budget; failures do not. Other accounts retain independent budgets.
 
 ## Failure handling
 
@@ -173,6 +184,9 @@ the existing per-user login budget. Successful issuance/use evidence is mandator
 - Failure before consumption commit: no session is issued; the SQL code may remain
   unspent while its Redis password challenge has already been consumed. Start a
   fresh password login and retry only if the code remains valid and unspent.
+  The old challenge remains invalid after rollback. Redis is not restored in an
+  after-commit callback: password proof must be consumed before granting access,
+  and SQL and Redis cannot commit atomically.
 - Failure after consumption commit, including session creation/signing or a lost
   HTTP response: the code stays spent and its use evidence remains. Reissue when
   another attempt is required. Never clear lifecycle timestamps or restore a code.
@@ -186,6 +200,8 @@ the existing per-user login budget. Successful issuance/use evidence is mandator
 - Kafka unavailable/parked event: use existing outbox retry/parking procedures.
   Committed code use, audit and mail intents remain durable. Retry retains the
   event ID and payload; at-least-once publication requires consumer idempotency.
+  Recipients share the recovery correlation reference but have distinct event IDs;
+  the reviewed Notifications consumer deduplicates by event ID, not correlation.
   Do not delete evidence or invent a new mail mechanism.
 - Existing TOTP-key loss/rotation: use the existing installation key recovery
   procedure. This mechanism does not bypass startup key requirements.

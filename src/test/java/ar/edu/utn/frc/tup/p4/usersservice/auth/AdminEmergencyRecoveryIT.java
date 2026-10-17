@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyRecoveryService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
+import com.zaxxer.hikari.HikariDataSource;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
@@ -29,11 +32,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -44,12 +49,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -57,13 +66,17 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.argThat;
 
 /** Real SQL issuance, expiry and audit boundaries for administrator recovery. */
 @Import(AdminEmergencyRecoveryIT.TestClock.class)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.datasource.hikari.maximum-pool-size=2", "spring.datasource.hikari.connection-timeout=1000",
+        "users.ratelimit.lockout.base=PT30S", "users.ratelimit.lockout.max=PT15M"})
 class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
 
     private static final String SECRET = "installation-test-secret";
@@ -103,10 +116,38 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     @MockitoSpyBean CredentialService credentials;
     @MockitoSpyBean TokenService signer;
     @Autowired MeterRegistry meters;
+    @Autowired AuthService auth;
+    @MockitoSpyBean HikariDataSource dataSource;
+    @Autowired StringRedisTemplate redis;
+
+    @Test
+    void bothEmergencyEntryPointsReachAdmissionWithoutHoldingAJdbcConnection() throws Exception {
+        for (boolean contextual : List.of(false, true)) {
+            User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+            var issued = recovery.issue(admin.getId(), SECRET);
+            String challenge = challenge(admin);
+            doAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
+                return invocation.callRealMethod();
+            }).when(ephemeral).find("desafio:" + challenge);
+            doAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isEqualTo(1);
+                return invocation.callRealMethod();
+            }).when(codeStore).consume(eq(admin.getId()), any(), any());
+            if (contextual) {
+                auth.verifyTwoFactor(challenge, issued.code(), ClientContext.NONE);
+            } else {
+                auth.verifyTwoFactor(challenge, issued.code());
+            }
+            assertThat(sessions.findSessions(admin.getId())).hasSize(1);
+        }
+    }
 
     @AfterEach
     void retireFixtures() {
-        reset(outbox, codeStore, sessions, ephemeral, credentials, signer);
+        reset(outbox, codeStore, sessions, ephemeral, credentials, signer, dataSource);
         for (UUID id : created) {
             jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
                     id.toString());
@@ -266,7 +307,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         var issued = recovery.issue(admin.getId(), SECRET);
         doThrow(new IllegalStateException("Injected mandatory-audit failure")).when(outbox)
                 .save(argThat(event -> event.getEventType().equals("ADMIN_MFA_EMERGENCY_USED")));
-        var response = verify(challenge(admin), issued.code());
+        String challenge = challenge(admin);
+        var response = verify(challenge, issued.code());
         assertThat(response.statusCode()).isEqualTo(500);
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(sessions.findSessions(admin.getId())).isEmpty();
@@ -274,8 +316,51 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
                 Boolean.class, issued.reference().toString())).isTrue();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(1);
+        assertThat(ephemeral.find("desafio:" + challenge)).isEmpty();
+        invalid(verify(challenge, issued.code()));
+        org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
         reset(outbox);
         assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void jdbcCommitFailureLeavesNoSessionOrUseEvidenceAndRequiresFreshPasswordProof() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        AtomicBoolean armed = new AtomicBoolean();
+        AtomicBoolean failed = new AtomicBoolean();
+        doAnswer(invocation -> {
+            Connection connection = spy((Connection) invocation.callRealMethod());
+            doAnswer(commit -> {
+                if (armed.compareAndSet(true, false)) {
+                    failed.set(true);
+                    throw new SQLException("Injected JDBC commit failure before server commit");
+                }
+                return commit.callRealMethod();
+            }).when(connection).commit();
+            return connection;
+        }).when(dataSource).getConnection();
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            armed.set(true);
+            return result;
+        }).when(codeStore).consume(eq(admin.getId()), any(), any());
+        var response = verify(challenge, issued.code());
+        assertThat(failed).isTrue();
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT used_at IS NULL FROM admin_emergency_code WHERE id = ?",
+                Boolean.class, issued.reference().toString())).isTrue();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        assertThat(ephemeral.find("desafio:" + challenge)).isEmpty();
+        assertThat(redis.opsForValue().get("ratelimit:totp-login:" + admin.getId())).isEqualTo("1");
+        org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
+        reset(codeStore, dataSource);
+        invalid(verify(challenge, issued.code()));
+        assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+        assertThat(redis.hasKey("ratelimit:totp-login:" + admin.getId())).isFalse();
     }
 
     @Test
@@ -338,6 +423,13 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
             var issued = recovery.issue(admin.getId(), SECRET);
             String first = challenge(admin);
             String second = sameChallenge ? first : challenge(admin);
+            CountDownLatch admission = new CountDownLatch(2);
+            doAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                admission.countDown();
+                assertThat(admission.await(5, TimeUnit.SECONDS)).isTrue();
+                return invocation.callRealMethod();
+            }).when(ephemeral).find(argThat(key -> key.equals("desafio:" + first) || key.equals("desafio:" + second)));
             CountDownLatch start = new CountDownLatch(1);
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var a = pool.submit(() -> { start.await(); return verify(first, issued.code()).statusCode(); });
@@ -408,12 +500,13 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         String wrong = "EM-22222-22222-22222-22222";
         for (int attempt = 0; attempt < 5; attempt++) {
             invalid(verify(challenge, wrong));
+            assertThat(redis.opsForValue().get("ratelimit:totp-login:" + admin.getId())).isEqualTo("" + (attempt + 1));
         }
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(5);
         long before = totalOutboxEvents();
         double rejected = transientRejections("LOGIN_BUDGET_REJECTED");
         for (int attempt = 0; attempt < 12; attempt++) {
-            var limited = verify(challenge, issued.code());
+            var limited = verify(challenge, attempt % 2 == 0 ? wrong : issued.code());
             assertThat(limited.statusCode()).isEqualTo(429);
             assertThat(JSON.readTree(limited.body()).path("type").asText()).endsWith("too-many-attempts");
             assertThat(limited.headers().allValues("Set-Cookie")).isEmpty();
@@ -421,6 +514,40 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         assertThat(totalOutboxEvents()).isEqualTo(before);
         assertThat(transientRejections("LOGIN_BUDGET_REJECTED")).isEqualTo(rejected + 12);
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
+    }
+
+    @Test
+    void concurrentWrongGuessesAtomicallyAdmitOnlyFiveDurableRejections() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        long before = totalOutboxEvents();
+        double rejected = transientRejections("LOGIN_BUDGET_REJECTED");
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(24)) {
+            var calls = new ArrayList<java.util.concurrent.Future<Integer>>();
+            for (int index = 0; index < 24; index++) {
+                calls.add(pool.submit(() -> {
+                    start.await();
+                    return verify(challenge, "EM-22222-22222-22222-22222").statusCode();
+                }));
+            }
+            start.countDown();
+            var statuses = new ArrayList<Integer>();
+            for (var call : calls) {
+                statuses.add(call.get(15, TimeUnit.SECONDS));
+            }
+            assertThat(statuses).filteredOn(status -> status == 400).hasSize(5);
+            assertThat(statuses).filteredOn(status -> status == 429).hasSize(19);
+        }
+        assertThat(totalOutboxEvents()).isEqualTo(before + 5);
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_REJECTED")).isEqualTo(5);
+        assertThat(transientRejections("LOGIN_BUDGET_REJECTED")).isEqualTo(rejected + 19);
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+        org.mockito.Mockito.verify(sessions, never()).clearRateLimit("totp-login", admin.getId().toString());
     }
 
     private double transientRejections(String reason) {
@@ -510,7 +637,8 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     @Test
     void noEligibleRecipientsDoesNotPreventRecoveryAndIsExplicitInTheAudit() throws Exception {
         User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
-        doReturn(List.of()).when(credentials).emergencyAlertRecipients(admin.getId());
+        doReturn(List.of()).when(AopTestUtils.<CredentialService>getUltimateTargetObject(credentials))
+                .emergencyAlertRecipients(admin.getId());
         var issued = recovery.issue(admin.getId(), SECRET);
         assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
         var payload = outboxPayload(findOutboxEvent(admin.getId(), "ADMIN_MFA_EMERGENCY_USED"));

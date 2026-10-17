@@ -269,20 +269,43 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
     @SuppressWarnings("unchecked")
     void unavailableKafkaRetainsCommittedNotificationForRetryWithTheSameEventIdAndPayload() {
         User owner = account(Role.ADMIN, AccountStatus.ACTIVE);
-        account(Role.ADMIN, AccountStatus.ACTIVE);
+        var recipients = new ArrayList<CredentialService.AlertRecipient>();
+        for (int index = 0; index < 3; index++) {
+            User recipient = account(Role.ADMIN, AccountStatus.ACTIVE);
+            recipients.add(new CredentialService.AlertRecipient(recipient.getId(), recipient.getEmail()));
+        }
+        doReturn(recipients).when(AopTestUtils.<CredentialService>getUltimateTargetObject(credentials))
+                .emergencyAlertRecipients(owner.getId());
         var issued = recovery.issue(owner.getId(), SECRET);
         auth.verifyTwoFactor(challenge(owner), issued.code());
-        var event = alerts(issued.reference()).getFirst();
+        var events = alerts(issued.reference());
+        assertThat(events).hasSize(3).extracting(OutboxEvent::getEventId).doesNotHaveDuplicates();
+        assertThat(events).extracting(OutboxEvent::getAggregateId)
+                .containsExactlyInAnyOrderElementsOf(recipients.stream().map(CredentialService.AlertRecipient::userId).toList());
+        assertThat(events).allSatisfy(event -> {
+            assertThat(event.getAggregateType()).isEqualTo("user");
+            assertThat(event.getMessageKey()).isEqualTo(event.getAggregateId().toString());
+            assertThat(outboxPayload(event).path("correlation_id").asText()).isEqualTo(issued.reference().toString());
+        });
+        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+        var publisher = new OutboxEventPublisher(delivery, kafka);
+        for (var event : events) {
+            retryAfterBrokerFailure(event, kafka, publisher);
+        }
+        assertThat(alerts(issued.reference())).hasSize(3);
+        assertThat(countOutboxEvents(owner.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+    }
+
+    private void retryAfterBrokerFailure(OutboxEvent event, KafkaTemplate<String, String> kafka,
+                                        OutboxEventPublisher publisher) {
         UUID lease = UUID.randomUUID();
         jdbc.update("UPDATE outbox_events SET status = 'IN_PROGRESS', lease_token = ?,"
                 + " lease_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 5 MINUTE) WHERE outbox_id = ?",
                 lease.toString(), event.getOutboxId().toString());
         var claim = new OutboxClaim(event.getOutboxId(), event.getEventId(), event.getDestinationTopic(), event.getMessageKey(),
                 event.getPayload(), lease);
-        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         when(kafka.send(anyString(), anyString(), anyString()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("Injected broker unavailable")));
-        var publisher = new OutboxEventPublisher(delivery, kafka);
         publisher.publish(claim);
         var failed = outbox.findById(event.getOutboxId()).orElseThrow();
         assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
@@ -296,6 +319,7 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
         when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
         publisher.publish(claim);
         assertThat(outbox.findById(event.getOutboxId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        assertThat(countOutboxEvents(owner.getId(), "ADMIN_MFA_EMERGENCY_USED")).isEqualTo(1);
+        assertThat(outbox.findById(event.getOutboxId()).orElseThrow().getEventId()).isEqualTo(event.getEventId());
+        assertThat(outbox.findById(event.getOutboxId()).orElseThrow().getPayload()).isEqualTo(event.getPayload());
     }
 }

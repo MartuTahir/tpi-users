@@ -5,18 +5,16 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.io.Console;
+import java.nio.CharBuffer;
 import java.util.Arrays;
 import java.util.UUID;
 
 /** Interactive installation-only issuance without credential arguments. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
 @ConditionalOnProperty(name = "users.admin-emergency-recovery.run", havingValue = "true")
 public final class AdminEmergencyRecoveryRunner implements ApplicationRunner {
 
@@ -54,7 +52,7 @@ public final class AdminEmergencyRecoveryRunner implements ApplicationRunner {
                 throw new SecurityException("Emergency recovery denied.");
             }
             try {
-                var issued = recovery.issue(userId, new String(secret));
+                var issued = recovery.issue(userId, CharBuffer.wrap(secret));
                 console.printf("Recovery reference: %s%nExpires at: %s%nCode (shown once): %s%n",
                         issued.reference(), issued.expiresAt(), issued.code());
             } finally {

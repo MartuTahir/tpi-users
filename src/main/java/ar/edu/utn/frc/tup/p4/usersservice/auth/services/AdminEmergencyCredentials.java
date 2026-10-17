@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.RecoveryCodes;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -36,22 +37,13 @@ public final class AdminEmergencyCredentials {
      * @param secret supplied installation secret
      * @return whether the existing installation secret matches
      */
-    public boolean authorized(String secret) {
+    public boolean authorized(CharSequence secret) {
         return !secretHash.isBlank() && secret != null && encoder.matches(secret, secretHash);
     }
 
     /** @return a once-revealed credential with twenty secure random symbols */
     public String generate() {
-        return "EM-" + crypto.generate() + "-" + crypto.generate();
-    }
-
-    /**
-     * Identifies the isolated login credential namespace.
-     * @param code supplied factor
-     * @return whether it uses the emergency format
-     */
-    public boolean accepts(String code) {
-        return crypto.normalise(code).matches("EM[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{20}");
+        return EmergencyCodeFormat.PREFIX + crypto.generate() + "-" + crypto.generate();
     }
 
     /**
@@ -61,6 +53,6 @@ public final class AdminEmergencyCredentials {
      * @return a keyed digest, never plaintext
      */
     public String digest(UUID userId, String code) {
-        return crypto.hash("ADMINEMERGENCY:" + userId + ":" + crypto.normalise(code));
+        return crypto.hash("ADMINEMERGENCY:" + userId + ":" + EmergencyCodeFormat.normalise(code));
     }
 }
