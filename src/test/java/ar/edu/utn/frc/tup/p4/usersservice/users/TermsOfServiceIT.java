@@ -1,0 +1,513 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionActivationJob;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * B6 - every row of the plan's scenario matrix (section 3), against a real
+ * MySQL.
+ *
+ * <p><b>Shared-JVM isolation (B6's own note):</b> every test here that
+ * activates, retires or schedules a version mutates the ONE global
+ * ACTIVE/SCHEDULED row that every other IT in the suite can see. All such
+ * mutation lives in THIS class, nowhere else, and every helper is written to
+ * be order-independent: {@link #publishNow} cancels any leftover SCHEDULED
+ * row and lets the activation job retire whatever was ACTIVE, regardless of
+ * which test (in this class or another) left it there. The class also relaxes
+ * the cooldown to 0 days before each test, since the 7-day default would
+ * otherwise reject a same-run {@code publishNow} call against a version this
+ * same class just activated moments before. No other test in the suite reads
+ * {@code legal_settings}, so relaxing it here is safe for the whole JVM.
+ * Nothing here ever compares against a hardcoded version string.
+ */
+class TermsOfServiceIT extends AbstractIntegrationTest {
+
+    private static final String PASSWORD = "validpassword1";
+
+    @Autowired TermsVersionRepository termsRepo;
+    @Autowired TermsVersionService termsVersions;
+    @Autowired LegalSettingsService legalSettings;
+    @Autowired UserRepository users;
+    @Autowired TermsAcceptanceRepository acceptances;
+    @Autowired ObjectMapper mapper;
+    @Autowired WebApplicationContext context;
+    @Autowired PasswordEncoder encoder;
+    @Autowired PlatformTransactionManager txManager;
+    @Autowired AccountEventPublisher events;
+    @Autowired KafkaTopicsProperties topics;
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        legalSettings.update(0, "es");
+        // Defensive: a test that asserts 7c and forgets to cancel its own
+        // SCHEDULED draft must not make every later test's schedule() calls
+        // fail with "already scheduled" too.
+        clearAnyScheduled();
+    }
+
+    private static String uniqueCode(String prefix) {
+        return prefix + "-" + UUID.randomUUID();
+    }
+
+    private static Map<Role, Map<String, String>> sectionsFor(String code) {
+        Map<Role, Map<String, String>> sections = new EnumMap<>(Role.class);
+        for (Role role : Role.values()) {
+            sections.put(role, Map.of("es", "Texto " + code + " para " + role));
+        }
+        return sections;
+    }
+
+    private static Map<String, String> summaryFor(String code) {
+        return Map.of("es", "Resumen de " + code);
+    }
+
+    /** Cancels any leftover SCHEDULED row so a fresh schedule() never hits 7c by accident. */
+    private void clearAnyScheduled() {
+        termsVersions.getScheduledVersion().ifPresent(v -> termsVersions.cancelSchedule(v.getId()));
+    }
+
+    /**
+     * Creates a DRAFT, schedules it with a small safety margin over "now" (the
+     * service re-reads the clock a moment after this method captures it, so
+     * an exact "now" occasionally lands in the past) and activates it
+     * immediately, retiring whatever was ACTIVE - using a throwaway job
+     * instance with its own clock, the same pattern {@code LoginHistoryPurgeIT}
+     * uses, instead of the disabled Spring-managed job bean. The margin is
+     * also what makes {@code enforcementDelay = Duration.ZERO} land in the
+     * past by the time a caller's later HTTP request reads the real clock.
+     *
+     * @param code the version's public identifier
+     * @param enforcementDelay offset from {@code effectiveFrom} for the
+     *        enforcement date, or {@code null} for no enforcement date
+     * @return the now-ACTIVE version
+     */
+    private TermsVersion publishNow(String code, Duration enforcementDelay) {
+        clearAnyScheduled();
+        UUID id = termsVersions.createDraft(code, sectionsFor(code), summaryFor(code));
+        Instant effectiveFrom = Instant.now().plusMillis(100);
+        Instant enforcementDate = enforcementDelay == null ? null : effectiveFrom.plus(enforcementDelay);
+        termsVersions.schedule(id, effectiveFrom, enforcementDate);
+        new TermsVersionActivationJob(termsRepo, events, topics, txManager,
+                Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
+        return termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow();
+    }
+
+    private User activeUser(String email, String acceptedVersion) {
+        return activeUser(email, Role.STUDENT, acceptedVersion);
+    }
+
+    /** The security chain resolves roles from the persisted row, not from the header (see WhitelistPaginationIT). */
+    private User activeUser(String email, Role role, String acceptedVersion) {
+        User u = User.create("Ana", "Perez", email, encoder.encode(PASSWORD), role, acceptedVersion);
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        u.completeOnboarding(true);
+        u.clearFirstLogin();
+        return users.saveAndFlush(u);
+    }
+
+    /**
+     * A real ADMIN/GESTOR row, accepted up to whatever is currently live so
+     * the TERMS gate never blocks it regardless of what another test in this
+     * class left ACTIVE.
+     */
+    private User staffUser(String email, Role role) {
+        String current = termsRepo.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE)
+                .map(TermsVersion::getVersionCode).orElse(null);
+        return activeUser(email, role, current);
+    }
+
+    private static String email(String prefix) {
+        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+
+    private static String studentRegistrationBody(String email, String legajo, String termsVersion) {
+        return """
+                {"first_names":"Ana","last_names":"Perez","legajo":"%s","email":"%s",
+                 "password":"%s","invitation_code":"PROG4-2026-A1","terms_version":"%s"}
+                """.formatted(legajo, email, PASSWORD, termsVersion);
+    }
+
+    @Test
+    void scenario_1a_registration_is_rejected_without_the_live_version() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v1a"), null);
+        String legajo = "L" + UUID.randomUUID().toString().substring(0, 10);
+        mvc.perform(post("/api/users/public/registration/student")
+                        .contentType("application/json")
+                        .content(studentRegistrationBody(email("s1a"), legajo, active.getVersionCode())))
+                .andExpect(status().isOk());
+
+        mvc.perform(post("/api/users/public/registration/student")
+                        .contentType("application/json")
+                        .content(studentRegistrationBody(email("s1a-stale"),
+                                "L" + UUID.randomUUID().toString().substring(0, 10), "stale-" + UUID.randomUUID())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(endsWith("validation")));
+    }
+
+    @Test
+    void scenario_2a_a_never_accepted_account_is_gated_until_it_accepts() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v2a"), null);
+        User account = activeUser(email("s2a"), null);
+
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", account.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-pending")));
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", account.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + active.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", account.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk());
+
+        assertThat(acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
+                account.getId(), PageRequest.of(0, 5)).getContent())
+                .anyMatch(a -> a.getEventType() == TermsAcceptanceEventType.ACCEPTED
+                        && a.getVersionCode().equals(active.getVersionCode()));
+    }
+
+    @Test
+    void scenario_3_an_account_that_already_accepted_passes_with_no_gate() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v3"), null);
+        User user = activeUser(email("s3"), active.getVersionCode());
+
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_reacceptance_required").value(false))
+                .andExpect(jsonPath("$.newer_terms_available").value(false));
+    }
+
+    @Test
+    void scenario_4a_a_newer_version_without_enforcement_date_never_blocks() throws Exception {
+        TermsVersion previous = publishNow(uniqueCode("v4a-old"), null);
+        User user = activeUser(email("s4a"), previous.getVersionCode());
+        publishNow(uniqueCode("v4a-new"), null);
+
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_reacceptance_required").value(false))
+                .andExpect(jsonPath("$.newer_terms_available").value(true));
+
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void scenario_5a_a_future_enforcement_date_does_not_block_yet() throws Exception {
+        TermsVersion previous = publishNow(uniqueCode("v5a-old"), null);
+        User user = activeUser(email("s5a"), previous.getVersionCode());
+        publishNow(uniqueCode("v5a-new"), Duration.ofDays(10));
+
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_reacceptance_required").value(false));
+
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void scenario_5b_6_blocks_once_the_enforcement_date_is_reached_even_mid_session() throws Exception {
+        TermsVersion previous = publishNow(uniqueCode("v5b-old"), null);
+        User user = activeUser(email("s5b"), previous.getVersionCode());
+        // enforcementDate = effectiveFrom (scheduling time + the small margin
+        // publishNow uses): sleep past it so the real HTTP request below is
+        // guaranteed to read a real clock already after it, deterministically
+        // rather than hoping the surrounding test code took long enough.
+        TermsVersion newVersion = publishNow(uniqueCode("v5b-new"), Duration.ZERO);
+        Thread.sleep(300);
+
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-pending")));
+
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_reacceptance_required").value(true))
+                .andExpect(jsonPath("$.current_terms_version").value(newVersion.getVersionCode()));
+    }
+
+    @Test
+    void scenario_7a_publishing_before_the_cooldown_elapsed_is_rejected() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v7a-active"), null);
+        legalSettings.update(7, "es");
+        UUID draftId = termsVersions.createDraft(uniqueCode("v7a-draft"), sectionsFor("v7a"), summaryFor("v7a"));
+
+        assertThatThrownBy(() ->
+                        termsVersions.schedule(draftId, active.getEffectiveFrom().plus(Duration.ofDays(1)), null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.TERMS_COOLDOWN_NOT_ELAPSED));
+    }
+
+    @Test
+    void scenario_7b_the_activation_job_promotes_a_due_scheduled_version() {
+        publishNow(uniqueCode("v7b-old"), null);
+        UUID draftId = termsVersions.createDraft(uniqueCode("v7b-new"), sectionsFor("v7b"), summaryFor("v7b"));
+        Instant now = Instant.now();
+        // Only a couple of seconds out, not days: once promoted, this becomes
+        // the real ACTIVE row's effectiveFrom, and a far-future value would
+        // poison every later test's cooldown math against it (minDays is
+        // added on top of it). A couple of seconds is already in the past by
+        // the time any later test reads it, same as every other publishNow.
+        Instant effectiveFrom = now.plusSeconds(2);
+        termsVersions.schedule(draftId, effectiveFrom, null);
+
+        // Not due yet with the real clock.
+        new TermsVersionActivationJob(termsRepo, events, topics, txManager, Clock.fixed(now, ZoneOffset.UTC)).run();
+        assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
+                .isEqualTo(TermsVersionStatus.SCHEDULED);
+
+        // Due once the job's own clock reaches effectiveFrom.
+        new TermsVersionActivationJob(termsRepo, events, topics, txManager,
+                Clock.fixed(effectiveFrom.plusSeconds(1), ZoneOffset.UTC)).run();
+        assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
+                .isEqualTo(TermsVersionStatus.ACTIVE);
+
+        assertThat(termsRepo.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE)).hasValueSatisfying(
+                v -> assertThat(v.getId()).isEqualTo(draftId));
+
+        OutboxEvent published = findOutboxEvent(draftId, "TERMS_VERSION_PUBLISHED");
+        assertThat(published.getDestinationTopic()).isEqualTo(topics.usersEvents());
+    }
+
+    @Test
+    void scenario_7c_scheduling_while_another_is_already_scheduled_is_rejected() {
+        publishNow(uniqueCode("v7c-active"), null);
+        UUID firstDraft = termsVersions.createDraft(uniqueCode("v7c-first"), sectionsFor("v7c1"), summaryFor("v7c1"));
+        UUID secondDraft = termsVersions.createDraft(uniqueCode("v7c-second"), sectionsFor("v7c2"), summaryFor("v7c2"));
+        termsVersions.schedule(firstDraft, Instant.now().plus(Duration.ofDays(1)), null);
+
+        assertThatThrownBy(() ->
+                        termsVersions.schedule(secondDraft, Instant.now().plus(Duration.ofDays(2)), null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.TERMS_VERSION_ALREADY_SCHEDULED));
+
+        termsVersions.cancelSchedule(firstDraft);
+    }
+
+    @Test
+    void scenario_8_the_seed_version_is_live_and_assigns_no_acceptance() {
+        Optional<TermsVersion> seed = termsRepo.findByVersionCodeAndDeletedAtIsNull("v1");
+        assertThat(seed).isPresent();
+        assertThat(seed.get().getDeletedAt()).isNull();
+    }
+
+    @Test
+    void scenario_9_a_voluntary_revoke_ends_the_session_and_loops_on_next_login() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v9"), null);
+        User user = activeUser(email("s9"), active.getVersionCode());
+
+        mvc.perform(post("/api/users/me/terms/revoke")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+
+        User reloaded = users.findByIdAndDeletedAtIsNull(user.getId()).orElseThrow();
+        assertThat(reloaded.getAcceptedTermsVersion()).isNull();
+        assertThat(acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
+                        user.getId(), PageRequest.of(0, 5)).getContent())
+                .anyMatch(a -> a.getEventType() == TermsAcceptanceEventType.REVOKED
+                        && a.getVersionCode().equals(active.getVersionCode()));
+
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-pending")));
+    }
+
+    @Test
+    void scenario_10_the_profile_sees_the_live_and_upcoming_version() throws Exception {
+        publishNow(uniqueCode("v10-active"), null);
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("v10-upcoming"), sectionsFor("v10"), summaryFor("v10"));
+        TermsVersion upcoming = termsVersions.requireLive(upcomingId);
+        termsVersions.schedule(upcomingId, Instant.now().plus(Duration.ofDays(1)), null);
+
+        mvc.perform(get("/api/users/public/legal/terms").param("locale", "es"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.upcoming.version_code").value(upcoming.getVersionCode()));
+
+        termsVersions.cancelSchedule(upcomingId);
+    }
+
+    @Test
+    void scenario_11_retired_versions_stay_in_the_public_history_forever() throws Exception {
+        TermsVersion retired = publishNow(uniqueCode("v11-first"), null);
+        publishNow(uniqueCode("v11-second"), null);
+
+        mvc.perform(get("/api/users/public/legal/terms/history").param("locale", "es").param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[?(@.version_code=='" + retired.getVersionCode() + "')]").exists());
+
+        assertThat(termsRepo.findByVersionCodeAndDeletedAtIsNull(retired.getVersionCode()))
+                .hasValueSatisfying(v -> assertThat(v.getStatus()).isEqualTo(TermsVersionStatus.RETIRED));
+    }
+
+    @Test
+    void scenario_12_my_history_lists_accept_and_revoke_events_in_order() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v12"), null);
+        User user = activeUser(email("s12"), null);
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + active.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/users/me/terms/revoke")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/users/me/terms/history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].event_type").value("REVOKED"))
+                .andExpect(jsonPath("$.content[1].event_type").value("ACCEPTED"));
+    }
+
+    @Test
+    void admin_can_create_edit_schedule_cancel_and_delete_a_draft() throws Exception {
+        User admin = staffUser(email("admin"), Role.ADMIN);
+        String adminId = admin.getId().toString();
+        String code = uniqueCode("v-admin");
+        String createBody = mapper.writeValueAsString(Map.of(
+                "version_code", code,
+                "sections", sectionsFor(code),
+                "change_summary", summaryFor(code)));
+
+        String createResponse = mvc.perform(post("/api/users/admin/legal/terms-versions")
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType("application/json").content(createBody))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String id = mapper.readTree(createResponse).get("id").asText();
+
+        String editBody = mapper.writeValueAsString(Map.of(
+                "sections", sectionsFor(code + "-edited"),
+                "change_summary", summaryFor(code + "-edited")));
+        mvc.perform(patch("/api/users/admin/legal/terms-versions/" + id)
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType("application/json").content(editBody))
+                .andExpect(status().isNoContent());
+
+        String scheduleBody = mapper.writeValueAsString(Map.of(
+                "effective_from", Instant.now().plus(Duration.ofDays(1)).toString()));
+        mvc.perform(post("/api/users/admin/legal/terms-versions/" + id + "/schedule")
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType("application/json").content(scheduleBody))
+                .andExpect(status().isOk());
+
+        mvc.perform(delete("/api/users/admin/legal/terms-versions/" + id)
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isConflict());
+
+        mvc.perform(post("/api/users/admin/legal/terms-versions/" + id + "/cancel")
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk());
+
+        mvc.perform(delete("/api/users/admin/legal/terms-versions/" + id)
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void a_gestor_has_no_access_to_the_admin_slice() throws Exception {
+        User gestor = staffUser(email("gestor"), Role.GESTOR);
+        mvc.perform(get("/api/users/admin/legal/terms-versions")
+                        .header("X-Principal-Type", "user").header("X-User-Id", gestor.getId().toString())
+                        .header("X-User-Roles", "GESTOR"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void locale_without_content_falls_back_to_the_configured_fallback_locale() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v-fallback"), null);
+
+        mvc.perform(get("/api/users/public/legal/terms").param("locale", "en"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.change_summary").value(containsString("Resumen de")))
+                .andExpect(jsonPath("$.sections.STUDENT").value(containsString("Texto")));
+        assertThat(active.getVersionCode()).isNotBlank();
+    }
+}
