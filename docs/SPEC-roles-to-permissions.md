@@ -103,7 +103,7 @@ These come from the package, its closed decisions and the complement. They are n
 | Catalogue of scopes | `tpi-system-compose/registry/services.yml`, `scripts/render_registry.py` [V] | 12 services (2 platform, 10 business) with `segment`, `team`, `offers`, `needs`. **40 service scopes** today. The renderer validates names, rejects unknown keys, fails when a `needs` is offered by nobody and generates `USERS_SCOPE_CATALOG`, `GATEWAY_ALLOWLIST`, `micros.yml`, `clients.txt` |
 | Renderer strictness | `render_registry.py:24-27, 53-75` [V] | Rejects any top-level key other than `platform` and `services`, and any service key not declared. **It does not accept `permissions` yet** |
 | Scope catalogue in Users | `ScopeCatalog` [V] | Closed, built from `USERS_SCOPE_CATALOG`. A scope outside it is rejected at issue time |
-| Flyway | `tpi-users/src/main/resources/db/migration` [V] | Latest on `origin/develop` is `V105__user_totp.sql`. No duplicated version today (`V104__users_banner_ref.sql` was a `V102` duplicate before it was renumbered). The next free version is **V106**. **Unverified:** a reply relayed on 16/10 said the organization front uses V106 to V110 and V150 to V159 and that permissions start at V111, citing a `MIGRATIONS.md`; neither that file nor any commit it implies exists in a repository or package available here. Agree a range in writing with the organization front (O22) before writing any migration |
+| Flyway | `tpi-users/src/main/resources/db/migration` [V] | Latest on `origin/develop` is `V105__user_totp.sql`. On `origin/feature/org-events` the organization front owns `V106` to `V110` and `V150` to `V152` (`V153` to `V159` reserved for it), and `docs/organizations/MIGRATIONS.md` of that branch gives the **permissions front `V111` to `V149` and `V160` onward**. Fetch and check `origin/develop` for new versions before writing a migration |
 | Events | `KafkaTopicsProperties`, `EventEnvelope`, `AccountEventPublisher` [V] | Topics `users.events`, `identity.audit.events`, `notifications.events`. Envelope has event id, type, version, timestamp, producer, payload. **No `organization_id`** |
 | Outbox | `OutboxEvent`, `OutboxClaim`, `OutboxEventPublisher` [V] | Persists payload, topic and key. **Does not persist trace headers**; the publisher calls `kafka.send(topic, key, payload)` |
 | Kafka | `tpi-system-compose/docs/kafka-contract.md` [V per R1-P] | `users.events` exists with DLT, auto-create off, 3 partitions, **broker without authentication** |
@@ -521,7 +521,7 @@ These are not in the package's notes.
 
 Agreed order in Users: **O22 → P2m → O1 → P2**. P2 is designed in parallel and integrated after O1; the organization is mandatory for tenant accounts, and only platform accounts accept `NULL`. A transient model with an optional organization must not be integrated.
 
-**State (17/10).** A reply relayed on 16/10 said O1 is done on the organization front's machine, not pushed: branches `feature/org-model` (commit `c57fe320`) and `feature/org-entry` (commit `143dfbd4`). **Unverified:** none of those commits exists in any repository available here and no package mentions them, so O1 is treated as not delivered. P2 advances only in what does not touch the database until a real branch is shared.
+**State (17/10) [V].** O1 is delivered and pushed: `2026-P4-BE/tpi-users`, branch `feature/org-events`, 5 commits over `329915e4` (206 files, +9,889 / -2,972). It contains the commits first reported as `feature/org-model` (`c57fe320`) and `feature/org-entry` (`143dfbd4`), which are not branches on the remote, plus `3aca40ec` and `c3280c2b` (organization events and support grants, including O5, the outbox correlation context). The first check on 17/10 found nothing because the branch had not been fetched. `develop` has moved since (`d040b8d4`); the organization front relocates its branch. Our Users branches are rebased on it. The organization front also does O6 (gateway route) and O12 (`ResourceOrgGuard`) and will say when they are pushed; it asks this front for P3a, P5, P8 and the support permissions of the catalogue, which block its O4a, O4b, O10, O21 and the permissions part of the seed. Its tests are isolated; nothing was tested with gateway, users and frontend integrated.
 
 ### 13.2 Decisions of the organization front [D]
 
@@ -534,7 +534,7 @@ Agreed order in Users: **O22 → P2m → O1 → P2**. P2 is designed in parallel
 | **D-O5** | The current network protection of Kafka is accepted for this delivery; compensation: `organization_id` in the envelope, validated by each consumer. ACL and authentication later |
 | **D-O6** | Public bootstrap `GET /api/users/public/organizations/{slug}` with `slug`, `name`, `logo_url`, `primary_color`, access methods and whether self-registration is allowed. An unknown slug answers 404 with the same shape as a suspended one. Brand per organization; theme and language global per person |
 
-**S1: permissions of a support session [agreed in coordination, not yet confirmed].** A platform account may only hold `platform` permissions, so inside the organization a support session would have **no organization permission** and every `@RequirePermission` would deny. In addition the starter compares the snapshot's organization (`null` for a platform account) with the header's (the granted one) and would answer `organization_mismatch`. Options were:
+**S1: permissions of a support session [confirmed by the organization front on 17/10].** A platform account may only hold `platform` permissions, so inside the organization a support session would have **no organization permission** and every `@RequirePermission` would deny. In addition the starter compares the snapshot's organization (`null` for a platform account) with the header's (the granted one) and would answer `organization_mismatch`. Options were:
 
 | Option | What the session may do | Risk |
 |---|---|---|
@@ -542,7 +542,7 @@ Agreed order in Users: **O22 → P2m → O1 → P2**. P2 is designed in parallel
 | B | Everything an `ORG_ADMIN` of that organization may do | High |
 | C | What each grant says, with a cap | More to build |
 
-Coordination with the organization front (16/10): **A**, consistent with joint agreement D1 ("only management by default; support access to data is temporary, with a reason and audited"). While a grant is valid Users answers for that person `organization_id` = the granted organization and only the read permissions of that organization. The decision is the organization front's (D-O3, O12, O20) and is **not yet confirmed**. The mark is already defined: D-O3 says the token of a support session carries the granted `org_id` and the mark `support`. **The starter does not need to read that mark**: the gateway sends the granted organization in `X-Organization-Id` and Users, which stores the grant, answers from it, so the starter works unchanged. The mark matters to the gateway and to Users, not to the starter.
+Decision (17/10): **A**, consistent with joint agreement D1 ("only management by default; support access to data is temporary, with a reason and audited"). While a grant is valid Users answers for that person `organization_id` = the granted organization and only the read permissions of that organization. The mark is already defined: D-O3 says the token of a support session carries the granted `org_id` and the mark `support`. **The starter does not need to read that mark**: the gateway sends the granted organization in `X-Organization-Id` and Users, which stores the grant, answers from it. The "read only" limit is enforced by Users with its grant. The organization branch already has the boundary `SupportGrantPermissionChecker` (`requireManage` and `requireUse`), closed by default until this front supplies the adapter.
 
 ## 14. Callers
 
@@ -654,7 +654,7 @@ Effort: S small, M medium, L changes a model or a contract between teams. Tasks 
 | # | Repo | Effort | Depends on | What |
 |---|---|:-:|---|---|
 | P0 | compose + users | M | Contract | Freeze the list of codes and owners, the `platform` space, endpoint URLs and the event contract. Fix cards with incompatible codes (four parts, wildcards, `manage`). Resolve the collisions with scopes (8.3). Freeze with owners the entity → scope matrix of llm, parameters and notification templates, solving G4's contradictions. Segment-membership validation (with `platform` apart) |
-| P2m | users | M | O22 | Verify Flyway versions are unique at the agreed SHA and agree **in writing** with the organization front the range of versions permissions may use (the next free one is V106; an unverified reply suggested V111); fix the owner and order of the baseline and migrations with both fronts |
+| P2m | users | M | O22 | Done in writing: `docs/organizations/MIGRATIONS.md` of `feature/org-events` gives permissions `V111` to `V149` and `V160` onward; check `origin/develop` for new versions before each migration |
 | P6a | users (`authz-starter/`) | M | P0 | Create the independent project with permission and guard interfaces. **Delivered as a local branch** (section 12) |
 | P1 | compose | M | P0 | Key `permissions`, schemas and renderer, validation, separate catalogue, delivery to Users, tests and docs |
 | P1b | compose + users | M | P0 | Scope `users.authz.read`, clients and grants, Vault seed, consumer configuration |
@@ -681,8 +681,8 @@ P7 (pilot shadow) and P11 (adoption by service) were retired from the plan; the 
 - **No decision blocks the start.** P0 is drafted (`docs/P0-permission-catalogue.md`, about 77 person permissions, Appendix E) and approved in its main points on 16/10; the Users and platform codes are frozen. The lists of the other services, including the entity → scope matrix of llm, backoffice and notifications, are provisional and confirmed by each owner when the service's wave arrives, since nothing depends on them before.
 - **Done on local branches, not pushed (16/10):** P1 (key `permissions`, validation and generated `permissions.json` in `tpi-system-compose`, branch `feature/permissions-catalogue`), the delivery mount of the catalogue to Users, the offer of `users.authz.read` (the rest of P1b, Vault seed and consumer configuration, waits for P4r) and P2c (`PermissionCatalog` loaded and verified at startup in `tpi-users`, branch `feature/permission-catalogue-loader`). The renderer (`tpi-system-compose` `f448423`) and the Users loader both enforce the mandatory `reason` of decision 25.
 - **Also done on local branches (17/10):** the starter imported from the bundle as `feature/authz-starter` (base `0bafc7d`), and in `tpi-users` branch `feature/permission-packs-core` the pure rules of P2 (effective permissions, escalation guard, scope rules, last-`ORG_ADMIN` check), the six factory pack definitions and the Users half of P3b: a test that compares the endpoints each role passes through `@PreAuthorize` with the ones its pack grants. That test caught that the `ADMIN` pack holds **12** permissions, not 13: only `PROFESSOR` could ask for a whitelisting. Persistence waits for O1.
-- P2m: no duplicated Flyway version on `origin/develop`; the next free one is V106. What it still needs is the baseline ownership agreement and a written range with the organization front (O22), since a relayed reply claimed V106 to V110 for them without evidence.
-- O1 is not available: the branch a relayed reply mentioned does not exist here (13.1). P2 advances in the parts that do not touch the database: effective-permission calculation, anti-escalation and last-`ORG_ADMIN` rules as pure logic, factory pack definitions, and a schema draft kept as a document.
+- P2m: settled by `docs/organizations/MIGRATIONS.md` (`V111` to `V149`, `V160` onward for permissions).
+- O1 is available as `origin/feature/org-events`; our Users branches are based on it. P2 persistence, P3a, the support permission adapter and P5 can start.
 - P6a already exists as a bundle. Importing it into a branch of `tpi-users` needs only `origin/develop` at `0bafc7d` or later, which the current `develop` satisfies. The reply of 16/10 allowed the import and it was done.
 - P2 can be **designed** in parallel, not integrated before O1.
 - P8 tanda 0 can be designed against the capabilities contract.
@@ -723,6 +723,7 @@ No pull request is opened until everything is integrated. Then there is one per 
 
 | # | Repo | Branch | Why this position |
 |---|---|---|---|
+| 0 | `tpi-users` | `feature/org-events` (organization front) | Our Users branches are based on it, so its pull request merges first; the organization front relocates it onto the current `develop` |
 | 1 | `tpi-system-compose` | `feature/permissions-catalogue` | Registry key, scope and mount. Independent of Users' code and harmless before Users reads the file |
 | 2 | `tpi-users` | `feature/permission-catalogue-loader` | Reads the file the mount delivers; works with the path unset |
 | 3 | `tpi-users` | `feature/permission-packs-core` | Stacked on 2 because it uses `PermissionCatalog`; retarget to `develop` after 2 merges |
@@ -749,13 +750,12 @@ Later ones (persistence after O1, the endpoints, the gateway route, the frontend
 
 | # | Point | State | Who decides |
 |---|---|---|---|
-| **S1** | What a platform account may do in a support session | Agreed in coordination on read-only (13.2); not yet confirmed. The `support` mark is defined in D-O3 and the starter does not read it | Organization front |
 | **S2** | Line 270 of `multitenancy/joint-agreement.md` in the complement still says: `Starter \| Lo mantiene el grupo de identidad, módulo propio en repositorio propio \| Ok`. Its section 10 and the package author's answer say directory in `tpi-users`. Not edited yet | The user will correct it themselves | The user |
-| **S5** | Who builds O1 (organization model) if the organization front has not started it. The branches a relayed reply mentioned do not exist here | O1 is that front's task and the baseline of Users migrations has one owner; it is size L and it is the critical path of P2, P3a, P4 and P5. Recommended: ask that front or Ramiro whether O1 started and, if not, take it here together with the baseline and the Flyway range, on branch `feature/org-model` | The user, with the organization front |
+| **S6** | The permissions that let Users activate support grants: the organization branch asks for an adapter of `SupportGrantPermissionChecker` (`requireManage`, `requireUse`). Proposal: `platform.support.write` to manage grants and `platform.support.access` to use one | To declare in the Users catalogue and implement with the effective permissions | This front |
 
 ### 21.3 Closed since the previous draft
 
-Closed in the reply of 16/10:
+Closed in the reply of 16/10 and the verification of 17/10:
 
 | # | Point | Resolution |
 |---|---|---|
@@ -764,6 +764,8 @@ Closed in the reply of 16/10:
 | N3 | `capabilities` | Own endpoint (decision 13) |
 | N4 | `ETag` | None; `version` is enough (decision 12) |
 | N5 | Where the starter lives and how it is shared | Directory in `tpi-users`, bundle or branch push when ordered (decision 14); importing the bundle was allowed and done |
+| S1 | What a platform account may do in a support session | Read-only, enforced by Users with its grant; the starter does not read the `support` mark (13.2). Confirmed by the organization front |
+| S5 | Who builds O1 | Nobody has to: it is delivered as `feature/org-events` (13.1) |
 | N6 | CI on `develop` | P13 adjusted; local verification (decision 26) |
 | N7 | Topic of the audit event | `identity.audit.events`, where `ROLE_CHANGED` goes today |
 | N8 | Validate annotations against the catalogue at startup | Yes (decision 27) |
@@ -780,7 +782,7 @@ Closed in the reply of 16/10:
 |---|---|
 | Users becomes a runtime dependency of every service | Cache with grace; measure load when services start asking; define behavior when Users is down |
 | Turning a current bug into a permission (for example listing other people's attempts) | Differences that fix errors are approved separately (section 19) |
-| Two people on the same Flyway baseline collide (already happened with `V102`) | Single owner of the baseline; unique versions checked locally; a range agreed in writing with the organization front before any migration |
+| Two people on the same Flyway baseline collide (already happened with `V102`) | One range per front, written in `docs/organizations/MIGRATIONS.md`; fetch and check `origin/develop` before each migration |
 | Retirement declared done while role checks remain | P12 depends on every service checklist and on the isolation gate |
 | Kafka does not authenticate producers | Accepted for this delivery (D-O5); `organization_id` validated by each consumer |
 | Uncoordinated migration across 12 teams | Waves, dual period (`roles` and permissions), shadow mode, a retirement date agreed in advance |
