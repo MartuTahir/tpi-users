@@ -6,6 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 /** A batch mini-profile row; unavailable accounts contain no profile fields. */
 @Schema(oneOf = {MiniProfileByIdResponse.Found.class, MiniProfileByIdResponse.NotFound.class})
+// The factory and nested record Javadocs exceed PMD's CommentSize cap together.
 @SuppressWarnings("PMD.CommentSize")
 public sealed interface MiniProfileByIdResponse
         permits MiniProfileByIdResponse.Found, MiniProfileByIdResponse.NotFound {
@@ -16,12 +17,14 @@ public sealed interface MiniProfileByIdResponse
     /** @return whether an active account was found */
     boolean found();
 
-    /** Creates an active account row.
+    /**
+     * Creates a row for an active account.
+     *
      * @param id requested account id
      * @param firstNames given names
      * @param lastNames family names
-     * @param githubUsername GitHub username or {@code null}
-     * @param avatarUrl avatar URL or {@code null}
+     * @param githubUsername linked GitHub username, or {@code null}
+     * @param avatarUrl presigned one-hour avatar URL, or {@code null}
      * @return a row with all six response keys
      */
     static Found found(String id, String firstNames, String lastNames, String githubUsername, String avatarUrl) {
@@ -38,15 +41,18 @@ public sealed interface MiniProfileByIdResponse
         return new NotFound(id, false);
     }
 
-    /** A found row contains all six keys; optional values may be null.
+    /**
+     * A found profile row always serializes all six keys, including null optional values.
+     *
      * @param id requested account id
      * @param found always {@code true}
      * @param firstNames given names
      * @param lastNames family names
-     * @param githubUsername GitHub username or {@code null}
-     * @param avatarUrl avatar URL or {@code null}
+     * @param githubUsername linked GitHub username, or {@code null}
+     * @param avatarUrl presigned one-hour avatar URL, or {@code null}
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
+    @Schema(name = "MiniProfileFound")
     record Found(
             String id,
             boolean found,
@@ -61,5 +67,6 @@ public sealed interface MiniProfileByIdResponse
      * @param id requested account id
      * @param found always {@code false}
      */
+    @Schema(name = "MiniProfileNotFound")
     record NotFound(String id, boolean found) implements MiniProfileByIdResponse { }
 }

@@ -164,9 +164,12 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(variants).as("Expected row oneOf; response schema: %s", responseSchema.toPrettyString()).hasSize(2);
         List<String> references = List.of(variants.get(0).path("$ref").asText(),
                 variants.get(1).path("$ref").asText());
-        assertThat(references).containsExactlyInAnyOrder("#/components/schemas/Found",
-                "#/components/schemas/NotFound");
+        assertThat(references).containsExactlyInAnyOrder("#/components/schemas/MiniProfileFound",
+                "#/components/schemas/MiniProfileNotFound");
         references.forEach(reference -> assertThat(spec.at(reference.replace("#", "")).isMissingNode()).isFalse());
+        JsonNode schemas = spec.path("components").path("schemas");
+        assertThat(schemas.has("Found")).isFalse();
+        assertThat(schemas.has("NotFound")).isFalse();
     }
 
     @Test
