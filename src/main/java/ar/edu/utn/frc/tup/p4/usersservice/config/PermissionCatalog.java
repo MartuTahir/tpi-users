@@ -1,0 +1,200 @@
+package ar.edu.utn.frc.tup.p4.usersservice.config;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * The closed catalogue of person permissions, read once at startup from the
+ * file compose generates. Separate from {@link ScopeCatalog}, which lists
+ * service scopes. A new permission reaches Users with a redeploy.
+ */
+// The nested record's Javadoc keeps one @param per field, which does not fit six lines.
+@SuppressWarnings("PMD.CommentSize")
+public final class PermissionCatalog {
+
+    /** {@code service.entity.action}: three lowercase parts, never a wildcard. */
+    private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
+
+    /** Who can hold a permission: accounts of an organization, or platform accounts. */
+    private static final Set<String> SCOPES = Set.of("organization", "platform");
+
+    /** Keys of the file root. */
+    private static final Set<String> ROOT_KEYS = Set.of("revision", "permissions");
+
+    /** Keys of each permission. */
+    private static final Set<String> ENTRY_KEYS = Set.of("code", "label", "description", "scope", "service");
+
+    /** Reads the file; only used while parsing. */
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** Revision stamped by compose and verified against the content. */
+    private final String fileRevision;
+
+    /** Permissions by code. */
+    private final Map<String, Entry> byCode;
+
+    private PermissionCatalog(String verifiedRevision, List<Entry> entries) {
+        this.fileRevision = verifiedRevision;
+        this.byCode = entries.stream().collect(Collectors.toUnmodifiableMap(Entry::code, Function.identity()));
+    }
+
+    /**
+     * One permission as declared in {@code registry/services.yml}.
+     *
+     * @param code {@code service.entity.action}
+     * @param label Spanish name shown where packs are built
+     * @param description Spanish explanation shown next to the label
+     * @param scope {@code organization} or {@code platform}
+     * @param service the service that declared it
+     */
+    public record Entry(String code, String label, String description, String scope, String service) { }
+
+    /**
+     * Returns the catalogue used when no file is configured: no permission exists.
+     *
+     * @return an empty catalogue with the revision of an empty list
+     */
+    public static PermissionCatalog empty() {
+        return new PermissionCatalog(PermissionCatalogRevision.of(List.of()), List.of());
+    }
+
+    /**
+     * Parses and validates the file content. Any problem fails with a message
+     * that names it, so a bad file never becomes a half-loaded catalogue.
+     *
+     * @param json the content of {@code permissions.json}
+     * @return the validated catalogue
+     * @throws IllegalArgumentException when the content is not a valid catalogue
+     */
+    public static PermissionCatalog parse(String json) {
+        JsonNode root = read(json);
+        requireKeys(root, ROOT_KEYS, "the catalogue");
+        String declared = text(root, "revision", "the catalogue");
+        JsonNode permissions = root.get("permissions");
+        if (!permissions.isArray()) {
+            throw new IllegalArgumentException("permissions must be a list");
+        }
+        List<Entry> entries = new ArrayList<>();
+        Set<String> codes = new HashSet<>();
+        for (JsonNode node : permissions) {
+            Entry entry = entry(node);
+            if (!codes.add(entry.code())) {
+                throw new IllegalArgumentException("permission '" + entry.code() + "' is declared twice");
+            }
+            entries.add(entry);
+        }
+        String actual = PermissionCatalogRevision.of(entries);
+        if (!actual.equals(declared)) {
+            throw new IllegalArgumentException("revision " + declared + " does not match the content (" + actual
+                    + "): the file was edited or truncated");
+        }
+        return new PermissionCatalog(actual, List.copyOf(entries));
+    }
+
+    private static JsonNode read(String json) {
+        try {
+            JsonNode root = MAPPER.readTree(json);
+            if (root == null || !root.isObject()) {
+                throw new IllegalArgumentException("the catalogue must be a JSON object");
+            }
+            return root;
+        } catch (IOException e) {
+            throw new IllegalArgumentException("the catalogue is not valid JSON: " + e.getMessage(), e);
+        }
+    }
+
+    private static Entry entry(JsonNode node) {
+        if (!node.isObject()) {
+            throw new IllegalArgumentException("each permission must be an object");
+        }
+        requireKeys(node, ENTRY_KEYS, "permission " + node.path("code").asText("?"));
+        String code = text(node, "code", "a permission");
+        if (!CODE.matcher(code).matches()) {
+            throw new IllegalArgumentException("invalid permission code '" + code + "'");
+        }
+        String where = "permission '" + code + "'";
+        String scope = text(node, "scope", where);
+        if (!SCOPES.contains(scope)) {
+            throw new IllegalArgumentException(where + " has scope '" + scope + "', expected one of " + SCOPES);
+        }
+        return new Entry(code, text(node, "label", where), text(node, "description", where), scope,
+                text(node, "service", where));
+    }
+
+    private static void requireKeys(JsonNode node, Set<String> expected, String where) {
+        Set<String> actual = new HashSet<>();
+        for (Iterator<String> it = node.fieldNames(); it.hasNext();) {
+            actual.add(it.next());
+        }
+        if (!actual.equals(expected)) {
+            throw new IllegalArgumentException(where + " must have exactly the keys " + expected + ", found " + actual);
+        }
+    }
+
+    private static String text(JsonNode node, String key, String where) {
+        JsonNode value = node.get(key);
+        if (value == null || !value.isTextual() || value.asText().isBlank()) {
+            throw new IllegalArgumentException(where + " needs a non-empty text '" + key + "'");
+        }
+        return value.asText();
+    }
+
+    /**
+     * Returns the revision of the loaded file.
+     *
+     * @return the verified SHA-256 revision
+     */
+    public String revision() {
+        return fileRevision;
+    }
+
+    /**
+     * Tells whether a permission exists.
+     *
+     * @param code the permission code
+     * @return {@code true} when the catalogue declares it
+     */
+    public boolean contains(String code) {
+        return byCode.containsKey(code);
+    }
+
+    /**
+     * Looks a permission up.
+     *
+     * @param code the permission code
+     * @return the permission, or empty when the catalogue does not declare it
+     */
+    public Optional<Entry> find(String code) {
+        return Optional.ofNullable(byCode.get(code));
+    }
+
+    /**
+     * Lists every declared code.
+     *
+     * @return the codes, in no particular order
+     */
+    public Set<String> codes() {
+        return byCode.keySet();
+    }
+
+    /**
+     * Counts the declared permissions.
+     *
+     * @return how many permissions the catalogue holds
+     */
+    public int size() {
+        return byCode.size();
+    }
+}

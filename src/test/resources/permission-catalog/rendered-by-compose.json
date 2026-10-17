@@ -1,0 +1,26 @@
+{
+  "revision": "269c1f700b77dde61a16ddd6aa4a429b1d5197c6d54902a1b0d2489f986fb173",
+  "permissions": [
+    {
+      "code": "course.cohort.read",
+      "label": "Curso: ver",
+      "description": "Ver cursos, su padr\u00f3n y sus contenidos",
+      "scope": "organization",
+      "service": "course-service"
+    },
+    {
+      "code": "course.cohort.write",
+      "label": "Curso: crear y editar",
+      "description": "Crear, editar, activar y archivar cursos y sus contenidos",
+      "scope": "organization",
+      "service": "course-service"
+    },
+    {
+      "code": "platform.organization.write",
+      "label": "Organizaci\u00f3n: crear y editar",
+      "description": "Dar de alta organizaciones \"nuevas\" \\ \u00bf\u00f1? \ud83d\ude00 con\ttab",
+      "scope": "platform",
+      "service": "users-service"
+    }
+  ]
+}
