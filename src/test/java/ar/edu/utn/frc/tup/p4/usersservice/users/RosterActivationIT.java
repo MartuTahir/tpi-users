@@ -14,6 +14,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Import;
@@ -35,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import({TestActivationSpy.Config.class, TestRosterStub.Config.class})
 class RosterActivationIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final String INVITATION_CODE = "K7M2P9QX4R";
 
     @Autowired RegistrationService registration;
@@ -43,16 +45,22 @@ class RosterActivationIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired TestActivationSpy mailSpy;
     @Autowired TestRosterStub roster;
+
+    @BeforeEach
+    void resetRosterStub() {
+        roster.reset();
+    }
     @Autowired StringRedisTemplate redis;
     @Autowired RegistrationProperties registrationProperties;
 
     private User registerAndVerify(RosterMembership answer) {
         String email = "roster-" + UUID.randomUUID() + "@utn.edu.ar";
+        roster.answer(RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
         roster.answer(answer);
         registration.activate(mailSpy.latestActivationToken());
-        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow();
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow();
     }
 
     private static String uniqueLegajo() {
@@ -157,6 +165,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
 
         assertThat(roster.lastInvitationCode()).isEqualTo(INVITATION_CODE);
         assertThat(roster.lastEmail()).isEqualTo(u.getEmail());
+        assertThat(roster.lastOrganizationId()).isEqualTo(TUP_ID);
     }
 
     private int mailCount(EmailType type, User u) {
@@ -232,7 +241,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
 
-        Long seconds = redis.getExpire("invitacion:platform:" + email);
+        Long seconds = redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email);
 
         assertThat(seconds).isNotNull().isPositive()
                 .isLessThanOrEqualTo(registrationProperties.invitationTtl().toSeconds())
@@ -244,14 +253,14 @@ class RosterActivationIT extends AbstractIntegrationTest {
         String email = "renew-" + UUID.randomUUID() + "@utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
-        redis.expire("invitacion:platform:" + email, Duration.ofMinutes(5));
-        assertThat(redis.getExpire("invitacion:platform:" + email)).isLessThanOrEqualTo(300L);
+        redis.expire("invitacion:00000000-0000-4000-8000-000000000001:" + email, Duration.ofMinutes(5));
+        assertThat(redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email)).isLessThanOrEqualTo(300L);
 
         registration.resendActivation(email);
 
-        assertThat(redis.getExpire("invitacion:platform:" + email))
+        assertThat(redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email))
                 .isGreaterThan(registrationProperties.invitationTtl().toSeconds() - 60);
-        assertThat(redis.opsForValue().get("invitacion:platform:" + email)).isEqualTo(INVITATION_CODE);
+        assertThat(redis.opsForValue().get("invitacion:00000000-0000-4000-8000-000000000001:" + email)).isEqualTo(INVITATION_CODE);
     }
 
     @Test
@@ -259,11 +268,11 @@ class RosterActivationIT extends AbstractIntegrationTest {
         String email = "counter-" + UUID.randomUUID() + "@utn.edu.ar";
         // A previous (deleted/deactivated) account with the same email left a
         // stale counter within the TTL; the new sign-up must not inherit it.
-        redis.opsForValue().set("invitacion-intentos:platform:" + email, "7");
+        redis.opsForValue().set("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email, "7");
 
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
 
-        assertThat(redis.opsForValue().get("invitacion-intentos:platform:" + email)).isNull();
+        assertThat(redis.opsForValue().get("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email)).isNull();
     }
 }

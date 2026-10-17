@@ -5,8 +5,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,7 @@ class SessionCookieIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired TestOtpSpy otpSpy;
     @Autowired CookieProperties cookieProperties;
@@ -145,6 +148,69 @@ class SessionCookieIT extends AbstractIntegrationTest {
 
         assertThat(refreshResponse.statusCode()).isEqualTo(401);
         assertThat(refreshResponse.body()).contains("session-closed");
+    }
+
+    @Test
+    void a_platform_refresh_cannot_be_rotated_on_the_organization_route() throws Exception {
+        createActiveUser("refresh-platform" + SUF, "validpassword1");
+        String refresh = loginAndGetRefresh("/platform", "refresh-platform" + SUF,
+                "validpassword1", null);
+
+        var rejected = post("/api/users/public/auth/refresh", "{\"organization_slug\":\"tup\"}",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+
+        assertThat(rejected.statusCode()).isEqualTo(401);
+        assertThat(rejected.headers().allValues("set-cookie")).isEmpty();
+        var accepted = post("/api/users/public/platform/refresh", "",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+        assertThat(accepted.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void an_organization_refresh_rejects_platform_and_other_organization_routes_without_consuming_it()
+            throws Exception {
+        Organization first = organizations.saveAndFlush(Organization.create(
+                "refresh-a-" + UUID.randomUUID().toString().substring(0, 8), "First"));
+        Organization second = organizations.saveAndFlush(Organization.create(
+                "refresh-b-" + UUID.randomUUID().toString().substring(0, 8), "Second"));
+        User user = User.createForOrganization(first.getId(), "Ana", "Perez",
+                "refresh-org" + SUF, encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(user);
+        String refresh = loginAndGetRefresh("/auth", user.getEmail(), "validpassword1", first.getSlug());
+
+        var platformRejected = post("/api/users/public/platform/refresh", "",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+        var crossOrganizationRejected = post("/api/users/public/auth/refresh",
+                "{\"organization_slug\":\"" + second.getSlug() + "\"}",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+
+        assertThat(platformRejected.statusCode()).isEqualTo(401);
+        assertThat(platformRejected.headers().allValues("set-cookie")).isEmpty();
+        assertThat(crossOrganizationRejected.statusCode()).isEqualTo(401);
+        assertThat(crossOrganizationRejected.headers().allValues("set-cookie")).isEmpty();
+        var accepted = post("/api/users/public/auth/refresh",
+                "{\"organization_slug\":\"" + first.getSlug() + "\"}",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+        assertThat(accepted.statusCode()).isEqualTo(200);
+    }
+
+    private String loginAndGetRefresh(String namespace, String email, String password, String organizationSlug)
+            throws Exception {
+        String loginBody = organizationSlug == null
+                ? "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"
+                : "{\"email\":\"" + email + "\",\"password\":\"" + password
+                    + "\",\"organization_slug\":\"" + organizationSlug + "\"}";
+        var login = post("/api/users/public" + namespace + "/login", loginBody);
+        assertThat(login.statusCode()).isEqualTo(200);
+        String challenge = JSON.readTree(login.body()).get("challenge_id").asText();
+        String verifyBody = organizationSlug == null
+                ? "{\"challenge_id\":\"" + challenge + "\",\"code\":\"" + otpSpy.lastCode() + "\"}"
+                : "{\"challenge_id\":\"" + challenge + "\",\"code\":\"" + otpSpy.lastCode()
+                    + "\",\"organization_slug\":\"" + organizationSlug + "\"}";
+        var verified = post("/api/users/public" + namespace + "/2fa/verify", verifyBody);
+        assertThat(verified.statusCode()).isEqualTo(200);
+        return extractValue(cookieFrom(verified, SessionCookieService.REFRESH_COOKIE));
     }
 
     @Test

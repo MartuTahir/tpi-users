@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -26,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -110,6 +113,12 @@ public class RegistrationService {
     /** Asks Courses whether a verified student is on the roster. */
     private final CourseRosterClient roster;
 
+    /** Cross-namespace email lock shared with every account creation route. */
+    private final UserEmailScopeGuard emailScopeGuard;
+
+    /** Trusted course origin until Courses publishes organization ownership. */
+    private final CourseOriginProperties courseOrigin;
+
     /** How long the invitation code lives in Redis. */
     private final Duration invitationTtl;
 
@@ -135,6 +144,8 @@ public class RegistrationService {
  * @param termsVersion terms version currently in force
  * @param frontendUrl public URL of the frontend
  * @param rosterClient asks Courses whether a student is on the roster
+ * @param scopeGuard serializes platform/organization primary-email claims
+ * @param originProperties temporary trusted organization source for Courses
  * @param registrationProperties registration settings (invitation code TTL)
  * @param transactionManager opens the activation transaction after the roster lookup
  */
@@ -150,6 +161,8 @@ public class RegistrationService {
                             @Value("${users.legal.terms-version}") String termsVersion,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
                             CourseRosterClient rosterClient,
+                            UserEmailScopeGuard scopeGuard,
+                            CourseOriginProperties originProperties,
                             RegistrationProperties registrationProperties,
                             PlatformTransactionManager transactionManager) {
         this.repo = userRepository;
@@ -164,6 +177,8 @@ public class RegistrationService {
         this.currentTermsVersion = termsVersion;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
+        this.emailScopeGuard = scopeGuard;
+        this.courseOrigin = originProperties;
         this.invitationTtl = registrationProperties.invitationTtl();
         this.tx = new TransactionTemplate(transactionManager);
     }
@@ -210,7 +225,8 @@ public class RegistrationService {
     @Transactional
     public void registerStudent(String firstNames, String lastNames, String legajo, String email,
                                 String password, String invitationCode, String termsVersion) {
-        registerStudent(firstNames, lastNames, legajo, email, password, invitationCode, termsVersion, null);
+        registerStudent(firstNames, lastNames, legajo, email, password, invitationCode, termsVersion,
+                courseOrigin.courseOriginOrganizationId());
     }
 
     /**
@@ -225,12 +241,17 @@ public class RegistrationService {
      * @param organizationId the organization identifier that scopes the operation.
  */
     @Transactional
+    // A losing legajo insert race maps to the same public conflict as the unique-index path.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     public void registerStudent(String firstNames, String lastNames, String legajo, String email,
                                 String password, String invitationCode, String termsVersion, UUID organizationId) {
         // SPEC §16.1 - a student's e-mail must belong to an institutional domain
         // (configurable). To extend this to PROFESSOR or GESTOR later, call
         // institutionalEmail.validate(email) at the top of the matching method.
         institutionalEmail.validate(email);
+        if (organizationId == null) {
+            throw ApiException.invalidInvitation();
+        }
         User u = create(firstNames, lastNames, email, password, Role.STUDENT, termsVersion, organizationId);
         // Unique across the whole organization history (DEC-50), unlike the
         // e-mail (DEC-21): a deactivated account keeps blocking that legajo.
@@ -240,6 +261,14 @@ public class RegistrationService {
             throw ApiException.duplicateLegajo();
         }
         u.setLegajo(studentLegajo);
+        CourseRosterCheck proof = roster.checkScoped(invitationCode, u.getEmail(),
+                courseOrigin.courseOriginOrganizationId());
+        UUID sourceOrganizationId = proof.resolvedOrganizationId(courseOrigin.courseOriginOrganizationId());
+        if (proof.membership() != RosterMembership.MEMBER || sourceOrganizationId == null
+                || !sourceOrganizationId.equals(organizationId)) {
+            throw ApiException.invalidInvitation();
+        }
+        emailScopeGuard.assertAvailable(organizationId, u.getEmail(), u.getId());
         try {
             repo.saveAndFlush(u);
         } catch (DataIntegrityViolationException raced) {
@@ -247,6 +276,10 @@ public class RegistrationService {
             // this insert. Either unique key can have caught it, and the
             // generic handler would answer `duplicate-email` for both.
             throw registrationConflict(raced);
+        } catch (CannotAcquireLockException raced) {
+            // Concurrent inserts that contend on the organization-scoped
+            // legajo index can be selected as a deadlock victim by MySQL.
+            throw ApiException.duplicateLegajo();
         }
         // The invitation code is NOT persisted in users: it is Courses' data.
         // It lives ephemerally in Redis until the account is activated and
@@ -367,7 +400,7 @@ public class RegistrationService {
  * @param token the activation token sent by email
  */
     public void activate(String token) {
-        activate(token, null);
+        activate(token, courseOrigin.courseOriginOrganizationId());
     }
 
     /**
@@ -399,8 +432,15 @@ public class RegistrationService {
                 .filter(u -> u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
                 .filter(u -> Objects.equals(u.getOrganizationId(), organizationId))
                 .flatMap(u -> ephemeralTokens.find(invitationKey(namespace, u.getEmail()))
-                        .map(code -> roster.check(code, u.getEmail())))
+                        .map(code -> checkRosterForOrganization(code, u.getEmail(), organizationId)))
                 .orElse(RosterMembership.UNAVAILABLE);
+    }
+
+    private RosterMembership checkRosterForOrganization(String code, String email, UUID organizationId) {
+        CourseRosterCheck result = roster.checkScoped(code, email, organizationId);
+        UUID sourceOrganizationId = result.resolvedOrganizationId(organizationId);
+        return Objects.equals(sourceOrganizationId, organizationId)
+                ? result.membership() : RosterMembership.NOT_MEMBER;
     }
 
     private void activateInTransaction(String token, RosterMembership membership, UUID organizationId) {
@@ -504,7 +544,7 @@ public class RegistrationService {
  */
     @Transactional
     public String resendActivation(String email) {
-        return resendActivation(email, null);
+        return resendActivation(email, courseOrigin.courseOriginOrganizationId());
     }
 
     /**

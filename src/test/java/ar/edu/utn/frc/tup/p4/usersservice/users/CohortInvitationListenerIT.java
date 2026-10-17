@@ -43,6 +43,7 @@ import static org.mockito.Mockito.doAnswer;
 class CohortInvitationListenerIT extends AbstractIntegrationTest {
 
     private static final String PRODUCER = "tema-02-cursos-matricula";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired CohortInvitationListener listener;
     @Autowired UserRepository repo;
@@ -58,7 +59,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
     }
 
     private User account(String email, Role role, AccountStatus status) {
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(TUP_ID, "Ana", "Perez", email, "$2a$12$h", role, "v1");
         u.forceStatusForTest(status);
         return repo.saveAndFlush(u);
     }
@@ -167,7 +168,7 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
         assertThat(existingMails.get(0).path("variables").path("materia").asText())
                 .isEqualTo("Programacion IV");
         assertThat(existingMails.get(0).path("variables").path("enlace").asText())
-                .startsWith("https://app.tpi.utn.frc/invitation#token=");
+                .startsWith("https://app.tpi.utn.frc/o/tup/invitation#token=");
         assertThat(newMails.get(0).path("to").asText()).isEqualTo(newEmail);
         assertThat(tokenIssuedAuditsFor(cohort)).isEqualTo(2);
     }

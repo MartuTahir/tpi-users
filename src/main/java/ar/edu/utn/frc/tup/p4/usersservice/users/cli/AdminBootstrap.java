@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
@@ -75,8 +74,7 @@ public class AdminBootstrap implements ApplicationRunner {
     private final String currentTermsVersion;
 
     /** Serializes platform/organization primary-email claims. */
-    @Autowired
-    private UserEmailScopeGuard emailScopeGuard;
+    private final UserEmailScopeGuard emailScopeGuard;
 
     /**
      * Creates the bootstrap runner with its collaborators and configuration.
@@ -86,6 +84,7 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param transactionTemplate template that wraps the creation in a transaction
      * @param eventPublisher publisher of the bootstrap audit event
      * @param topicProperties Kafka topic properties
+     * @param scopeGuard serializes platform/organization primary-email claims
      * @param bootstrapEmail configured administrator email
      * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
@@ -96,6 +95,7 @@ public class AdminBootstrap implements ApplicationRunner {
                           TransactionTemplate transactionTemplate,
                           AccountEventPublisher eventPublisher,
                           KafkaTopicsProperties topicProperties,
+                          UserEmailScopeGuard scopeGuard,
                           @Value("${users.bootstrap.email:admin@frc.utn.edu.ar}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
@@ -106,6 +106,7 @@ public class AdminBootstrap implements ApplicationRunner {
         this.tx = transactionTemplate;
         this.events = eventPublisher;
         this.topics = topicProperties;
+        this.emailScopeGuard = scopeGuard;
         this.email = bootstrapEmail;
         this.password = bootstrapPassword;
         this.firstNames = adminFirstNames;
@@ -136,9 +137,7 @@ public class AdminBootstrap implements ApplicationRunner {
         tx.execute(s -> {
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
                     encoder.encode(clear), currentTermsVersion);
-            if (emailScopeGuard != null) {
-                emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
-            }
+            emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,

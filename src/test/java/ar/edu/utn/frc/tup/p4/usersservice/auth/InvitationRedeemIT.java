@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -46,6 +47,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
 
     private static final String REDEEM = "/api/users/public/invitations/redeem";
     private static final String GOOD_CODE = "PROG4-2026";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
@@ -95,7 +97,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID entry = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -126,7 +129,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         assertThat(redeem(token, GOOD_CODE).statusCode()).isEqualTo(200);
         long effects = outboxFor("COHORT_INVITATION_PROGRESS", cohort).size()
                 + outboxFor("INVITATION_SESSION_ISSUED", u.getId()).size()
@@ -150,7 +154,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.UNAVAILABLE);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -170,7 +175,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         for (int attempt = 0; attempt < 5; attempt++) {
             tokens.recordCodeAttempt(cohort, email);
         }
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -188,7 +194,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID entry = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check("WRONG", email)).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("WRONG", email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID));
 
         for (int attempt = 1; attempt <= 4; attempt++) {
             HttpResponse<String> response = redeem(token, "WRONG");

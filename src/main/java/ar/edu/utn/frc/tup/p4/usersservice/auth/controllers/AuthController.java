@@ -231,6 +231,7 @@ public class AuthController {
  * from "the session was closed"; both use the same type as an invalid jti.
  *
  * @param refreshJti the refresh token id read from the {@code fu_rt} cookie.
+ * @param request the active organization selected by the public route.
  * @param response   the HTTP response used to set the new session cookies.
  * @return a new {@link SessionResponse} built from the rotated tokens.
  */
@@ -249,6 +250,7 @@ public class AuthController {
              `invalid-credentials`: no password is entered in this flow.""")
     @PostMapping("/refresh")
     public SessionResponse refresh(
+            @Valid @RequestBody OrganizationAuthRequests.Refresh request,
             @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,
             HttpServletResponse response) {
         if (refreshJti == null || refreshJti.isBlank()) {
@@ -257,7 +259,9 @@ public class AuthController {
         if (refreshJti.length() > MAX_REFRESH_TOKEN_LENGTH) {
             throw ApiException.sessionClosed();
         }
-        TokenResponse tokens = auth.refresh(refreshJti);
+        CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(
+                request.organizationSlug());
+        TokenResponse tokens = auth.refresh(refreshJti, organization.id());
         cookies.writeTo(response, tokens);
         return SessionResponse.from(tokens);
     }
@@ -288,14 +292,14 @@ public class AuthController {
  * Sends the reset link to the verified backup mailbox.
  *
  * @param req the institutional address
- * @return whether a message was sent
+ * @return the same acknowledgement regardless of account state or delivery
  */
     @Operation(summary = "Sends the password reset link to the verified backup mailbox",
             description = """
-                    The body is the institutional address. `sent` is false, with no mask,
-                    when the account does not exist and when it has no verified backup.
+                    The body is the institutional address. The public response is constant and
+                    contains no delivery status or masked destination.
                     Writing the backup address itself does not find the account.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "`sent` true with `masked_email`, or `sent` false with no mask.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Constant acknowledgement; delivery is conditional internally.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/password/reset/secondary")
     public SecondaryResetResponse requestSecondaryReset(@Valid @RequestBody OrganizationAuthRequests.Reset req) {

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -27,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CourseRosterClientTest {
 
     private static final String PATH = "/api/course/course-cohorts/roster-membership";
+    private static final java.util.UUID TUP_ID =
+            java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private HttpServer server;
     private CourseRosterClient client;
@@ -48,7 +51,8 @@ class CourseRosterClientTest {
             sleep(delayMillis.get());
             respond(ex, status.get(), status.get() == 200
                     ? "{\"courseCohortId\":\"0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60\","
-                      + "\"email\":\"ana@frc.utn.edu.ar\",\"member\":true}"
+                      + "\"email\":\"ana@frc.utn.edu.ar\",\"member\":true,"
+                      + "\"organization_id\":\"00000000-0000-4000-8000-000000000001\"}"
                     : "{\"status\":" + status.get() + ",\"code\":\"X\",\"message\":\"x\"}");
         });
         server.start();
@@ -67,12 +71,18 @@ class CourseRosterClientTest {
         return new CourseRosterClient((audience, scopes) -> {
             tokenRequest.set(audience + " " + String.join(",", scopes));
             return "svc-token";
-        }, props);
+        }, props, new CourseOriginProperties(TUP_ID));
     }
 
     @Test
     void a_200_means_the_email_is_on_the_roster() {
         assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.MEMBER);
+    }
+
+    @Test
+    void Courses_response_organization_id_is_captured_as_the_trusted_source() {
+        assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID).organizationId())
+                .isEqualTo(TUP_ID);
     }
 
     @Test
@@ -119,7 +129,7 @@ class CourseRosterClientTest {
                 "course.enrollment.read", Duration.ofMillis(500));
         CourseRosterClient failing = new CourseRosterClient((audience, scopes) -> {
             throw new IllegalStateException("signing key unavailable");
-        }, props);
+        }, props, new CourseOriginProperties(TUP_ID));
 
         assertThat(failing.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
@@ -138,6 +148,7 @@ class CourseRosterClientTest {
 
         String query = requestUri.get().getRawQuery();
         assertThat(query).contains("invitationCode=K7M2P9QX4R");
+        assertThat(query).contains("organization_id=" + TUP_ID);
         assertThat(query).doesNotContain("ana+test");
         assertThat(URLDecoder.decode(query, StandardCharsets.UTF_8)).contains("email=ana+test@frc.utn.edu.ar");
     }

@@ -175,21 +175,22 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_token_is_bound_to_its_first_organization_and_mismatches_are_uniform() throws Exception {
+    void a_cross_organization_first_use_is_rejected_without_mutating_the_token() throws Exception {
         Organization other = organizations.saveAndFlush(Organization.create("peek-other", "Other"));
         InvitationTokenIssue issue = token(uniqueEmail("peek-scoped"), InvitationKind.NEW);
+        var stateBefore = tokens.peek(issue.secret()).orElseThrow();
 
-        HttpResponse<String> accepted = peek(issue.secret());
         HttpResponse<String> mismatched = peek(issue.secret(), other.getSlug());
         HttpResponse<String> unknown = peek("not-a-real-token", other.getSlug());
+        HttpResponse<String> accepted = peek(issue.secret());
 
-        assertThat(accepted.statusCode()).isEqualTo(200);
-        assertThat(tokens.peek(issue.secret()).orElseThrow().organizationId()).isEqualTo(tup().getId());
         assertThat(mismatched.statusCode()).isEqualTo(404);
         assertThat(mismatched.body()).contains("/errors/invalid-invitation");
         assertThat(mapper.readTree(mismatched.body()).get("type"))
                 .isEqualTo(mapper.readTree(unknown.body()).get("type"));
-        assertThat(peek(issue.secret()).statusCode()).isEqualTo(200);
+        assertThat(tokens.peek(issue.secret())).contains(stateBefore);
+        assertThat(accepted.statusCode()).isEqualTo(200);
+        assertThat(tokens.peek(issue.secret()).orElseThrow().organizationId()).isEqualTo(tup().getId());
     }
 
     private Organization tup() {

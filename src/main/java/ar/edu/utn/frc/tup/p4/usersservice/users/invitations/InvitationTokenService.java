@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -45,9 +46,6 @@ public class InvitationTokenService {
     /** Key prefix of the token data, namespaced by its SHA-256. */
     private static final String TOKEN_PREFIX = "invit:token:";
 
-    /** Key prefix of the organization claim for a live invitation. */
-    private static final String ORGANIZATION_PREFIX = "invit:organization:";
-
     /** Key prefix of the live-token index, per (cohort, e-mail). */
     private static final String INDEX_PREFIX = "invit:index:";
 
@@ -75,17 +73,23 @@ public class InvitationTokenService {
     /** Invitation settings: TTL ceiling, attempt TTL and budget. */
     private final InvitationProperties properties;
 
+    /** Server-side origin used until Courses adds organization ownership. */
+    private final CourseOriginProperties courseOrigin;
+
     /**
  * @param ephemeralTokenService the Redis boundary of {@code users/}
  * @param objectMapper serializes the token data
  * @param invitationProperties invitation settings
+ * @param originProperties trusted course organization source
  */
     public InvitationTokenService(EphemeralTokenService ephemeralTokenService,
                                   ObjectMapper objectMapper,
-                                  InvitationProperties invitationProperties) {
+                                  InvitationProperties invitationProperties,
+                                  CourseOriginProperties originProperties) {
         this.ephemeral = ephemeralTokenService;
         this.mapper = objectMapper;
         this.properties = invitationProperties;
+        this.courseOrigin = originProperties;
     }
 
     /**
@@ -110,6 +114,26 @@ public class InvitationTokenService {
     public InvitationTokenIssue issueOrReuse(UUID courseCohortId, String email, UUID rosterEntryId,
                                              InvitationKind kind, String courseName,
                                              Duration requestedTtl, boolean resend) {
+        return issueOrReuse(new InvitationTokenSpec(courseCohortId, email, rosterEntryId, kind,
+                courseName, requestedTtl, resend, courseOrigin.courseOriginOrganizationId()));
+    }
+
+    /** Issues or reuses a token whose organization is already trusted by its caller.
+     * @param spec token data from the trusted Courses event and server configuration
+     * @return the new or kept token, and whether a mail must be queued
+     */
+    public InvitationTokenIssue issueOrReuse(InvitationTokenSpec spec) {
+        UUID courseCohortId = spec.courseCohortId();
+        String email = spec.email();
+        UUID rosterEntryId = spec.rosterEntryId();
+        InvitationKind kind = spec.kind();
+        String courseName = spec.courseName();
+        Duration requestedTtl = spec.requestedTtl();
+        boolean resend = spec.resend();
+        UUID organizationId = spec.organizationId();
+        if (organizationId == null) {
+            throw new IllegalArgumentException("organizationId is required for course invitations");
+        }
         String indexKey = indexKey(courseCohortId, email);
         if (resend) {
             invalidate(indexKey, courseCohortId);
@@ -126,7 +150,7 @@ public class InvitationTokenService {
 
         Duration ttl = effectiveTtl(requestedTtl);
         InvitationTokenState state = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
-                kind, rosterEntryId, courseCohortId, email, courseName, Instant.now().plus(ttl));
+                kind, rosterEntryId, courseCohortId, email, courseName, Instant.now().plus(ttl), organizationId);
         String token = generateToken();
         String hash = TokenHashing.sha256Base64Url(token);
         ephemeral.save(tokenKey(hash), write(state), ttl);
@@ -204,38 +228,6 @@ public class InvitationTokenService {
  */
     public Optional<InvitationTokenState> peek(String token) {
         return findState(tokenKey(TokenHashing.sha256Base64Url(token)));
-    }
-
-    /**
- * Binds a live invitation to its first organization and rejects later mismatches.
- * @param organizationId the organization identifier that scopes the operation.
- * @param token the token presented by the caller.
- * @return the state after binding, or empty when the token is absent or expired
- */
-    public Optional<InvitationTokenState> bindOrganization(String token, UUID organizationId) {
-        if (organizationId == null) {
-            return Optional.empty();
-        }
-        String hash = TokenHashing.sha256Base64Url(token);
-        String key = tokenKey(hash);
-        Optional<InvitationTokenState> found = findState(key);
-        if (found.isEmpty()) {
-            return Optional.empty();
-        }
-        InvitationTokenState current = found.get();
-        if (current.organizationId() != null) {
-            return current.organizationId().equals(organizationId) ? found : Optional.empty();
-        }
-        Duration remaining = Duration.between(Instant.now(), current.expiresAt());
-        if (remaining.isZero() || remaining.isNegative()) {
-            return Optional.empty();
-        }
-        InvitationTokenState bound = new InvitationTokenState(current.version(), current.kind(),
-                current.rosterEntryId(), current.courseCohortId(), current.email(), current.courseName(),
-                current.expiresAt(), organizationId);
-        boolean claimed = ephemeral.claimAndReplace(key, organizationKey(hash), organizationId.toString(),
-                write(bound), remaining);
-        return claimed ? Optional.of(bound) : Optional.empty();
     }
 
     /**
@@ -418,10 +410,6 @@ public class InvitationTokenService {
 
     private static String tokenKey(String hash) {
         return TOKEN_PREFIX + hash;
-    }
-
-    private static String organizationKey(String hash) {
-        return ORGANIZATION_PREFIX + hash;
     }
 
     private static String indexKey(UUID courseCohortId, String email) {

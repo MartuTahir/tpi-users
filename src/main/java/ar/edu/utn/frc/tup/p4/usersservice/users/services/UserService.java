@@ -467,9 +467,7 @@ public class UserService {
 
         User u = User.createAdminForOrganization(organizationId, firstNames, lastNames, normalized,
                 encoder.encode(password), currentTermsVersion);
-        if (emailScopeGuard != null) {
-            emailScopeGuard.assertAvailable(organizationId, normalized, u.getId());
-        }
+        emailScopeGuard.assertAvailable(organizationId, normalized, u.getId());
         repo.saveAndFlush(u);
 
         events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,

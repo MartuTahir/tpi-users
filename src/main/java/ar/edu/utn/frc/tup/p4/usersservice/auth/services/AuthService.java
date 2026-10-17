@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -500,7 +501,20 @@ public class AuthService {
  */
     @Transactional
     public TokenResponse refresh(String refreshToken) {
+        return refresh(refreshToken, null);
+    }
+
+    /** Rotates only when the token namespace matches the public route context.
+     * @param refreshToken the refresh token presented by the browser
+     * @param expectedOrganizationId organization selected by the route, or null for platform
+     * @return the new access and refresh tokens
+     */
+    @Transactional
+    public TokenResponse refresh(String refreshToken, UUID expectedOrganizationId) {
         TokenService.RefreshIdentity identity = tokens.verifyRefreshToken(refreshToken);
+        if (!Objects.equals(identity.organizationId(), expectedOrganizationId)) {
+            throw ApiException.sessionClosed();
+        }
         String refreshJti = identity.jti();
         // The PENDING_EMAIL check has to fire BEFORE rotateRefresh, which reads
         // the presented token, deletes it and leaves the "already rotated"
@@ -527,7 +541,7 @@ public class AuthService {
             var data = known.get();
 
             if (!data.userId().equals(identity.userId()) || !data.sid().equals(identity.sessionId())
-                    || !java.util.Objects.equals(data.organizationId(), identity.organizationId())) {
+                    || !Objects.equals(data.organizationId(), identity.organizationId())) {
                 throw ApiException.sessionClosed();
             }
 

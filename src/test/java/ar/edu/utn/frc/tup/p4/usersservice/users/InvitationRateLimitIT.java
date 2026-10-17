@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -94,7 +95,8 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
         repo.saveAndFlush(u);
         String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
                 InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check("WRONG", email)).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("WRONG", email, tup().getId()))
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, tup().getId()));
         String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"WRONG\","
                 + "\"organization_slug\":\"tup\"}";
 

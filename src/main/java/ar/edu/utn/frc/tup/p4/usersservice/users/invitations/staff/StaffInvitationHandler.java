@@ -215,9 +215,7 @@ public class StaffInvitationHandler {
                 stage.firstNames(), stage.lastNames(), invitation.getEmail(),
                 stage.passwordHash(), invitation.getRole(), stage.termsVersion());
         created.activate();
-        if (emailScopeGuard != null) {
-            emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
-        }
+        emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
         users.saveAndFlush(created);
         return created.getId();
     }

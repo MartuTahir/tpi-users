@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.PasswordChangedPayload;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.mail.EmailMask;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -174,7 +173,7 @@ public class PasswordService {
  * the same when the account does not exist and when it has no verified backup.
  *
  * @param email the institutional address
- * @return whether a message was sent, and the masked destination when it was
+ * @return the same public acknowledgement regardless of account state
  */
     @Transactional
     public SecondaryResetResponse requestSecondaryReset(String email) {
@@ -198,11 +197,11 @@ public class PasswordService {
                 });
         var resetData = credentials.findForPasswordReset(email, organizationId);
         if (resetData == null) {
-            return SecondaryResetResponse.notSent();
+            return SecondaryResetResponse.acknowledged();
         }
         var backup = credentials.backupMailbox(resetData.userId());
         if (backup.email() == null || !backup.verified()) {
-            return SecondaryResetResponse.notSent();
+            return SecondaryResetResponse.acknowledged();
         }
         ephemeralTokens.consume(indexKey(namespace, resetData.email()))
                 .ifPresent(previousHash -> ephemeralTokens.consume(resetKey(namespace, previousHash)));
@@ -215,7 +214,7 @@ public class PasswordService {
         mails.send(EmailType.RESET_PASSWORD, resetData.userId(), backup.email(), Map.of(
                 "firstNames", resetData.firstNames(),
                 "enlace", resetUrl(organization, token)));
-        return new SecondaryResetResponse(true, EmailMask.of(backup.email()));
+        return SecondaryResetResponse.acknowledged();
     }
 
     /**

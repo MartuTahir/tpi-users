@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -32,10 +34,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * legajo and blocks a new registration. The service check gives the friendly
  * 409; the platform-scoped legajo index is the real guard for these accounts.
  */
+@Import(TestRosterStub.Config.class)
 class LegajoUniquenessIT extends AbstractIntegrationTest {
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired RegistrationService registration;
     @Autowired UserRepository repo;
+    @Autowired TestRosterStub roster;
+
+    @BeforeEach
+    void resetRosterStub() {
+        roster.reset();
+    }
 
     /**
      * The test database is shared and never cleaned, so a fixed legajo from a
@@ -69,7 +80,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         String firstEmail = uniqueEmail("no-reuse-old");
         registration.registerStudent("Ana", "Perez", legajo, firstEmail,
                 "validpassword1", "PROG4-2026-A1", "v1");
-        User first = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, firstEmail).orElseThrow();
+        User first = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, firstEmail).orElseThrow();
         first.deactivate();
         repo.saveAndFlush(first);
 
@@ -84,20 +95,22 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
     @Test
     void the_unique_index_is_the_real_guard_even_after_deactivation() {
         String legajo = uniqueLegajo();
-        User first = User.create("A", "A", uniqueEmail("db-first"), "$2a$12$h", Role.STUDENT, "v1");
+        User first = User.createForOrganization(TUP_ID, "A", "A", uniqueEmail("db-first"),
+                "$2a$12$h", Role.STUDENT, "v1");
         first.setLegajo(legajo);
         repo.saveAndFlush(first);
         first.deactivate();
         repo.saveAndFlush(first);
 
-        User second = User.create("B", "B", uniqueEmail("db-second"), "$2a$12$h", Role.STUDENT, "v1");
+        User second = User.createForOrganization(TUP_ID, "B", "B", uniqueEmail("db-second"),
+                "$2a$12$h", Role.STUDENT, "v1");
         second.setLegajo(legajo);
 
         assertThatThrownBy(() -> repo.saveAndFlush(second))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .satisfies(failure -> assertThat(failure.getCause())
                         .isInstanceOfSatisfying(ConstraintViolationException.class,
-                                cause -> assertThat(cause.getConstraintName()).contains("uq_users_platform_legajo")));
+                                cause -> assertThat(cause.getConstraintName()).contains("uq_users_organization_legajo")));
     }
 
     @Test
@@ -119,7 +132,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", "  " + legajo + " ", email,
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
                 .extracting(User::getLegajo).isEqualTo(legajo);
     }
 

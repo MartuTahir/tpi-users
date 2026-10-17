@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -53,6 +54,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     private static final String BASE = "/api/users/public/invitations";
     private static final String PASSWORD = "Invitacion2026!";
     private static final String CODE = "PROG4-2026";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort int port;
     @Autowired CohortInvitationListener listener;
@@ -122,7 +124,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Test
     void the_listener_logs_neither_the_token_nor_the_email_nor_the_link() {
         String email = uniqueEmail("log-listener");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(TUP_ID, "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         UUID cohort = UUID.randomUUID();
@@ -189,7 +191,8 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         assertThat(post(BASE + "/verify-otp",
                 "{\"token\":\"" + token + "\",\"code\":\"" + code
                         + "\",\"organization_slug\":\"tup\"}").statusCode()).isEqualTo(200);
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         assertThat(post(BASE + "/redeem",
                 "{\"token\":\"" + token + "\",\"invitation_code\":\"" + CODE
                         + "\",\"organization_slug\":\"tup\"}")

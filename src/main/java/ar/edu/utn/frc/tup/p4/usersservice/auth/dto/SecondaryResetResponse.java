@@ -1,22 +1,17 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 /**
- * Result of asking for the password reset on the backup mailbox.
- *
- * @param sent whether a message was sent
- * @param maskedEmail the destination, present only when {@code sent} is true
+ * Constant public acknowledgement for a secondary-address reset request.
+ * @param message same public response for every submitted account address
  */
-public record SecondaryResetResponse(
-        boolean sent,
-        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("masked_email") String maskedEmail) {
+public record SecondaryResetResponse(String message) {
 
-    /**
-     * @return a response that reveals nothing about the account
-     */
-    public static SecondaryResetResponse notSent() {
-        return new SecondaryResetResponse(false, null);
+    /** Public acknowledgement that does not reveal account existence or delivery. */
+    public static final String ACKNOWLEDGEMENT =
+            "Si la cuenta existe y tiene un correo alternativo verificado, se enviará un enlace.";
+
+    /** @return the constant anti-enumeration acknowledgement */
+    public static SecondaryResetResponse acknowledged() {
+        return new SecondaryResetResponse(ACKNOWLEDGEMENT);
     }
 }

@@ -1,12 +1,16 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+
+import java.util.UUID;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -16,36 +20,54 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 public class TestRosterStub extends CourseRosterClient {
 
-    private volatile RosterMembership answer = RosterMembership.UNAVAILABLE;
+    private volatile RosterMembership answer = RosterMembership.MEMBER;
+    private volatile UUID responseOrganizationId;
     private volatile String lastInvitationCode;
     private volatile String lastEmail;
+    private volatile UUID lastOrganizationId;
     private volatile boolean askedInsideTransaction;
 
-    public TestRosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props) {
-        super(serviceTokens, props);
+    public TestRosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props,
+                          CourseOriginProperties originProperties) {
+        super(serviceTokens, props, originProperties);
     }
 
     public void answer(RosterMembership next) { this.answer = next; }
+
+    public void responseOrganizationId(UUID next) { this.responseOrganizationId = next; }
+
+    public void reset() {
+        this.answer = RosterMembership.MEMBER;
+        this.responseOrganizationId = null;
+        this.lastInvitationCode = null;
+        this.lastEmail = null;
+        this.lastOrganizationId = null;
+        this.askedInsideTransaction = false;
+    }
 
     public String lastInvitationCode() { return lastInvitationCode; }
 
     public String lastEmail() { return lastEmail; }
 
+    public UUID lastOrganizationId() { return lastOrganizationId; }
+
     public boolean askedInsideTransaction() { return askedInsideTransaction; }
 
     @Override
-    public RosterMembership check(String invitationCode, String email) {
+    public CourseRosterCheck checkScoped(String invitationCode, String email, UUID organizationId) {
         this.lastInvitationCode = invitationCode;
         this.lastEmail = email;
+        this.lastOrganizationId = organizationId;
         this.askedInsideTransaction = TransactionSynchronizationManager.isActualTransactionActive();
-        return answer;
+        return new CourseRosterCheck(answer, responseOrganizationId);
     }
 
     @TestConfiguration
     public static class Config {
         @Bean @Primary
-        TestRosterStub rosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props) {
-            return new TestRosterStub(serviceTokens, props);
+        TestRosterStub rosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props,
+                                  CourseOriginProperties originProperties) {
+            return new TestRosterStub(serviceTokens, props, originProperties);
         }
     }
 }

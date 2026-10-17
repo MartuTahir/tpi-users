@@ -36,6 +36,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -373,9 +374,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
             u.changeAvatar(avatars.promoteInvitation(tokenHash, request.avatarKey(), u.getId()));
         }
         try {
-            if (emailScopeGuard != null) {
-                emailScopeGuard.assertAvailable(u.getOrganizationId(), u.getEmail(), u.getId());
-            }
+            emailScopeGuard.assertAvailable(u.getOrganizationId(), u.getEmail(), u.getId());
             repo.saveAndFlush(u);
         } catch (DataIntegrityViolationException raced) {
             throw registrationConflict(raced);
@@ -458,7 +457,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     private InvitationTokenState stateFor(String token, UUID organizationId) {
-        return (organizationId == null ? tokens.peek(token) : tokens.bindOrganization(token, organizationId))
+        return tokens.peek(token)
+                .filter(state -> organizationId != null && Objects.equals(state.organizationId(), organizationId))
                 .orElseThrow(ApiException::invalidInvitation);
     }
 

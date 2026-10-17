@@ -135,13 +135,19 @@ public class PendingCourseReconciler {
         try {
             String email = user.getEmail();
             UUID organizationId = user.getOrganizationId();
+            if (organizationId == null) {
+                return false;
+            }
             var code = codes.read(organizationId, email);
             if (code.isEmpty() || codes.attempts(organizationId, email) >= maxAttempts) {
                 return false;
             }
             RosterMembership membership;
             try {
-                membership = roster.check(code.get(), email);
+                var result = roster.checkScoped(code.get(), email, organizationId);
+                UUID sourceOrganizationId = result.resolvedOrganizationId(organizationId);
+                membership = organizationId.equals(sourceOrganizationId)
+                        ? result.membership() : RosterMembership.NOT_MEMBER;
             } catch (RuntimeException e) {
                 LOG.warn("PENDING_COURSE_RECONCILE_USER_FAILED userId={} cause={}",
                         user.getId(), e.getClass().getSimpleName());

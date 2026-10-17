@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.config.GoogleProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.springframework.stereotype.Service;
@@ -13,18 +14,20 @@ import java.util.List;
 @SuppressWarnings("PMD.CommentSize") // Public context fields each need an API description.
 public class OrganizationEntryService {
 
-    /** Methods shown on the public organization entry page. */
-    private static final List<String> ACCESS_METHODS = List.of("password", "google", "github");
-
     /** Repository used to load active organization records. */
     private final OrganizationRepository organizations;
+
+    /** Google sign-in capability, enabled only when a client id is configured. */
+    private final GoogleProperties google;
 
     /** Creates the public organization context resolver.
      *
      * @param organizationRepository repository used to load organizations
+     * @param googleProperties Google sign-in configuration
      */
-    public OrganizationEntryService(OrganizationRepository organizationRepository) {
+    public OrganizationEntryService(OrganizationRepository organizationRepository, GoogleProperties googleProperties) {
         this.organizations = organizationRepository;
+        this.google = googleProperties;
     }
 
     /**
@@ -51,7 +54,11 @@ public class OrganizationEntryService {
         Organization organization = requireActive(slug);
         return new OrganizationPublicResponse(
                 organization.getSlug(), organization.getName(), organization.getLogoUrl(),
-                organization.getPrimaryColor(), ACCESS_METHODS, false);
+                organization.getPrimaryColor(), accessMethods(), false);
+    }
+
+    private List<String> accessMethods() {
+        return google.configured() ? List.of("password", "google") : List.of("password");
     }
 
     /** Public branding and available entry options returned to a browser.

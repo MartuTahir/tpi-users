@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -45,8 +44,7 @@ public class AdminRecoveryCommand {
     private final String currentTermsVersion;
 
     /** Serializes platform/organization primary-email claims. */
-    @Autowired
-    private UserEmailScopeGuard emailScopeGuard;
+    private final UserEmailScopeGuard emailScopeGuard;
     /** Template that wraps the creation in a transaction. */
     private final TransactionTemplate tx;
     /** Publisher of the break-glass audit event. */
@@ -67,6 +65,7 @@ public class AdminRecoveryCommand {
      * @param eventPublisher publisher of the break-glass audit event
      * @param notificationPublisher publisher of break-glass e-mail alerts
      * @param topicProperties Kafka topic properties
+     * @param scopeGuard serializes platform/organization primary-email claims
      */
     public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
                                 @Value("${users.breakglass.secret-hash:}") String configuredSecretHash,
@@ -74,7 +73,8 @@ public class AdminRecoveryCommand {
                                 TransactionTemplate transactionTemplate,
                                 AccountEventPublisher eventPublisher,
                                 NotificationEventPublisher notificationPublisher,
-                                KafkaTopicsProperties topicProperties) {
+                                KafkaTopicsProperties topicProperties,
+                                UserEmailScopeGuard scopeGuard) {
         this.repo = repoDependency;
         this.encoder = passwordEncoder;
         this.secretHash = configuredSecretHash;
@@ -83,6 +83,7 @@ public class AdminRecoveryCommand {
         this.events = eventPublisher;
         this.mails = notificationPublisher;
         this.topics = topicProperties;
+        this.emailScopeGuard = scopeGuard;
     }
 
     // Subclasses overriding this operation must retain secret and password
@@ -110,9 +111,7 @@ public class AdminRecoveryCommand {
         UUID id = tx.execute(s -> {
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
                     encoder.encode(password), currentTermsVersion);
-            if (emailScopeGuard != null) {
-                emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
-            }
+            emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BREAKGLASS_RECOVERY", 1,

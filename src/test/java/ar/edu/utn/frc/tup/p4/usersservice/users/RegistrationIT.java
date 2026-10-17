@@ -11,12 +11,18 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * DoD #2: student registration includes the invitation code in the same form;
@@ -38,8 +46,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * (registration half): without accepted terms, 400 (DEC-11); the other half
  * (ADMIN deactivation) belongs to AdminRulesIT.
  */
-@Import(TestActivationSpy.Config.class)
+@Import({TestActivationSpy.Config.class, TestRosterStub.Config.class})
 class RegistrationIT extends AbstractIntegrationTest {
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired RegistrationService registration;
     @Autowired UserRepository repo;
@@ -47,6 +57,13 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired TestActivationSpy mailSpy;
     @Autowired ObjectMapper mapper;
+    @Autowired TestRosterStub roster;
+    @Autowired WebApplicationContext context;
+
+    @BeforeEach
+    void resetRosterStub() {
+        roster.reset();
+    }
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -54,6 +71,27 @@ class RegistrationIT extends AbstractIntegrationTest {
 
     private String uniqueLegajo() {
         return "L" + UUID.randomUUID().toString().substring(0, 12);
+    }
+
+    @Test
+    void an_invented_course_code_is_rejected_before_the_student_account_is_persisted() throws Exception {
+        String email = uniqueEmail("invented-course-code");
+        roster.answer(RosterMembership.NOT_MEMBER);
+        MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        var response = http.perform(post("/api/users/public/registration/student")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"first_names":"Ana","last_names":"Perez","legajo":"%s",
+                                 "email":"%s","password":"validpassword1",
+                                 "invitation_code":"invented-code","terms_version":"v1",
+                                 "organization_slug":"tup"}
+                                """.formatted(uniqueLegajo(), email)))
+                .andReturn().getResponse();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+        assertThat(response.getContentAsString()).contains("/errors/invalid-invitation");
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     /**
@@ -80,8 +118,8 @@ class RegistrationIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow().getId().toString();
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
+        String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getId().toString();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
                 .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
 
         // DEC-34: the activation email is already queued, but the business event
@@ -94,11 +132,12 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = uniqueEmail("event");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
-        String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow().getId().toString();
+        String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getId().toString();
 
+        roster.answer(RosterMembership.NOT_MEMBER);
         registration.activate(mailSpy.latestActivationToken());
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
                 .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         assertThat(outboxHasStudentRegistered(userId))
                 .as("STUDENT_REGISTERED must exist after activation with this account userId")
@@ -114,7 +153,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.ENDPOINT_REMOVED));
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     @Test
@@ -125,7 +164,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> registration.registerManager("Gustavo", "Estor", email, "validpassword1", "v1"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.ENDPOINT_REMOVED));
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     /**
@@ -142,7 +181,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     @Test
@@ -153,7 +192,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.GONE));
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     @Test
@@ -170,7 +209,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     @Test
@@ -245,7 +284,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 e -> assertThat(e).isInstanceOf(DataIntegrityViolationException.class),
                 e -> assertThat(e).isInstanceOfSatisfying(ApiException.class,
                         api -> assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT)));
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get()
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
                 .extracting(User::getId).isNotEqualTo(old.getId());
         assertThat(repo.findById(old.getId())).get()
                 .extracting(User::getDeletedAt).isNotNull();
@@ -262,7 +301,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.EMAIL_NOT_WHITELISTED)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isEmpty();
     }
 
     @Test
@@ -271,6 +310,6 @@ class RegistrationIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email.toUpperCase(),
                 "validpassword1", "PROG4-2026-A1", "v1");
 
-        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isPresent();
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isPresent();
     }
 }

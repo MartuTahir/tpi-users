@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminBootstrap;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -26,6 +27,7 @@ class AdminBootstrapTest {
     PasswordEncoder encoder = new BCryptPasswordEncoder(4);   // low cost: it's a test
     TransactionTemplate tx = mock(TransactionTemplate.class);
     AccountEventPublisher events = mock(AccountEventPublisher.class);
+    UserEmailScopeGuard emailScopeGuard = mock(UserEmailScopeGuard.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties(
             "users.events", "notifications.events", "identity.audit.events", "courses.events");
 
@@ -35,7 +37,7 @@ class AdminBootstrapTest {
             return callback.doInTransaction(null);
         });
         when(repo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        return new AdminBootstrap(repo, encoder, tx, events, topics,
+        return new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard,
                 "admin@frc.utn.edu.ar", password, "Admin", "Initial", "v1");
     }
 

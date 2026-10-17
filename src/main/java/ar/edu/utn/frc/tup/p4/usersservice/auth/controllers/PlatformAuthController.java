@@ -110,7 +110,7 @@ public final class PlatformAuthController {
         if (refreshToken == null || refreshToken.isBlank() || refreshToken.length() > MAX_REFRESH_TOKEN_LENGTH) {
             throw ApiException.sessionClosed();
         }
-        TokenResponse tokens = auth.refresh(refreshToken);
+        TokenResponse tokens = auth.refresh(refreshToken, null);
         cookies.writeTo(outgoing, tokens);
         return SessionResponse.from(tokens);
     }
@@ -143,7 +143,7 @@ public final class PlatformAuthController {
     /** Requests a reset link through the verified secondary address.
      *
      * @param request platform account email address
-     * @return whether a secondary-address message was queued
+     * @return the same acknowledgement regardless of account state or delivery
      */
     @PostMapping("/password/reset/secondary")
     public SecondaryResetResponse requestSecondaryReset(@Valid @RequestBody ResetRequest request) {

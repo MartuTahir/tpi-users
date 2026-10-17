@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsClassifiedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsClassifiedPayload.ClassifiedEntryPayload;
@@ -12,7 +13,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -54,11 +57,14 @@ public class InvitationBatchService {
     /** Outbox aggregate of E2 and the audit trail: one per roster entry. */
     private static final String ROSTER_AGGREGATE = "roster-entry";
 
-    /** Front route that reads the token from its fragment, never a query. */
-    private static final String INVITATION_LINK = "/invitation#token=";
-
     /** Resolves the newest account per e-mail, deactivated rows included. */
     private final UserRepository repo;
+
+    /** Resolves the trusted origin organization for this course batch. */
+    private final OrganizationRepository organizations;
+
+    /** Temporary trusted source while Courses omits organization_id. */
+    private final CourseOriginProperties courseOrigin;
 
     /** Idempotency guard: records every processed event id (DEC-13). */
     private final ProcessedEventRepository processedEvents;
@@ -86,6 +92,7 @@ public class InvitationBatchService {
 
     /**
      * @param userRepository resolves the newest account per e-mail
+     * @param organizationRepository resolves the course's source slug
      * @param processedEventRepository idempotency guard (DEC-13)
      * @param invitationClassifier classification table of the contract
      * @param invitationTokenService token issue/keep/rotate and counters
@@ -94,8 +101,10 @@ public class InvitationBatchService {
      * @param kafkaTopics topic catalogue
      * @param invitationProperties batch size and TTL ceiling
      * @param frontendUrl public URL of the frontend
+     * @param originProperties temporary trusted source until Courses sends organization_id
      */
     public InvitationBatchService(UserRepository userRepository,
+                                  OrganizationRepository organizationRepository,
                                   ProcessedEventRepository processedEventRepository,
                                   InvitationClassifier invitationClassifier,
                                   InvitationTokenService invitationTokenService,
@@ -103,8 +112,11 @@ public class InvitationBatchService {
                                   NotificationEventPublisher notificationEventPublisher,
                                   KafkaTopicsProperties kafkaTopics,
                                   InvitationProperties invitationProperties,
-                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
+                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
+                                  CourseOriginProperties originProperties) {
         this.repo = userRepository;
+        this.organizations = organizationRepository;
+        this.courseOrigin = originProperties;
         this.processedEvents = processedEventRepository;
         this.classifier = invitationClassifier;
         this.tokens = invitationTokenService;
@@ -134,24 +146,27 @@ public class InvitationBatchService {
         }
 
         Duration requestedTtl = Duration.ofSeconds(batch.linkTtlSeconds());
+        Organization origin = originOrganization(batch.organizationId());
         List<ClassifiedEntryPayload> classified = new ArrayList<>();
         List<InvitationMail> pendingMails = new ArrayList<>();
         for (List<InvitationEntryPayload> chunk : chunk(batch.entries(), properties.batchSize())) {
-            Map<String, User> accounts = classifier.latestByEmail(repo.findByOrganizationIdAndEmailIn(null, emailsOf(chunk)));
+            Map<String, User> accounts = classifier.latestByEmail(
+                    repo.findByOrganizationIdAndEmailIn(origin.getId(), emailsOf(chunk)));
             for (InvitationEntryPayload entry : chunk) {
-                classifyEntry(batch, entry, accounts, requestedTtl, classified, pendingMails);
+                classifyEntry(batch, entry, origin, accounts, requestedTtl, classified, pendingMails);
             }
         }
 
         events.publish(topics.usersEvents(), batch.courseCohortId().toString(), CLASSIFIED_EVENT_TYPE,
                 EVENT_VERSION, ROSTER_AGGREGATE, batch.courseCohortId(),
                 new CohortInvitationsClassifiedPayload(batch.batchId(), batch.courseCohortId(), classified));
-        pendingMails.forEach(mail -> sendInvitationMail(batch, mail));
+        pendingMails.forEach(mail -> sendInvitationMail(batch, origin, mail));
         LOG.info("COHORT_INVITATIONS_CLASSIFIED batchId={} courseCohortId={} entries={} mails={}",
                 batch.batchId(), batch.courseCohortId(), classified.size(), pendingMails.size());
     }
 
     private void classifyEntry(CohortInvitationsRequestedPayload batch, InvitationEntryPayload entry,
+                               Organization origin,
                                Map<String, User> accounts, Duration requestedTtl,
                                List<ClassifiedEntryPayload> classified, List<InvitationMail> pendingMails) {
         String email = normalize(entry.email());
@@ -161,8 +176,9 @@ public class InvitationBatchService {
                     classification.kind().name(), classification.reason().name(), null));
             return;
         }
-        InvitationTokenIssue issue = tokens.issueOrReuse(batch.courseCohortId(), email,
-                entry.rosterEntryId(), classification.kind(), batch.courseName(), requestedTtl, batch.resend());
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(batch.courseCohortId(),
+                email, entry.rosterEntryId(), classification.kind(), batch.courseName(), requestedTtl,
+                batch.resend(), origin.getId()));
         classified.add(new ClassifiedEntryPayload(entry.rosterEntryId(),
                 classification.kind().name(), null, issue.state().expiresAt()));
         if (issue.mailRequired()) {
@@ -175,14 +191,16 @@ public class InvitationBatchService {
         }
     }
 
-    private void sendInvitationMail(CohortInvitationsRequestedPayload batch, InvitationMail mail) {
+    private void sendInvitationMail(CohortInvitationsRequestedPayload batch, Organization origin,
+                                    InvitationMail mail) {
         // RESUME reads as NEW: the person has no active account yet.
         EmailType type = mail.kind() == InvitationKind.EXISTING
                 ? EmailType.COURSE_INVITATION_EXISTING
                 : EmailType.COURSE_INVITATION_NEW;
+        String baseUrl = frontUrl.endsWith("/") ? frontUrl.substring(0, frontUrl.length() - 1) : frontUrl;
         Map<String, Object> variables = Map.of(
                 "materia", batch.courseName(),
-                "enlace", frontUrl + INVITATION_LINK + mail.secret(),
+                "enlace", baseUrl + "/o/" + origin.getSlug() + "/invitation#token=" + mail.secret(),
                 "vence_en_horas", String.valueOf(mail.ttl().toHours()));
         mails.send(type, ROSTER_AGGREGATE, mail.rosterEntryId(),
                 mail.rosterEntryId().toString(), mail.email(), variables);
@@ -194,6 +212,19 @@ public class InvitationBatchService {
 
     private static String normalize(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private Organization originOrganization(UUID eventOrganizationId) {
+        UUID organizationId = courseOrigin.resolve(eventOrganizationId);
+        if (organizationId == null) {
+            throw new IllegalStateException("Course origin organization is not configured");
+        }
+        Organization origin = organizations.findById(organizationId)
+                .orElseThrow(() -> new IllegalStateException("Course origin organization does not exist"));
+        if (origin.getStatus() != Organization.Status.ACTIVE) {
+            throw new IllegalStateException("Course origin organization is not active");
+        }
+        return origin;
     }
 
     private static <T> List<List<T>> chunk(List<T> values, int size) {

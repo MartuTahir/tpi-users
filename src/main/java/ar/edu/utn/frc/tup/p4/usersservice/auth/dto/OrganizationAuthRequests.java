@@ -17,6 +17,8 @@ public final class OrganizationAuthRequests {
     public record Login(@NotBlank @Email String email, @NotBlank String password,
                         @NotBlank @JsonProperty(ORGANIZATION_SLUG) String organizationSlug) { }
 
+    public record Refresh(@NotBlank @JsonProperty(ORGANIZATION_SLUG) String organizationSlug) { }
+
     public record GoogleLogin(@NotBlank @Size(max = GoogleIdentityVerifier.MAX_CREDENTIAL_LENGTH) String credential,
                               @NotBlank @JsonProperty(ORGANIZATION_SLUG) String organizationSlug) { }
 

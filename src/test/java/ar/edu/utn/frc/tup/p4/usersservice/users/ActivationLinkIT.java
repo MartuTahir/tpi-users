@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,8 +29,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * RF-USR-04 - step 2: proving possession of the e-mail is a single-use LINK,
  * single use. This IT covers release criterion #26.
  */
-@Import({TestActivationSpy.Config.class, RollbackWrapper.Config.class})
+@Import({TestActivationSpy.Config.class, RollbackWrapper.Config.class, TestRosterStub.Config.class})
 class ActivationLinkIT extends AbstractIntegrationTest {
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired RegistrationService registration;
     @Autowired EphemeralTokenService ephemeralTokens;
@@ -38,10 +41,22 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     @Autowired TestActivationSpy mailSpy;
     @Autowired StringRedisTemplate redis;
     @Autowired RollbackWrapper wrapper;
+    @Autowired TestRosterStub roster;
+
+    @BeforeEach
+    void resetRosterStub() {
+        roster.reset();
+    }
 
     private void registerStudent(String email) {
+        roster.answer(ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", "v1");
+    }
+
+    private void activateStudent(String token) {
+        roster.answer(ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership.UNAVAILABLE);
+        registration.activate(token);
     }
 
     private static String uniqueLegajo() {
@@ -49,6 +64,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     }
 
     private AccountStatus statusOf(String email) {
+        return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getAccountStatus();
+    }
+
+    private AccountStatus platformStatus(String email) {
         return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email).orElseThrow().getAccountStatus();
     }
 
@@ -102,7 +121,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         registerStudent("act1@utn.edu.ar");
         assertThat(statusOf("act1@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_EMAIL);
 
-        registration.activate(mailSpy.latestActivationToken());
+        activateStudent(mailSpy.latestActivationToken());
 
         // STUDENT -> PENDING_COURSE, not ACTIVE: Courses still has to validate the legajo.
         assertThat(statusOf("act1@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_COURSE);
@@ -114,10 +133,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         whitelist.saveAndFlush(EmailWhitelist.create(email, Role.PROFESSOR, UUID.randomUUID()));
         repo.saveAndFlush(User.create("First", "Last", email, "hash", Role.PROFESSOR, "v1"));
 
-        registration.resendActivation(email);
+        registration.resendActivation(email, null);
 
-        registration.activate(mailSpy.latestActivationToken());
-        assertThat(statusOf(email)).isEqualTo(AccountStatus.ACTIVE);
+        registration.activate(mailSpy.latestActivationToken(), null);
+        assertThat(platformStatus(email)).isEqualTo(AccountStatus.ACTIVE);
     }
 
     @Test
@@ -131,7 +150,7 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         entry.remove();
         whitelist.saveAndFlush(entry);
 
-        assertThatThrownBy(() -> registration.activate(activationToken))
+        assertThatThrownBy(() -> registration.activate(activationToken, null))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.INVALID_LINK);
         assertThat(repo.findByIdAndDeletedAtIsNull(pending.getId()).orElseThrow().getAccountStatus())
@@ -147,9 +166,9 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         ephemeralTokens.save("activacion:platform:" + TokenHashing.sha256Base64Url(activationToken),
                 pending.getId().toString(), Duration.ofHours(24));
 
-        registration.activate(activationToken);
+        registration.activate(activationToken, null);
 
-        assertThat(statusOf(email)).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(platformStatus(email)).isEqualTo(AccountStatus.ACTIVE);
     }
 
     @Test
@@ -163,10 +182,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         entry.remove();
         whitelist.saveAndFlush(entry);
 
-        assertThatThrownBy(() -> registration.activate(activationToken))
+        assertThatThrownBy(() -> registration.activate(activationToken, null))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.INVALID_LINK);
-        assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
+        assertThat(platformStatus(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
     }
 
     @Test
@@ -175,8 +194,8 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         registerStudent("act2@utn.edu.ar");
         String token = mailSpy.latestActivationToken();
 
-        registration.activate(token);
-        assertThatThrownBy(() -> registration.activate(token)).isInstanceOf(ApiException.class);
+        activateStudent(token);
+        assertThatThrownBy(() -> activateStudent(token)).isInstanceOf(ApiException.class);
     }
 
     @Test
@@ -184,10 +203,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         // Anti-enumeration: the detail does not distinguish expired, used, or fabricated links.
         registerStudent("act3@utn.edu.ar");
         String token = mailSpy.latestActivationToken();
-        registration.activate(token);
+        activateStudent(token);
 
-        String used = capture(() -> registration.activate(token));
-        String fabricated = capture(() -> registration.activate("nonexistent-token-with-sufficient-length"));
+        String used = capture(() -> activateStudent(token));
+        String fabricated = capture(() -> activateStudent("nonexistent-token-with-sufficient-length"));
         assertThat(used).isEqualTo(fabricated);
     }
 
@@ -197,21 +216,21 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         registerStudent("act4@utn.edu.ar");
         String oldToken = mailSpy.latestActivationToken();
 
-        registration.resendActivation("act4@utn.edu.ar");
+        registration.resendActivation("act4@utn.edu.ar", TUP_ID);
         String newToken = mailSpy.latestActivationToken();
 
         assertThat(newToken).isNotEqualTo(oldToken);
-        assertThatThrownBy(() -> registration.activate(oldToken)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> activateStudent(oldToken)).isInstanceOf(ApiException.class);
 
-        registration.activate(newToken);
+        activateStudent(newToken);
         assertThat(statusOf("act4@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
     @Test
     void resending_to_an_unknown_email_returns_the_same_response_as_a_real_one() {
         registerStudent("act5@utn.edu.ar");
-        assertThat(registration.resendActivation("nobody@utn.edu.ar"))
-                .isEqualTo(registration.resendActivation("act5@utn.edu.ar"));
+        assertThat(registration.resendActivation("nobody@utn.edu.ar", TUP_ID))
+                .isEqualTo(registration.resendActivation("act5@utn.edu.ar", TUP_ID));
     }
 
     @Test
@@ -220,8 +239,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         registerStudent("act6@utn.edu.ar");
         String token = mailSpy.latestActivationToken();
 
-        assertThat(redis.hasKey("activacion:platform:" + token)).isFalse();
-        registration.activate(token);   // The token from the email still works.
+        String hashedKey = "activacion:" + TUP_ID + ":" + TokenHashing.sha256Base64Url(token);
+        assertThat(redis.hasKey(hashedKey)).isTrue();
+        assertThat(redis.hasKey("activacion:" + TUP_ID + ":" + token)).isFalse();
+        activateStudent(token);   // The token from the email still works.
         assertThat(statusOf("act6@utn.edu.ar")).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
@@ -230,9 +251,9 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         String email = "act7@utn.edu.ar";
         registerStudent(email);
         String token = mailSpy.latestActivationToken();
-        redis.delete("invitacion:platform:" + email);
+        redis.delete("invitacion:00000000-0000-4000-8000-000000000001:" + email);
 
-        assertThatThrownBy(() -> registration.activate(token))
+        assertThatThrownBy(() -> activateStudent(token))
                 .isInstanceOf(ApiException.class)
                 .isNotInstanceOf(NullPointerException.class);
         assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
@@ -244,13 +265,13 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         registerStudent(email);
         String token = mailSpy.latestActivationToken();
 
-        assertThatThrownBy(() -> wrapper.runAndRollback(() -> registration.activate(token)))
+        assertThatThrownBy(() -> wrapper.runAndRollback(() -> activateStudent(token)))
                 .isInstanceOf(RuntimeException.class);
 
         // The account did not activate AND the link is back in Redis: the SAME
         // link still works. This is the bug DEC-47 fixes.
         assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
-        registration.activate(token);
+        activateStudent(token);
         assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
@@ -263,10 +284,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         // (@Transactional(MANDATORY) on the spy's send), forcing a real rollback.
         mailSpy.failNextSendOnce();
 
-        assertThatThrownBy(() -> registration.activate(token)).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> activateStudent(token)).isInstanceOf(RuntimeException.class);
 
         assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_EMAIL);
-        registration.activate(token);   // Without the switch: the link still serves.
+        activateStudent(token);   // Without the switch: the link still serves.
         assertThat(statusOf(email)).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 

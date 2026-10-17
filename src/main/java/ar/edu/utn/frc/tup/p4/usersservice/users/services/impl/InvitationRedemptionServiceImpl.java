@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -152,8 +153,8 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });
-        Optional<InvitationTokenState> peeked = organizationId == null
-                ? tokens.peek(token) : tokens.bindOrganization(token, organizationId);
+        Optional<InvitationTokenState> peeked = tokens.peek(token)
+                .filter(state -> organizationId != null && organizationId.equals(state.organizationId()));
         if (peeked.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;
         }
@@ -162,7 +163,11 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         if (account.isEmpty()) {
             return CourseCheck.INVALID_TOKEN;
         }
-        RosterMembership membership = roster.check(invitationCode, state.email());
+        CourseRosterCheck rosterCheck = roster.checkScoped(invitationCode, state.email(), state.organizationId());
+        if (!state.organizationId().equals(rosterCheck.resolvedOrganizationId(state.organizationId()))) {
+            return CourseCheck.INVALID_TOKEN;
+        }
+        RosterMembership membership = rosterCheck.membership();
         return switch (membership) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
