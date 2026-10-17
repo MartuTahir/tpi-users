@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.*;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -28,62 +29,62 @@ class PermissionCacheTest {
     final PermissionCache cache = new PermissionCache(source, clock, properties.getCache());
 
     @Test void firstReadCachesThenRefreshesAtExactTtl() {
-        assertThat(cache.get(USER).source()).isEqualTo("users");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("users");
         clock.advance(Duration.ofSeconds(60).minusNanos(1));
-        assertThat(cache.get(USER).source()).isEqualTo("cache");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("cache");
         assertThat(calls).hasValue(1);
         clock.advance(Duration.ofNanos(1));
-        assertThat(cache.get(USER).source()).isEqualTo("users");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("users");
         assertThat(calls).hasValue(2);
     }
 
     @Test void aSensitiveOperationNeverUsesTheStaleGraceButFreshEntriesStillServe() {
-        assertThat(cache.get(USER, false).source()).isEqualTo("users");
+        assertThat(cache.get(USER, ORG, false).source()).isEqualTo("users");
         clock.advance(Duration.ofSeconds(30));
         down.set(true);
-        assertThat(cache.get(USER, false).source()).isEqualTo("cache");
+        assertThat(cache.get(USER, ORG, false).source()).isEqualTo("cache");
         clock.advance(Duration.ofSeconds(31));
-        var sensitive = cache.get(USER, false);
+        var sensitive = cache.get(USER, ORG, false);
         assertThat(sensitive.available()).isFalse();
         assertThat(sensitive.reasonCode()).isEqualTo("sensitive_users_unavailable");
-        assertThat(cache.get(USER, true).source()).isEqualTo("stale_cache");
+        assertThat(cache.get(USER, ORG, true).source()).isEqualTo("stale_cache");
     }
 
     @Test void unavailableWithoutCacheDenies() {
         down.set(true);
-        var lookup = cache.get(USER);
+        var lookup = cache.get(USER, ORG);
         assertThat(lookup.available()).isFalse();
         assertThat(lookup.source()).isEqualTo("deny_no_source");
         assertThat(lookup.reasonCode()).isEqualTo("users_unavailable");
     }
 
     @Test void staleFallbackStopsAtExactGraceBoundaryAndRecovers() {
-        cache.get(USER);
+        cache.get(USER, ORG);
         down.set(true);
         clock.advance(Duration.ofSeconds(60));
-        assertThat(cache.get(USER).source()).isEqualTo("stale_cache");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("stale_cache");
         clock.advance(Duration.ofSeconds(300).minusNanos(1));
-        assertThat(cache.get(USER).source()).isEqualTo("stale_cache");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("stale_cache");
         clock.advance(Duration.ofNanos(1));
-        assertThat(cache.get(USER).reasonCode()).isEqualTo("cache_expired");
-        assertThat(cache.get(USER).available()).isFalse();
+        assertThat(cache.get(USER, ORG).reasonCode()).isEqualTo("cache_expired");
+        assertThat(cache.get(USER, ORG).available()).isFalse();
         clock.advance(Duration.ofHours(1));
-        assertThat(cache.get(USER).available()).isFalse();
+        assertThat(cache.get(USER, ORG).available()).isFalse();
         down.set(false);
-        assertThat(cache.get(USER).source()).isEqualTo("users");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("users");
     }
 
     @Test void zeroGraceNeverUsesExpiredEntry() {
         properties.getCache().setStaleGrace(Duration.ZERO);
-        cache.get(USER);
+        cache.get(USER, ORG);
         down.set(true);
         clock.advance(Duration.ofSeconds(60));
-        assertThat(cache.get(USER).reasonCode()).isEqualTo("cache_expired");
+        assertThat(cache.get(USER, ORG).reasonCode()).isEqualTo("cache_expired");
     }
 
     @Test void mismatchedResponseCannotAuthorize() {
         var invalid = new PermissionCache(user -> snapshot(OTHER_USER), clock, properties.getCache());
-        assertThat(invalid.get(USER).available()).isFalse();
+        assertThat(invalid.get(USER, ORG).available()).isFalse();
     }
 
     @Test void definitiveRejectionDiscardsCachedPermissionsBeforeAnOutage() {
@@ -94,20 +95,37 @@ class PermissionCacheTest {
             if (rejected.get()) { throw new PermissionSourceRejectedException(); }
             return snapshot(user);
         }, clock, properties.getCache());
-        guarded.get(USER);
+        guarded.get(USER, ORG);
         clock.advance(Duration.ofSeconds(60));
         rejected.set(true);
-        assertThat(guarded.get(USER).reasonCode()).isEqualTo("permission_source_rejected");
+        assertThat(guarded.get(USER, ORG).reasonCode()).isEqualTo("permission_source_rejected");
         unavailable.set(true);
-        assertThat(guarded.get(USER).available()).isFalse();
+        assertThat(guarded.get(USER, ORG).available()).isFalse();
     }
 
     @Test void lruCapacityIsBounded() {
         properties.getCache().setMaxEntries(1);
-        cache.get(USER);
-        cache.get(OTHER_USER);
+        cache.get(USER, ORG);
+        cache.get(OTHER_USER, ORG);
         assertThat(cache.size()).isEqualTo(1);
-        assertThat(cache.get(USER).source()).isEqualTo("users");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("users");
+    }
+
+    @Test void theSameUserHasIndependentOrganizationCacheEntriesAndInvalidationClearsBoth() {
+        var loads = new AtomicInteger();
+        var scoped = new PermissionCache(user -> {
+            int load = loads.incrementAndGet();
+            UUID organization = load == 1 ? ORG : OTHER_ORG;
+            return new PermissionSnapshot(user, organization, load, java.util.Set.of(PERMISSION));
+        }, clock, properties.getCache());
+        assertThat(scoped.get(USER, ORG).source()).isEqualTo("users");
+        assertThat(scoped.get(USER, OTHER_ORG).source()).isEqualTo("users");
+        assertThat(scoped.get(USER, ORG).source()).isEqualTo("cache");
+        assertThat(scoped.get(USER, OTHER_ORG).source()).isEqualTo("cache");
+        assertThat(scoped.size()).isEqualTo(2);
+        assertThat(loads).hasValue(2);
+        scoped.invalidate(USER);
+        assertThat(scoped.size()).isZero();
     }
 
     @ParameterizedTest @ValueSource(booleans = {false, true})
@@ -120,14 +138,14 @@ class PermissionCacheTest {
             return snapshot(user);
         }, clock, properties.getCache());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var future = executor.submit(() -> race.get(USER));
+            var future = executor.submit(() -> race.get(USER, ORG));
             try {
                 assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
                 if (all) { race.invalidateAll(); } else { race.invalidate(USER); }
             } finally { release.countDown(); }
             assertThat(future.get(5, TimeUnit.SECONDS).reasonCode()).isEqualTo("cache_invalidated");
             assertThat(race.size()).isZero();
-            assertThat(race.get(USER).source()).isEqualTo("users");
+            assertThat(race.get(USER, ORG).source()).isEqualTo("users");
         }
     }
 
@@ -142,10 +160,10 @@ class PermissionCacheTest {
         }, clock, properties.getCache());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<PermissionCache.Lookup>> futures = new ArrayList<>();
-            for (int index = 0; index < 32; index++) { futures.add(executor.submit(() -> concurrent.get(USER))); }
+            for (int index = 0; index < 32; index++) { futures.add(executor.submit(() -> concurrent.get(USER, ORG))); }
             try {
                 assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
-                assertThat(executor.submit(() -> concurrent.get(OTHER_USER)).get(5, TimeUnit.SECONDS).available()).isTrue();
+                assertThat(executor.submit(() -> concurrent.get(OTHER_USER, ORG)).get(5, TimeUnit.SECONDS).available()).isTrue();
             } finally { release.countDown(); }
             for (var future : futures) { assertThat(future.get(5, TimeUnit.SECONDS).available()).isTrue(); }
             assertThat(loads).hasValue(2);
@@ -171,11 +189,11 @@ class PermissionCacheTest {
             return new PermissionSnapshot(user, ORG, 18, java.util.Set.of());
         }, clock, properties.getCache());
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            var old = executor.submit(() -> race.get(USER));
+            var old = executor.submit(() -> race.get(USER, ORG));
             try {
                 assertThat(oldStarted.await(5, TimeUnit.SECONDS)).isTrue();
                 if (all) { race.invalidateAll(); } else { race.invalidate(USER); }
-                var fresh = executor.submit(() -> race.get(USER));
+                var fresh = executor.submit(() -> race.get(USER, ORG));
                 assertThat(newStarted.await(5, TimeUnit.SECONDS)).isTrue();
                 releaseNew.countDown();
                 assertThat(fresh.get(5, TimeUnit.SECONDS).snapshot().version()).isEqualTo(18);
@@ -184,7 +202,7 @@ class PermissionCacheTest {
                 var discarded = old.get(5, TimeUnit.SECONDS);
                 assertThat(discarded.available()).isFalse();
                 assertThat(discarded.reasonCode()).isEqualTo("cache_invalidated");
-                var retained = race.get(USER);
+                var retained = race.get(USER, ORG);
                 assertThat(retained.source()).isEqualTo("cache");
                 assertThat(retained.snapshot().version()).isEqualTo(18);
                 assertThat(retained.snapshot().permissions()).isEmpty();

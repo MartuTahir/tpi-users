@@ -3,7 +3,8 @@
 ## Scope and authority
 
 Implemented for S1 and corrected after review R3-S in S2 on local branch
-`feature/authz-starter` of the Users worktree. The artifact lives entirely under `authz-starter/`; it is an independent
+`feature/authz-starter` of the Users worktree; M6 extends it on
+`feature/integration-starter-org-guard`. The artifact lives entirely under `authz-starter/`; it is an independent
 Maven project and is not added to the service's parent build. No remote Git operation,
 new repository, service source change, schema change or infrastructure change is
 part of this delivery.
@@ -34,10 +35,11 @@ snake_case envelope (`event_type`), without changing its producer or contract.
    JSON, empty bodies and invalid snapshots follow the availability policy. HTTP
    versions must be present non-negative JSON integers within Java `long` range;
    null/missing/fractional/string versions no longer coerce to a primitive value.
-   A null organization remains valid for a platform account. No public Java API
-   or valid wire format changed.
+   A null organization remains valid for a platform account. M6 adds organization
+   to the cache lookup API; the Users HTTP path and valid wire format are unchanged.
 4. **Concurrency:** the cache is bounded by configurable LRU capacity, with one
-   load at a time per user. A `ReentrantLock` avoids Java 21 virtual-thread pinning
+   load at a time per `(user_id, organization_id)` pair. A user invalidation evicts
+   every organization partition for that user. A `ReentrantLock` avoids Java 21 virtual-thread pinning
    during network calls. Source loads hold no global cache lock. Invalidating or
    evicting a cell detaches its in-flight response; that request denies with
    `cache_invalidated`, and a later request reloads. No negative caching, background
@@ -49,12 +51,13 @@ snake_case envelope (`event_type`), without changing its producer or contract.
    endpoint; independent host method-security checks continue to apply otherwise.
    The advisor runs before default method-security advisors to observe shadow
    decisions. Spring proxy limitations are documented in README.
-6. **Organization:** the guard is enforced in every mode. The organization UUID is
-   supplied from the resource row by host code. Missing/malformed context and
-   missing resource organization deny. A platform identity requires an explicit
-   host support checker; it cannot rely on an ADMIN role. Checker failures deny.
-   The starter does not implement support grant persistence, TTL, justification or
-   auditing; the checker integration owns those requirements.
+6. **Organization:** the guard is enforced in every mode. `CallerContext` models
+   person, platform, service and assessment callers. Resource ownership comes from
+   a persisted row, parent row, attempt or queued context. Service scopes remain
+   separate from person permissions; a delegated actor is checked against Users
+   for attributed actions. Platform support requires a `SupportGrantPermissionChecker`
+   that checks the current Users grant on every request. Users owns persistence,
+   reason, expiry, revocation and audit; the starter default denies.
 7. **Errors:** only starter exceptions are mapped by its advice. Absent rows and
    organization mismatch share `ResourceNotFoundException`, the same generic 404,
    and the existing platform `route-not-found` type. A host can override
@@ -67,12 +70,14 @@ snake_case envelope (`event_type`), without changing its producer or contract.
    problem copy remains in the product's Spanish language under AGENTS rule 9;
    code, documentation, exceptions and logs are English. Permission rejection is
    403 with the existing `access-denied` type, never 401.
-8. **Identity:** the existing gateway `X-Principal-Type` header distinguishes
-   people and services. Explicit `service` and `assessment` values bypass only
-   person permission evaluation; unknown/missing types deny. The guard still
-   requires person context: resource-scoped autonomous/assessment operations use
-   host scope/domain authorization. The assessment gateway mapping remains an
-   integration question below. No token, cookie or Authorization input is parsed.
+8. **Identity:** a host authentication adapter constructs typed contexts after
+   validating gateway headers, service credentials or assessment attempts.
+   `X-Delegated-User` is accepted only after service-token validation. Autonomous
+   services use resource-derived organization and service scopes; delegated
+   services additionally check the actor's permission in Users. Assessment scope
+   and attempt validity remain host checks, and the attempt organization comes
+   from its persisted row. No token, cookie or Authorization input is parsed by
+   the starter.
 9. **Kafka:** only the canonical snake_case `event_type=PERMISSIONS_CHANGED`
    selects permission payloads from the existing Users envelope. A string
    discriminator must use the existing SCREAMING_SNAKE_CASE grammar. Valid
@@ -139,22 +144,24 @@ snake_case envelope (`event_type`), without changing its producer or contract.
   correlation values and whether Gateway must replace them with opaque ids.
   The starter does not unilaterally change correlation validation or propagation;
   this remains an open integration question.
-- **Gateway/assessment owners:** local gateway convention copies define only
-  `user` and `service` principal types. Confirm whether assessment traffic has an
-  explicit `assessment` principal type or stays exclusively on separately secured
-  assessment routes without person annotations. Unknown types deliberately deny.
+- **Gateway/assessment owners:** map only gateway-validated identity to the typed
+  caller contexts. Forward `X-Delegated-User` only with a validated service token;
+  map assessment attempt id and organization from the persisted attempt. Unknown
+  types deliberately deny person permission checks.
 - **Service owners:** wire trusted gateway headers, migrate legacy role policies,
   install the AOP runtime, use row-derived organizations, and align generic missing
   resource errors with `AuthzProblemFactory` when existing host responses differ.
-- **Platform support owner:** provide the temporary, justified, audited
-  `platform.support.access` checker before enabling platform support access.
+- **Platform support owner:** wire `SupportGrantPermissionChecker` to Users'
+  current-grant query before enabling platform support access. Users remains the
+  authority for the temporary, justified, audited `platform.support.access` grant.
 - **Identity/artifact owners:** publication beyond local `install`, release
   repository credentials, ETag support and consumer rollout remain outside S1.
 - **Operational cache policy:** service outages retry expired lookups on each
-  request; per-user calls coalesce a successful load but failed waiters can each
-  retry. Any backoff/circuit-breaker policy and async identity context require an
-  explicit follow-up. Ordinary service/assessment requests continue under host
-  scope policies and do not acquire person permissions implicitly.
+    request; per-user/organization calls coalesce a successful load but failed
+    waiters can each retry. No backoff/circuit-breaker policy is introduced.
+    `OrganizationJobContext` persists organization, attribution, resource ids and
+    idempotency for jobs/callbacks; workers use their own service credential and
+    validate saved organization against persisted rows.
 
 ## Review correction evidence
 
@@ -216,3 +223,24 @@ S2 repository checks: `git diff --check` and the staged whitespace check pass;
 all changes in this delivery and in `origin/develop...HEAD` are inside
 `authz-starter/`. Local commit subjects are English and carry no tooling
 attribution or session identifiers. No push, fetch, checkout or PR was performed.
+
+## M6 — typed caller and organization contract
+
+Implemented on `feature/integration-starter-org-guard` inside `authz-starter/`.
+The starter now exposes typed contexts for person, platform, service and
+assessment callers; generic row and parent resolvers; pre-page organization
+scoping; current support-grant checking; delegated actor permission checks; and
+an `OrganizationJobContext` for queued work and callbacks. The Users grant remains
+the authority for support motive, audit, expiry and revocation; the adapter must
+check live grant state so a revoked grant cannot survive a local cache TTL.
+
+`README.md` includes consumer-side examples for person and service calls,
+platform support, assessment attempts, parent-owned resources, list filters,
+delegated actions and asynchronous jobs. The local skill catalog exposes no Java
+skill and no `search_skills` command/tool was available; implementation followed
+the existing starter conventions and was verified by Maven.
+
+| Command from repository root | Result |
+|---|---|
+| `flock /home/ramiro/.tpi-heavy.lock nice -n 10 env MAVEN_OPTS="-Xmx1g" ./mvnw -B -T 1 -f authz-starter/pom.xml test` | Boot 4.0.0: 143 tests, zero failures/errors/skips; BUILD SUCCESS |
+| `flock /home/ramiro/.tpi-heavy.lock nice -n 10 env MAVEN_OPTS="-Xmx1g" ./mvnw -B -T 1 -f authz-starter/pom.xml verify` | Boot 4.0.0: 143 tests, zero failures/errors/skips; BUILD SUCCESS and library JAR built |

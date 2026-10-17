@@ -17,8 +17,8 @@ class PermissionInvalidatorTest {
         invalidator.acceptEnvelope(message);
         invalidator.acceptEnvelope(message);
         assertThat(cache.size()).isEqualTo(1);
-        assertThat(cache.get(OTHER_USER).source()).isEqualTo("cache");
-        assertThat(cache.get(USER).source()).isEqualTo("users");
+        assertThat(cache.get(OTHER_USER, ORG).source()).isEqualTo("cache");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("users");
     }
     @ParameterizedTest @ValueSource(strings = {"pack", "organization", "all"})
     void broadEnvelopesEvictEveryUser(String scope) {
@@ -32,8 +32,8 @@ class PermissionInvalidatorTest {
         invalidator.acceptEnvelope(envelope("ACCOUNT_UPDATED", "{\"scope\":\"all\"}"));
         invalidator.acceptEnvelope(envelope("ACCOUNT_CREATED", "null"));
         assertThat(cache.size()).isEqualTo(2);
-        assertThat(cache.get(USER).source()).isEqualTo("cache");
-        assertThat(cache.get(OTHER_USER).source()).isEqualTo("cache");
+        assertThat(cache.get(USER, ORG).source()).isEqualTo("cache");
+        assertThat(cache.get(OTHER_USER, ORG).source()).isEqualTo("cache");
     }
     @Test void camelCaseDiscriminatorIsInvalidAndNeverAppliesSelectiveInvalidation() {
         prime();
@@ -60,9 +60,9 @@ class PermissionInvalidatorTest {
         prime();
         invalidator.acceptPayload(JsonMapper.builder().build().readTree("{\"scope\":\"user\",\"user_id\":\"" + USER + "\"}"));
         assertThat(cache.size()).isEqualTo(1);
-        assertThat(cache.get(OTHER_USER).source()).isEqualTo("cache");
+        assertThat(cache.get(OTHER_USER, ORG).source()).isEqualTo("cache");
     }
-    private void prime() { cache.get(USER); cache.get(OTHER_USER); }
+    private void prime() { cache.get(USER, ORG); cache.get(OTHER_USER, ORG); }
     private static String envelope(String eventType, String payload) {
         return """
                 {"event_id":"44444444-4444-4444-8444-444444444444","event_type":"%s","event_version":1,

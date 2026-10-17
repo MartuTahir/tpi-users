@@ -77,4 +77,21 @@ class PermissionEvaluatorTest {
         }
         assertThat(calls).hasValue(0);
     }
+
+    @Test void delegatedActorPermissionIsEvaluatedAgainstTheResourceOrganization() {
+        var delegated = CallerContext.service("course-service", Set.of("course.cohort.write"), USER, identity(null));
+        delegated.requireScope("course.cohort.write");
+        evaluator.requireDelegatedActor(delegated, ORG, PERMISSION, false);
+
+        assertThatThrownBy(() -> evaluator.requireDelegatedActor(delegated, OTHER_ORG, PERMISSION, false))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> evaluator.requireDelegatedActor(
+                CallerContext.service("course-service", Set.of(), null, identity(null)), ORG, PERMISSION, false))
+                .isInstanceOf(PermissionDeniedException.class);
+        assertThatThrownBy(() -> evaluator.requireDelegatedActor(
+                CallerContext.service("", Set.of("course.cohort.read"), USER, identity(null)), ORG, PERMISSION, false))
+                .isInstanceOf(PermissionDeniedException.class);
+        assertThatThrownBy(() -> delegated.requireScope("course.cohort.delete"))
+                .isInstanceOf(PermissionDeniedException.class);
+    }
 }

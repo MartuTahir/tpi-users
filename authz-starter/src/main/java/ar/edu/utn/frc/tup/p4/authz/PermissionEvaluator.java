@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.authz;
 
 import java.util.Objects;
+import java.util.UUID;
 
 public final class PermissionEvaluator {
     private final AuthzProperties properties;
@@ -49,12 +50,39 @@ public final class PermissionEvaluator {
     }
 
     private Decision evaluate(AuthzIdentity identity, String permission, boolean sensitive) {
-        var lookup = cache.get(identity.userId(), !sensitive);
+        var lookup = cache.get(identity.userId(), identity.organizationId(), !sensitive);
         if (!lookup.available()) { return new Decision(false, lookup.reasonCode(), lookup.source(), null, lookup.ageSeconds()); }
         var snapshot = lookup.snapshot();
         boolean sameOrg = Objects.equals(snapshot.organizationId(), identity.organizationId());
         boolean allowed = sameOrg && snapshot.permissions().contains(permission);
         String reason = !sameOrg ? "organization_mismatch" : !allowed ? "missing_permission" : lookup.reasonCode();
         return new Decision(allowed, reason, lookup.source(), snapshot.version(), lookup.ageSeconds());
+    }
+
+    /** Require the delegated person's permission for a service call attributed to that person. */
+    public void requireDelegatedActor(CallerContext caller, UUID resourceOrganizationId,
+                                     String permission, boolean sensitive) {
+        if (!permission.matches("[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*")) {
+            throw new IllegalArgumentException("Permission must have three lowercase segments");
+        }
+        if (caller == null || !caller.valid() || !caller.actsOnBehalfOfPerson() || resourceOrganizationId == null) {
+            AuthzIdentity identity = caller == null ? AuthzIdentity.current(properties.getHeaders()) : caller.logIdentity();
+            var decision = Decision.withoutSource(false, "missing_context");
+            logger.decision(identity, permission, properties.getMode(), decision);
+            throw new PermissionDeniedException();
+        }
+        AuthzIdentity identity = caller.logIdentity();
+        var lookup = cache.get(caller.delegatedUserId(), resourceOrganizationId, !sensitive);
+        PermissionSnapshot snapshot = lookup.snapshot();
+        boolean sameOrganization = snapshot != null && resourceOrganizationId.equals(snapshot.organizationId());
+        boolean allowed = lookup.available() && sameOrganization && snapshot.permissions().contains(permission);
+        boolean organizationMismatch = lookup.available() && !sameOrganization;
+        String reason = !lookup.available() ? lookup.reasonCode()
+                : organizationMismatch ? "organization_mismatch"
+                : !allowed ? "missing_permission" : lookup.reasonCode();
+        logger.decision(identity, permission, properties.getMode(),
+                new Decision(allowed, reason, lookup.source(), allowed ? snapshot.version() : null, lookup.ageSeconds()));
+        if (organizationMismatch) { throw new ResourceNotFoundException(); }
+        if (!allowed) { throw new PermissionDeniedException(); }
     }
 }
