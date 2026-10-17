@@ -1,0 +1,73 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
+
+/**
+ * The permission codes this service declares and enforces. Each one stands
+ * for what a role could do on an endpoint before roles became labels.
+ */
+public final class UsersPermissions {
+
+    /** List people. */
+    public static final String USERS_READ = "users.users.read";
+
+    /** Deactivate people. */
+    public static final String USERS_WRITE = "users.users.write";
+
+    /** Create people. */
+    public static final String USERS_CREATE = "users.users.create";
+
+    /** Change someone's role label. */
+    public static final String ROLES_WRITE = "users.roles.write";
+
+    /** Read the whitelist. */
+    public static final String WHITELIST_READ = "users.whitelist.read";
+
+    /** Add to and remove from the whitelist. */
+    public static final String WHITELIST_WRITE = "users.whitelist.write";
+
+    /** Ask for someone to be whitelisted. */
+    public static final String WHITELIST_REQUESTS_WRITE = "users.whitelist-requests.write";
+
+    /** Read whitelist requests. */
+    public static final String WHITELIST_REQUESTS_READ = "users.whitelist-requests.read";
+
+    /** Approve or reject whitelist requests. */
+    public static final String WHITELIST_REQUESTS_RESOLVE = "users.whitelist-requests.resolve";
+
+    /** Revoke and resend staff invitations. */
+    public static final String STAFF_INVITATIONS_WRITE = "users.staff-invitations.write";
+
+    /** Revoke invitations. */
+    public static final String INVITATIONS_WRITE = "users.invitations.write";
+
+    /** Read another person's access history. */
+    public static final String ACCESS_HISTORY_READ = "users.access-history.read";
+
+    /** Read the audit trail. */
+    public static final String AUDIT_READ = "users.audit.read";
+
+    /** Read the settings of the own organization. */
+    public static final String ORGANIZATION_READ = "users.organization.read";
+
+    /** Edit the settings of the own organization. */
+    public static final String ORGANIZATION_WRITE = "users.organization.write";
+
+    /** See packs. */
+    public static final String PACK_READ = "users.pack.read";
+
+    /** Build and edit the packs of the organization. */
+    public static final String PACK_WRITE = "users.pack.write";
+
+    /** See the packs, extras and denials of a person. */
+    public static final String ACCESS_READ = "users.access.read";
+
+    /** Assign packs and add or remove extras and denials. */
+    public static final String ACCESS_WRITE = "users.access.write";
+
+    /** Create organizations (platform). */
+    public static final String PLATFORM_ORGANIZATION_WRITE = "platform.organization.write";
+
+    /** Ask for temporary support access to an organization (platform). */
+    public static final String PLATFORM_SUPPORT_ACCESS = "platform.support.access";
+
+    private UsersPermissions() { }
+}
