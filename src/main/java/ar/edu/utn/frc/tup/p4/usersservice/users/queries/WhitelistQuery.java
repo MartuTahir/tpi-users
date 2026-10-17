@@ -15,6 +15,8 @@ import java.util.Set;
  * @param page database page and reviewed ordering
  */
 public record WhitelistQuery(Specification<EmailWhitelist> predicate, PageRequest page) {
+    /** New keys that opt into strict parsing on the existing endpoint. */
+    public static final Set<String> FILTER_KEYS = Set.of("email", "createdFrom", "createdTo", "sort", "direction");
     /** Legacy default size. */
     private static final int DEFAULT_SIZE = 10;
     /** Email parameter and entity attribute. */

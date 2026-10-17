@@ -56,10 +56,11 @@ for pending and expired requests; existing properties and the legacy array remai
   sort. History keeps `loggedInAt DESC, id DESC` and does not accept custom sort.
 - Page 0 of an empty filtered collection succeeds with zero totals. Any later
   page outside the filtered total-page range returns HTTP 400.
-- Scalar parameters may appear once. Categorical parameters allow repeated or
+- In strict processing, scalar parameters may appear once. Categorical parameters allow repeated or
   comma-separated values, bounded by the number of domain states, with OR within
   a field and AND between fields. Unknown parameters are rejected on enhanced
-  and new query contracts, including `role`, arbitrary property paths and `ip`.
+  query contracts when opted into, and always on new routes, including `role`,
+  arbitrary property paths and `ip`. The legacy selection rule below takes precedence.
 - Text is trimmed and consecutive whitespace is collapsed. Blank text means no
   filter. `q`, `email` and `city` use literal contains; `%`, `_`, and the LIKE
   escape character are escaped. Backslash is literal too. Maximum text length:
@@ -81,15 +82,17 @@ Legacy directory, request and session arrays remain complete even if page/filter
 keys are sent to their unchanged handlers; those keys are still ignored there.
 Whitelist and own history were already paginated on `develop`: absent or blank
 `page`/`size` retain page 0 and size 10 through their original service paths.
-Supplying only valid paging parameters preserves their original ordering, fields,
-nulls, totals, errors and accessible population.
+Without any new key, both endpoints ignore unknown parameters, including repeated
+ones, and preserve the original Spring binding of absent, blank or repeated
+`page`/`size`, along with ordering, fields, nulls, totals, errors and visibility.
 
-The enhanced whitelist/history parsers deliberately reject unknown keys and
-repeated scalar keys. `develop` ignored unknown keys; newly supported filter keys
-also previously had no effect. Thus these requests are not behaviorally identical
-for every possible query string. No traced frontend consumer supplies such keys.
-This accepted validation/filter extension is a documented compatibility limitation,
-not a guarantee that arbitrary formerly ignored parameters continue to succeed.
+The presence of **any** new key selects strict processing, even if its value is blank:
+whitelist uses `email`, `createdFrom`, `createdTo`, `sort`, `direction`; own history
+uses `loggedFrom`, `loggedTo`, `country`, `city`. In that flow unknown keys and
+repeated scalars are rejected, and all existing format, range and limit checks apply.
+For example, `/whitelist?page=0&size=10&_=123456` keeps legacy behavior, but
+`/whitelist?email=&_=123456` returns a validation error. Newly supported keys now
+have defined filtering/validation behavior rather than being ignored.
 New paginated routes are opt-in; no legacy array is capped or wrapped.
 
 ## 4. Whitelist
@@ -149,8 +152,9 @@ Summary accepts the same filters, but no page/size/sort/direction. It returns:
 {"total_elements":0,"pending":0,"approved":0,"rejected":0,"expired":0}
 ```
 
-Each count uses the complete matching dataset including an optional status
-filter. Counts do not describe only the current page. ADMIN/GESTOR and persisted
+One database `GROUP BY status` uses the same `RequestQuery` predicate as the page
+and fills absent states with zero. Counts use the complete matching dataset including
+an optional status filter, not only the current page. ADMIN/GESTOR and persisted
 actor checks are unchanged; no additional audience gets a summary privilege.
 
 ## 7. Own access history

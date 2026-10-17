@@ -93,10 +93,19 @@ class WhitelistSearchIT extends AbstractIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"sort=passwordHash", "direction=sideways", "createdFrom=2026-01-01",
             "createdFrom=2026-10-02T00:00:00Z&createdTo=2026-10-01T00:00:00Z",
-            "createdFrom=2026-10-01T00:00:00%2B03:00", "role=ADMIN", "email=a&email=b", "page=0&page=1"})
+            "createdFrom=2026-10-01T00:00:00%2B03:00", "email=&role=ADMIN", "email=a&email=b", "email=&page=0&page=1",
+            "email=&size=10&size=10", "email=&size=", "email=&size=101", "email=&page=-1", "email=&_=1&_=2"})
     void rejects_unsafe_or_invalid_filters(String parameters) throws Exception {
         mvc.perform(query(parameters)).andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"email=", "createdFrom=2026-09-01T00:00:00Z", "createdTo=2026-10-01T00:00:00Z",
+            "sort=email", "direction=asc"})
+    void every_new_key_opts_into_strict_unknown_key_validation(String filter) throws Exception {
+        mvc.perform(query(filter + "&_=123456")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }
 }

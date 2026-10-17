@@ -8,6 +8,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.RequestCollectionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.RequestQuery;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +23,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.util.LinkedMultiValueMap;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -35,6 +40,8 @@ class RequestCollectionIT extends AbstractIntegrationTest {
     @Autowired WhitelistRequestRepository requests;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
+    @Autowired RequestCollectionService collections;
+    @Autowired EntityManager entityManager;
     private User manager;
     private MockMvc mvc;
     private String prefix;
@@ -113,6 +120,48 @@ class RequestCollectionIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
         mvc.perform(query(manager, "/summary", "email=" + prefix + "&requestedBy=" + UUID.randomUUID()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+    }
+
+    @Test
+    void grouped_summary_executes_one_aggregation_and_matches_filtered_page_totals() throws Exception {
+        row("-pending");
+        row("-approved").approve(manager.getId());
+        row("-rejected").reject(manager.getId(), "fixture");
+        row("-expired").expire(EXPIRES);
+        requests.flush();
+        jdbc.update("UPDATE whitelist_requests SET created_at = ? WHERE requested_email LIKE ?",
+                "2026-09-01 00:00:00", prefix + "%");
+        entityManager.clear();
+        var parameters = new LinkedMultiValueMap<String, String>();
+        parameters.add("email", prefix.toUpperCase(java.util.Locale.ROOT));
+        parameters.add("status", "APPROVED,REJECTED");
+        parameters.add("requestedBy", manager.getId().toString());
+        parameters.add("createdFrom", CREATED.toString());
+        parameters.add("createdTo", "2026-09-02T00:00:00Z");
+        parameters.add("expiresFrom", EXPIRES.toString());
+        parameters.add("expiresTo", "2026-09-04T00:00:00Z");
+        var statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long before = statistics.getPrepareStatementCount();
+            var summary = collections.summary(manager.getId(), parameters);
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2); // Actor lookup and one GROUP BY.
+            assertThat(summary.totalElements()).isEqualTo(2);
+            assertThat(summary.approved()).isEqualTo(1);
+            assertThat(summary.rejected()).isEqualTo(1);
+            assertThat(summary.pending()).isZero();
+            assertThat(summary.expired()).isZero();
+            assertThat(requests.count(RequestQuery.predicate(RequestQuery.input(parameters, false)))).isEqualTo(summary.totalElements());
+            parameters.add("size", "1");
+            assertThat(collections.list(manager.getId(), parameters).totalElements()).isEqualTo(summary.totalElements());
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+        mvc.perform(query(manager, "/summary", "email=not-present-" + prefix)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_elements").value(0)).andExpect(jsonPath("$.pending").value(0))
+                .andExpect(jsonPath("$.approved").value(0)).andExpect(jsonPath("$.rejected").value(0))
+                .andExpect(jsonPath("$.expired").value(0));
     }
 
     @Test

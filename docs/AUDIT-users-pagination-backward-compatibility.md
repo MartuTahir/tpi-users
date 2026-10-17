@@ -20,9 +20,9 @@ those claims are not used to establish the updated branch's verification.
 | Existing route | Preserved contract | Regression evidence |
 |---|---|---|
 | `GET /api/users` | Complete array, existing projection and role-dependent nondeleted population, newest first; paging/filter keys remain ignored | 105+ account fixtures for ADMIN/GESTOR/PROFESSOR; exact fields and population; all opt-in pages reconstruct the array |
-| `GET /api/users/whitelist` | Existing flat page, page 0 / size 10, size 1–100, existing invitation metadata including null; GESTOR visibility retained | Default, blank and explicit paging; unchanged effective no-filter path; filtered search beyond first 100 rows |
+| `GET /api/users/whitelist` | Existing flat page, page 0 / size 10, size 1–100, invitation metadata and GESTOR visibility; legacy extras tolerated without new keys | Default, blank, repeated and explicit paging; repeated unknown extras; exact legacy JSON equality; filtered search beyond first 100 rows |
 | `GET /api/users/whitelist/requests` | Complete array, existing stored statuses and strings; reads do not expire requests | 108 request fixtures including overdue PENDING and APPROVED/REJECTED/EXPIRED; reconstruction at sizes 20 and 100 |
-| `GET /api/users/me/access-history` | Existing flat page, page 0 / size 10, retention metadata, owner isolation and no IP field | 25+ fixtures, explicit/default/blank paging, null locations, exact field set and validation Problem Details |
+| `GET /api/users/me/access-history` | Existing flat page, page 0 / size 10, retention metadata, owner isolation and no IP; legacy extras tolerated without new keys | 25+ fixtures, explicit/default/blank/repeated paging and unknown extras, exact legacy JSON equality, null locations and validation Problem Details |
 | `GET /api/users/auth/sessions` | Complete array, last-use ordering, current-session marker, no read-side revocation | 25 Redis sessions remain present even when page/size keys are supplied; fixture sessions cleaned up |
 
 `resolved_at` is an additive nullable request-row property: approval/rejection set
@@ -32,11 +32,14 @@ were not inspected and may need an explicit schema update.
 
 ### Observable validation extensions
 
-Whitelist and own-history enhanced query handlers reject unknown keys and repeated
-scalar keys with HTTP 400 `application/problem+json`, type `validation`. The old
-handlers ignored unknown keys. Newly supported filters now have an effect instead
-of being ignored. This is an intentional documented compatibility qualification:
-arbitrary formerly ignored query strings are not guaranteed identical behavior.
+Whitelist and own history retain the original service path whenever no new key
+is present. Unknown extras, including repeated ones, remain ignored, and Spring's
+original `page`/`size` binding is preserved, including blank/repeated values.
+Strict parsing is selected by the presence of `email`, `createdFrom`, `createdTo`,
+`sort` or `direction` on whitelist, or `loggedFrom`, `loggedTo`, `country` or `city`
+on own history, even for blank values. Only that flow rejects unknown keys and
+repeated scalars with HTTP 400 `application/problem+json`, type `validation`.
+New keys retain their defined filters and all existing validation and paging limits.
 Legacy directory/request/session array handlers still ignore these parameters.
 
 ## New and extended query contracts
@@ -47,7 +50,8 @@ Legacy directory/request/session array handlers still ignore these parameters.
   creation/expiration/resolution ranges; fixed created/email/status/expiry/resolution
   ordering. Nullable resolution ordering follows MySQL.
 - `/api/users/whitelist/requests/summary`: the same filtered population counted by
-  persisted state, including status filters; no pagination or sorting parameters.
+  persisted state in one grouped query using the same `RequestQuery` predicate,
+  including status filters and zero for absent states; no pagination or sorting parameters.
 - Whitelist adds literal email contains, creation bounds and reviewed sorting.
 - Own history adds login bounds, ISO country and literal city contains, retaining
   fixed newest-first order and the original privacy boundary.

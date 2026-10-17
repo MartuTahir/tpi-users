@@ -22,7 +22,8 @@ import java.util.UUID;
 // The cursor query documents one @param per cursor argument, which takes more
 // than the six comment lines PMD allows.
 @SuppressWarnings("PMD.CommentSize")
-public interface WhitelistRequestRepository extends JpaRepository<WhitelistRequest, UUID>, JpaSpecificationExecutor<WhitelistRequest> {
+public interface WhitelistRequestRepository extends JpaRepository<WhitelistRequest, UUID>, JpaSpecificationExecutor<WhitelistRequest>,
+        WhitelistRequestCounts {
 
     /**
      * Lists requests in the given review status.

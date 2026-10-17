@@ -225,7 +225,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
-        requireAdminOrManager(actor);
+        User actorUser = requireAdminOrManager(actor);
         // `rawRole` stays a raw string here, not the enum, for the same reason
         // it stays raw in AddEmailRequest: an invalid enum value at the HTTP
         // boundary would fail Jackson deserialization before Bean Validation
@@ -243,7 +243,6 @@ public class WhitelistService {
         if (!WHITELISTABLE_ROLES.contains(effectiveRole)) {
             throw ApiException.validation("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.");
         }
-        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
                 staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {
             throw ApiException.accessDenied();
@@ -278,9 +277,8 @@ public class WhitelistService {
      */
     @Transactional
     public void remove(UUID actor, UUID id) {
-        requireAdminOrManager(actor);
+        User actorUser = requireAdminOrManager(actor);
         EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
-        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), e.getRole())) {
             throw ApiException.accessDenied();
         }
@@ -305,7 +303,7 @@ public class WhitelistService {
      */
     @Transactional(readOnly = true)
     public WhitelistPageResponse list(UUID actor, int page, int size) {
-        requireAdminOrManager(actor);
+        User actorUser = requireAdminOrManager(actor);
         if (page < 0) {
             throw ApiException.validation("Page must be zero or greater.");
         }
@@ -316,7 +314,6 @@ public class WhitelistService {
         if ((long) page * size > Integer.MAX_VALUE) {
             throw ApiException.validation("Requested page is out of range.");
         }
-        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         Page<EmailWhitelist> result = actorUser.getRole() == Role.ADMIN
                 ? whitelist.findAllByDeletedAtIsNull(pageRequest)
@@ -334,8 +331,7 @@ public class WhitelistService {
      */
     @Transactional(readOnly = true)
     public WhitelistPageResponse list(UUID actor, MultiValueMap<String, String> parameters) {
-        requireAdminOrManager(actor);
-        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        User actorUser = requireAdminOrManager(actor);
         WhitelistQuery query = WhitelistQuery.from(parameters, actorUser.getRole());
         Page<EmailWhitelist> result = whitelist.findAll(query.predicate(), query.page());
         QueryPaging.requireInRange(result);
@@ -591,12 +587,14 @@ public class WhitelistService {
      * test, another entry point) skipped it entirely.
      *
      * @param actorId the id of the caller to check
+     * @return the active persisted user whose role was authorized
      */
-    private void requireAdminOrManager(UUID actorId) {
+    private User requireAdminOrManager(UUID actorId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
             throw ApiException.accessDenied();
         }
+        return actor;
     }
 
     /**

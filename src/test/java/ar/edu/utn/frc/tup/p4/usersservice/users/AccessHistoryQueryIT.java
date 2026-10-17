@@ -96,12 +96,20 @@ class AccessHistoryQueryIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"country=ZZ", "country=ARG", "country=AR&country=UY", "city=a&city=b", "ip=203.0.113.99",
-            "userId=anything", "sort=loggedInAt", "loggedFrom=2026-09-01", "loggedFrom=2026-09-01T00:00:00-03:00",
-            "loggedFrom=2026-09-02T00:00:00Z&loggedTo=2026-09-01T00:00:00Z", "page=0&page=1", "size=101&country=AR"})
+    @ValueSource(strings = {"country=ZZ", "country=ARG", "country=AR&country=UY", "city=a&city=b", "city=&ip=203.0.113.99",
+            "country=AR&userId=anything", "city=&sort=loggedInAt", "loggedFrom=2026-09-01", "loggedFrom=2026-09-01T00:00:00-03:00",
+            "loggedFrom=2026-09-02T00:00:00Z&loggedTo=2026-09-01T00:00:00Z", "city=&page=0&page=1", "size=101&country=AR",
+            "city=&size=10&size=10", "city=&size=", "city=&page=-1", "city=&_=1&_=2"})
     void invalid_filters_return_validation_problem_details(String parameters) throws Exception {
         mvc.perform(query(parameters)).andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"loggedFrom=2026-09-01T00:00:00Z", "loggedTo=2026-10-01T00:00:00Z", "country=AR", "city="})
+    void every_new_key_opts_into_strict_unknown_key_validation(String filter) throws Exception {
+        mvc.perform(query(filter + "&t=123456")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
     }
 }

@@ -129,6 +129,22 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void email_contains_is_case_insensitive_and_escapes_each_like_metacharacter() throws Exception {
+        String marker = UUID.randomUUID().toString();
+        User literal = user("Literal", "Email", Role.PROFESSOR, AccountStatus.ACTIVE);
+        User decoy = user("Plain", "Email", Role.PROFESSOR, AccountStatus.ACTIVE);
+        jdbc.update("UPDATE users SET email = ? WHERE id = ?", marker + "%_!@example.com", literal.getId().toString());
+        jdbc.update("UPDATE users SET email = ? WHERE id = ?", marker + "plain@example.com", decoy.getId().toString());
+        for (String symbol : List.of("%", "_", "!")) {
+            mvc.perform(query(admin, "/paged", "size=1").param("q", marker.toUpperCase(java.util.Locale.ROOT) + symbol))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(symbol.equals("%") ? 1 : 0));
+        }
+        mvc.perform(query(admin, "/paged", "size=1").param("q", marker.toUpperCase(java.util.Locale.ROOT) + "%_!"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(literal.getId().toString()));
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {1, 6, 8, 10, 20, 50, 100})
     void all_collections_accept_reviewed_page_sizes(int size) throws Exception {
@@ -150,9 +166,15 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"page=-1", "size=0", "size=-1", "size=101", "size=no", "page=no",
             "page=2147483647&size=100", "size=2147483648", "page=0&page=1"})
-    void all_collections_reject_invalid_page_bounds(String parameters) throws Exception {
+    void enhanced_collections_reject_invalid_page_bounds(String parameters) throws Exception {
         for (String route : new String[]{"/paged", "/whitelist", "/whitelist/requests/paged", "/me/access-history"}) {
-            mvc.perform(query(admin, route, parameters)).andExpect(status().isBadRequest())
+            var request = query(admin, route, parameters);
+            if (route.equals("/whitelist")) {
+                request.param("email", "");
+            } else if (route.equals("/me/access-history")) {
+                request.param("city", "");
+            }
+            mvc.perform(request).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
         }
     }

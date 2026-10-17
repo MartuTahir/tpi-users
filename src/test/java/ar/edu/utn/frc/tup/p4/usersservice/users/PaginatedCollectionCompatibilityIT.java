@@ -195,8 +195,10 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/whitelist", "/me/access-history"})
-    void documented_strict_unknown_parameter_policy_is_explicit(String route) throws Exception {
-        mvc.perform(get("/api/users" + route + "?legacyIgnoredKey=value").header("X-Principal-Type", "user")
+    void unknown_parameters_are_ignored_only_without_new_filter_keys(String route) throws Exception {
+        assertThat(read(route, "legacyIgnoredKey=value&legacyIgnoredKey=again")).isEqualTo(read(route, ""));
+        String filter = route.equals("/whitelist") ? "email=" : "city=";
+        mvc.perform(get("/api/users" + route + "?" + filter + "&legacyIgnoredKey=value").header("X-Principal-Type", "user")
                         .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));

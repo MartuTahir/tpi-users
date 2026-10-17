@@ -10,6 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.util.LinkedMultiValueMap;
 
 import java.util.Set;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -59,5 +60,34 @@ class CollectionQueryContractTest {
         LinkedMultiValueMap<String, String> values = new LinkedMultiValueMap<>();
         values.add("q", raw);
         return new QueryParameters(values, Set.of("q"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "UNKNOWN", "active", "ACTIVE,", ",ACTIVE", "ACTIVE,,PENDING_EMAIL",
+            "ACTIVE,ACTIVE,ACTIVE,ACTIVE,ACTIVE"})
+    void invalid_or_empty_category_tokens_are_rejected(String raw) {
+        var values = new LinkedMultiValueMap<String, String>();
+        values.add("status", raw);
+        assertThatThrownBy(() -> new QueryParameters(values, Set.of("status")).categories("status", AccountStatus.class))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void category_lists_allow_all_real_states_repeated_or_comma_separated_and_preserve_padding_budget() {
+        var values = new LinkedMultiValueMap<String, String>();
+        QueryParameters query = new QueryParameters(values, Set.of("status"));
+        assertThat(query.categories("status", AccountStatus.class)).isEmpty();
+        String all = "PENDING_EMAIL,PENDING_COURSE,ACTIVE,DEACTIVATED";
+        assertThat(all).hasSize(47);
+        values.add("status", all);
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.values());
+        values.put("status", List.of("PENDING_EMAIL", "PENDING_COURSE,ACTIVE", "DEACTIVATED"));
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.values());
+        values.put("status", List.of(" ".repeat(249) + "ACTIVE"));
+        assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);
+        values.put("status", List.of(" ".repeat(250) + "ACTIVE"));
+        assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
+        values.put("status", List.of("ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE"));
+        assertThatThrownBy(() -> query.categories("status", AccountStatus.class)).isInstanceOf(ApiException.class);
     }
 }

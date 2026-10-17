@@ -16,6 +16,8 @@ import java.util.UUID;
  * @param page fixed newest-first database page
  */
 public record HistoryQuery(Specification<LoginHistory> predicate, PageRequest page) {
+    /** New keys that opt into strict parsing on the existing endpoint. */
+    public static final Set<String> FILTER_KEYS = Set.of("loggedFrom", "loggedTo", "country", "city");
     /** Location attribute and public parameter. */
     private static final String COUNTRY = "country";
     /** City attribute and public parameter. */

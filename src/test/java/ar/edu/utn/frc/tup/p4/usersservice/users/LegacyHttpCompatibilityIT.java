@@ -238,6 +238,36 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "role=ADMIN&userId=ignored",
+            "page=0&page=1&size=10&size=1", "page=&size=&_=1", "page=0&size=10&t=tracking"})
+    void legacy_extras_and_repeated_paging_preserve_the_original_response(String parameters) throws Exception {
+        User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
+        for (int index = 0; index < 12; index++) {
+            entries.saveAndFlush(EmailWhitelist.create(prefix + index + "@legacy.example.com", Role.PROFESSOR, admin.getId()));
+            history.saveAndFlush(LoginHistory.create(manager.getId(), START.plusSeconds(index), "203.0.113.8", "own", "AR", "City"));
+        }
+        entries.saveAndFlush(EmailWhitelist.create(prefix + "@hidden.example.com", Role.ADMIN, admin.getId()));
+        history.saveAndFlush(LoginHistory.create(admin.getId(), START, "203.0.113.9", "other", "AR", "Other"));
+        for (String route : List.of("/whitelist", "/me/access-history")) {
+            JsonNode baseline = read(route, "", manager);
+            page(baseline, 0, 10, 12, route.contains("history"));
+            assertThat(read(route, parameters, manager)).isEqualTo(baseline);
+            assertThat(read(route, "page=1&size=8&_1=a&_1=b", manager)).isEqualTo(read(route, "page=1&size=8", manager));
+        }
+    }
+
+    @Test
+    void ignored_extras_do_not_bypass_persisted_whitelist_roles_or_deleted_actor_checks() throws Exception {
+        User student = user(Role.STUDENT, AccountStatus.ACTIVE, 1);
+        mvc.perform(query("/whitelist", "_=1&_=2&role=ADMIN", student)).andExpect(status().isForbidden());
+        mvc.perform(query("/whitelist", "_=1", student).header("X-User-Roles", "ADMIN")).andExpect(status().isForbidden());
+        User deleted = user(Role.ADMIN, AccountStatus.ACTIVE, 2);
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", deleted.getId().toString());
+        entityManager.clear();
+        mvc.perform(query("/whitelist", "_=1", deleted)).andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"page=-1", "size=0", "size=101", "page=no", "size=no", "page=2147483647&size=100"})
     void legacy_paging_errors_keep_validation_problem_details(String parameters) throws Exception {
         for (String route : List.of("/whitelist", "/me/access-history")) {

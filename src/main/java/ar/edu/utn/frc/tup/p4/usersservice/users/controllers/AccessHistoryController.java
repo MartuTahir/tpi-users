@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.HistoryQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -19,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
-import java.util.Set;
 
 /**
  * Exposes the login history of the caller and, for an ADMIN, of any user.
@@ -61,7 +62,9 @@ public class AccessHistoryController {
                         `/{id}/access-history`. Only the caller's own rows are ever returned.
                         Optional `loggedFrom`/`loggedTo` are UTC inclusive/exclusive instants;
                         `country` is an ISO alpha-2 code and `city` is literal contains text.
-                        Ordering stays loggedInAt DESC, id DESC. Unknown or repeated keys return 400.""")
+                        Ordering stays loggedInAt DESC, id DESC. With any new filter key present,
+                        unknown keys and repeated scalar parameters return 400, even for blank filters.
+                        Without new filter keys, extra keys are ignored and legacy page/size binding is preserved.""")
     @ApiResponse(responseCode = "200", description = """
             Page with `content`, `page`, `size`, `total_elements`, `total_pages` and
             `retention_days` (days a login is kept before it is purged).""")
@@ -73,8 +76,7 @@ public class AccessHistoryController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size,
             @RequestParam MultiValueMap<String, String> parameters) {
-        if (Set.of("page", "size").containsAll(parameters.keySet())
-                && parameters.values().stream().allMatch(values -> values.size() == 1)) {
+        if (QueryParameters.isLegacyPaging(parameters, HistoryQuery.FILTER_KEYS)) {
             return loginHistory.getOwnHistory(p.id(), page, size);
         }
         return loginHistory.getOwnHistory(p.id(), parameters);

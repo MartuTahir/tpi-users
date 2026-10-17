@@ -17,6 +17,11 @@ public final class QueryParameters {
     public static final int MAX_SIZE = 100;
     /** Maximum length of an email filter. */
     public static final int EMAIL_LENGTH = 255;
+    /**
+     * Four account states need 47 characters. Retain the existing 255-character
+     * raw-input budget for padded lists without coupling it to email validation.
+     */
+    private static final int CATEGORY_LENGTH = 255;
     /** Exactly one occurrence for scalar parameters. */
     private static final int SCALAR_COUNT = 1;
     /** Client parameters, never property paths. */
@@ -33,6 +38,15 @@ public final class QueryParameters {
             }
         }
         this.values = parameters;
+    }
+
+    /**
+     * @param parameters supplied keys, including historically ignored extras
+     * @param newKeys keys opting into strict filtering, even when blank
+     * @return whether the endpoint must retain its original paging parameter binding
+     */
+    public static boolean isLegacyPaging(MultiValueMap<String, String> parameters, Set<String> newKeys) {
+        return newKeys.stream().noneMatch(parameters::containsKey);
     }
 
     /**
@@ -132,7 +146,7 @@ public final class QueryParameters {
         }
         List<E> selected = new ArrayList<>();
         for (String occurrence : raw) {
-            if (occurrence.length() > EMAIL_LENGTH) {
+            if (occurrence.length() > CATEGORY_LENGTH) {
                 throw invalid(key);
             }
             for (String token : occurrence.split(",", -1)) {

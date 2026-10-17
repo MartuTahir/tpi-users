@@ -6,19 +6,18 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CollectionPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RequestSummaryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.RequestQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.MultiValueMap;
 
 import java.util.UUID;
+import java.util.Map;
 
 /** Additive request reads using the existing ADMIN/GESTOR review boundary. */
 @Service
@@ -62,16 +61,12 @@ public class RequestCollectionService {
      */
     public RequestSummaryResponse summary(UUID actor, MultiValueMap<String, String> parameters) {
         requireReviewer(actor);
-        Specification<WhitelistRequest> predicate = RequestQuery.predicate(RequestQuery.input(parameters, false));
-        long pending = count(predicate, RequestStatus.PENDING);
-        long approved = count(predicate, RequestStatus.APPROVED);
-        long rejected = count(predicate, RequestStatus.REJECTED);
-        long expired = count(predicate, RequestStatus.EXPIRED);
+        Map<RequestStatus, Long> counts = requests.countByStatus(RequestQuery.predicate(RequestQuery.input(parameters, false)));
+        long pending = counts.getOrDefault(RequestStatus.PENDING, 0L);
+        long approved = counts.getOrDefault(RequestStatus.APPROVED, 0L);
+        long rejected = counts.getOrDefault(RequestStatus.REJECTED, 0L);
+        long expired = counts.getOrDefault(RequestStatus.EXPIRED, 0L);
         return new RequestSummaryResponse(pending + approved + rejected + expired, pending, approved, rejected, expired);
-    }
-
-    private long count(Specification<WhitelistRequest> predicate, RequestStatus status) {
-        return requests.count(predicate.and((root, query, cb) -> cb.equal(root.get("status"), status)));
     }
 
     private void requireReviewer(UUID actorId) {

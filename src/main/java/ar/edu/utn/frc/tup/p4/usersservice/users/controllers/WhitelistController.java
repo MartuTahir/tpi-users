@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryCreatedRespons
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.WhitelistQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -100,7 +102,8 @@ public class WhitelistController {
             Optional email is literal contains across all visible rows, before counting and paging.
             createdFrom/createdTo are inclusive/exclusive UTC instants. sort accepts createdAt or email;
             direction accepts asc or desc, with id in the same direction breaking ties.
-            Unknown keys and repeated scalar parameters return 400.""")
+            With any of these new keys present, unknown keys and repeated scalar parameters return 400,
+            even for blank filters. Without new keys, extra keys are ignored and legacy page/size binding is preserved.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
@@ -109,8 +112,7 @@ public class WhitelistController {
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "10") int size,
                                       @RequestParam MultiValueMap<String, String> parameters) {
-        if (parameters.keySet().stream().allMatch(key -> "page".equals(key) || "size".equals(key))
-                && parameters.values().stream().allMatch(values -> values.size() == 1)) {
+        if (QueryParameters.isLegacyPaging(parameters, WhitelistQuery.FILTER_KEYS)) {
             return whitelist.list(p.id(), page, size);
         }
         return whitelist.list(p.id(), parameters);
