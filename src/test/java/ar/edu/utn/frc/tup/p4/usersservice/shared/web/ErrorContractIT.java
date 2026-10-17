@@ -251,6 +251,21 @@ class ErrorContractIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_grant_type_with_an_emoji_across_the_cut_keeps_the_whole_emoji() throws Exception {
+        String emoji = "😀";
+        String prefix = "x".repeat(63);
+        HttpResponse<String> response = send(request(PUBLIC + "/auth/token")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"client_id\":\"c\",\"client_secret\":\"s\","
+                        + "\"grant_type\":\"" + prefix + emoji + "extra\",\"scope\":\"x\"}")).build());
+
+        JsonNode body = assertContract(response, 400, "VALIDATION_ERROR");
+        String detail = body.get("detail").asText();
+        assertThat(detail).isEqualTo("Unsupported grantType: " + prefix + emoji + "...");
+        assertThat(detail.codePoints().noneMatch(cp -> Character.getType(cp) == Character.SURROGATE)).isTrue();
+    }
+
+    @Test
     void an_unexpected_exception_is_500_internal_error_without_internal_details() throws Exception {
         HttpResponse<String> response = send(request(PUBLIC + "/test-boom").GET().build());
 

@@ -109,13 +109,13 @@ class InputRuleErrorsTest {
     }
 
     @Test
-    void a_missing_or_blank_search_term_is_required_with_the_same_detail() {
+    void a_missing_or_blank_search_term_is_required() {
         UserDirectoryService service = new UserDirectoryService(null);
 
         for (String blank : java.util.Arrays.asList(null, "", "   ")) {
             ApiException error = catchThrowableOfType(ApiException.class, () -> service.search(blank, 0, 20));
 
-            assertThat(error.getMessage()).isEqualTo("q must be 2..100 characters");
+            assertThat(error.getMessage()).isEqualTo("q is required.");
             assertThat(error.getStatus().value()).isEqualTo(400);
             assertThat(error.getCode()).isEqualTo(UsersErrorCode.VALIDATION_ERROR);
             assertThat(error.getErrors()).containsExactly(item(QUERY, "VALIDATION_REQUIRED", Map.of()));

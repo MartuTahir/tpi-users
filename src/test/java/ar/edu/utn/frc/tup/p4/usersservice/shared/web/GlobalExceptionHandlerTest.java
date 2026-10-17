@@ -104,13 +104,13 @@ class GlobalExceptionHandlerTest {
         assertThat(byField.get("full_name")).containsEntry("code", "VALIDATION_REQUIRED")
                 .containsEntry("params", Map.of());
         assertThat(byField.get("secret")).containsEntry("code", "VALIDATION_TOO_SHORT")
-                .containsEntry("params", Map.of("min", 5));
+                .containsEntry("params", Map.of("min", 5, "unit", ApiException.UNIT_CHARACTERS));
         assertThat(byField.get("email")).containsEntry("code", "VALIDATION_INVALID_FORMAT");
         assertThat(byField.get("age")).containsEntry("code", "VALIDATION_OUT_OF_RANGE")
                 .containsEntry("params", Map.of("min", 1L));
         assertThat(byField.get("zip")).containsEntry("code", "VALIDATION_INVALID_FORMAT");
         assertThat(byField.get("nickname")).containsEntry("code", "VALIDATION_TOO_LONG")
-                .containsEntry("params", Map.of("max", 10));
+                .containsEntry("params", Map.of("max", 10, "unit", ApiException.UNIT_CHARACTERS));
         assertThat(errors(problem).toString())
                 .doesNotContain("not-an-email").doesNotContain("a-value-that-is-way-too-long");
         // detail is untouched: "field: message; ..."
@@ -330,7 +330,8 @@ class GlobalExceptionHandlerTest {
         assertThat(problem.getProperties()).containsEntry("code", "VALIDATION_ERROR");
         assertThat(errors(problem)).hasSize(1);
         assertThat(errors(problem).get(0)).containsEntry("field", "nickname")
-                .containsEntry("code", "VALIDATION_TOO_LONG").containsEntry("params", Map.of("max", 10));
+                .containsEntry("code", "VALIDATION_TOO_LONG")
+                .containsEntry("params", Map.of("max", 10, "unit", ApiException.UNIT_CHARACTERS));
         assertThat(problem.getProperties().toString()).doesNotContain("this-is-way-too-long");
     }
 

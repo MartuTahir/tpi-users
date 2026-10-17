@@ -18,11 +18,19 @@ class UserDirectoryServiceTest {
     private final UserDirectoryService service = new UserDirectoryService(null);
 
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "a", " a ", "   a   "})
+    @ValueSource(strings = {"a", " a ", "   a   "})
     void a_term_shorter_than_two_characters_once_trimmed_is_rejected(String query) {
         assertThatThrownBy(() -> service.search(query, 0, 20))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("q must be 2..100 characters");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "   "})
+    void a_blank_term_is_required(String query) {
+        assertThatThrownBy(() -> service.search(query, 0, 20))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("q is required.");
     }
 
     @Test

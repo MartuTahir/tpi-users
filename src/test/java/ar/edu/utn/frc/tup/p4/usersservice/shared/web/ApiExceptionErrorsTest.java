@@ -249,6 +249,19 @@ class ApiExceptionErrorsTest {
     }
 
     @Test
+    void reflected_never_splits_a_surrogate_pair_at_the_cut() {
+        String emoji = "😀";
+        String crossing = "x".repeat(ApiException.MAX_REFLECTED - 1) + emoji + "extra";
+
+        String capped = ApiException.reflected(crossing);
+
+        assertThat(capped).isEqualTo("x".repeat(ApiException.MAX_REFLECTED - 1) + emoji + "...");
+        assertThat(capped.codePoints().noneMatch(cp -> Character.getType(cp) == Character.SURROGATE)).isTrue();
+        assertThat(ApiException.reflected(emoji.repeat(ApiException.MAX_REFLECTED)))
+                .isEqualTo(emoji.repeat(ApiException.MAX_REFLECTED));
+    }
+
+    @Test
     void length_limits_name_the_unit_they_are_counted_in() {
         assertThat(ApiException.tooLong("d", "password", 72, ApiException.UNIT_BYTES).getErrors())
                 .containsExactly(item("password", "VALIDATION_TOO_LONG", Map.of("max", 72, "unit", "bytes")));

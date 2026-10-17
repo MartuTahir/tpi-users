@@ -70,6 +70,9 @@ public final class ApiException extends RuntimeException {
     /** Unit of a limit counted in UTF-8 bytes. */
     public static final String UNIT_BYTES = "bytes";
 
+    /** Unit of a limit counted in elements of a list, a map or an array. */
+    public static final String UNIT_ITEMS = "items";
+
     /** Name of the {@code params} entry that tells what a limit is counted in. */
     private static final String PARAM_UNIT = "unit";
 
@@ -261,13 +264,14 @@ public final class ApiException extends RuntimeException {
      * so long input cannot flood the response or the logs.
      *
      * @param value the raw value, possibly null
-     * @return the value, or its first {@link #MAX_REFLECTED} characters followed by an ellipsis
+     * @return the value, or its first {@link #MAX_REFLECTED} code points followed by an ellipsis
      */
     public static String reflected(String value) {
-        if (value == null || value.length() <= MAX_REFLECTED) {
+        // Counted in code points, so the cut never splits a surrogate pair into ill-formed text.
+        if (value == null || value.codePointCount(0, value.length()) <= MAX_REFLECTED) {
             return value;
         }
-        return value.substring(0, MAX_REFLECTED) + ELLIPSIS;
+        return value.substring(0, value.offsetByCodePoints(0, MAX_REFLECTED)) + ELLIPSIS;
     }
 
     /**

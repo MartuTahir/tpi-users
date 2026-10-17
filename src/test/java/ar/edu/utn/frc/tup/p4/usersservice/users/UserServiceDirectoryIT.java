@@ -184,7 +184,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         for (String query : List.of("", "q=", "q=%20%20")) {
             JsonNode body = json(get("/api/users/search?" + query, "MS," + SEARCH), 400);
             assertThat(body.get("type").asText()).isEqualTo(VALIDATION);
-            assertThat(body.get("detail").asText()).isEqualTo("q must be 2..100 characters");
+            assertThat(body.get("detail").asText()).isEqualTo("q is required.");
             assertThat(body.get("code").asText()).isEqualTo("VALIDATION_ERROR");
             assertThat(body.get("errors")).hasSize(1);
             assertThat(body.get("errors").get(0).get("field").asText()).isEqualTo("q");

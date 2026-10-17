@@ -8,16 +8,21 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,9 +41,24 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String REGISTER_STUDENT = "/api/users/public/registration/student";
     private static final String VALIDATION_TYPE = "https://tpi.utn.frc/errors/validation";
+    private static final String PROFILE_DETAILS = "/api/users/me/profile-details";
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired JdbcTemplate jdbc;
+
+    /** Users this test created; only these are retired afterwards, never another class's rows. */
+    private final List<UUID> created = new ArrayList<>();
+
+    @AfterEach
+    void retireFixtures() {
+        // Logical deletion, as everywhere else: rows that reference the user (sessions, history) stay valid.
+        for (UUID id : created) {
+            jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
+                    id.toString());
+        }
+        created.clear();
+    }
 
     private HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path));
@@ -54,7 +74,17 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
-        return users.saveAndFlush(user);
+        User saved = users.saveAndFlush(user);
+        created.add(saved.getId());
+        return saved;
+    }
+
+    private JsonNode singleItem(JsonNode body, String field, String code) {
+        assertThat(body.get("errors")).hasSize(1);
+        JsonNode item = body.get("errors").get(0);
+        assertThat(item.get("field").asText()).isEqualTo(field);
+        assertThat(item.get("code").asText()).isEqualTo(code);
+        return item.get("params");
     }
 
     private HttpRequest.Builder asUser(String path, User user) {
@@ -154,5 +184,42 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
         assertThat(item.get("code").asText()).isEqualTo("VALIDATION_TOO_LONG");
         assertThat(item.get("params").get("max").asInt()).isEqualTo(72);
         assertThat(item.get("params").get("unit").asText()).isEqualTo("bytes");
+    }
+
+    @Test
+    void a_profile_text_over_its_size_is_too_long_in_characters() throws Exception {
+        User user = activeUser(Role.STUDENT);
+
+        HttpResponse<String> response = send(asUser(PROFILE_DETAILS, user)
+                .header(CONTENT_TYPE, JSON_TYPE)
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"city\":\"" + "c".repeat(2001) + "\"}"))
+                .build());
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        JsonNode body = JSON.readTree(response.body());
+        assertThat(body.get("type").asText()).isEqualTo(VALIDATION_TYPE);
+        assertThat(body.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        JsonNode params = singleItem(body, "city", "VALIDATION_TOO_LONG");
+        assertThat(params.get("max").asInt()).isEqualTo(2000);
+        assertThat(params.get("unit").asText()).isEqualTo(ApiException.UNIT_CHARACTERS);
+    }
+
+    @Test
+    void a_profile_list_over_its_size_is_too_long_in_items() throws Exception {
+        User user = activeUser(Role.STUDENT);
+        String links = String.join(",", Collections.nCopies(21, "\"https://example.com\""));
+
+        HttpResponse<String> response = send(asUser(PROFILE_DETAILS, user)
+                .header(CONTENT_TYPE, JSON_TYPE)
+                .method("PATCH", HttpRequest.BodyPublishers.ofString("{\"social_links\":[" + links + "]}"))
+                .build());
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        JsonNode body = JSON.readTree(response.body());
+        assertThat(body.get("type").asText()).isEqualTo(VALIDATION_TYPE);
+        assertThat(body.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+        JsonNode params = singleItem(body, "social_links", "VALIDATION_TOO_LONG");
+        assertThat(params.get("max").asInt()).isEqualTo(20);
+        assertThat(params.get("unit").asText()).isEqualTo(ApiException.UNIT_ITEMS);
     }
 }
