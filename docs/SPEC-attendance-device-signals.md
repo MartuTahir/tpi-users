@@ -35,7 +35,7 @@ user-devices:{userId}   -> hash  deviceId -> "firstSeenMs:expiresAtMs"
 `firstSeen` is kept on later logins; only the expiry moves. A pair lives
 `users.device-history.retention` (default `P365D`) from its last login. Expired pairs are ignored
 on read, and the next login that touches either hash of a pair removes its expired pairs
-(`HDEL`); a hash is also dropped whole `retention` after its last write. **The right retention is still pending with the courses team**: keep it configurable.
+(`HDEL`); a hash is also dropped whole `retention` after its last write. The retention is agreed at 365 days and stays configurable.
 Raw device ids are never logged and never returned to the front.
 
 ## 3. Internal endpoint
