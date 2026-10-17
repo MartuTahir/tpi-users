@@ -8,16 +8,17 @@ At startup, Users mirrors its `ACTIVE` state to Redis as
 
 ## Platform administrator
 
-Set `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD` to create the first
-active platform `ADMIN` on startup. It defaults to empty, so an installation
-does not create an account with a repository-defined address. Supply the
-password through a secrets manager environment variable or a mounted secret
-file; never put it in a command line or startup log. If an email is configured
-without a password, the service refuses to create the account. It does not
-generate or print a password. The seed does nothing when a platform
-administrator already exists or the email belongs to another active platform
-account, and it never logs the configured email.
-The account requires a password change at first login.
+`ADMIN_BOOTSTRAP_EMAIL` defaults to the development address configured in
+`application.properties`. Set `ADMIN_BOOTSTRAP_PASSWORD` through a secrets
+manager environment variable or a mounted secret file for deployments. When no
+password is configured, the platform bootstrap generates one and writes it to
+the startup log once; that log entry also includes the account email. Treat
+startup logs containing this generated credential as sensitive and remove the
+generated credential from log access as soon as it has been used. The account
+requires a password change at first login.
+
+The seed does nothing when a platform administrator already exists or the email
+belongs to another active platform account.
 
 `ADMIN_BOOTSTRAP_FIRST_NAMES`, `ADMIN_BOOTSTRAP_LAST_NAMES`, and
 `ADMIN_BOOTSTRAP_ENABLED` configure the names and enable flag. The bootstrap
