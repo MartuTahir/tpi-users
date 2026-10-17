@@ -110,6 +110,22 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findByIdAndDeletedAtIsNull(UUID id);
 
     /**
+     * Non-deleted account in one organization namespace.
+     * @param organizationId the organization context
+     * @param id the account identifier
+     * @return the account only when it belongs to the requested organization
+     */
+    Optional<User> findByOrganizationIdAndIdAndDeletedAtIsNull(UUID organizationId, UUID id);
+
+    /**
+     * Non-deleted accounts among the given ids, restricted to one organization.
+     * @param organizationId the organization context
+     * @param ids the account identifiers to resolve
+     * @return matching accounts in the requested organization
+     */
+    List<User> findByOrganizationIdAndIdInAndDeletedAtIsNull(UUID organizationId, Collection<UUID> ids);
+
+    /**
      * Active accounts, newest first. Named query: avoids Spring Data's
      * count-then-paged method detection.
      * @return active accounts ordered by creation date, newest first
@@ -146,6 +162,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return number of active accounts with that role in the organization
      */
     long countByOrganizationIdAndRoleAndDeletedAtIsNull(UUID organizationId, Role role);
+
+    /**
+     * Finds active account identifiers that belong to an organization.
+     *
+     * @param orgId organization to list
+     * @return active account identifiers in that organization
+     */
+    @Query("select u.id from User u where u.organizationId = :orgId and u.deletedAt is null")
+    List<UUID> findActiveIdsByOrganizationId(@Param("orgId") UUID orgId);
 
     /**
      * Locks active accounts with {@code role} (DEC-20 rule 5) so a concurrent

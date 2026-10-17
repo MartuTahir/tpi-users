@@ -3,6 +3,8 @@
 Flyway migration `V106__organizations_and_user_scope.sql` idempotently seeds
 the first organization, TUP, with slug `tup` and ID
 `00000000-0000-4000-8000-000000000001`.
+At startup, Users mirrors its `ACTIVE` state to Redis as
+`organization:00000000-0000-4000-8000-000000000001:status` for the gateway.
 
 ## Platform administrator
 

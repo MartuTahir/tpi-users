@@ -210,6 +210,11 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
  */
     @Override
     public void deleteSession(UUID userId) {
+        tokens.findSessions(userId).stream()
+                .map(TokenStore.SessionData::familyId)
+                .filter(familyId -> familyId != null && !familyId.isBlank())
+                .distinct()
+                .forEach(tokens::revokeFamily);
         tokens.deleteSession(userId);
     }
 

@@ -89,9 +89,9 @@ public interface EphemeralTokenService {
     void verifySecondFactor(UUID userId, String code);
 
     /**
- * Deletes all sessions owned by {@code userId}. Deactivation and role
- * change close every active device; logout closes one session directly
- * through {@link TokenStore}.
+ * Deletes all sessions and revokes their refresh families for {@code userId}.
+ * Deactivation, role change and organization suspension close every active
+ * device; logout closes one session directly through {@link TokenStore}.
  *
  * @param userId the id of the user whose sessions are deleted
  */
