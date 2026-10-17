@@ -195,6 +195,20 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_batch_scope_alone_opens_neither_the_single_card_nor_the_full_profile() throws Exception {
+        HttpResponse<String> singleCard = asService("users.profile.mini.read", target);
+        HttpResponse<String> fullProfile = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.mini.read")
+                .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+
+        assertProblem(singleCard, 403, "access-denied");
+        assertProblem(fullProfile, 403, "access-denied");
+    }
+
+    @Test
     void batch_response_has_exact_found_and_not_found_shapes_and_hides_inactive_accounts() throws Exception {
         User user = users.findById(target).orElseThrow();
         user.mirrorGithubUsername("anaperez");

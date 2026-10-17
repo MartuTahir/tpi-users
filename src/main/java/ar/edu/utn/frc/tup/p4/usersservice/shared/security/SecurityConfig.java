@@ -23,17 +23,16 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableMethodSecurity          // enables @PreAuthorize (layer 1)
 public class SecurityConfig {
 
-    /** BCrypt work factor required by DEC-38. */
-    private static final int BCRYPT_STRENGTH = 12;
-
     /**
      * Creates the password encoder required by DEC-38.
      *
+     * @param strength configured BCrypt work factor
      * @return BCrypt password encoder
      */
     @Bean
-    PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
+    PasswordEncoder passwordEncoder(
+            @Value("${users.security.bcrypt-strength:12}") int strength) {
+        return new BCryptPasswordEncoder(strength);
     }
 
     /**

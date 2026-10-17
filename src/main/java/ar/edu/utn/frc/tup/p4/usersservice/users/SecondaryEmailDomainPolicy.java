@@ -1,30 +1,28 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
 import java.util.Locale;
 
 /**
  * A backup address cannot be the account email, an institutional domain, or a
- * subdomain of one. The domain list is {@code users.registration.allowed-domains}.
+ * subdomain of one. The domain list comes from
+ * {@link InstitutionalDomainsProvider}, so a Backoffice change applies without
+ * a redeploy.
  */
 @Component
 public class SecondaryEmailDomainPolicy {
 
-    /** Normalized institutional domains, without a leading {@code @}. */
-    private final List<String> institutionalDomains;
+    /** The current institutional domains, from the provider. */
+    private final InstitutionalDomainsProvider domains;
 
     /**
-     * @param properties registration settings that hold the allowed domains
+     * @param domainsProvider provider holding the current institutional domains
      */
-    public SecondaryEmailDomainPolicy(RegistrationProperties properties) {
-        this.institutionalDomains = properties.allowedDomains().stream()
-                .map(domain -> domain.trim().toLowerCase(Locale.ROOT).replaceFirst("^@", ""))
-                .filter(domain -> !domain.isEmpty())
-                .toList();
+    public SecondaryEmailDomainPolicy(InstitutionalDomainsProvider domainsProvider) {
+        this.domains = domainsProvider;
     }
 
     /**
@@ -43,7 +41,7 @@ public class SecondaryEmailDomainPolicy {
         if (domain == null) {
             return true;
         }
-        for (String allowed : institutionalDomains) {
+        for (String allowed : domains.domains()) {
             if (domain.equals(allowed) || domain.endsWith("." + allowed)) {
                 return true;
             }
