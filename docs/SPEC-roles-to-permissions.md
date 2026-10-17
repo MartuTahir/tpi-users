@@ -740,17 +740,17 @@ Our deliverables are the **gate of every wave**: the per-repository plan says no
 
 ### 20.5 Pull requests and merge order [D, 17/10]
 
-No pull request is opened until everything is integrated. Then there is one per branch, to `develop`, merged in this order, each keeping `develop` green by local verification:
+The fewest pull requests possible, none opened until everything is integrated. Two are ours, both to `develop`:
 
-| # | Repo | Branch | Why this position |
+| # | Repo | Branch | What it carries |
 |---|---|---|---|
-| 0 | `tpi-users` | `feature/org-events` (organization front) | Our Users branches are based on it, so its pull request merges first; the organization front relocates it onto the current `develop` |
-| 1 | `tpi-system-compose` | `feature/permissions-catalogue` | Registry key, scope and mount. Independent of Users' code and harmless before Users reads the file |
-| 2 | `tpi-users` | `feature/permission-catalogue-loader` | Reads the file the mount delivers; works with the path unset |
-| 3 | `tpi-users` | `feature/permission-packs-core` | Stacked on 2 because it uses `PermissionCatalog`; retarget to `develop` after 2 merges |
-| 4 | `tpi-users` | `feature/authz-starter` | Independent directory, nothing depends on it yet; merged or shared when ordered (decision 14) |
+| 0 | `tpi-users` | `feature/org-events` | The organization front's own pull request (O1, O5, support grants). Ours are based on it, so it merges first; that front relocates it onto the current `develop` |
+| 1 | `tpi-system-compose` | `feature/permissions-catalogue` | Registry key and validation, the generated catalogue and its mount, `users.authz.read`, the mandatory `reason`, and the 24 permissions of Users. Independent of Users' code |
+| 2 | `tpi-users` | `feature/permissions` | Everything of Users in one branch: the catalogue loader, the pure rules, persistence (V111 to V113), the administration, the internal endpoint, capabilities, audit and events, the administration API, the support adapter, the docs and the starter (`authz-starter/`, its two commits cherry-picked unchanged) |
 
-Later ones (persistence after O1, the endpoints, the gateway route, the frontend) go after these, in the order of the task table.
+`feature/permissions` is built from `feature/permission-packs-core` plus the two starter commits. The earlier branches (`feature/permission-catalogue-loader`, `feature/permission-packs-core`, `feature/authz-starter`) stay as they are and are not used for the pull request. Publishing the starter by merging it is covered by the user's decision of 17/10; the organization front also writes in `authz-starter/` (O12), so who merges first must be agreed with it.
+
+Later ones (the frontend, the changes in `UserService`, the rest of the starter and one compose pull request per team for their permissions) go after these, in the order of the task table.
 
 ## 21. Decision register
 
