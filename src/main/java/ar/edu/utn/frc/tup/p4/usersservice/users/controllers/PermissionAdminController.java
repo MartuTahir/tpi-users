@@ -218,6 +218,8 @@ public class PermissionAdminController {
      * @param code the permission
      * @param request ALLOW or DENY
      */
+    // The parse error of the effect is answered as a validation error; its cause adds nothing for the client.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     @Operation(summary = "Adds a permission to an account or denies it; a denial always wins")
     @PutMapping("/access/{userId}/permissions/{code}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -257,7 +259,8 @@ public class PermissionAdminController {
         });
     }
 
-    // Turns a broken rule of the model into the answer that rule has.
+    // Turns a broken rule of the model into the answer that rule has; the rule is a signal, not a failure to trace.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     private static <T> T call(Supplier<T> action) {
         try {
             return action.get();

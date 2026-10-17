@@ -18,6 +18,8 @@ import java.util.List;
  * @param copiedFromPackId pack it was copied from, possibly null
  * @param permissions its permission codes, sorted
  */
+// Javadoc kept whole: each @param needs its own line.
+@SuppressWarnings("PMD.CommentSize")
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record PackResponse(
         @JsonProperty("id") String id,

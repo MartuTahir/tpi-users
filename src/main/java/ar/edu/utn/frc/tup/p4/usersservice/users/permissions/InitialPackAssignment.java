@@ -63,6 +63,21 @@ public class InitialPackAssignment {
     }
 
     /**
+     * Gives a newly created account the pack of its role. A platform account (no
+     * organization) gets nothing: platform bootstrap is explicit and separate.
+     *
+     * @param userId the new account
+     * @param organizationId its organization, null for a platform account
+     * @param role its role label
+     */
+    @Transactional
+    public void forNewAccount(UUID userId, UUID organizationId, Role role) {
+        if (organizationId != null) {
+            forRole(userId, role);
+        }
+    }
+
+    /**
      * Gives an account one of the factory packs explicitly, such as
      * {@code ORG_ADMIN} for the first administrator of an organization.
      *

@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.springframework.beans.factory.annotation.Value;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -118,6 +119,10 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     /** Serializes platform/organization primary-email claims. */
     @Autowired
     private UserEmailScopeGuard emailScopeGuard;
+
+    /** Gives a new account the pack of its role. */
+    @Autowired
+    private InitialPackAssignment initialPacks;
 
     /** This implementation preserves the purpose contract for subclasses. */
     @Override
@@ -377,6 +382,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         try {
             emailScopeGuard.assertAvailable(u.getOrganizationId(), u.getEmail(), u.getId());
             repo.saveAndFlush(u);
+            initialPacks.forNewAccount(u.getId(), u.getOrganizationId(), u.getRole());
         } catch (DataIntegrityViolationException raced) {
             throw registrationConflict(raced);
         }

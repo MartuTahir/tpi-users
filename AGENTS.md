@@ -140,6 +140,7 @@ sees the `X-*` headers.
 | `docs/SPEC-totp-second-factor.md` | The authenticator-app second factor: decisions, flows, tests |
 | `docs/SPEC-roles-to-permissions.md` | The move from roles to permissions: decisions, model, tasks and open points |
 | `docs/P0-permission-catalogue.md` | The person-permission catalogue: codes, owners, renames |
+| `docs/runbooks/integrating-the-authz-starter.md` | For a service team: the order of the work to enforce permissions and what the platform gives you |
 | `docs/runbooks/permission-catalogue.md` | Why Users does not start with an invalid permission catalogue and how to change it |
 | `docs/runbooks/totp-lockout.md` | A user is locked out by TOTP, or the encryption key is lost |
 | `../TASK-ASSIGNMENT.md` | Who owns which files |

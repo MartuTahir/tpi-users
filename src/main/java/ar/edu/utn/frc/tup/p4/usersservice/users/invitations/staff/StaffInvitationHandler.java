@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -57,6 +58,10 @@ public class StaffInvitationHandler {
     /** Serializes platform/organization primary-email claims. */
     @Autowired
     private UserEmailScopeGuard emailScopeGuard;
+
+    /** Gives a new account the pack of its role. */
+    @Autowired
+    private InitialPackAssignment initialPacks;
     /** Stores the termsVersion value. */
     @Value("${users.legal.terms-version:v1}")
     private String termsVersion;
@@ -217,6 +222,7 @@ public class StaffInvitationHandler {
         created.activate();
         emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
         users.saveAndFlush(created);
+        initialPacks.forNewAccount(created.getId(), created.getOrganizationId(), created.getRole());
         return created.getId();
     }
 

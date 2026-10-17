@@ -12,6 +12,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * @param scope organization or platform
  * @param service the service that declared it
  */
+// Javadoc kept whole: each @param needs its own line.
+@SuppressWarnings("PMD.CommentSize")
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record CatalogueEntryResponse(
         @JsonProperty("code") String code,

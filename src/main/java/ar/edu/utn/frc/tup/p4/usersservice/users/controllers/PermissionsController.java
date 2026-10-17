@@ -22,6 +22,8 @@ import java.util.UUID;
  * What an account may do: the internal endpoint other services ask, and the
  * capabilities of the caller for the frontend. Both are the same calculation.
  */
+// Javadoc kept whole: each @param needs its own line.
+@SuppressWarnings("PMD.CommentSize")
 @Tag(name = "Permissions", description = "Effective permissions of an account.")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController

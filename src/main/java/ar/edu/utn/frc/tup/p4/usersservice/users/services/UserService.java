@@ -19,9 +19,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.springframework.beans.factory.annotation.Value;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -72,6 +76,14 @@ public class UserService {
     /** Resolves the public slug projected by /me. */
     @Autowired
     private OrganizationRepository organizationRepository;
+
+    /** Keeps an organization from losing its last administrator. */
+    @Autowired
+    private AdministratorGuard administrators;
+
+    /** Gives a new account the pack of its role. */
+    @Autowired
+    private InitialPackAssignment initialPacks;
 
     /**
  * Creates the service with its dependencies.
@@ -288,7 +300,9 @@ public class UserService {
  * @param req      the reinforced confirmation (username, password and 2FA code)
  */
     // Security ordering rationale exceeds PMD's 6-line CommentSize cap.
-    @Transactional
+    // READ_COMMITTED so the administrator count sees what other deactivations committed while this one waited.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req) {
         User target = find(targetId);
 
@@ -338,6 +352,14 @@ public class UserService {
         // the same side of the consume as they are.
         if (target.getRole() == Role.ADMIN && repo.lockActive(Role.ADMIN).size() <= 1) {
             throw ApiException.lastAdmin();
+        }
+        // D-P2: the last active holder of the system ORG_ADMIN pack of an organization stays.
+        if (target.getOrganizationId() != null) {
+            try {
+                administrators.requireRemainsWithout(target.getOrganizationId(), targetId);
+            } catch (PermissionRuleException e) {
+                throw ApiException.lastOrgAdmin();
+            }
         }
 
         ephemeral.verifySecondFactor(actorId, req.twoFactorCode());
@@ -469,6 +491,7 @@ public class UserService {
                 encoder.encode(password), currentTermsVersion);
         emailScopeGuard.assertAvailable(organizationId, normalized, u.getId());
         repo.saveAndFlush(u);
+        initialPacks.forNewAccount(u.getId(), u.getOrganizationId(), u.getRole());
 
         events.publish(topics.identityAuditEvents(), u.getId().toString(), "ACCOUNT_CREATED_BY_ADMIN", 1,
                 USER_AGGREGATE, u.getId(),

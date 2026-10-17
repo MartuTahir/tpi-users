@@ -14,6 +14,8 @@ import java.util.List;
  * @param version the version of this result, which advances when it changes
  * @param permissions the effective permission codes, sorted
  */
+// Javadoc kept whole: each @param needs its own line.
+@SuppressWarnings("PMD.CommentSize")
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record EffectivePermissionsResponse(
         @JsonProperty("user_id") String userId,

@@ -1,20 +1,20 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationLockRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionFactsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -23,6 +23,8 @@ import java.util.stream.Collectors;
  * Keeps an organization from losing its last administrator. A change runs
  * under a lock on the organization; if it leaves nobody qualifying where
  * somebody qualified before, the exception rolls the whole transaction back.
+ * The counts are read as scalars from the database after the lock is taken, so
+ * they include whatever others committed while this transaction waited.
  */
 // Javadoc and comments kept whole.
 @SuppressWarnings("PMD.CommentSize")
@@ -41,11 +43,8 @@ public class AdministratorGuard {
     /** Packs given to accounts. */
     private final UserPackAssignmentRepository assignments;
 
-    /** Denials. */
-    private final UserPermissionGrantRepository grants;
-
-    /** Accounts. */
-    private final UserRepository users;
+    /** Fresh scalar reads. */
+    private final PermissionFactsRepository facts;
 
     /** Flushes the change before it is counted. */
     private final EntityManager entityManager;
@@ -56,20 +55,16 @@ public class AdministratorGuard {
      * @param organizationLocks locks an organization
      * @param packRepository packs
      * @param assignmentRepository packs given to accounts
-     * @param grantRepository denials
-     * @param userRepository accounts
+     * @param factsRepository fresh scalar reads
      * @param manager flushes pending changes
      */
-    @SuppressWarnings("PMD.ExcessiveParameterList")
     public AdministratorGuard(OrganizationLockRepository organizationLocks, PermissionPackRepository packRepository,
                               UserPackAssignmentRepository assignmentRepository,
-                              UserPermissionGrantRepository grantRepository, UserRepository userRepository,
-                              EntityManager manager) {
+                              PermissionFactsRepository factsRepository, EntityManager manager) {
         this.organizations = organizationLocks;
         this.packs = packRepository;
         this.assignments = assignmentRepository;
-        this.grants = grantRepository;
-        this.users = userRepository;
+        this.facts = factsRepository;
         this.entityManager = manager;
     }
 
@@ -83,14 +78,37 @@ public class AdministratorGuard {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void run(UUID organizationId, Runnable change) {
-        organizations.lock(organizationId).orElseThrow(() -> new PermissionRuleException(
-                PermissionRuleException.Rule.NOT_FOUND, Set.of(), "organization not found"));
-        // The lock was taken after earlier reads: forget them so the counts see what others committed.
-        entityManager.clear();
+        lock(organizationId);
         List<LastOrgAdminRule.AdminState> before = states(organizationId);
         change.run();
         entityManager.flush();
         LastOrgAdminRule.requireOneLeft(before, states(organizationId));
+    }
+
+    /**
+     * Rejects the departure of an account (deactivation or deletion) if it is the
+     * last administrator. Call it before the departure, inside its transaction.
+     *
+     * @param organizationId the organization of the account that leaves
+     * @param leavingUserId the account that leaves
+     * @throws PermissionRuleException with {@code LAST_ORG_ADMIN} when it would leave none
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireRemainsWithout(UUID organizationId, UUID leavingUserId) {
+        lock(organizationId);
+        List<LastOrgAdminRule.AdminState> before = states(organizationId);
+        List<LastOrgAdminRule.AdminState> after = before.stream()
+                .map(state -> state.accountId().equals(leavingUserId)
+                        ? new LastOrgAdminRule.AdminState(state.accountId(), false, state.holdsSystemPack(),
+                                state.deniedOnPack())
+                        : state)
+                .toList();
+        LastOrgAdminRule.requireOneLeft(before, after);
+    }
+
+    private void lock(UUID organizationId) {
+        organizations.lock(organizationId).orElseThrow(() -> new PermissionRuleException(
+                PermissionRuleException.Rule.NOT_FOUND, Set.of(), "organization not found"));
     }
 
     /**
@@ -102,22 +120,22 @@ public class AdministratorGuard {
     @Transactional(readOnly = true)
     public List<LastOrgAdminRule.AdminState> states(UUID organizationId) {
         return packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(ORG_ADMIN_KEY).map(pack -> {
-            Set<String> packPermissions = pack.getPermissions();
             List<UUID> holderIds = assignments.findUserIdsByPackId(pack.getId());
-            return users.findAllById(holderIds).stream()
-                    .filter(user -> organizationId.equals(user.getOrganizationId()))
-                    .map(user -> state(user, packPermissions))
+            if (holderIds.isEmpty()) {
+                return List.<LastOrgAdminRule.AdminState>of();
+            }
+            Map<UUID, Set<String>> denials = facts.denialsOf(holderIds, UserPermissionGrant.Effect.DENY).stream()
+                    .collect(Collectors.groupingBy(PermissionFactsRepository.DenialFacts::getUserId,
+                            Collectors.mapping(PermissionFactsRepository.DenialFacts::getPermissionCode,
+                                    Collectors.toCollection(HashSet::new))));
+            return facts.factsOf(holderIds).stream()
+                    .filter(account -> organizationId.equals(account.getOrganizationId()))
+                    .map(account -> new LastOrgAdminRule.AdminState(account.getId(),
+                            account.getDeletedAt() == null && account.getAccountStatus() == AccountStatus.ACTIVE,
+                            true, LastOrgAdminRule.deniedOnPack(pack.getPermissions(),
+                                    denials.getOrDefault(account.getId(), Set.of()))))
                     .toList();
         }).orElse(List.of());
-    }
-
-    private LastOrgAdminRule.AdminState state(User user, Set<String> packPermissions) {
-        Set<String> denials = grants.findByUserId(user.getId()).stream()
-                .filter(grant -> grant.getEffect() == UserPermissionGrant.Effect.DENY)
-                .map(UserPermissionGrant::getPermissionCode).collect(Collectors.toSet());
-        boolean active = user.getDeletedAt() == null && user.getAccountStatus() == AccountStatus.ACTIVE;
-        return new LastOrgAdminRule.AdminState(user.getId(), active, true,
-                LastOrgAdminRule.deniedOnPack(packPermissions, denials));
     }
 
     /**

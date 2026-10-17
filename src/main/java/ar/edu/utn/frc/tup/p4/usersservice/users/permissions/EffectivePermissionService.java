@@ -8,13 +8,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionFactsRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -31,26 +29,23 @@ import java.util.UUID;
 @Service
 public class EffectivePermissionService {
 
-    /** Accounts. */
-    private final UserRepository users;
+    /** Accounts, packs, assignments and grants. */
+    private final PermissionStore store;
 
     /** Organizations, for their state. */
     private final OrganizationRepository organizations;
-
-    /** Packs. */
-    private final PermissionPackRepository packs;
-
-    /** Packs given to accounts. */
-    private final UserPackAssignmentRepository assignments;
-
-    /** Permissions added or denied one by one. */
-    private final UserPermissionGrantRepository grants;
 
     /** Version of each result. */
     private final AccessVersionService versions;
 
     /** The closed list of permissions. */
     private final PermissionCatalog catalog;
+
+    /** Fresh scalar reads, for support sessions. */
+    private final PermissionFactsRepository facts;
+
+    /** The current instant. */
+    private final Clock clock;
 
     /**
      * What an account may do right now.
@@ -66,27 +61,22 @@ public class EffectivePermissionService {
     /**
      * Creates the service.
      *
-     * @param userRepository accounts
+     * @param permissionStore accounts, packs, assignments and grants
      * @param organizationRepository organizations
-     * @param packRepository packs
-     * @param assignmentRepository packs given to accounts
-     * @param grantRepository permissions added or denied
      * @param versionService version of each result
      * @param permissionCatalog the closed list of permissions
+     * @param factsRepository fresh scalar reads
+     * @param timeSource the current instant
      */
-    @SuppressWarnings("PMD.ExcessiveParameterList")
-    public EffectivePermissionService(UserRepository userRepository, OrganizationRepository organizationRepository,
-                                      PermissionPackRepository packRepository,
-                                      UserPackAssignmentRepository assignmentRepository,
-                                      UserPermissionGrantRepository grantRepository, AccessVersionService versionService,
-                                      PermissionCatalog permissionCatalog) {
-        this.users = userRepository;
+    public EffectivePermissionService(PermissionStore permissionStore, OrganizationRepository organizationRepository,
+                                      AccessVersionService versionService, PermissionCatalog permissionCatalog,
+                                      PermissionFactsRepository factsRepository, Clock timeSource) {
+        this.store = permissionStore;
         this.organizations = organizationRepository;
-        this.packs = packRepository;
-        this.assignments = assignmentRepository;
-        this.grants = grantRepository;
         this.versions = versionService;
         this.catalog = permissionCatalog;
+        this.facts = factsRepository;
+        this.clock = timeSource;
     }
 
     /**
@@ -97,10 +87,32 @@ public class EffectivePermissionService {
      */
     @Transactional(readOnly = true)
     public Optional<Snapshot> snapshot(UUID userId) {
-        return users.findById(userId).map(user -> {
-            Set<String> declared = new HashSet<>(EffectivePermissions.of(grantsOf(userId), usable(user)));
+        return store.users().findById(userId).map(user -> {
+            boolean usable = usable(user);
+            Set<String> declared = new HashSet<>(EffectivePermissions.of(grantsOf(userId), usable));
             declared.removeIf(code -> !catalog.contains(code));
-            return new Snapshot(userId, user.getOrganizationId(), versions.current(userId), Set.copyOf(declared));
+            long version = versions.current(userId);
+            if (usable && user.getOrganizationId() == null && declared.contains(UsersPermissions.PLATFORM_SUPPORT_ACCESS)) {
+                Optional<Snapshot> support = supportSnapshot(userId, version);
+                if (support.isPresent()) {
+                    return support.get();
+                }
+            }
+            return new Snapshot(userId, user.getOrganizationId(), version, Set.copyOf(declared));
+        });
+    }
+
+    // While a platform person has a live support session on a grant, the answer is the granted
+    // organization and only the read permissions of its scope (S1): the limit lives here.
+    private Optional<Snapshot> supportSnapshot(UUID userId, long version) {
+        return facts.supportOrganizations(userId, clock.instant()).stream().findFirst().map(organizationId -> {
+            boolean active = organizations.findById(organizationId)
+                    .map(organization -> organization.getStatus() == Organization.Status.ACTIVE).orElse(false);
+            Set<String> reads = active ? catalog.entries().stream()
+                    .filter(entry -> AccountKind.ORGANIZATION.scope().equals(entry.scope()))
+                    .map(PermissionCatalog.Entry::code).filter(code -> code.endsWith(".read"))
+                    .collect(java.util.stream.Collectors.toUnmodifiableSet()) : Set.of();
+            return new Snapshot(userId, organizationId, version, reads);
         });
     }
 
@@ -112,12 +124,12 @@ public class EffectivePermissionService {
      */
     @Transactional(readOnly = true)
     public AccessGrants grantsOf(UUID userId) {
-        List<UUID> packIds = assignments.findByUserId(userId).stream().map(UserPackAssignment::getPackId).toList();
-        List<Set<String>> packPermissions = packs.findByIdInAndDeletedAtIsNull(packIds).stream()
+        List<UUID> packIds = store.assignments().findByUserId(userId).stream().map(UserPackAssignment::getPackId).toList();
+        List<Set<String>> packPermissions = store.packs().findByIdInAndDeletedAtIsNull(packIds).stream()
                 .map(PermissionPack::getPermissions).toList();
         Set<String> extras = new HashSet<>();
         Set<String> denials = new HashSet<>();
-        for (UserPermissionGrant grant : grants.findByUserId(userId)) {
+        for (UserPermissionGrant grant : store.grants().findByUserId(userId)) {
             (grant.getEffect() == UserPermissionGrant.Effect.ALLOW ? extras : denials).add(grant.getPermissionCode());
         }
         return new AccessGrants(packPermissions, extras, denials);

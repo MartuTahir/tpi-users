@@ -18,6 +18,8 @@ import java.util.UUID;
  * {@code PERMISSIONS_CHANGED} event for the outbox. A rolled-back change
  * leaves neither; a committed one cannot lose them.
  */
+// Javadoc kept whole: each @param needs its own line.
+@SuppressWarnings("PMD.CommentSize")
 @Component
 public class PermissionChangeRecorder {
 

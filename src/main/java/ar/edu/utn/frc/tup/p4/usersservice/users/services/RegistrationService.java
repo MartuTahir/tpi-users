@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.CannotAcquireLockException;
@@ -128,6 +129,10 @@ public class RegistrationService {
     /** Reads the slug when an activation link is sent from a user row. */
     @Autowired
     private OrganizationRepository organizationRepository;
+
+    /** Gives a new account the pack of its role. */
+    @Autowired
+    private InitialPackAssignment initialPacks;
 
     /**
  * Creates the service with its collaborators and configuration.
@@ -270,6 +275,7 @@ public class RegistrationService {
         emailScopeGuard.assertAvailable(organizationId, u.getEmail(), u.getId());
         try {
             repo.saveAndFlush(u);
+            initialPacks.forNewAccount(u.getId(), u.getOrganizationId(), u.getRole());
         } catch (DataIntegrityViolationException raced) {
             // A concurrent registration slipped in between the check above and
             // this insert. Either unique key can have caught it, and the
