@@ -14,6 +14,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -98,21 +99,32 @@ public class AuditQueryService {
      * @return the requested page and the total number of matching entries
      */
     public AuditPageResponse search(AuditFilter filter, int page, int size) {
+        return search(filter, page, size, null);
+    }
+
+    /** Searches only audit rows whose persisted organization matches the trusted caller scope.
+     * @param filter audit query filters
+     * @param page zero-based page index
+     * @param size page size
+     * @param organizationId trusted organization context, or null for platform-only rows
+     * @return the requested page and scoped total
+     */
+    public AuditPageResponse search(AuditFilter filter, int page, int size, UUID organizationId) {
         validate(filter, page, size);
         PageRequest window = PageRequest.of(0, (int) ((page + 1L) * size),
                 Sort.by(Sort.Direction.DESC, "updatedAt").and(Sort.by(Sort.Direction.DESC, "version")));
 
         List<AuditEntryResponse> merged = new ArrayList<>();
         long total = 0;
-        total += collect(filter, AuditEntityType.USER, users, window, merged, this::userSnapshot);
+        total += collect(filter, AuditEntityType.USER, users, window, merged, this::userSnapshot, organizationId);
         total += collect(filter, AuditEntityType.WHITELIST_ENTRY, whitelist, window, merged,
-                this::whitelistSnapshot);
+                this::whitelistSnapshot, organizationId);
         total += collect(filter, AuditEntityType.WHITELIST_REQUEST, requests, window, merged,
-                this::requestSnapshot);
+                this::requestSnapshot, organizationId);
         total += collect(filter, AuditEntityType.SERVICE_CLIENT, serviceClients, window, merged,
-                this::serviceClientSnapshot);
+                this::serviceClientSnapshot, organizationId);
         total += collect(filter, AuditEntityType.GIT_PROVIDER_LINK, gitLinks, window, merged,
-                this::gitLinkSnapshot);
+                this::gitLinkSnapshot, organizationId);
 
         List<AuditEntryResponse> items = merged.stream()
                 .sorted(NEWEST_FIRST)
@@ -125,11 +137,15 @@ public class AuditQueryService {
     private <T extends AuditRecord> long collect(AuditFilter filter, AuditEntityType type,
                                                  AuditRecordRepository<T> repository,
                                                  PageRequest window, List<AuditEntryResponse> into,
-                                                 Function<T, Map<String, Object>> snapshot) {
+                                                 Function<T, Map<String, Object>> snapshot,
+                                                 UUID organizationId) {
         if (filter.entityType() != null && filter.entityType() != type) {
             return 0;
         }
-        Specification<T> spec = matching(filter);
+        if (type == AuditEntityType.SERVICE_CLIENT && organizationId != null) {
+            return 0;
+        }
+        Specification<T> spec = matching(filter, organizationId, type != AuditEntityType.SERVICE_CLIENT);
         Page<T> found = repository.findAll(spec, window);
         found.forEach(record -> into.add(new AuditEntryResponse(
                 type, record.getEntityId(), record.getVersion(), record.getUpdatedAt(),
@@ -138,9 +154,15 @@ public class AuditQueryService {
         return found.getTotalElements();
     }
 
-    private <T extends AuditRecord> Specification<T> matching(AuditFilter filter) {
+    private <T extends AuditRecord> Specification<T> matching(AuditFilter filter, UUID organizationId,
+                                                              boolean hasOrganization) {
         return (root, query, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
+            if (hasOrganization) {
+                predicates.add(organizationId == null
+                        ? builder.isNull(root.get("organizationId"))
+                        : builder.equal(root.get("organizationId"), organizationId));
+            }
             if (filter.entityId() != null) {
                 predicates.add(builder.equal(root.get("entityId"), filter.entityId()));
             }

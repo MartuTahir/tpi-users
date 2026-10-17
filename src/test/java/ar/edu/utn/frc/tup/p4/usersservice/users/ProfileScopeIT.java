@@ -39,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProfileScopeIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort int port;
     @Autowired UserRepository repo;
     @Autowired ObjectMapper objectMapper;
@@ -61,8 +63,8 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     }
 
     private UUID persistActive(String firstNames, String lastNames, String github, Role role) {
-        User u = User.create(firstNames, lastNames, "scope-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(TUP_ID, firstNames, lastNames,
+                "scope-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.setLegajo("L" + UUID.randomUUID().toString().substring(0, 12));
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
@@ -88,6 +90,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, "PROFESSOR"));
     }
 
@@ -95,6 +98,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, student.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, "STUDENT"));
     }
 

@@ -9,7 +9,7 @@ must authenticate a person session before forwarding these calls.
 | `DELETE /api/users/platform/support-grants/{id}` | Revoke a grant and delete its current Redis session. | `204`. |
 | `POST /api/users/platform/support-grants/{id}/session` | Issue the grant owner's scoped support session. | `200` with `expires_in`; replaces the browser SID, revokes its refresh family, sets `fu_at`, and clears `fu_rt`. |
 | `POST /api/users/platform/support-grants/session/exit` | End the current support session. | `204`; revokes the SID and clears both cookies. The frontend returns to `/platform/login`. |
-| `GET /api/users/internal/support-grants/active?organization_id=…&session_id=…` | Check the delegated actor's current grant for O12. Requires `users.support-grants.read` and `X-Delegated-User`. | `200` with the active grant; no-store. Missing, expired, revoked, or mismatched context returns the same 404. |
+| `GET /api/users/internal/support-grants/active` | Check the delegated actor's current grant for a service. Requires `users.support-grants.read`, gateway `X-Organization-Id`, and `X-Delegated-User`. | `200` with the active grant; no-store. Missing, expired, revoked, or mismatched context returns the same 404. |
 
 Create requests use snake_case JSON:
 
@@ -43,19 +43,32 @@ endpoint revokes the current SID, clears both cookies, and also returns to
 `/platform/login`. Revocation immediately removes the recorded Redis session;
 natural grant expiry is also the Redis session expiry.
 
-The internal grant lookup is uncached and binds the grant to the exact
-`platform_user_id`, `organization_id`, and current support `session_id`. Callers
-must pass the SID from the validated support token with the delegated actor.
-All invalid contexts share the route-not-found response so callers cannot
-enumerate another person's grants.
+The internal grant lookup derives the organization from the gateway's validated
+`X-Organization-Id` and the delegated platform actor from `X-Delegated-User`;
+it accepts neither value in the query or body. The endpoint has no positive
+cache, returns `Cache-Control: no-store`, checks grant expiry and revocation on
+each call, and records `CHECKED` or `DENIED` in the append-only audit. A missing
+or invalid grant returns the same route-not-found problem.
+
+For resource reads made under a browser support session, Users also checks the
+exact validated `X-Session-Id` against the active grant. Every organization
+resource lookup requires the persisted target row to match the gateway scope.
+Support sessions are read-only for all private routes; only the explicit
+`POST /api/users/platform/support-grants/session/exit` can write, so the actor
+can end support. This boundary applies to Users even though its Spring Boot
+version is 4.1.1 and the independently built starter currently pins 4.0.0.
+Users therefore keeps the same policy in its local `OrganizationResourceGuard`
+and internal API; consumers can implement the starter's
+`SupportGrantPermissionChecker` by calling this endpoint for every decision.
 
 `support_grants` stores the required reason, organization, grant actor, target
 platform user, expiry, revocation and current support session. The append-only
-`support_grant_audit` table records creation, use and revocation with actor,
-organization, request ID and trace ID where available. Database changes and
-audit rows share a transaction. Grant creation, revocation, session start and
-session exit also write a user-scoped `PERMISSIONS_CHANGED` event through the
-permission-change listener and transactional outbox.
+`support_grant_audit` table records creation, use, revocation, checks and
+denials with actor, organization, request ID and trace ID where available.
+Database changes and audit rows share a transaction. Grant creation,
+revocation, session start and session exit also write a user-scoped
+`PERMISSIONS_CHANGED` event through the permission-change listener and
+transactional outbox.
 
 ## Permission adapter dependency
 

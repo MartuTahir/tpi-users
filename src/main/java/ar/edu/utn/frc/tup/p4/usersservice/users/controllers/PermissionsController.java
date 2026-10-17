@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.EffectivePermissionsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -33,15 +34,24 @@ public class PermissionsController {
     /** The one calculation. */
     private final EffectivePermissionService permissions;
 
-    /** @param effectivePermissionService the one calculation */
-    public PermissionsController(EffectivePermissionService effectivePermissionService) {
+    /** Checks user subject ownership for internal permission lookups. */
+    private final OrganizationResourceGuard organizationGuard;
+
+    /**
+     * @param effectivePermissionService the one calculation
+     * @param resourceOrganizationGuard checks subject ownership
+     */
+    public PermissionsController(EffectivePermissionService effectivePermissionService,
+                                 OrganizationResourceGuard resourceOrganizationGuard) {
         this.permissions = effectivePermissionService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
      * Effective permissions of an account, for a service that enforces them.
      *
      * @param id the account
+     * @param principal trusted gateway service caller
      * @return its organization, version and permissions, empty for an account that cannot act
      */
     @Operation(summary = "Effective permissions of an account (services only)",
@@ -52,7 +62,9 @@ public class PermissionsController {
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`. The account does not exist.")
     @GetMapping("/internal/authz/users/{id}/permissions")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.authz.read')")
-    public EffectivePermissionsResponse ofAccount(@PathVariable UUID id) {
+    public EffectivePermissionsResponse ofAccount(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                  @PathVariable UUID id) {
+        organizationGuard.requirePermissionTarget(principal, id);
         return permissions.snapshot(id).map(PermissionsController::response)
                 .orElseThrow(ApiException::routeNotFound);
     }

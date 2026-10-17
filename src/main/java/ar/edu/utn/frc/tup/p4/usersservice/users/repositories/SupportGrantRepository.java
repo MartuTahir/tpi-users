@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 /** Persistence for temporary support grants. */
@@ -44,6 +45,18 @@ public interface SupportGrantRepository extends JpaRepository<SupportGrant, UUID
             + "and grant.organizationId = :organizationId and grant.supportSessionId = :supportSessionId")
     Optional<SupportGrant> findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
             UUID platformUserId, UUID organizationId, UUID supportSessionId);
+
+    /**
+     * Locks grant history for one actor and organization before checking authority.
+     * @param platformUserId platform actor
+     * @param organizationId granted organization
+     * @return grants newest first, including expired and revoked history
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select grant from SupportGrant grant where grant.platformUserId = :platformUserId "
+            + "and grant.organizationId = :organizationId order by grant.createdAt desc")
+    List<SupportGrant> findAllByPlatformUserIdAndOrganizationIdForUpdate(UUID platformUserId,
+                                                                         UUID organizationId);
 
     /** Locks the grant associated with the support SID being ended.
      * @param platformUserId platform account receiving support access

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationRevocationService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -33,11 +34,17 @@ public class InvitationAdminController {
     /** Applies and audits the revocation. */
     private final InvitationRevocationService revocations;
 
+    /** Checks the administrator's trusted organization context. */
+    private final OrganizationResourceGuard organizationGuard;
+
     /**
      * @param invitationRevocationService revocation orchestration
+     * @param resourceOrganizationGuard checks the administrator's organization
      */
-    public InvitationAdminController(InvitationRevocationService invitationRevocationService) {
+    public InvitationAdminController(InvitationRevocationService invitationRevocationService,
+                                     OrganizationResourceGuard resourceOrganizationGuard) {
         this.revocations = invitationRevocationService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -61,8 +68,9 @@ public class InvitationAdminController {
     public void revoke(@RequestParam("course_cohort_id") UUID courseCohortId,
                        @RequestParam(name = "email", required = false) String email,
                        @AuthenticationPrincipal GatewayPrincipal principal) {
+        UUID organizationId = organizationGuard.requireWritableOrganizationActor(principal);
         revocations.revoke(courseCohortId,
                 email == null ? null : email.trim().toLowerCase(Locale.ROOT),
-                principal == null ? null : principal.id());
+                principal.id(), organizationId);
     }
 }

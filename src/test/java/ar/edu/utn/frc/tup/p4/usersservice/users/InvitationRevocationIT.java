@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -49,7 +50,8 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
     }
 
     private UUID activeAccount(Role role) {
-        User u = User.create("Caller", "Account", role.name().toLowerCase() + "-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(TUP_ID, "Caller", "Account",
+                role.name().toLowerCase() + "-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
@@ -71,6 +73,7 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
                         .uri(URI.create("http://localhost:" + port + PATH + query))
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", callerId.toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", roles)
                         .DELETE().build(),
                 HttpResponse.BodyHandlers.ofString());

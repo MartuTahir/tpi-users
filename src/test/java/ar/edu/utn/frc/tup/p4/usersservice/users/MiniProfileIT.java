@@ -47,6 +47,8 @@ import static org.mockito.Mockito.when;
 @TestPropertySource(properties = {"users.storage.access-key=test", "users.storage.secret-key=test"})
 class MiniProfileIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort int port;
     @Autowired UserRepository users;
     @Autowired UserProfileDetailsRepository details;
@@ -67,7 +69,8 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     private UUID persist(String first, String last, Role role, AccountStatus status) {
-        User u = User.create(first, last, "mini-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(TUP_ID, first, last,
+                "mini-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.setLegajo("L" + UUID.randomUUID().toString().substring(0, 12));
         u.forceStatusForTest(status);
         u.completeOnboarding(true);
@@ -181,6 +184,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
                 HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, student.toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header(IdentityHeaders.USER_ROLES, "STUDENT").GET().build(),
                 HttpResponse.BodyHandlers.ofString());
 
@@ -191,6 +195,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, role), id);
     }
 
@@ -198,6 +203,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_SCOPES, scopes), id);
     }
 

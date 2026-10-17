@@ -4,16 +4,21 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeviceSignalsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeviceSignalsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.OrganizationResourcePolicy;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
 
 /** Machine-to-machine lookup of the device signals used by the attendance alerts. */
 @SuppressWarnings("PMD.CommentSize")
@@ -27,17 +32,24 @@ public class DeviceSignalsController {
     /** Device history. */
     private final DeviceHistoryService devices;
 
+    /** Checks the target account and resolves the trusted organization scope. */
+    private final OrganizationResourcePolicy organizationGuard;
+
     /**
      * @param deviceHistory device history
+     * @param resourceOrganizationGuard validates target ownership
      */
-    public DeviceSignalsController(DeviceHistoryService deviceHistory) {
+    public DeviceSignalsController(DeviceHistoryService deviceHistory,
+                                   OrganizationResourcePolicy resourceOrganizationGuard) {
         this.devices = deviceHistory;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
      * Tells what is known about the device a student confirms attendance from.
      *
      * @param request the student, the device, the session and the students already in the class
+     * @param principal trusted gateway caller
      * @return the signals, relative to the student's current session
      */
     @Operation(summary = "Device signals of a student (service scope `users.attendance-device.read`)",
@@ -61,7 +73,9 @@ public class DeviceSignalsController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`.")
     @PreAuthorize("hasAuthority('users.attendance-device.read')")
     @PostMapping("/device-signals")
-    public DeviceSignalsResponse deviceSignals(@Valid @RequestBody DeviceSignalsRequest request) {
-        return devices.signals(request);
+    public DeviceSignalsResponse deviceSignals(@AuthenticationPrincipal GatewayPrincipal principal,
+                                               @Valid @RequestBody DeviceSignalsRequest request) {
+        UUID organizationId = organizationGuard.requireReadableTarget(principal, request.studentId());
+        return devices.signals(request, organizationId);
     }
 }

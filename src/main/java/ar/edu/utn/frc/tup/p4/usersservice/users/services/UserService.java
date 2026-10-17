@@ -43,7 +43,7 @@ import java.util.UUID;
 // Comments kept whole: the javadoc here carries either one @param per
 // component or the decision record behind the method, and trimming it to six
 // lines would drop exactly what stops the next edit from breaking it.
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class UserService {
 
@@ -153,7 +153,17 @@ public class UserService {
  */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
-        User u = find(id);
+        return me(id, find(id).getOrganizationId());
+    }
+
+    /** Returns the current account only in the supplied organization namespace.
+     * @param id authenticated user identifier
+     * @param organizationId trusted gateway scope, or null for the platform namespace
+     * @return the current account projection
+     */
+    @Transactional(readOnly = true)
+    public UserMeResponse me(UUID id, UUID organizationId) {
+        User u = findInOrganization(organizationId, id);
         Organization organization = u.getOrganizationId() == null ? null
                 : organizationRepository.findById(u.getOrganizationId()).orElse(null);
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
@@ -189,11 +199,24 @@ public class UserService {
  */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo) {
+        UUID organizationId = actorId == null ? find(id).getOrganizationId() : find(actorId).getOrganizationId();
+        return profile(actorId, id, serviceCanReadLegajo, organizationId);
+    }
+
+    /** Returns a profile only when the target belongs to the supplied namespace.
+     * @param actorId person caller, or null for a service
+     * @param id target account identifier
+     * @param serviceCanReadLegajo service permission for the legajo field
+     * @param organizationId trusted organization scope
+     * @return the visible profile fields
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo, UUID organizationId) {
         Role actorRole = actorId != null ? find(actorId).getRole() : null;
         if (actorRole == Role.STUDENT) {
             throw ApiException.accessDenied();
         }
-        User u = find(id);
+        User u = findInOrganization(organizationId, id);
         boolean isAdmin = actorRole == Role.ADMIN;
         boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
@@ -213,6 +236,17 @@ public class UserService {
         return gitLinks.gitAuthor(id);
     }
 
+    /** Returns GitHub author metadata only for a user in the supplied namespace.
+     * @param id account identifier
+     * @param organizationId trusted organization scope
+     * @return GitHub author metadata
+     */
+    @Transactional(readOnly = true)
+    public GitAuthorResponse gitAuthor(UUID id, UUID organizationId) {
+        findInOrganization(organizationId, id);
+        return gitLinks.gitAuthor(id);
+    }
+
     /**
  * Active accounts, newest first. ADMIN sees every account. GESTOR and
  * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
@@ -222,11 +256,21 @@ public class UserService {
  */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId) {
+        return list(actorId, find(actorId).getOrganizationId());
+    }
+
+    /** Lists accounts only in the trusted namespace of the request.
+     * @param actorId authenticated person identifier
+     * @param organizationId trusted organization scope, or null for platform accounts
+     * @return active directory rows
+     */
+    @Transactional(readOnly = true)
+    public List<UserListItemResponse> list(UUID actorId, UUID organizationId) {
         Role actorRole = find(actorId).getRole();
         List<User> users = switch (actorRole) {
-            case ADMIN -> repo.findByDeletedAtIsNullOrderByCreatedAtDesc();
-            case GESTOR, PROFESSOR -> repo.findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
-                    List.of(Role.PROFESSOR, Role.GESTOR));
+            case ADMIN -> repo.findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(organizationId);
+            case GESTOR, PROFESSOR -> repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
             default -> throw ApiException.accessDenied();
         };
         return users.stream()
@@ -245,7 +289,17 @@ public class UserService {
  */
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
-        User u = find(id);
+        completeOnboarding(id, find(id).getOrganizationId(), tourOk);
+    }
+
+    /** Records onboarding for an account in its trusted request namespace.
+     * @param id authenticated user identifier
+     * @param organizationId trusted organization scope, or null for platform
+     * @param tourOk whether the guided tour was completed
+     */
+    @Transactional
+    public void completeOnboarding(UUID id, UUID organizationId, boolean tourOk) {
+        User u = findInOrganization(organizationId, id);
         // Only the false -> true transition is news: the endpoint may be
         // called again and Notifications must not see the tour finish twice.
         boolean alreadyCompleted = u.isGuidedTourCompleted();
@@ -304,15 +358,28 @@ public class UserService {
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req) {
-        User target = find(targetId);
+        deactivate(actorId, targetId, req, find(actorId).getOrganizationId());
+    }
+
+    /** Deactivates a target only inside the authenticated organization's namespace.
+     * @param actorId person performing the operation
+     * @param targetId target account
+     * @param req reinforced identity confirmation
+     * @param organizationId trusted organization scope
+     */
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req, UUID organizationId) {
+        User target = findInOrganization(organizationId, targetId);
+        User actor = findInOrganization(organizationId, actorId);
 
         // A GESTOR manages PROFESSOR and GESTOR accounts only - never ADMIN or STUDENT.
-        if (find(actorId).getRole() == Role.GESTOR
+        if (actor.getRole() == Role.GESTOR
                 && target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR) {
             throw ApiException.accessDenied();
         }
 
-        if (find(actorId).getRole() == Role.GESTOR && actorId.equals(targetId)) {
+        if (actor.getRole() == Role.GESTOR && actorId.equals(targetId)) {
             throw ApiException.validation("A GESTOR cannot deactivate their own account.");
         }
 
@@ -350,7 +417,9 @@ public class UserService {
         // request a fresh challenge to retry something that never happened.
         // The lock is a business rule like the ones above it, so it belongs on
         // the same side of the consume as they are.
-        if (target.getRole() == Role.ADMIN && repo.lockActive(Role.ADMIN).size() <= 1) {
+        List<UUID> activeAdmins = organizationId == null
+                ? repo.lockActive(Role.ADMIN) : repo.lockActiveForOrganization(organizationId, Role.ADMIN);
+        if (target.getRole() == Role.ADMIN && activeAdmins.size() <= 1) {
             throw ApiException.lastAdmin();
         }
         // D-P2: the last active holder of the system ORG_ADMIN pack of an organization stays.
@@ -401,23 +470,36 @@ public class UserService {
  */
     @Transactional
     public void changeRole(UUID actorId, UUID targetId, Role newRole) {
-        User target = find(targetId);
+        changeRole(actorId, targetId, newRole, find(actorId).getOrganizationId());
+    }
+
+    /** Changes a target role only inside the authenticated organization's namespace.
+     * @param actorId person performing the operation
+     * @param targetId target account
+     * @param newRole requested role
+     * @param organizationId trusted organization scope
+     */
+    @Transactional
+    public void changeRole(UUID actorId, UUID targetId, Role newRole, UUID organizationId) {
+        User target = findInOrganization(organizationId, targetId);
+        User actor = findInOrganization(organizationId, actorId);
 
         // A GESTOR can only move PROFESSOR/GESTOR accounts between those two
         // roles: it can neither touch an existing ADMIN or STUDENT, nor grant
         // ADMIN or STUDENT.
         boolean outOfScope = (target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR)
                 || (newRole != Role.PROFESSOR && newRole != Role.GESTOR);
-        if (find(actorId).getRole() == Role.GESTOR && outOfScope) {
+        if (actor.getRole() == Role.GESTOR && outOfScope) {
             throw ApiException.accessDenied();
         }
 
-        if (find(actorId).getRole() == Role.GESTOR && actorId.equals(targetId)) {
+        if (actor.getRole() == Role.GESTOR && actorId.equals(targetId)) {
             throw ApiException.validation("A GESTOR cannot change their own role.");
         }
 
-        if (target.getRole() == Role.ADMIN && newRole != Role.ADMIN
-                && repo.lockActive(Role.ADMIN).size() <= 1) {
+        List<UUID> activeAdmins = organizationId == null
+                ? repo.lockActive(Role.ADMIN) : repo.lockActiveForOrganization(organizationId, Role.ADMIN);
+        if (target.getRole() == Role.ADMIN && newRole != Role.ADMIN && activeAdmins.size() <= 1) {
             throw ApiException.lastAdmin();
         }
         Role oldRole = target.getRole();
@@ -478,10 +560,24 @@ public class UserService {
  */
     @Transactional
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
+        return create(actorId, firstNames, lastNames, email, password, find(actorId).getOrganizationId());
+    }
+
+    /** Creates an administrator within the trusted organization context.
+     * @param actorId person creating the account
+     * @param firstNames account first names
+     * @param lastNames account last names
+     * @param email normalized account email
+     * @param password account password
+     * @param organizationId trusted organization scope
+     * @return the new account identifier
+     */
+    @Transactional
+    public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password,
+                       UUID organizationId) {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
-        User actor = find(actorId);
-        UUID organizationId = actor.getOrganizationId();
+        findInOrganization(organizationId, actorId);
         if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()
                 || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()) {
             throw ApiException.duplicateEmail();
@@ -503,5 +599,10 @@ public class UserService {
 
     private User find(UUID id) {
         return repo.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
+    }
+
+    private User findInOrganization(UUID organizationId, UUID id) {
+        return repo.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, id)
+                .orElseThrow(ApiException::routeNotFound);
     }
 }

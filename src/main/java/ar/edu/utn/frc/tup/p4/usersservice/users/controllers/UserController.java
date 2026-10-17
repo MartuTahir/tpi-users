@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -50,9 +51,16 @@ public class UserController {
     /** Use case layer this controller delegates every operation to. */
     private final UserService users;
 
-    /** @param userService use case layer this controller delegates to */
-    public UserController(UserService userService) {
+    /** Checks persisted user ownership against trusted gateway context. */
+    private final OrganizationResourceGuard organizationGuard;
+
+    /**
+     * @param userService use case layer this controller delegates to
+     * @param resourceOrganizationGuard checks persisted ownership
+     */
+    public UserController(UserService userService, OrganizationResourceGuard resourceOrganizationGuard) {
         this.users = userService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -86,7 +94,8 @@ public class UserController {
                       SkipAccountGate.Gate.ONBOARDING})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
-        return users.me(p.id());
+        UUID organizationId = organizationGuard.requireReadableOwnAccount(p);
+        return users.me(p.id(), organizationId);
     }
 
     /**
@@ -110,7 +119,8 @@ public class UserController {
     @PatchMapping("/me/onboarding")
     public void onboarding(@AuthenticationPrincipal GatewayPrincipal p,
                            @Valid @RequestBody OnboardingRequest r) {
-        users.completeOnboarding(p.id(), r.tourOk());
+        UUID organizationId = organizationGuard.requireWritableOwnAccount(p);
+        users.completeOnboarding(p.id(), organizationId, r.tourOk());
     }
 
     /**
@@ -150,15 +160,17 @@ public class UserController {
     public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
                                    Authentication authentication,
                                    @PathVariable UUID id) {
+        UUID organizationId = organizationGuard.requireReadableTarget(p, id);
         boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
                 .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
-        return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo);
+        return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo, organizationId);
     }
 
     /**
      * Returns GitHub author metadata to a service with the dedicated scope.
      *
      * @param id id of the account whose author metadata is requested
+     * @param p trusted gateway service caller
      * @return GitHub username and primary verified author email, when
      * available
      */
@@ -172,8 +184,9 @@ public class UserController {
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
     @GetMapping("/profile/{id}/git-author")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.git-author.read')")
-    public GitAuthorResponse gitAuthor(@PathVariable UUID id) {
-        return users.gitAuthor(id);
+    public GitAuthorResponse gitAuthor(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        UUID organizationId = organizationGuard.requireReadableTarget(p, id);
+        return users.gitAuthor(id, organizationId);
     }
 
     /**
@@ -191,7 +204,8 @@ public class UserController {
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
     public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
-        return users.list(p.id());
+        UUID organizationId = organizationGuard.requireReadableOrganization(p);
+        return users.list(p.id(), organizationId);
     }
 
     /**
@@ -216,8 +230,9 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN')")
     public Map<String, String> create(@AuthenticationPrincipal GatewayPrincipal p,
                                       @Valid @RequestBody CreateUserRequest r) {
+        UUID organizationId = organizationGuard.requireWritableOrganizationActor(p);
         return Map.of("id", users.create(p.id(), r.firstNames(), r.lastNames(), r.email(),
-                r.password()).toString());
+                r.password(), organizationId).toString());
     }
 
     /**
@@ -261,7 +276,8 @@ public class UserController {
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
     public void deactivate(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody AdminDeactivationRequest req) {
-        users.deactivate(p.id(), id, req);
+        UUID organizationId = organizationGuard.requireWritableTarget(p, id);
+        users.deactivate(p.id(), id, req, organizationId);
     }
 
     /**
@@ -290,6 +306,7 @@ public class UserController {
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
     public void changeRole(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody RoleChangeRequest req) {
-        users.changeRole(p.id(), id, req.role());
+        UUID organizationId = organizationGuard.requireWritableTarget(p, id);
+        users.changeRole(p.id(), id, req.role(), organizationId);
     }
 }

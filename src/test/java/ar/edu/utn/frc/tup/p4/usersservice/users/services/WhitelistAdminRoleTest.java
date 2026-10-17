@@ -54,7 +54,9 @@ class WhitelistAdminRoleTest {
     }
 
     private UUID actor(Role role) {
-        User actor = User.create("Test", "Actor", role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        UUID organizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        User actor = User.createForOrganization(organizationId, "Test", "Actor",
+                role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.of(actor));
         return actor.getId();
     }

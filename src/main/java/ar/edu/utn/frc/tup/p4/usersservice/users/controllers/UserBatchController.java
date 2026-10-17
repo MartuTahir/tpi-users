@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByEmailsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserBatchResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserBatchService;
@@ -12,6 +14,7 @@ import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -90,5 +93,29 @@ public class UserBatchController {
     public List<UserBatchResponse> byEmails(@Valid @RequestBody ByEmailsRequest request) {
         LOG.debug("Batch user lookup by emails: count={}", request.emails().size());
         return batchService.byEmails(request.emails());
+    }
+
+    /**
+     * Resolves emails using the organization injected by the gateway.
+     *
+     * @param principal validated service identity and organization context
+     * @param request non-null list of up to 500 email candidates
+     * @return one row per unique email in first-occurrence order
+     */
+    @Operation(summary = "Contextual batch roster lookup by email",
+               description = "Requires `users.roster.read` and a gateway-validated `X-Organization-Id`. "
+                       + "The organization is never accepted from the request body or query string.")
+    @ApiResponse(responseCode = "200", description = "One row per unique email in first-occurrence request order.")
+    @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. Missing organization context.")
+    @ApiResponse(responseCode = "404", description = "Cross-organization rows are classified as not found.")
+    @PreAuthorize("hasAuthority('users.roster.read')")
+    @PostMapping("/by-emails/contextual")
+    public List<UserBatchResponse> byEmailsContextual(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                       @Valid @RequestBody ByEmailsRequest request) {
+        if (principal.organizationId() == null) {
+            throw ApiException.accessDenied();
+        }
+        LOG.debug("Contextual batch user lookup by emails: count={}", request.emails().size());
+        return batchService.byEmails(request.emails(), principal.organizationId());
     }
 }

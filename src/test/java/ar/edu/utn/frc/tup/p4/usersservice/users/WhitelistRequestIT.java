@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** DEC-29: a request with STATUS, not a standalone email. */
 class WhitelistRequestIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired WhitelistService whitelist;
     @Autowired WhitelistRequestRepository requests;
     @Autowired EmailWhitelistRepository entries;
@@ -28,7 +30,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
     private UUID adminId()  { return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@utn.edu.ar"); }
 
     private UUID createActive(Role role, String email) {
-        User u = User.create("N", "A", email, "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(TUP_ID, "N", "A", email, "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
     }
@@ -40,7 +42,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
 
         assertThat(requests.findById(requestId)).get()
                 .extracting(s -> s.getStatus()).isEqualTo(RequestStatus.APPROVED);
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, "new1@utn.edu.ar")).isTrue();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, "new1@utn.edu.ar")).isTrue();
     }
 
     @Test
@@ -50,7 +52,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class);
 
         whitelist.resolve(adminId(), requestId, false, "not applicable");
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, "new2@utn.edu.ar")).isFalse();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, "new2@utn.edu.ar")).isFalse();
         // RF-NFR-01: a rejected request STAYS, with its reason. A standalone
         // email could not answer "what happened to my request?".
         assertThat(requests.findById(requestId)).get()

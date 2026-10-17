@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
@@ -37,6 +38,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
 
     private static final String SUF = "-" + UUID.randomUUID() + "@utn.edu.ar";
     private static final String PASSWORD = "validpassword1";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired UserRepository users;
     @Autowired LoginHistoryRepository history;
@@ -49,7 +51,8 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
     }
 
     private User activeUser(String email, Role role) {
-        User user = User.create("Ana", "Perez", email, encoder.encode(PASSWORD), role, "v1");
+        User user = User.createForOrganization(TUP_ID, "Ana", "Perez", email,
+                encoder.encode(PASSWORD), role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
@@ -97,6 +100,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         mvc.perform(get("/api/users/me/access-history")
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", user.getId().toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2))
@@ -134,6 +138,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
                         .param("page", "abc")
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", user.getId().toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
@@ -151,6 +156,7 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         mvc.perform(get("/api/users/{id}/access-history", target.getId())
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", admin.getId().toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(1))
@@ -170,21 +176,23 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         mvc.perform(get("/api/users/{id}/access-history", target.getId())
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", caller.getId().toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
     }
 
     @Test
-    void http_admin_querying_an_unknown_user_returns_403() throws Exception {
+    void http_admin_querying_an_unknown_user_returns_404() throws Exception {
         User admin = activeUser("admin-unknown" + SUF, Role.ADMIN);
 
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/api/users/{id}/access-history", UUID.randomUUID())
                         .header("X-Principal-Type", "user")
                         .header("X-User-Id", admin.getId().toString())
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "ADMIN"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.ROUTE_NOT_FOUND.toString()));
     }
 }

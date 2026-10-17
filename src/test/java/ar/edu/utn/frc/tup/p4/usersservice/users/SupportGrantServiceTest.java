@@ -23,6 +23,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -183,6 +184,48 @@ class SupportGrantServiceTest {
 
         assertThat(current.grantId()).isEqualTo(grant.getId());
         assertThat(current.expiresAt()).isEqualTo(grant.getExpiresAt());
+        verifyAuditAction(SupportGrantAuditAction.CHECKED);
+    }
+
+    @Test
+    void current_permission_lookup_accepts_an_active_grant_and_audits_the_check() {
+        SupportGrant grant = SupportGrant.create(platformUserId, organizationId, "INC-49",
+                platformUserId, Instant.now().minus(Duration.ofMinutes(10)), Instant.now().plus(Duration.ofHours(1)));
+        when(grants.findAllByPlatformUserIdAndOrganizationIdForUpdate(platformUserId, organizationId))
+                .thenReturn(List.of(grant));
+
+        var current = service.currentPermissionGrant(platformUserId, organizationId);
+
+        assertThat(current.grantId()).isEqualTo(grant.getId());
+        assertThat(current.organizationId()).isEqualTo(organizationId);
+        verifyAuditAction(SupportGrantAuditAction.CHECKED);
+    }
+
+    @Test
+    void current_permission_lookup_rejects_an_expired_grant_and_audits_the_denial() {
+        SupportGrant expired = SupportGrant.create(platformUserId, organizationId, "INC-50",
+                platformUserId, Instant.now().minus(Duration.ofHours(2)), Instant.now().minus(Duration.ofHours(1)));
+        when(grants.findAllByPlatformUserIdAndOrganizationIdForUpdate(platformUserId, organizationId))
+                .thenReturn(List.of(expired));
+
+        assertThatThrownBy(() -> service.currentPermissionGrant(platformUserId, organizationId))
+                .isInstanceOf(ApiException.class);
+
+        verifyAuditAction(SupportGrantAuditAction.DENIED);
+    }
+
+    @Test
+    void current_permission_lookup_rejects_a_revoked_grant_and_audits_the_denial() {
+        SupportGrant revoked = SupportGrant.create(platformUserId, organizationId, "INC-51",
+                platformUserId, Instant.now().minus(Duration.ofMinutes(10)), Instant.now().plus(Duration.ofHours(1)));
+        revoked.revoke(platformUserId, Instant.now());
+        when(grants.findAllByPlatformUserIdAndOrganizationIdForUpdate(platformUserId, organizationId))
+                .thenReturn(List.of(revoked));
+
+        assertThatThrownBy(() -> service.currentPermissionGrant(platformUserId, organizationId))
+                .isInstanceOf(ApiException.class);
+
+        verifyAuditAction(SupportGrantAuditAction.DENIED);
     }
 
     @Test
@@ -230,5 +273,12 @@ class SupportGrantServiceTest {
         assertThat(change.getValue().organizationId()).isEqualTo(organizationId);
         assertThat(change.getValue().actorId()).isEqualTo(platformUserId);
         assertThat(change.getValue().operation()).isEqualTo(operation);
+    }
+
+    private void verifyAuditAction(SupportGrantAuditAction action) {
+        ArgumentCaptor<SupportGrantAudit> audit = ArgumentCaptor.forClass(SupportGrantAudit.class);
+        verify(audits).save(audit.capture());
+        assertThat(audit.getValue().getAction()).isEqualTo(action);
+        assertThat(audit.getValue().getOrganizationId()).isEqualTo(organizationId);
     }
 }

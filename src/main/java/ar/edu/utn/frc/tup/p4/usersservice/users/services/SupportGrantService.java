@@ -250,22 +250,83 @@ public class SupportGrantService {
      * @param sessionId SID carried by the validated support access token
      * @return a small current-grant projection
      */
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public CurrentGrant currentGrant(UUID platformUserId, UUID organizationId, UUID sessionId) {
+        return lookupCurrentGrant(platformUserId, organizationId, sessionId);
+    }
+
+    /** Checks a support session identifier from the authenticated gateway principal.
+     * @param platformUserId actor from the authenticated delegated identity
+     * @param organizationId organization from the protected resource
+     * @param sessionIdText SID carried by the validated support access token
+     * @return a small current-grant projection
+     */
+    @Transactional(noRollbackFor = ApiException.class)
+    public CurrentGrant currentGrantForSession(UUID platformUserId, UUID organizationId, String sessionIdText) {
+        return lookupCurrentGrant(platformUserId, organizationId, tryParseSessionId(sessionIdText));
+    }
+
+    private CurrentGrant lookupCurrentGrant(UUID platformUserId, UUID organizationId, UUID sessionId) {
         User user = requireActivePlatformUser(platformUserId);
-        SupportGrant grant = grants.findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
-                        user.getId(), organizationId, sessionId)
-                .orElseThrow(ApiException::routeNotFound);
         Instant now = Instant.now();
-        Organization organization = organizations.findById(organizationId)
-                .filter(item -> item.getStatus() == Organization.Status.ACTIVE)
-                .orElseThrow(ApiException::routeNotFound);
-        if (!grant.isActiveAt(now) || grant.getSupportSessionUntil() == null
-                || !grant.getSupportSessionUntil().isAfter(now)
-                || !organization.getId().equals(grant.getOrganizationId())) {
+        Organization organization = requireActiveOrganization(organizationId);
+        List<SupportGrant> grantHistory = grants.findAllByPlatformUserIdAndOrganizationIdForUpdate(
+                user.getId(), organization.getId());
+        SupportGrant grant = sessionId == null ? null
+                : grants.findByPlatformUserIdAndOrganizationIdAndSupportSessionIdForUpdate(
+                        user.getId(), organization.getId(), sessionId).orElse(null);
+        if (grant == null) {
+            recordCheck(grantHistory.stream().findFirst().orElse(null), user.getId(), organization.getId(),
+                    SupportGrantAuditAction.DENIED, now);
             throw ApiException.routeNotFound();
         }
+        if (!grant.isActiveAt(now) || grant.getSupportSessionUntil() == null
+                || !grant.getSupportSessionUntil().isAfter(now)
+                || !grant.getExpiresAt().isAfter(now)
+                || !withinMaximumLifetime(grant)
+                || grant.getSupportSessionUntil().isAfter(grant.getExpiresAt())
+                || !organization.getId().equals(grant.getOrganizationId())) {
+            recordCheck(grant, user.getId(), organization.getId(), SupportGrantAuditAction.DENIED, now);
+            throw ApiException.routeNotFound();
+        }
+        recordCheck(grant, user.getId(), organization.getId(), SupportGrantAuditAction.CHECKED, now);
         return new CurrentGrant(grant.getId(), user.getId(), organization.getId(), grant.getExpiresAt());
+    }
+
+    /** Checks current authority for a consumer that implements the starter's support-grant port.
+     * The lookup deliberately has no positive cache and records every decision in Users.
+     * @param platformUserId delegated platform actor
+     * @param organizationId trusted organization context from the gateway
+     * @return the active grant projection
+     */
+    @Transactional(noRollbackFor = ApiException.class)
+    public CurrentGrant currentPermissionGrant(UUID platformUserId, UUID organizationId) {
+        User user = requireActivePlatformUser(platformUserId);
+        Organization organization = requireActiveOrganization(organizationId);
+        Instant now = Instant.now();
+        List<SupportGrant> history = grants.findAllByPlatformUserIdAndOrganizationIdForUpdate(
+                user.getId(), organization.getId());
+        SupportGrant grant = history.stream()
+                .filter(candidate -> candidate.isActiveAt(now) && withinMaximumLifetime(candidate))
+                .findFirst().orElse(null);
+        if (grant == null) {
+            recordCheck(history.stream().findFirst().orElse(null), user.getId(), organization.getId(),
+                    SupportGrantAuditAction.DENIED, now);
+            throw ApiException.routeNotFound();
+        }
+        recordCheck(grant, user.getId(), organization.getId(), SupportGrantAuditAction.CHECKED, now);
+        return new CurrentGrant(grant.getId(), user.getId(), organization.getId(), grant.getExpiresAt());
+    }
+
+    private boolean withinMaximumLifetime(SupportGrant grant) {
+        Duration lifetime = Duration.between(grant.getCreatedAt(), grant.getExpiresAt());
+        return !lifetime.isNegative() && !lifetime.isZero() && lifetime.compareTo(MAX_GRANT_LIFETIME) <= 0;
+    }
+
+    private void recordCheck(SupportGrant grant, UUID actorId, UUID organizationId,
+                             SupportGrantAuditAction action, Instant now) {
+        audits.save(SupportGrantAudit.record(grant == null ? null : grant.getId(), organizationId,
+                actorId, action, now));
     }
 
     @SuppressWarnings("PMD.PreserveStackTrace") // Malformed context deliberately maps to a uniform 404.

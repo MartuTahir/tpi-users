@@ -172,57 +172,57 @@ public class SupportGrant {
     }
 
     /** @return the grant identifier */
-    public final UUID getId() {
+    public UUID getId() {
         return id;
     }
 
     /** @return the platform account receiving the temporary access */
-    public final UUID getPlatformUserId() {
+    public UUID getPlatformUserId() {
         return platformUserId;
     }
 
     /** @return the organization the platform account may access */
-    public final UUID getOrganizationId() {
+    public UUID getOrganizationId() {
         return organizationId;
     }
 
     /** @return the required operational reason */
-    public final String getReason() {
+    public String getReason() {
         return reason;
     }
 
     /** @return the platform account that created the grant */
-    public final UUID getCreatedByUserId() {
+    public UUID getCreatedByUserId() {
         return createdByUserId;
     }
 
     /** @return the creation instant */
-    public final Instant getCreatedAt() {
+    public Instant getCreatedAt() {
         return createdAt;
     }
 
     /** @return the grant expiry instant */
-    public final Instant getExpiresAt() {
+    public Instant getExpiresAt() {
         return expiresAt;
     }
 
     /** @return the revoking platform account, or null when not revoked */
-    public final UUID getRevokedByUserId() {
+    public UUID getRevokedByUserId() {
         return revokedByUserId;
     }
 
     /** @return the revocation instant, or null when not revoked */
-    public final Instant getRevokedAt() {
+    public Instant getRevokedAt() {
         return revokedAt;
     }
 
     /** @return the current support session identifier, or null when absent */
-    public final UUID getSupportSessionId() {
+    public UUID getSupportSessionId() {
         return supportSessionId;
     }
 
     /** @return the current support session expiry, or null when absent */
-    public final Instant getSupportSessionUntil() {
+    public Instant getSupportSessionUntil() {
         return supportSessionUntil;
     }
 }

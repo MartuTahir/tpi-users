@@ -285,6 +285,7 @@ public class WhitelistService {
             throw ApiException.validation("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.");
         }
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(actorUser);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
                 staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {
             throw ApiException.accessDenied();
@@ -372,9 +373,10 @@ public class WhitelistService {
     public void remove(UUID actor, UUID id) {
         requireAdminOrManager(actor);
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(actorUser);
         EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id)
                 .filter(entry -> Objects.equals(entry.getOrganizationId(), actorUser.getOrganizationId()))
-                .orElseThrow(ApiException::accessDenied);
+                .orElseThrow(ApiException::routeNotFound);
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), e.getRole())) {
             throw ApiException.accessDenied();
         }
@@ -399,6 +401,19 @@ public class WhitelistService {
  */
     @Transactional(readOnly = true)
     public WhitelistPageResponse list(UUID actor, int page, int size) {
+        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        return list(actor, page, size, actorUser.getOrganizationId());
+    }
+
+    /** Lists authorized emails in the trusted organization scope.
+     * @param actor authenticated user identifier
+     * @param page zero-based page index
+     * @param size page size
+     * @param organizationId trusted gateway scope
+     * @return the active entries and pagination metadata
+     */
+    @Transactional(readOnly = true)
+    public WhitelistPageResponse list(UUID actor, int page, int size, UUID organizationId) {
         requireAdminOrManager(actor);
         if (page < 0) {
             throw ApiException.validation("Page must be zero or greater.");
@@ -411,11 +426,15 @@ public class WhitelistService {
             throw ApiException.validation("Requested page is out of range.");
         }
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        if (actorUser.getOrganizationId() != null
+                && !Objects.equals(actorUser.getOrganizationId(), organizationId)) {
+            throw ApiException.routeNotFound();
+        }
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         Page<EmailWhitelist> result = actorUser.getRole() == Role.ADMIN
-                ? whitelist.findAllByOrganizationIdAndDeletedAtIsNull(actorUser.getOrganizationId(), pageRequest)
+                ? whitelist.findAllByOrganizationIdAndDeletedAtIsNull(organizationId, pageRequest)
                 : whitelist.findAllByOrganizationIdAndRoleInAndDeletedAtIsNull(
-                        actorUser.getOrganizationId(), List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
+                        organizationId, List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
         if (page > 0 && page >= result.getTotalPages()) {
             throw ApiException.validation("Requested page is out of range.");
         }
@@ -440,9 +459,24 @@ public class WhitelistService {
  */
     @Transactional(readOnly = true)
     public List<WhitelistRequestResponse> listRequests(UUID actor) {
+        User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
+        return listRequests(actor, actorUser.getOrganizationId());
+    }
+
+    /** Lists whitelist requests in the trusted organization scope.
+     * @param actor authenticated user identifier
+     * @param organizationId trusted gateway scope
+     * @return requests ordered newest first
+     */
+    @Transactional(readOnly = true)
+    public List<WhitelistRequestResponse> listRequests(UUID actor, UUID organizationId) {
         requireAdminOrManager(actor);
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
-        return requests.findAllByOrganizationIdOrderByCreatedAtDesc(actorUser.getOrganizationId()).stream()
+        if (actorUser.getOrganizationId() != null
+                && !Objects.equals(actorUser.getOrganizationId(), organizationId)) {
+            throw ApiException.routeNotFound();
+        }
+        return requests.findAllByOrganizationIdOrderByCreatedAtDesc(organizationId).stream()
                 .map(r -> new WhitelistRequestResponse(r.getId().toString(), r.getRequestedEmail(),
                         r.getRequestedBy().toString(), r.getStatus(),
                         r.getReason() == null ? "" : r.getReason(),
@@ -503,10 +537,11 @@ public class WhitelistService {
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
         requireAdminOrManager(adminId);
         User admin = users.findByIdAndDeletedAtIsNull(adminId).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(admin);
         // The row lock serializes admins resolving the same request: the second
         // one waits here, then finds it already resolved and gets a 400.
         WhitelistRequest r = requests.findByOrganizationIdAndIdForUpdate(
-                admin.getOrganizationId(), requestId).orElseThrow(ApiException::accessDenied);
+                admin.getOrganizationId(), requestId).orElseThrow(ApiException::routeNotFound);
         requireResolvable(r, approve, rejectionReason);
 
         if (approve) {
@@ -630,8 +665,12 @@ public class WhitelistService {
             throw ApiException.invalidInvitation();
         }
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(actor);
         var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
-                .orElseThrow(ApiException::invalidInvitation);
+                .orElseThrow(ApiException::routeNotFound);
+        if (!Objects.equals(actor.getOrganizationId(), invitation.getOrganizationId())) {
+            throw ApiException.routeNotFound();
+        }
         if (!staffInvitationPolicy.canInvite(actor.getRole(), invitation.getRole())) {
             throw ApiException.accessDenied();
         }
@@ -650,8 +689,12 @@ public class WhitelistService {
             throw ApiException.invalidInvitation();
         }
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(actor);
         var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
-                .orElseThrow(ApiException::invalidInvitation);
+                .orElseThrow(ApiException::routeNotFound);
+        if (!Objects.equals(actor.getOrganizationId(), invitation.getOrganizationId())) {
+            throw ApiException.routeNotFound();
+        }
         if (!staffInvitationPolicy.canInvite(actor.getRole(), invitation.getRole())) {
             throw ApiException.accessDenied();
         }
@@ -712,7 +755,14 @@ public class WhitelistService {
  */
     private void requireProfessor(UUID actorId) {
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(actor);
         if (actor.getRole() != Role.PROFESSOR) {
+            throw ApiException.accessDenied();
+        }
+    }
+
+    private static void requireOrganizationActor(User actor) {
+        if (actor.getOrganizationId() == null) {
             throw ApiException.accessDenied();
         }
     }

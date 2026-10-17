@@ -1,0 +1,73 @@
+# Users organization isolation (O16)
+
+Users resolves a person's organization from the active `users` row and checks
+that it matches the gateway-injected `X-Organization-Id`. Service requests use
+that validated header; legacy service calls without that header use the fixed
+TUP organization, as the existing directory service contract specifies. The
+new contextual email route requires the header. Request bodies and query
+parameters never choose an organization. A target ID in another organization
+uses the same `route-not-found` problem as an absent or inactive target.
+
+## Private endpoint scope
+
+| Method and path | Organization rule |
+|---|---|
+| `GET /api/users/me` | Read the authenticated user's persisted namespace, including a platform account only when the context is also null. |
+| `PATCH /api/users/me/onboarding` | Update only the authenticated user's own row in the persisted namespace. |
+| `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. |
+| `GET /api/users/profile/{id}/mini` | Apply the same target-row check before returning the small profile; a legacy service without context is scoped to TUP. |
+| `GET /api/users/profile/{id}/git-author` | Apply the same target-row check before returning provider identity; a legacy service without context is scoped to TUP. |
+| `GET /api/users` | Directory queries filter by the validated organization before mapping rows. |
+| `GET /api/users/search` | Search only active users in the service organization, or TUP for legacy callers without context. |
+| `GET /api/users/lookup/{userId}` | Resolve one ID only in the service organization, or TUP for legacy callers without context. |
+| `POST /api/users/by-ids` | Resolve each ID only in the service organization; cross-organization IDs return `found: false`. |
+| `POST /api/users` | Create an administrator using the acting administrator's persisted organization. |
+| `DELETE /api/users/{id}` | Check the actor and target rows belong to the same organization before reauthentication or mutation. |
+| `PATCH /api/users/{id}/role` | Check the actor and target rows belong to the same organization before changing the role. |
+| `POST /api/users/whitelist` | Add an entry using the acting staff member's persisted organization. |
+| `GET /api/users/whitelist` | Page only active entries in the validated tenant. Platform-only users cannot list tenant data. |
+| `DELETE /api/users/whitelist/{id}` | Resolve the entry inside the acting staff member's organization; cross-organization IDs return 404. |
+| `POST /api/users/whitelist/requests` | Create the request under the acting professor's persisted organization. |
+| `GET /api/users/whitelist/requests` | List pending and resolved requests in the validated tenant only. |
+| `PATCH /api/users/whitelist/requests/{id}` | Resolve only a request from the administrator's persisted organization. |
+| `DELETE /api/users/invitations?course_cohort_id=…` | Revoke only the invitation cohort mapped to the validated organization. |
+| `DELETE /api/users/staff-invitations/{id}` | Revoke only a staff invitation owned by the actor's organization. |
+| `POST /api/users/staff-invitations/{id}/resend` | Resend only a staff invitation owned by the actor's organization. |
+| `GET /api/users/{id}/access-history` | Read only a target user in the caller's persisted organization. |
+| `GET /api/users/me/access-history` | Read only the current user's own login rows in their persisted namespace. |
+| `GET /api/users/me/notification-preferences` | Read the current user's preferences in their persisted namespace. |
+| `PUT /api/users/me/notification-preferences/{key}` | Update only the current user's preference; support sessions cannot write. |
+| `GET /api/users/admin/audit` | Filter audit rows and page totals by the caller's persisted organization before returning data. |
+| `POST /api/users/by-emails` | Preserve the legacy course facade, fixed to TUP. |
+| `POST /api/users/by-emails/contextual` | Require service organization context and classify each email only inside that organization. |
+| `GET /api/users/internal/authz/users/{id}/permissions` | Resolve the permission subject row and reject organization mismatches before snapshotting. |
+| `GET /api/users/internal/notification-preferences/{userId}` | Read preferences only for a subject in the service's validated organization. |
+| `POST /api/users/attendance/device-signals` | Validate the student row, then filter other users, class IDs, and cohort IDs to that organization. |
+
+Self-profile preferences and provider links remain keyed by the authenticated
+user ID. They do not accept a client-supplied target. Organization-scoped
+permission-pack administration already derives the actor organization from its
+persisted effective-permission snapshot and returns the same not-found rule for
+cross-organization targets.
+
+## Email lookup contract
+
+The old `/by-emails` path stays TUP-scoped while its course caller has no
+organization mapping. New service integrations use `/by-emails/contextual` and
+must send the organization injected by the gateway. Both routes preserve first
+occurrence order, deduplicate case-insensitively, and return one row per unique
+email. If the same email exists in organizations A and B, each contextual call
+returns only that organization's user ID, status, and last login. Whitelist
+classification uses the same organization scope as registered-account lookup.
+
+## Starter integration status
+
+The merged `authz-starter/` is a standalone Maven project pinned to Spring Boot
+4.0.0; Users is built against Spring Boot 4.1.1. It is not a root module or an
+available dependency in this worktree, and adding a cross-version dependency
+would make Users' build depend on a separately installed artifact. Users
+therefore implements the same resource policy in its local
+`OrganizationResourceGuard`, using `UserRepository` and gateway context. The
+starter source remains unchanged. Its `SupportGrantPermissionChecker` consumer
+contract is served by `GET /api/users/internal/support-grants/active` as
+documented in [SUPPORT.md](SUPPORT.md).

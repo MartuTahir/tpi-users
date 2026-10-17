@@ -35,6 +35,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     /** Upper bound for the whole race, so a hang fails instead of blocking the build. */
     private static final int TIMEOUT_SECONDS = 30;
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired WhitelistService whitelist;
     @Autowired WhitelistRequestRepository requests;
@@ -42,7 +43,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;
 
     private UUID createActive(Role role, String email) {
-        User user = User.create("N", "A", email, "$2a$12$h", role, "v1");
+        User user = User.createForOrganization(TUP_ID, "N", "A", email, "$2a$12$h", role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(user).getId();
     }

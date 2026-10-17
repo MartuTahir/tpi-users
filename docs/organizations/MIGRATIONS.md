@@ -4,7 +4,7 @@
 
 The integrated Users stream contains the baseline through `V105`, organization
 migrations `V106` through `V110`, permission migrations `V111` through `V113`,
-and organization support/outbox migrations `V150` through `V152`. The versions
+and organization support/outbox migrations `V150` through `V154`. The versions
 are unique. Keep versions unique across dotted and underscored Flyway version
 components (for example, `V3_1` is version `3.1`).
 
@@ -18,7 +18,8 @@ components (for example, `V3_1` is version `3.1`).
 | `V150`–`V151` | Organization events and support front (U3) | Temporary support grants and append-only grant audit |
 | `V152` | Organization events and support front (U3) | Event outbox correlation metadata |
 | `V153` | Platform organization API (O4a/O4b) | Initial administrator invitation link and append-only platform organization audit |
-| `V154`–`V159` | Reserved | Available versions; no migration currently exists in these ranges |
+| `V154` | Organization front (M8/O16) | Audited support-grant permission checks, including checks without a matching grant |
+| `V155`–`V159` | Reserved | Available versions; no migration currently exists in these ranges |
 | `V160` onward | Permissions front | Future permission migrations |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`

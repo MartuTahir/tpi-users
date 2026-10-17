@@ -13,7 +13,7 @@ import org.slf4j.MDC;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Append-only audit record for support grant creation, use, and revocation. */
+/** Append-only audit record for support grant creation, checks, and revocation. */
 // Checkstyle requires @param and @return tags, exceeding PMD's Javadoc size cap for the factory.
 @SuppressWarnings("PMD.CommentSize")
 @Entity
@@ -36,7 +36,7 @@ public class SupportGrantAudit {
     private UUID id;
 
     /** Grant whose lifecycle action is recorded. */
-    @Column(name = "support_grant_id", nullable = false, updatable = false, columnDefinition = UUID_COLUMN)
+    @Column(name = "support_grant_id", updatable = false, columnDefinition = UUID_COLUMN)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID supportGrantId;
 
@@ -105,42 +105,42 @@ public class SupportGrantAudit {
     }
 
     /** @return the audit row identifier */
-    public final UUID getId() {
+    public UUID getId() {
         return id;
     }
 
     /** @return the associated grant identifier */
-    public final UUID getSupportGrantId() {
+    public UUID getSupportGrantId() {
         return supportGrantId;
     }
 
     /** @return the organization owning the grant */
-    public final UUID getOrganizationId() {
+    public UUID getOrganizationId() {
         return organizationId;
     }
 
     /** @return the user who performed the action */
-    public final UUID getActorUserId() {
+    public UUID getActorUserId() {
         return actorUserId;
     }
 
     /** @return the recorded lifecycle action */
-    public final SupportGrantAuditAction getAction() {
+    public SupportGrantAuditAction getAction() {
         return action;
     }
 
     /** @return the lifecycle action instant */
-    public final Instant getRecordedAt() {
+    public Instant getRecordedAt() {
         return recordedAt;
     }
 
     /** @return the W3C trace identifier, or null when unavailable */
-    public final String getTraceId() {
+    public String getTraceId() {
         return traceId;
     }
 
     /** @return the request identifier, or null when unavailable */
-    public final String getRequestId() {
+    public String getRequestId() {
         return requestId;
     }
 }

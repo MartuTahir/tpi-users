@@ -28,25 +28,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Audit-event coverage of the whitelist admin actions (add/remove/resolve). */
 class WhitelistServiceIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired WhitelistService whitelist;
     @Autowired UserRepository repo;
     @Autowired EmailWhitelistRepository whitelistRepo;
     @Autowired StaffInvitationRepository staffInvitationRepo;
 
     private UUID adminId() {
-        User u = User.create("N", "A", "adm-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.ADMIN, "v1");
+        User u = User.createForOrganization(TUP_ID, "N", "A", "adm-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.ADMIN, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
     }
 
     private UUID professorId() {
-        User u = User.create("N", "A", "prof-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.PROFESSOR, "v1");
+        User u = User.createForOrganization(TUP_ID, "N", "A", "prof-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.PROFESSOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
     }
 
     private UUID gestorId() {
-        User u = User.create("N", "A", "gestor-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.GESTOR, "v1");
+        User u = User.createForOrganization(TUP_ID, "N", "A", "gestor-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.GESTOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
     }
@@ -134,7 +139,8 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     void active_account_is_not_invited_again() {
         UUID actor = adminId();
         String email = "already-active-" + UUID.randomUUID() + "@utn.edu.ar";
-        User existing = User.create("Already", "Active", email, "$2a$12$h", Role.PROFESSOR, "v1");
+        User existing = User.createForOrganization(TUP_ID, "Already", "Active", email,
+                "$2a$12$h", Role.PROFESSOR, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(existing);
 
@@ -151,7 +157,8 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     void pending_account_is_whitelisted_with_a_staff_invitation() {
         UUID actor = adminId();
         String email = "already-pending-" + UUID.randomUUID() + "@utn.edu.ar";
-        User existing = User.create("Already", "Pending", email, "$2a$12$h", Role.PROFESSOR, "v1");
+        User existing = User.createForOrganization(TUP_ID, "Already", "Pending", email,
+                "$2a$12$h", Role.PROFESSOR, "v1");
         assertThat(existing.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
         repo.saveAndFlush(existing);
 
@@ -319,7 +326,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     }
 
     private String account(String email, Role role) {
-        User existing = User.create("Ana", "Paz", email, "$2a$12$h", role, "v1");
+        User existing = User.createForOrganization(TUP_ID, "Ana", "Paz", email, "$2a$12$h", role, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(existing);
         return email;

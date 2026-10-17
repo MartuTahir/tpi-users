@@ -252,6 +252,22 @@ public class LoginHistoryService {
      */
     @Transactional(readOnly = true)
     public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, int page, int size) {
+        UUID organizationId = users.findByIdAndDeletedAtIsNull(userId)
+                .orElseThrow(ApiException::routeNotFound).getOrganizationId();
+        return getOwnHistory(userId, organizationId, page, size);
+    }
+
+    /** Reads a person's history only in the trusted organization namespace.
+     * @param userId authenticated account identifier
+     * @param organizationId trusted organization context, or null for platform
+     * @param page zero-based page index
+     * @param size page size
+     * @return the caller's scoped history without IP addresses
+     */
+    @Transactional(readOnly = true)
+    public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, UUID organizationId, int page, int size) {
+        users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, userId)
+                .orElseThrow(ApiException::routeNotFound);
         Page<LoginHistory> result = readPage(userId, page, size);
         List<OwnAccessHistoryEntryResponse> content = result.getContent().stream()
                 .map(row -> new OwnAccessHistoryEntryResponse(
@@ -292,7 +308,22 @@ public class LoginHistoryService {
      */
     @Transactional(readOnly = true)
     public AccessHistoryPageResponse getHistoryOf(UUID id, int page, int size) {
-        users.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
+        UUID organizationId = users.findByIdAndDeletedAtIsNull(id)
+                .orElseThrow(ApiException::routeNotFound).getOrganizationId();
+        return getHistoryOf(id, organizationId, page, size);
+    }
+
+    /** Reads another account's history only in the trusted organization namespace.
+     * @param id target account identifier
+     * @param organizationId trusted organization context, or null for platform
+     * @param page zero-based page index
+     * @param size page size
+     * @return the requested page of the target's history
+     */
+    @Transactional(readOnly = true)
+    public AccessHistoryPageResponse getHistoryOf(UUID id, UUID organizationId, int page, int size) {
+        users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, id)
+                .orElseThrow(ApiException::routeNotFound);
         return getHistory(id, page, size);
     }
 }

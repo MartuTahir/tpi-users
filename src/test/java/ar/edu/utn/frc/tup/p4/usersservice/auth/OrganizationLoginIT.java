@@ -151,9 +151,10 @@ class OrganizationLoginIT extends AbstractIntegrationTest {
         assertThat(SignedJWT.parse(accessToken).getJWTClaimsSet().getStringClaim("org_id"))
                 .isEqualTo(first.getId().toString());
         http.perform(get("/api/users/me")
-                        .header("X-Principal-Type", "user")
-                        .header("X-User-Id", firstUser.getId())
-                        .header("X-User-Roles", "STUDENT"))
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", firstUser.getId())
+                .header("X-Organization-Id", first.getId().toString())
+                .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.organization_id").value(first.getId().toString()))
                 .andExpect(jsonPath("$.organization_slug").value(first.getSlug()));

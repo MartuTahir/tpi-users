@@ -87,6 +87,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return active accounts matching any of the supplied emails
      * @param organizationId the organization identifier that scopes the operation.
      */
+    @SuppressWarnings("PMD.AvoidDuplicateLiterals")
     @Query("select u from User u where u.activeEmail in :emails "
             + "and ((:organizationId is null and u.organizationId is null) "
             + "or u.organizationId = :organizationId)")
@@ -133,12 +134,28 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findByDeletedAtIsNullOrderByCreatedAtDesc();
 
     /**
+     * Active accounts in one organization, newest first.
+     * @param organizationId organization scope, or null for platform accounts
+     * @return active accounts in that namespace
+     */
+    List<User> findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID organizationId);
+
+    /**
      * Active accounts restricted to the given roles, newest first. Used to
      * scope the GESTOR directory.
      * @param roles the roles to include
      * @return matching active accounts, newest first
      */
     List<User> findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List<Role> roles);
+
+    /**
+     * Active accounts of selected roles in one organization, newest first.
+     * @param organizationId organization scope, or null for platform accounts
+     * @param roles roles to include
+     * @return matching active accounts in that namespace
+     */
+    List<User> findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+            UUID organizationId, List<Role> roles);
 
     /**
      * @param role the role to count
@@ -183,6 +200,18 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u.id from User u where u.role = :role and u.organizationId is null and u.deletedAt is null")
     List<UUID> lockActive(@Param("role") Role role);
+
+    /**
+     * Locks active accounts of one role inside an organization before a write.
+     * @param organizationId organization scope
+     * @param role the role to count and lock
+     * @return the ids of the active accounts under lock
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u.id from User u where u.organizationId = :organizationId "
+            + "and u.role = :role and u.deletedAt is null")
+    List<UUID> lockActiveForOrganization(@Param("organizationId") UUID organizationId,
+                                         @Param("role") Role role);
 
     /**
      * Next batch of active accounts after a (creation time, id) cursor, oldest

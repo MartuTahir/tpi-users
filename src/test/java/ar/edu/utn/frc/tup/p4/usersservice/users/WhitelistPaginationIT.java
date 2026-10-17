@@ -46,6 +46,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class WhitelistPaginationIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired WhitelistService service;
     @Autowired EmailWhitelistRepository entries;
     @Autowired UserRepository users;
@@ -57,8 +59,8 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
     @BeforeEach
     void isolateActiveRows() {
         jdbc.update("UPDATE email_whitelist SET deleted_at = CURRENT_TIMESTAMP(6) WHERE deleted_at IS NULL");
-        User manager = User.create("Test", "Manager", "pagination-" + UUID.randomUUID() + "@example.com",
-                "$2a$12$h", Role.GESTOR, "v1");
+        User manager = User.createForOrganization(TUP_ID, "Test", "Manager",
+                "pagination-" + UUID.randomUUID() + "@example.com", "$2a$12$h", Role.GESTOR, "v1");
         manager.forceStatusForTest(AccountStatus.ACTIVE);
         manager.completeOnboarding(true);
         manager.clearFirstLogin();
@@ -67,7 +69,8 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
 
     private String entryAt(Instant createdAt) {
         EmailWhitelist entry = entries.saveAndFlush(
-                EmailWhitelist.create("pagination-" + UUID.randomUUID() + "@example.com", Role.PROFESSOR, actor));
+                EmailWhitelist.createForOrganization(TUP_ID,
+                        "pagination-" + UUID.randomUUID() + "@example.com", Role.PROFESSOR, actor));
         jdbc.update("UPDATE email_whitelist SET created_at = ? WHERE id = ?",
                 Timestamp.from(createdAt), entry.getId().toString());
         entityManager.clear();
@@ -128,6 +131,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         var response = mvc.perform(get("/api/users/whitelist").param("page", "0").param("size", Integer.toString(size))
                         .header("X-Principal-Type", "user").header("X-User-Id", actor.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.page").value(0))
@@ -145,6 +149,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/api/users/whitelist")
                         .header("X-Principal-Type", "user").header("X-User-Id", actor.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isEmpty())
@@ -158,15 +163,16 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
     void http_security_preserves_manager_and_admin_access_and_denies_other_roles() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         for (Role role : List.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR, Role.STUDENT)) {
-            User caller = User.create("Test", "Caller", "caller-" + UUID.randomUUID() + "@example.com",
-                    "$2a$12$h", role, "v1");
+            User caller = User.createForOrganization(TUP_ID, "Test", "Caller",
+                    "caller-" + UUID.randomUUID() + "@example.com", "$2a$12$h", role, "v1");
             caller.forceStatusForTest(AccountStatus.ACTIVE);
             caller.completeOnboarding(true);
             caller.clearFirstLogin();
             UUID callerId = users.saveAndFlush(caller).getId();
             var result = mvc.perform(get("/api/users/whitelist?page=0&size=10")
                     .header("X-Principal-Type", "user")
-                    .header("X-User-Id", callerId.toString()).header("X-User-Roles", role.name()));
+                    .header("X-User-Id", callerId.toString()).header("X-Organization-Id", TUP_ID.toString())
+                    .header("X-User-Roles", role.name()));
             if (role == Role.ADMIN || role == Role.GESTOR) {
                 result.andExpect(status().isOk()).andExpect(jsonPath("$.page").value(0));
             } else {
@@ -184,6 +190,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/api/users/whitelist?" + query)
                         .header("X-Principal-Type", "user").header("X-User-Id", actor.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()))
@@ -194,12 +201,13 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
     @Test
     void pagination_parameters_do_not_exempt_any_account_gate() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        User caller = User.create("Test", "Caller", "gated-" + UUID.randomUUID() + "@example.com",
-                "$2a$12$h", Role.GESTOR, "v1");
+        User caller = User.createForOrganization(TUP_ID, "Test", "Caller",
+                "gated-" + UUID.randomUUID() + "@example.com", "$2a$12$h", Role.GESTOR, "v1");
         caller = users.saveAndFlush(caller);
         UUID callerId = caller.getId();
         mvc.perform(get("/api/users/whitelist?page=0&size=10")
                         .header("X-Principal-Type", "user").header("X-User-Id", callerId.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.PENDING_ACCOUNT.toString()));
@@ -207,6 +215,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
         caller = users.saveAndFlush(caller);
         mvc.perform(get("/api/users/whitelist?page=0&size=10")
                         .header("X-Principal-Type", "user").header("X-User-Id", callerId.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ONBOARDING_PENDING.toString()));
@@ -215,6 +224,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
         users.saveAndFlush(caller);
         mvc.perform(get("/api/users/whitelist?page=0&size=10")
                         .header("X-Principal-Type", "user").header("X-User-Id", callerId.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.PASSWORD_CHANGE_REQUIRED.toString()));
@@ -223,14 +233,15 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
     @Test
     void service_checks_the_persisted_role_even_when_identity_headers_claim_admin() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        User caller = User.create("Test", "Caller", "role-" + UUID.randomUUID() + "@example.com",
-                "$2a$12$h", Role.PROFESSOR, "v1");
+        User caller = User.createForOrganization(TUP_ID, "Test", "Caller",
+                "role-" + UUID.randomUUID() + "@example.com", "$2a$12$h", Role.PROFESSOR, "v1");
         caller.forceStatusForTest(AccountStatus.ACTIVE);
         caller.completeOnboarding(true);
         caller.clearFirstLogin();
         UUID callerId = users.saveAndFlush(caller).getId();
         mvc.perform(get("/api/users/whitelist?page=0&size=10")
                         .header("X-Principal-Type", "user").header("X-User-Id", callerId.toString())
+                        .header("X-Organization-Id", TUP_ID.toString())
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,16 +25,21 @@ public class StaffInvitationAdminController {
     private final WhitelistService whitelist;
     /** Stores the tokens value. */
     private final StaffInvitationTokenService tokens;
+    /** Checks that a writer is an organization member, not a support actor. */
+    private final OrganizationResourceGuard organizationGuard;
 
     /**
      * Creates the private invitation administration controller.
      * @param whitelistService whitelist administration use cases
      * @param invitationTokenService invitation token operations
+     * @param resourceOrganizationGuard checks the actor's organization
      */
     public StaffInvitationAdminController(WhitelistService whitelistService,
-                                          StaffInvitationTokenService invitationTokenService) {
+                                          StaffInvitationTokenService invitationTokenService,
+                                          OrganizationResourceGuard resourceOrganizationGuard) {
         this.whitelist = whitelistService;
         this.tokens = invitationTokenService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -46,6 +52,7 @@ public class StaffInvitationAdminController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
     public void revoke(@AuthenticationPrincipal GatewayPrincipal actor, @PathVariable UUID id) {
+        organizationGuard.requireWritableOrganizationActor(actor);
         whitelist.revokeInvitation(actor.id(), id);
     }
 
@@ -60,6 +67,7 @@ public class StaffInvitationAdminController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
     public StaffInvitationResponse resend(@AuthenticationPrincipal GatewayPrincipal actor, @PathVariable UUID id) {
+        organizationGuard.requireWritableOrganizationActor(actor);
         whitelist.resendInvitation(actor.id(), id);
         var invitation = tokens.findById(id).orElseThrow();
         return new StaffInvitationResponse(id.toString(), invitation.getState().name(), invitation.getExpiresAt());

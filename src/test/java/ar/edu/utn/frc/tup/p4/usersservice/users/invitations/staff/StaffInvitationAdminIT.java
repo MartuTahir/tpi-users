@@ -17,15 +17,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StaffInvitationAdminIT extends AbstractIntegrationTest {
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired WhitelistService whitelist;
     @Autowired UserRepository users;
     @Autowired StaffInvitationRepository invitations;
 
     @Test
     void roleMatrixAppliesToCreateAndIssuesOnePersistedInvitation() {
-        User admin = users.saveAndFlush(User.createAdmin("Staff", "Admin",
+        User admin = users.saveAndFlush(User.createAdminForOrganization(TUP_ID, "Staff", "Admin",
                 "staff-admin-" + UUID.randomUUID() + "@example.test", "hash", "v1"));
-        User gestor = users.saveAndFlush(User.create("Staff", "Manager",
+        User gestor = users.saveAndFlush(User.createForOrganization(TUP_ID, "Staff", "Manager",
                 "staff-manager-" + UUID.randomUUID() + "@example.test", "hash", Role.GESTOR, "v1"));
         String authorized = "staff-invite-" + UUID.randomUUID() + "@utn.edu.ar";
 

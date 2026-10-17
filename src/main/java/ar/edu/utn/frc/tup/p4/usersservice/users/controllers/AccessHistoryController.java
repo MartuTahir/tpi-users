@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -27,6 +28,7 @@ import java.util.UUID;
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}")
+@SuppressWarnings("PMD.CommentSize")
 public class AccessHistoryController {
 
     /** Default number of entries per page. */
@@ -35,13 +37,19 @@ public class AccessHistoryController {
     /** Reads the login history. */
     private final LoginHistoryService loginHistory;
 
+    /** Checks persisted owner rows against gateway organization context. */
+    private final OrganizationResourceGuard organizationGuard;
+
     /**
      * Creates the controller with its login history service.
      *
      * @param loginHistoryService login history read service
+     * @param resourceOrganizationGuard checks persisted owner rows
      */
-    public AccessHistoryController(LoginHistoryService loginHistoryService) {
+    public AccessHistoryController(LoginHistoryService loginHistoryService,
+                                   OrganizationResourceGuard resourceOrganizationGuard) {
         this.loginHistory = loginHistoryService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -68,7 +76,8 @@ public class AccessHistoryController {
             @AuthenticationPrincipal GatewayPrincipal p,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        return loginHistory.getOwnHistory(p.id(), page, size);
+        UUID organizationId = organizationGuard.requireReadableOwnAccount(p);
+        return loginHistory.getOwnHistory(p.id(), organizationId, page, size);
     }
 
     /**
@@ -78,6 +87,7 @@ public class AccessHistoryController {
      * @param page zero-based page index
      * @param size page size between 1 and 100
      * @return the requested page of that user's logins
+     * @param principal trusted gateway caller
      */
     @Operation(summary = "Another user's login history (ADMIN)",
                description = """
@@ -92,9 +102,11 @@ public class AccessHistoryController {
     @GetMapping("/{id}/access-history")
     @PreAuthorize("hasRole('ADMIN')")
     public AccessHistoryPageResponse userHistory(
+            @AuthenticationPrincipal GatewayPrincipal principal,
             @PathVariable UUID id,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = DEFAULT_PAGE_SIZE) int size) {
-        return loginHistory.getHistoryOf(id, page, size);
+        UUID organizationId = organizationGuard.requireReadableTarget(principal, id);
+        return loginHistory.getHistoryOf(id, organizationId, page, size);
     }
 }

@@ -39,6 +39,8 @@ class MiniProfileServiceTest {
         user.changeBanner(banner);
         UserProfileDetails profile = UserProfileDetailsFixtures.withDescription(user.getId(), "Backend and coffee");
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
         when(images.readUrl(avatar)).thenReturn("https://storage/avatar");
         when(images.readUrl(banner)).thenReturn("https://storage/banner");
@@ -56,6 +58,8 @@ class MiniProfileServiceTest {
     void returns_null_optional_fields_when_the_account_has_no_profile_details_or_images() {
         User user = activeUser();
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.empty());
 
         MiniProfileResponse result = service.find(user.getId());
@@ -73,6 +77,8 @@ class MiniProfileServiceTest {
         user.changeAvatar("avatars/a.png");
         user.changeBanner("banners/b.png");
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.empty());
 
         MiniProfileResponse result = service.find(user.getId());

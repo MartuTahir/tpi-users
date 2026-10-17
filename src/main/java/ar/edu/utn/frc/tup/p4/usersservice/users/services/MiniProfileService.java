@@ -54,6 +54,19 @@ public class MiniProfileService {
         User u = users.findByIdAndDeletedAtIsNull(id)
                 .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
                 .orElseThrow(ApiException::routeNotFound);
+        return find(id, u.getOrganizationId());
+    }
+
+    /** Reads a profile card only from the supplied organization namespace.
+     * @param id account whose card is requested
+     * @param organizationId trusted organization scope
+     * @return the scoped card
+     */
+    @Transactional(readOnly = true)
+    public MiniProfileResponse find(UUID id, UUID organizationId) {
+        User u = users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, id)
+                .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
+                .orElseThrow(ApiException::routeNotFound);
         String description = details.findByUserIdAndDeletedAtIsNull(id)
                 .map(UserProfileDetails::getDescription)
                 .orElse(null);

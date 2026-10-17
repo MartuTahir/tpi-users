@@ -122,12 +122,15 @@ class LoginHistoryServiceReadTest {
 
         assertThatThrownBy(() -> service.getHistoryOf(id, 0, 10))
                 .isInstanceOfSatisfying(ApiException.class,
-                        failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ACCESS_DENIED));
+                        failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ROUTE_NOT_FOUND));
     }
 
     @Test
     void own_history_carries_no_ip_address_even_in_its_json() throws Exception {
         UUID userId = UUID.randomUUID();
+        User ownUser = User.create("Ana", "Perez", "own@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        when(users.findByIdAndDeletedAtIsNull(userId)).thenReturn(Optional.of(ownUser));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(null, userId)).thenReturn(Optional.of(ownUser));
         Instant at = Instant.parse("2026-01-01T10:15:30Z");
         LoginHistory row = LoginHistory.create(userId, at, "203.0.113.7", "Firefox", "AR", "Córdoba");
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
@@ -160,6 +163,7 @@ class LoginHistoryServiceReadTest {
         UUID id = UUID.randomUUID();
         User existing = User.create("Ana", "Perez", "owner@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         when(users.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(null, id)).thenReturn(Optional.of(existing));
         when(repo.findByUserIdAndDeletedAtIsNull(any(), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 

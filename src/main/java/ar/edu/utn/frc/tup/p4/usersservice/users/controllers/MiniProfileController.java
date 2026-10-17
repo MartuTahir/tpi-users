@@ -1,13 +1,16 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.MiniProfileService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,15 +28,24 @@ public class MiniProfileController {
     /** Builds the card. */
     private final MiniProfileService miniProfiles;
 
-    /** @param miniProfileService builds the card */
-    public MiniProfileController(MiniProfileService miniProfileService) {
+    /** Checks target row ownership against gateway organization context. */
+    private final OrganizationResourceGuard organizationGuard;
+
+    /**
+     * @param miniProfileService builds the card
+     * @param resourceOrganizationGuard validates target ownership
+     */
+    public MiniProfileController(MiniProfileService miniProfileService,
+                                 OrganizationResourceGuard resourceOrganizationGuard) {
         this.miniProfiles = miniProfileService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
      * Returns the card of an active account.
      *
      * @param id the account whose card is requested
+     * @param principal trusted gateway caller
      * @return name, GitHub username, avatar, banner and description
      */
     @Operation(summary = "Another person's profile card",
@@ -53,7 +65,9 @@ public class MiniProfileController {
     // Same gate as GET /profile/{id}: a person, or a service with the scope.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
     @GetMapping("/profile/{id}/mini")
-    public MiniProfileResponse miniProfile(@PathVariable UUID id) {
-        return miniProfiles.find(id);
+    public MiniProfileResponse miniProfile(@AuthenticationPrincipal GatewayPrincipal principal,
+                                           @PathVariable UUID id) {
+        UUID organizationId = organizationGuard.requireReadableTarget(principal, id);
+        return miniProfiles.find(id, organizationId);
     }
 }

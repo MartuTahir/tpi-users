@@ -78,6 +78,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2030-01-01T00:00:00Z");
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final HttpClient CLIENT = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
 
     @TestConfiguration
@@ -131,7 +132,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
     void restoreTime() { clock.set(NOW); }
 
     private UUID actor(Role role) {
-        User user = User.create("Expiration", "Test", uniqueEmail(), "$2a$12$h", role, "v1");
+        User user = User.createForOrganization(TUP_ID, "Expiration", "Test", uniqueEmail(),
+                "$2a$12$h", role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.clearFirstLogin();
         return users.saveAndFlush(user).getId();
@@ -142,8 +144,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
     }
 
     private WhitelistRequest pending(String email, Instant deadline) {
-        return requests.saveAndFlush(WhitelistRequest.create(email, actor(Role.PROFESSOR), "Reason",
-                deadline.minus(Duration.ofDays(7)), deadline));
+        return requests.saveAndFlush(WhitelistRequest.createForOrganization(TUP_ID, email,
+                actor(Role.PROFESSOR), "Reason", deadline.minus(Duration.ofDays(7)), deadline));
     }
 
     private RequestStatus status(UUID id) {
@@ -210,7 +212,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                     assertThat(error.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
                     assertThat(error.getMessage()).contains("expired", "cannot be approved or rejected");
                 });
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, request.getRequestedEmail())).isFalse();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, request.getRequestedEmail()))
+                .isFalse();
         assertThat(totalOutboxEvents()).isEqualTo(outboxBefore);
         assertThat(history.findByEntityIdOrderByVersionAsc(request.getId())).hasSize(1);
     }
@@ -227,7 +230,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
         assertThat(response.body()).contains("https://tpi.utn.frc/errors/whitelist-request-expired",
                 "expired", "cannot be approved or rejected");
         assertThat(status(request.getId())).isEqualTo(RequestStatus.PENDING);
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, request.getRequestedEmail())).isFalse();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, request.getRequestedEmail()))
+                .isFalse();
         assertThat(totalOutboxEvents()).isEqualTo(outboxBefore);
         assertThat(history.findByEntityIdOrderByVersionAsc(request.getId())).isEmpty();
     }
@@ -237,6 +241,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                         "http://localhost:" + port + "/api/users/whitelist/requests/" + requestId))
                 .timeout(TIMEOUT).header("Content-Type", "application/json")
                 .header("X-Principal-Type", "user").header("X-User-Id", reviewer.toString())
+                .header("X-Organization-Id", TUP_ID.toString())
                 .header("X-User-Roles", role.name())
                 .method("PATCH", HttpRequest.BodyPublishers.ofString(
                         "{\"approve\":" + approve + ",\"rejection_reason\":\"Reason\"}"))
@@ -290,7 +295,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                 await(bothObservedOldRequest); // Neither HTTP request can compete for the row lock before both reads.
             }
             return identifier;
-        }).when(requests).findPendingIdByEmail(null, previous.getRequestedEmail());
+        }).when(requests).findPendingIdByEmail(TUP_ID.toString(), previous.getRequestedEmail());
         Callable<HttpResponse<String>> renew = () -> post(previous.getRequestedBy(), previous.getRequestedEmail());
         List<HttpResponse<String>> outcomes = race(renew, renew);
         assertThat(outcomes).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 409);
@@ -310,6 +315,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/users/whitelist/requests"))
                 .timeout(TIMEOUT).header("Content-Type", "application/json")
                 .header("X-Principal-Type", "user").header("X-User-Id", requester.toString())
+                .header("X-Organization-Id", TUP_ID.toString())
                 .header("X-User-Roles", Role.PROFESSOR.name())
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(java.util.Map.of("email", email, "reason", "Retry"))))
                 .build();
@@ -341,7 +347,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
         assertThat(outcomes).contains(ErrorTypes.WHITELIST_REQUEST_EXPIRED).doesNotContain("resolved");
         expiration.expire(request.getId(), NOW); // A skipped review lock is caught on the next cycle.
         assertThat(status(request.getId())).isEqualTo(RequestStatus.EXPIRED);
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, request.getRequestedEmail())).isFalse();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, request.getRequestedEmail()))
+                .isFalse();
         assertThat(history.findByEntityIdOrderByVersionAsc(request.getId())).hasSize(1);
     }
 
@@ -470,7 +477,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
         assertThat(history.findByEntityIdOrderByVersionAsc(request.getId())).singleElement()
                 .satisfies(snapshot -> assertThat(snapshot.getStatus()).isEqualTo(RequestStatus.PENDING));
         assertThat(countOutboxEvents(request.getId(), "WHITELIST_REQUEST_RESOLVED")).isEqualTo(1);
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, request.getRequestedEmail())).isEqualTo(approve);
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, request.getRequestedEmail()))
+                .isEqualTo(approve);
     }
 
     @Test
@@ -492,7 +500,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                 renewalObservedOldRequest.countDown();
             }
             return identifier;
-        }).when(requests).findPendingIdByEmail(null, previous.getRequestedEmail());
+        }).when(requests).findPendingIdByEmail(TUP_ID.toString(), previous.getRequestedEmail());
         UUID replacement;
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<Boolean> scheduler = executor.submit(() -> expiration.expire(previous.getId(), NOW));
@@ -521,7 +529,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
             renewalLocked.countDown();
             await(allowRenewal);
             return managed;
-        }).when(requests).findByOrganizationIdAndIdForUpdate(null, previous.getId());
+        }).when(requests).findByOrganizationIdAndIdForUpdate(TUP_ID, previous.getId());
         UUID replacement;
         try (var executor = Executors.newSingleThreadExecutor()) {
             Future<UUID> renewal = executor.submit(() -> whitelist.request(previous.getRequestedBy(),
@@ -598,8 +606,9 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
     }
 
     private void assertOnePending(String email) {
-        assertThat(requests.findPendingIdByEmail(null, email)).isPresent();
-        assertThat(requests.findAllByOrganizationIdAndStatus(null, RequestStatus.PENDING)).filteredOn(row -> row.getRequestedEmail().equals(email))
+        assertThat(requests.findPendingIdByEmail(TUP_ID.toString(), email)).isPresent();
+        assertThat(requests.findAllByOrganizationIdAndStatus(TUP_ID, RequestStatus.PENDING))
+                .filteredOn(row -> row.getRequestedEmail().equals(email))
                 .hasSize(1);
     }
 

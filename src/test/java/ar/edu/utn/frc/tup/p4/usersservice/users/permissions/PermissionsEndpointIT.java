@@ -80,7 +80,7 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
     private HttpResponse<String> asService(UUID id, String scopes) throws IOException, InterruptedException {
         return get("/api/users/internal/authz/users/" + id + "/permissions",
                 IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.SERVICE_ID, "course-service",
-                IdentityHeaders.SERVICE_SCOPES, scopes);
+                IdentityHeaders.SERVICE_SCOPES, scopes, IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
     }
 
     private HttpResponse<String> asPerson(UUID caller, String path) throws IOException, InterruptedException {

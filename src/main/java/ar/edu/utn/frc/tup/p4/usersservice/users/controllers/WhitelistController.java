@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -50,13 +51,19 @@ public class WhitelistController {
     /** Applies whitelist and authorization-request business rules. */
     private final WhitelistService whitelist;
 
+    /** Checks actor and target organization ownership. */
+    private final OrganizationResourceGuard organizationGuard;
+
     /**
      * Creates the controller with its whitelist service.
      *
      * @param whitelistService whitelist application service
+     * @param resourceOrganizationGuard checks actor and target organization ownership
      */
-    public WhitelistController(WhitelistService whitelistService) {
+    public WhitelistController(WhitelistService whitelistService,
+                               OrganizationResourceGuard resourceOrganizationGuard) {
         this.whitelist = whitelistService;
+        this.organizationGuard = resourceOrganizationGuard;
     }
 
     /**
@@ -81,6 +88,7 @@ public class WhitelistController {
     @PreAuthorize(ADMIN_OR_MANAGER)
     public WhitelistEntryCreatedResponse add(@AuthenticationPrincipal GatewayPrincipal p,
                                              @Valid @RequestBody AddEmailRequest r) {
+        organizationGuard.requireWritableOrganizationActor(p);
         return new WhitelistEntryCreatedResponse(whitelist.add(p.id(), r.email(), r.role()).toString());
     }
 
@@ -104,7 +112,8 @@ public class WhitelistController {
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "10") int size) {
-        return whitelist.list(p.id(), page, size);
+        UUID organizationId = organizationGuard.requireReadableTenant(p);
+        return whitelist.list(p.id(), page, size, organizationId);
     }
 
     /**
@@ -122,6 +131,7 @@ public class WhitelistController {
     @DeleteMapping("/{id}")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public void remove(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        organizationGuard.requireWritableOrganizationActor(p);
         whitelist.remove(p.id(), id);
     }
 
@@ -148,6 +158,7 @@ public class WhitelistController {
     @PreAuthorize("hasRole('PROFESSOR')")
     public WhitelistRequestCreatedResponse request(@AuthenticationPrincipal GatewayPrincipal p,
                                                    @Valid @RequestBody CreateWhitelistRequest r) {
+        organizationGuard.requireWritableOrganizationActor(p);
         return new WhitelistRequestCreatedResponse(whitelist.request(p.id(), r.email(), r.reason()).toString());
     }
 
@@ -167,7 +178,8 @@ public class WhitelistController {
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
-        return whitelist.listRequests(p.id());
+        UUID organizationId = organizationGuard.requireReadableTenant(p);
+        return whitelist.listRequests(p.id(), organizationId);
     }
 
     /**
@@ -192,6 +204,7 @@ public class WhitelistController {
     @PreAuthorize(ADMIN_OR_MANAGER)
     public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                         @Valid @RequestBody ResolveWhitelistRequest r) {
+        organizationGuard.requireWritableOrganizationActor(p);
         whitelist.resolve(p.id(), id, r.approve(), r.rejectionReason());
     }
 }

@@ -7,5 +7,9 @@ public enum SupportGrantAuditAction {
     /** A support session was issued using the grant. */
     USED,
     /** A support grant was revoked. */
-    REVOKED
+    REVOKED,
+    /** A consumer checked the current grant before exposing organization data. */
+    CHECKED,
+    /** A consumer requested support access without a current grant. */
+    DENIED
 }
