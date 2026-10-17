@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.notifications;
 
 /**
- * DEC-45c - registry of every supported email and its notifications-service
+ * DEC-45c - registry of email requests and their notifications-service
  * event type. {@code eventType} and each call site's variables are a contract
  * with tpi-notifications' {@code app.mailing.templates} catalog: renaming or
  * dropping one without updating that catalog silently breaks delivery.
@@ -26,6 +26,8 @@ public enum EmailType {
     WHITELISTING_RESOLVED("EMAIL_WHITELIST_REQUEST_RESOLVED"),
     /** Break-glass access alert. Vars: adminId. */
     BREAKGLASS_ALERT("EMAIL_BREAKGLASS_ALERT"),
+    /** Gated proposal; dedicated external catalog/template registration is pending. */
+    ADMIN_MFA_EMERGENCY_USED("EMAIL_ADMIN_MFA_EMERGENCY_USED"),
     /** Whitelist request submitted. Vars: emailSolicitado, reason. */
     WHITELIST_SUBMISSION("EMAIL_WHITELIST_SUBMISSION"),
     /** Invites an authorized staff member to register. Vars: role, enlace. */

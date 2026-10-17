@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.StaffInvitationSessionService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationVerifyOtpRequest;
@@ -26,20 +28,29 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.public-path}/staff-invitations")
 public class StaffInvitationSessionController {
 
+    /** The step that means a session was issued, so the login succeeded. */
+    private static final String PORTAL_STEP = "portal";
+
     /** Opens the session after a successful mailbox code. */
     private final StaffInvitationSessionService sessions;
 
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
 
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
+
     /**
      * @param invitationSessions opens the session after the mailbox code
      * @param clientContextResolver reads the client IP and user agent
+     * @param deviceCookieService hands the browser its device id
      */
     public StaffInvitationSessionController(StaffInvitationSessionService invitationSessions,
-                                            ClientContextResolver clientContextResolver) {
+                                            ClientContextResolver clientContextResolver,
+                                            DeviceCookieService deviceCookieService) {
         this.sessions = invitationSessions;
         this.clientContext = clientContextResolver;
+        this.deviceCookies = deviceCookieService;
     }
 
     /**
@@ -60,7 +71,11 @@ public class StaffInvitationSessionController {
     public StaffInvitationStepResponse verify(@Valid @RequestBody StaffInvitationVerifyOtpRequest request,
                                               HttpServletRequest httpRequest,
                                               HttpServletResponse httpResponse) {
-        return sessions.verify(request.token(), request.code(),
-                clientContext.resolve(httpRequest), httpResponse);
+        ClientContext client = clientContext.resolve(httpRequest);
+        StaffInvitationStepResponse step = sessions.verify(request.token(), request.code(), client, httpResponse);
+        if (PORTAL_STEP.equals(step.nextStep())) {
+            deviceCookies.write(httpResponse, client);
+        }
+        return step;
     }
 }

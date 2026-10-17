@@ -9,6 +9,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -23,7 +24,26 @@ import java.util.UUID;
 // The cursor query documents one @param per filter and cursor argument, which
 // takes more than the six comment lines PMD allows.
 @SuppressWarnings("PMD.CommentSize")
-public interface UserRepository extends JpaRepository<User, UUID> {
+public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificationExecutor<User> {
+
+    /**
+     * Serializes recovery against account changes and other recovery operations.
+     * @param userId target account
+     * @return the eligible administrator, locked until transaction completion
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :userId and u.role = ADMIN"
+            + " and u.accountStatus = ACTIVE and u.deletedAt is null")
+    Optional<User> lockEmergencyAdministrator(@Param("userId") UUID userId);
+
+    /**
+     * Resolves security-alert recipients without exposing account entities to auth.
+     * @param userId recovered account to exclude
+     * @return other eligible administrator accounts, kept within users
+     */
+    @Query("select u from User u where u.id <> :userId and u.role = ADMIN"
+            + " and u.accountStatus = ACTIVE and u.deletedAt is null order by u.id")
+    List<User> emergencyAlertRecipients(@Param("userId") UUID userId);
 
     /**
      * Active account by email, for login and duplicate-email checks.

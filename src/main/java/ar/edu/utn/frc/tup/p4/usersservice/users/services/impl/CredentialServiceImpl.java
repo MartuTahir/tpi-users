@@ -18,6 +18,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.util.List;
 import java.util.Locale;
@@ -69,6 +70,21 @@ public class CredentialServiceImpl implements CredentialService {
         this.loginHistory = loginHistoryService;
         this.domainPolicy = secondaryDomainPolicy;
         this.googleEvents = googleAccountEvents;
+    }
+
+    /** Locks recovery eligibility in the caller's transaction. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockEmergencyAdministrator(UUID userId) {
+        return repo.lockEmergencyAdministrator(userId).isPresent();
+    }
+
+    /** Snapshots eligible recipients in the caller's transaction. */
+    @Override
+    @Transactional(readOnly = true)
+    public List<AlertRecipient> emergencyAlertRecipients(UUID userId) {
+        return repo.emergencyAlertRecipients(userId).stream()
+                .map(user -> new AlertRecipient(user.getId(), user.getEmail())).toList();
     }
 
     /**

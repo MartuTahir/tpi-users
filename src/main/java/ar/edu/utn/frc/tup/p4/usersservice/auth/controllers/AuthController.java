@@ -12,9 +12,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -69,6 +71,8 @@ public class AuthController {
     private final SessionCookieService cookies;
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
 
     /**
      * Builds the controller with its collaborators.
@@ -77,13 +81,16 @@ public class AuthController {
      * @param incomingPasswordService the password reset service.
      * @param incomingCookies         the session cookie builder.
      * @param incomingClientContext   reads the client IP and user agent.
+     * @param incomingDeviceCookies   hands the browser its device id.
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
-                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext) {
+                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext,
+                          DeviceCookieService incomingDeviceCookies) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
         this.clientContext = incomingClientContext;
+        this.deviceCookies = incomingDeviceCookies;
     }
 
     /**
@@ -166,14 +173,17 @@ public class AuthController {
                        the one the authenticator app shows), or, for a user with an app only, a recovery
                        code as `XXXXX-XXXXX`. The hyphen is optional and spaces, case and a trailing
                        line break are ignored. A recovery code works once. The email code does not
-                       accept a recovery code.""")
+                       accept an ordinary recovery code. An eligible existing ACTIVE administrator can
+                       instead use an operator-issued `EM-XXXXX-XXXXX-XXXXX-XXXXX` emergency code with
+                       the same password challenge. It expires 15 minutes after issuance, works once,
+                       and is accepted only here; it does not disable the authenticator app.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
              The same error is returned for an incorrect code, an expired code, a used recovery
              code and an unknown email; different errors would create an enumeration oracle
-             (non-negotiable 5). The challenge and code have the same lifetime, so an expired
-             challenge also produces this response.""")
+             (non-negotiable 5). An expired challenge also produces this response. An emergency
+             code has its own 15-minute lifetime and still requires a live password challenge.""")
     @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. For an email code the attempts of the challenge are
              counted. With an authenticator app the failures are counted per user, in a counter
@@ -183,8 +193,10 @@ public class AuthController {
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
+        ClientContext client = clientContext.resolve(request);
+        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), client);
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 
@@ -221,8 +233,10 @@ public class AuthController {
     @PostMapping("/google")
     public SessionResponse google(@Valid @RequestBody GoogleLoginRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request));
+        ClientContext client = clientContext.resolve(request);
+        TokenResponse tokens = auth.loginWithGoogle(req.credential(), client);
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 

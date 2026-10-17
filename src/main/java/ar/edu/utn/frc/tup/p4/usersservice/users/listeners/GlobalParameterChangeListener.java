@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,6 +24,7 @@ import org.springframework.stereotype.Component;
  */
 @SuppressWarnings("PMD.CommentSize") // The trust boundary needs the lines.
 @Component
+@ConditionalOnProperty(name = "users.admin-emergency-recovery.run", havingValue = "false", matchIfMissing = true)
 public class GlobalParameterChangeListener {
 
     /** Logs contract decisions; never the value, the token or an e-mail. */
