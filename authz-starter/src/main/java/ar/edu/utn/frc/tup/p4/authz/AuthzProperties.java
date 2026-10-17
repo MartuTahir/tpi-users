@@ -62,6 +62,8 @@ public class AuthzProperties {
         private String organizationId = "X-Organization-Id";
         private String roles = "X-User-Roles";
         private String principalType = "X-Principal-Type";
+        private String delegatedUser = "X-Delegated-User";
+        private String attemptId = "X-Attempt-Id";
         private String requestId = "X-Request-Id";
         private String traceparent = "traceparent";
         public String getUserId() { return userId; }
@@ -72,6 +74,10 @@ public class AuthzProperties {
         public void setRoles(String value) { roles = value; }
         public String getPrincipalType() { return principalType; }
         public void setPrincipalType(String value) { principalType = value; }
+        public String getDelegatedUser() { return delegatedUser; }
+        public void setDelegatedUser(String value) { delegatedUser = value; }
+        public String getAttemptId() { return attemptId; }
+        public void setAttemptId(String value) { attemptId = value; }
         public String getRequestId() { return requestId; }
         public void setRequestId(String value) { requestId = value; }
         public String getTraceparent() { return traceparent; }

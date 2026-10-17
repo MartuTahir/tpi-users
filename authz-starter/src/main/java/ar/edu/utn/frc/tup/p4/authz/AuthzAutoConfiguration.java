@@ -51,7 +51,8 @@ public class AuthzAutoConfiguration {
     @ConditionalOnMissingBean
     DecisionLogger authzDecisionLogger() { return new DecisionLogger(); }
     @Bean
-    @ConditionalOnMissingBean
+    @ConditionalOnMissingBean(SupportGrantPermissionChecker.class)
+    @SuppressWarnings("deprecation")
     SupportAccessChecker authzSupportAccessChecker() { return SupportAccessChecker.denyAll(); }
     @Bean
     @ConditionalOnMissingBean
@@ -66,7 +67,7 @@ public class AuthzAutoConfiguration {
     }
     @Bean
     @ConditionalOnMissingBean
-    ResourceOrgGuard authzResourceOrgGuard(AuthzProperties properties, SupportAccessChecker support, DecisionLogger logger) {
+    ResourceOrgGuard authzResourceOrgGuard(AuthzProperties properties, SupportGrantPermissionChecker support, DecisionLogger logger) {
         return new ResourceOrgGuard(properties, support, logger);
     }
     @Bean

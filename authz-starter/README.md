@@ -1,8 +1,8 @@
 # TPI Authorization Starter
 
 Independent Java 21 Maven library for servlet/MVC services. It evaluates effective
-person permissions locally and isolates resource organizations. This directory is
-not a module of the Users service build.
+person permissions locally and isolates resource organizations for person, platform,
+service and assessment callers. This directory is not a module of the Users service build.
 
 ## Install and consume
 
@@ -76,6 +76,8 @@ The default `off` mode needs no source.
 | `authz.headers.user-id` | `X-User-Id` | UUID of a person |
 | `authz.headers.organization-id` | `X-Organization-Id` | Optional UUID; absent for platform accounts |
 | `authz.headers.roles` | `X-User-Roles` | Comma-separated legacy roles |
+| `authz.headers.delegated-user` | `X-Delegated-User` | Actor for an authenticated service call only |
+| `authz.headers.attempt-id` | `X-Attempt-Id` | Assessment attempt identifier |
 | `authz.headers.request-id` | `X-Request-Id` | Platform correlation id |
 | `authz.headers.traceparent` | `traceparent` | W3C correlation header |
 | `authz.kafka.enabled` | `false` | Enable invalidation listener when Kafka is present |
@@ -118,7 +120,7 @@ class CohortController {
     @RequirePermission(value = "course.cohort.read", legacyRoles = {"PROFESSOR", "GESTOR"})
     public Cohort read(@PathVariable UUID id) {
         Cohort row = cohorts.findById(id).orElseThrow(ResourceNotFoundException::new);
-        organizations.require(row.organizationId());
+        organizations.require(row, Cohort::organizationId);
         return row;
     }
 }
@@ -150,18 +152,108 @@ Identity comes exclusively from trusted gateway headers. `user` requires a valid
 UUID and a valid organization UUID when that header is present. A malformed
 organization is never treated as a platform account. Explicit `service` and
 `assessment` principals bypass person permission evaluation; missing or unknown
-principal context denies. See NOTES for assessment integration requirements.
-The organization guard requires person context and does not bypass for service
-credentials; autonomous calls must use the host's resource/scope policy.
+principal context denies person permission evaluation. The host creates typed
+`CallerContext` values only after validating the gateway identity, service token,
+or assessment attempt. Scope checks stay separate from person permissions.
 
 ## Organization isolation and errors
 
-`ResourceOrgGuard` always runs, including `off` and `shadow`. Pass the organization
-read from the resource row, never a body, query parameter or path organization.
-A different organization, missing context or missing row organization produces a
-generic 404. Platform accounts require a `SupportAccessChecker` bean that
-validates a current, justified, audited support grant for the target organization;
-the default checker denies. Merely holding an ADMIN role never bypasses isolation.
+`ResourceOrgGuard` always runs, including `off` and `shadow`. Resolve ownership from
+the persisted resource or its persisted parent, never a body, query parameter or
+path organization. A different organization, missing context, missing row or
+missing parent produces a generic 404. Add `AuthzProblemFactory` integration so
+this response exactly matches the host's missing-row response.
+
+For a direct person request, `require(row, Cohort::organizationId)` reads the
+validated gateway identity. Other caller kinds use a typed context from the host's
+authentication adapter:
+
+```java
+CallerContext caller = CallerContext.person(AuthzIdentity.current(properties.getHeaders()));
+organizations.require(caller, cohortRow, Cohort::organizationId);
+
+// For a child without its own organization_id, load its parent from the persisted child reference.
+organizations.requireViaParent(caller, activityRow,
+        row -> courseRepository.findById(row.courseId()).orElse(null),
+        Course::organizationId);
+
+// On create, assign organization_id from the loaded parent, then check every cross-reference.
+UUID organizationId = organizations.organizationFromParent(caller, parentCourse, Course::organizationId);
+organizations.requireSameOrganization(caller, parentCourse, Course::organizationId,
+        referencedResource, Resource::organizationId);
+```
+
+For a new row, persist the value returned by `organizationFromParent`; do not
+copy an organization from the request. `requireSameOrganization` returns the same
+generic 404 if two persisted references belong to different organizations.
+
+`PERSON` compares the row to `X-Organization-Id`. `SERVICE` has no caller
+organization: it uses the row's organization and its service scope. Build it only
+after verifying the service credential and scope; `X-Delegated-User` is accepted
+only on that service-authenticated path:
+
+```java
+CallerContext caller = CallerContext.service("course-service", verifiedScopes,
+        delegatedUserIdFromXDelegatedUser, correlationIdentity);
+caller.requireScope("course.cohort.read");
+organizations.require(caller, cohortRow, Cohort::organizationId);
+if (caller.actsOnBehalfOfPerson()) {
+    permissions.requireDelegatedActor(caller, cohortRow.organizationId(),
+            "course.cohort.read", false);
+}
+```
+
+`X-Delegated-User` must come from the service-to-service request after gateway
+validation. The gateway continues to clear client-supplied identity headers.
+Autonomous service work has no delegated user. For an attributed action, call
+`requireDelegatedActor` against the row organization; a delegated user from a
+different organization gets the same 404 as a missing row, and a missing person
+permission gets 403. The destination's service scope is still required in either
+case.
+
+`PLATFORM` callers must carry the organization and support marker from a validated
+support session. Supply a `SupportGrantPermissionChecker` that checks Users' current
+`platform.support.access` grant, including its organization, reason, expiry and
+revocation, on every call. Users remains the authority for the audited grant; the
+starter default denies and it never caches a positive grant. An ADMIN role alone
+does not grant data access. For `ASSESSMENT`, resolve the attempt row from
+`X-Attempt-Id`, build the context with that row's organization and verified scopes,
+then call `requireAssessmentAttempt`. Bind each assessment-owned resource with
+`requireAssessmentResource` using attempt id and organization resolvers from its
+persisted row or parent. Generic `require` and `queryOrganization` reject an
+assessment context until it has been bound to its attempt. Use
+`queryAssessmentOrganization` before a page/count query and include the attempt id
+in the repository predicate; use `captureAssessmentAsyncContext` for queued work.
+Neither the id nor organization comes from the request body.
+
+For lists, call `queryOrganization` before the repository executes its page and
+count queries, then apply the returned organization in the database predicate.
+For a person this is the validated token organization; for a service it must be
+resolved from a persisted parent or queued context. For assessment, validate the
+persisted attempt and include its id in the query, using
+`queryAssessmentOrganization` for its organization. Do not page first and filter
+the returned rows afterward.
+
+When a request becomes a job, callback or queued event, persist an
+`OrganizationJobContext` with the organization, actor if attributed, resource ids
+and idempotency key:
+
+```java
+var jobContext = organizations.captureAsyncContext(caller, cohortRow,
+        Cohort::organizationId, Set.of(cohortRow.id()), idempotencyKey);
+queue.enqueue(jobContext);
+
+// The worker authenticates as itself, loads the persisted row, and checks the saved context.
+var worker = CallerContext.service("course-worker", verifiedWorkerScopes, null, correlationIdentity);
+worker.requireScope("course.cohort.write");
+organizations.requireAsyncContext(worker, jobContext, cohortRow.id(), cohortRow,
+        Cohort::organizationId);
+```
+
+Workers and callbacks use their own service credential, never the originating
+person JWT. Validate the actor's permission when enqueuing; revalidate it at
+execution and download for sensitive operations. Preserve `organization_id`,
+`actor_user_id` when attributed, the resource ids and the idempotency key on retry.
 
 **Required integration step:** align the organization guard's 404 with the host's
 missing-row handler before enabling protected resource routes. Status, type,
@@ -212,7 +304,8 @@ errors to the host.
 
 ## Cache, invalidation and logs
 
-Cache entries are keyed by user UUID. At exactly TTL they refresh. If the source
+Cache entries are keyed by `(user_id, organization_id)`; a user invalidation removes
+all organization partitions for that user. At exactly TTL they refresh. If the source
 fails, a prior snapshot can be used only while `age < TTL + stale-grace`. At the
 exact grace boundary it denies. Failed lookups never extend freshness. HTTP 4xx
 responses (including 401/403/404/429) are definitive rejection: they discard the
@@ -228,8 +321,8 @@ rejection with
 `UsersUnavailableException`. Snapshots must match both the requested user and the
 caller's organization before their permissions can allow anything.
 
-The bounded LRU cache coalesces simultaneous successful loads for the same user.
-Loads for different users proceed independently; the load lock does not pin Java
+The bounded LRU cache coalesces simultaneous successful loads for the same
+user/organization pair. Loads for different pairs proceed independently; the load lock does not pin Java
 21 virtual threads. Invalidation removes both cached and in-flight state. A
 response superseded by invalidation or eviction denies with `cache_invalidated`;
 the next request reloads. Failures are not negatively cached. A host `Clock` bean
@@ -292,7 +385,8 @@ They require neither Docker nor external services.
 
 | Java | Spring Boot | Result |
 |---|---|---|
-| 21 | 4.0.0 (compile baseline) | 127 tests passed; `verify` passed |
-| 21 | 4.1.1 | 127 tests passed |
+| 21 | 4.0.0 | 143 tests passed; M6 `verify` passed and built the library JAR |
+| 21 | 4.1.1 | 127 tests passed (S2 baseline, before M6) |
 
-See [docs/NOTES.md](docs/NOTES.md) for contract decisions, limitations and evidence.
+The 4.1.1 result is the prior S2 baseline and was not rerun for M6. See
+[docs/NOTES.md](docs/NOTES.md) for contract decisions, limitations and evidence.

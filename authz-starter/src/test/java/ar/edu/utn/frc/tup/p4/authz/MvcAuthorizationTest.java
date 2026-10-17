@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import java.net.URI;
+import java.util.Set;
+import java.util.UUID;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
@@ -36,6 +39,7 @@ class MvcAuthorizationTest {
         var evaluator = new PermissionEvaluator(properties,
                 new PermissionCache(TestFixtures::snapshot, new MutableClock(), properties.getCache()),
                 LegacyAuthorization.headerRoles(), new DecisionLogger());
+        controller.permissionEvaluator = evaluator;
         var factory = new ProxyFactory(controller);
         factory.setProxyTargetClass(true);
         factory.addAdvisor(new PermissionAdvisor(evaluator, properties.getHeaders()));
@@ -98,6 +102,36 @@ class MvcAuthorizationTest {
         mvc.perform(get("/resources/read")).andExpect(status().isForbidden());
         mvc.perform(get("/guard-only")).andExpect(status().isNotFound());
     }
+    @Test void delegatedServiceUsesItsScopeAndActorPermissionAndReturnsUniformCrossOrganization404() throws Exception {
+        var mvc = mvc(AuthzProperties.Mode.ON);
+        var service = headers();
+        service.set("X-Principal-Type", "service");
+        service.remove("X-User-Id");
+        service.remove("X-Organization-Id");
+        service.remove("X-User-Roles");
+        service.set("X-Delegated-User", USER.toString());
+
+        controller.typedOrganization = ORG;
+        mvc.perform(get("/typed-resource").headers(service)).andExpect(status().isOk());
+
+        controller.typedMissing = true;
+        var missing = mvc.perform(get("/typed-resource").headers(service)).andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON)).andReturn().getResponse();
+        controller.typedMissing = false;
+        controller.typedOrganization = OTHER_ORG;
+        var crossOrganization = mvc.perform(get("/typed-resource").headers(service)).andExpect(status().isNotFound())
+                .andReturn().getResponse();
+        assertThat(crossOrganization.getContentType()).isEqualTo(missing.getContentType());
+        assertThat(crossOrganization.getContentAsString()).isEqualTo(missing.getContentAsString());
+        assertThat(crossOrganization.getContentAsString()).doesNotContain(OTHER_ORG.toString());
+    }
+    @Test void clientSuppliedDelegatedUserDoesNotTurnAPersonRequestIntoAServiceCall() throws Exception {
+        var mvc = mvc(AuthzProperties.Mode.ON);
+        var person = headers();
+        person.set("X-Delegated-User", USER.toString());
+        controller.typedOrganization = OTHER_ORG;
+        mvc.perform(get("/typed-resource").headers(person)).andExpect(status().isNotFound());
+    }
     @Test void offAndShadowPreserveLegacyRolePolicyAtController() throws Exception {
         for (var mode : new AuthzProperties.Mode[]{AuthzProperties.Mode.OFF, AuthzProperties.Mode.SHADOW}) {
             var mvc = mvc(mode);
@@ -122,6 +156,9 @@ class MvcAuthorizationTest {
         private final ResourceOrgGuard guard;
         boolean missingRow;
         boolean hostMissingRow;
+        boolean typedMissing;
+        UUID typedOrganization = ORG;
+        PermissionEvaluator permissionEvaluator;
         int writeExecutions;
         public ExampleController(ResourceOrgGuard guard) { this.guard = guard; }
         @GetMapping("/resources/{id}") @RequirePermission(value = "course.cohort.read", legacyRoles = "STUDENT")
@@ -134,7 +171,28 @@ class MvcAuthorizationTest {
         @GetMapping("/resources/write") @RequirePermission(value = "course.cohort.write", legacyRoles = "ADMIN")
         public String write() { writeExecutions++; return "ok"; }
         @GetMapping("/guard-only") public String guardOnly() { guard.require(ORG); return "ok"; }
+        @GetMapping("/typed-resource") public String typedResource(HttpServletRequest request) {
+            if (typedMissing) { throw new ResourceNotFoundException(); }
+            var identity = AuthzIdentity.from(request, new AuthzProperties.Headers());
+            CallerContext caller = "service".equals(request.getHeader("X-Principal-Type"))
+                    ? CallerContext.service("course-service", Set.of("course.cohort.read"),
+                    uuid(request.getHeader("X-Delegated-User")), identity)
+                    : CallerContext.person(identity);
+            if (caller.type() == CallerType.SERVICE) { caller.requireScope("course.cohort.read"); }
+            var row = new OrganizationRow(typedOrganization);
+            guard.require(caller, row, OrganizationRow::organizationId);
+            if (caller.actsOnBehalfOfPerson()) {
+                permissionEvaluator.requireDelegatedActor(caller, row.organizationId(), "course.cohort.read", false);
+            }
+            return "ok";
+        }
+        private static UUID uuid(String value) {
+            try { return value == null ? null : UUID.fromString(value); }
+            catch (IllegalArgumentException exception) { return null; }
+        }
     }
+
+    private record OrganizationRow(UUID organizationId) { }
 
     static final class HostMissingRowException extends RuntimeException { }
 

@@ -83,11 +83,11 @@ class HttpPermissionSourceTest {
         server.expect(anything()).andRespond(failure.response());
         server.expect(anything()).andRespond(withException(new IOException("private transport details")));
         if (saved) {
-            assertThat(cache.get(USER).snapshot()).isEqualTo(snapshot(USER));
+            assertThat(cache.get(USER, ORG).snapshot()).isEqualTo(snapshot(USER));
             clock.advance(Duration.ofSeconds(60));
         }
 
-        var result = cache.get(USER);
+        var result = cache.get(USER, ORG);
         assertThat(result.available()).isEqualTo(saved && !failure.rejected());
         assertThat(result.source()).isEqualTo(saved && !failure.rejected() ? "stale_cache" : "deny_no_source");
         assertThat(result.reasonCode()).isEqualTo(failure.rejected() ? "permission_source_rejected" : "users_unavailable");
@@ -98,7 +98,7 @@ class HttpPermissionSourceTest {
 
         // Rejection permanently discards old grants; malformed/failed responses never renew the grace deadline.
         clock.advance(Duration.ofSeconds(300));
-        var laterOutage = cache.get(USER);
+        var laterOutage = cache.get(USER, ORG);
         assertThat(laterOutage.available()).isFalse();
         assertThat(laterOutage.source()).isEqualTo("deny_no_source");
         assertThat(laterOutage.reasonCode()).isEqualTo(saved && !failure.rejected() ? "cache_expired" : "users_unavailable");

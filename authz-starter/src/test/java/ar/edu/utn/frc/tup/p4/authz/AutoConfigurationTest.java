@@ -23,7 +23,8 @@ class AutoConfigurationTest {
 
     @Test void defaultsOffWithoutHttpCredentialsOrKafka() {
         runner.withClassLoader(new FilteredClassLoader("org.springframework.kafka", "org.apache.kafka")).run(context -> {
-            assertThat(context).hasNotFailed().hasSingleBean(PermissionCache.class).hasSingleBean(ResourceOrgGuard.class);
+            assertThat(context).hasNotFailed().hasSingleBean(PermissionCache.class).hasSingleBean(ResourceOrgGuard.class)
+                    .hasSingleBean(SupportGrantPermissionChecker.class);
             assertThat(context.getBean(AuthzProperties.class).getMode()).isEqualTo(AuthzProperties.Mode.OFF);
             assertThat(context).doesNotHaveBean("authzPermissionEventListener");
         });
