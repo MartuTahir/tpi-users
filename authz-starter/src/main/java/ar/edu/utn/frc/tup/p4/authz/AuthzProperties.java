@@ -12,6 +12,7 @@ public class AuthzProperties {
     private final Headers headers = new Headers();
     private final Kafka kafka = new Kafka();
     private String usersBaseUrl;
+    private String catalogPath;
     private Duration connectTimeout = Duration.ofMillis(500);
     private Duration readTimeout = Duration.ofSeconds(2);
 
@@ -20,6 +21,8 @@ public class AuthzProperties {
     public Cache getCache() { return cache; }
     public Headers getHeaders() { return headers; }
     public Kafka getKafka() { return kafka; }
+    public String getCatalogPath() { return catalogPath; }
+    public void setCatalogPath(String path) { catalogPath = path; }
     public String getUsersBaseUrl() { return usersBaseUrl; }
     public void setUsersBaseUrl(String url) { usersBaseUrl = url; }
     public Duration getConnectTimeout() { return connectTimeout; }

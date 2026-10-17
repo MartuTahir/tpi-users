@@ -37,6 +37,18 @@ class PermissionCacheTest {
         assertThat(calls).hasValue(2);
     }
 
+    @Test void aSensitiveOperationNeverUsesTheStaleGraceButFreshEntriesStillServe() {
+        assertThat(cache.get(USER, false).source()).isEqualTo("users");
+        clock.advance(Duration.ofSeconds(30));
+        down.set(true);
+        assertThat(cache.get(USER, false).source()).isEqualTo("cache");
+        clock.advance(Duration.ofSeconds(31));
+        var sensitive = cache.get(USER, false);
+        assertThat(sensitive.available()).isFalse();
+        assertThat(sensitive.reasonCode()).isEqualTo("sensitive_users_unavailable");
+        assertThat(cache.get(USER, true).source()).isEqualTo("stale_cache");
+    }
+
     @Test void unavailableWithoutCacheDenies() {
         down.set(true);
         var lookup = cache.get(USER);

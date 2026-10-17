@@ -69,6 +69,7 @@ The default `off` mode needs no source.
 | `authz.cache.stale-grace` | `5m` | Additional stale lifetime after TTL; zero allowed |
 | `authz.cache.max-entries` | `10000` | Positive LRU capacity |
 | `authz.users-base-url` | unset | Deployment-supplied Users base URL |
+| `authz.catalog-path` | unset | Optional path of the generated `permissions.json`; when set, every `@RequirePermission` code must be declared in it or the application does not start |
 | `authz.connect-timeout` | `500ms` | HTTP connection timeout |
 | `authz.read-timeout` | `2s` | HTTP read timeout |
 | `authz.headers.principal-type` | `X-Principal-Type` | Gateway principal classification |
@@ -127,6 +128,13 @@ Use the permission annotation on public Spring-managed methods or their class;
 a method annotation overrides its class annotation. Calls must cross a Spring
 proxy. Self-invocation, manually constructed objects, final classes and final
 methods are outside Spring proxy enforcement. Use constructor injection.
+
+At startup every code is checked: it must be three lowercase parts, and, with `authz.catalog-path`, declared in the
+catalogue. A typo fails the boot, not the first request.
+
+Mark a reversal, an export or a download with `sensitive = true`: with Users unreachable it denies at once and never uses
+the stale grace (fresh entries younger than the TTL still serve). Revalidate the permission yourself when a queued job
+executes and when its result is downloaded.
 
 `off` applies the legacy role decision without requesting permissions. `shadow`
 calculates permissions, applies the legacy decision and emits `authz.shadow.diff`

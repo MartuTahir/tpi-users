@@ -18,7 +18,7 @@ public final class PermissionAdvisor extends DefaultPointcutAdvisor {
         }, (MethodInterceptor) invocation -> {
             Class<?> target = AopUtils.getTargetClass(invocation.getThis());
             RequirePermission rule = annotation(invocation.getMethod(), target);
-            evaluator.require(AuthzIdentity.current(headers), rule.value(), rule.legacyRoles());
+            evaluator.require(AuthzIdentity.current(headers), rule.value(), rule.legacyRoles(), rule.sensitive());
             return invocation.proceed();
         });
         // Run before the host's default method-security advisor so shadow always observes the role decision.

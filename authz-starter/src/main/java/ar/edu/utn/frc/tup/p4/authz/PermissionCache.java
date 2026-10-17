@@ -29,7 +29,10 @@ public final class PermissionCache {
         this.config = config;
     }
 
-    public Lookup get(UUID userId) {
+    public Lookup get(UUID userId) { return get(userId, true); }
+
+    /** With {@code allowStale} false (a sensitive operation) a failed load never falls back to an old entry. */
+    public Lookup get(UUID userId, boolean allowStale) {
         final Cell cell;
         synchronized (cells) {
             cell = cells.computeIfAbsent(userId, ignored -> new Cell());
@@ -61,6 +64,9 @@ public final class PermissionCache {
             } catch (RuntimeException exception) {
                 synchronized (cells) {
                     if (cells.get(userId) != cell) { return denied("cache_invalidated"); }
+                    if (!allowStale) {
+                        return new Lookup(null, "deny_no_source", "sensitive_users_unavailable", 0);
+                    }
                     if (saved != null && age(saved).compareTo(config.getTtl().plus(config.getStaleGrace())) < 0) {
                         return new Lookup(saved.snapshot(), "stale_cache", "users_unavailable", age(saved).toSeconds());
                     }

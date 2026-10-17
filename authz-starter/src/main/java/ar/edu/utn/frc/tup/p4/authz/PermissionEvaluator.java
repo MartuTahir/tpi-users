@@ -17,6 +17,10 @@ public final class PermissionEvaluator {
     }
 
     public void require(AuthzIdentity identity, String permission, String[] legacyRoles) {
+        require(identity, permission, legacyRoles, false);
+    }
+
+    public void require(AuthzIdentity identity, String permission, String[] legacyRoles, boolean sensitive) {
         if (!permission.matches("[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*")) {
             throw new IllegalArgumentException("Permission must have three lowercase segments");
         }
@@ -30,7 +34,7 @@ public final class PermissionEvaluator {
             boolean allowed = legacy.allowed(identity, legacyRoles);
             decision = Decision.withoutSource(allowed, allowed ? "legacy_allowed" : "legacy_denied");
         } else {
-            Decision evaluated = evaluate(identity, permission);
+            Decision evaluated = evaluate(identity, permission, sensitive);
             if (mode == AuthzProperties.Mode.SHADOW) {
                 boolean roleAllowed = legacy.allowed(identity, legacyRoles);
                 logger.shadowDiff(identity, permission, evaluated, roleAllowed);
@@ -44,8 +48,8 @@ public final class PermissionEvaluator {
         if (!decision.allowed()) { throw new PermissionDeniedException(); }
     }
 
-    private Decision evaluate(AuthzIdentity identity, String permission) {
-        var lookup = cache.get(identity.userId());
+    private Decision evaluate(AuthzIdentity identity, String permission, boolean sensitive) {
+        var lookup = cache.get(identity.userId(), !sensitive);
         if (!lookup.available()) { return new Decision(false, lookup.reasonCode(), lookup.source(), null, lookup.ageSeconds()); }
         var snapshot = lookup.snapshot();
         boolean sameOrg = Objects.equals(snapshot.organizationId(), identity.organizationId());

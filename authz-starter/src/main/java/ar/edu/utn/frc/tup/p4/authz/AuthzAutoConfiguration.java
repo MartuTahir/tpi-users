@@ -71,6 +71,12 @@ public class AuthzAutoConfiguration {
     }
     @Bean
     @ConditionalOnMissingBean
+    static AnnotationValidator authzAnnotationValidator(org.springframework.beans.factory.ListableBeanFactory beans,
+                                                       org.springframework.beans.factory.ObjectProvider<AuthzProperties> properties) {
+        return new AnnotationValidator(beans, properties.getIfAvailable(AuthzProperties::new));
+    }
+    @Bean
+    @ConditionalOnMissingBean
     AuthzProblemFactory authzProblemFactory() { return new AuthzProblemFactory(); }
     @Bean
     @ConditionalOnMissingBean

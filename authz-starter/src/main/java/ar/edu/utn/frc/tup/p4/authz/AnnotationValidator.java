@@ -1,0 +1,88 @@
+package ar.edu.utn.frc.tup.p4.authz;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
+
+/**
+ * Checks every {@link RequirePermission} when the application starts, so a typo fails the boot and not the first
+ * request. The code must be three lowercase parts; and, when {@code authz.catalog-path} is set, it must be declared in
+ * the catalogue compose generates.
+ */
+final class AnnotationValidator implements SmartInitializingSingleton {
+    private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
+    private static final Pattern CODE_IN_FILE = Pattern.compile("\"code\"\\s*:\\s*\"([^\"\\\\]+)\"");
+
+    private final ListableBeanFactory beans;
+    private final AuthzProperties properties;
+
+    AnnotationValidator(ListableBeanFactory beans, AuthzProperties properties) {
+        this.beans = beans;
+        this.properties = properties;
+    }
+
+    @Override
+    public void afterSingletonsInstantiated() {
+        Set<String> catalogue = catalogue();
+        Set<String> malformed = new TreeSet<>();
+        Set<String> unknown = new TreeSet<>();
+        for (String name : beans.getBeanDefinitionNames()) {
+            Class<?> type = beans.getType(name, false);
+            if (type == null || type.getName().startsWith("org.springframework.") || type.getName().startsWith("java.")) {
+                continue;
+            }
+            Class<?> userClass = ClassUtils.getUserClass(type);
+            Set<String> codes = new HashSet<>();
+            RequirePermission onClass = AnnotatedElementUtils.findMergedAnnotation(userClass, RequirePermission.class);
+            if (onClass != null) {
+                codes.add(onClass.value());
+            }
+            ReflectionUtils.doWithMethods(userClass, method -> {
+                RequirePermission onMethod = AnnotatedElementUtils.findMergedAnnotation(method, RequirePermission.class);
+                if (onMethod != null) {
+                    codes.add(onMethod.value());
+                }
+            });
+            for (String code : codes) {
+                String where = userClass.getSimpleName() + ": " + code;
+                if (!CODE.matcher(code).matches()) {
+                    malformed.add(where);
+                } else if (catalogue != null && !catalogue.contains(code)) {
+                    unknown.add(where);
+                }
+            }
+        }
+        if (!malformed.isEmpty() || !unknown.isEmpty()) {
+            throw new IllegalStateException("Invalid @RequirePermission. Not service.entity.action: " + malformed
+                    + ". Not in the catalogue: " + unknown);
+        }
+    }
+
+    private Set<String> catalogue() {
+        String path = properties.getCatalogPath();
+        if (path == null || path.isBlank()) {
+            return null;
+        }
+        try {
+            String content = Files.readString(Path.of(path), StandardCharsets.UTF_8);
+            Set<String> codes = new HashSet<>();
+            var matcher = CODE_IN_FILE.matcher(content);
+            while (matcher.find()) {
+                codes.add(matcher.group(1));
+            }
+            return codes;
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot read the permission catalogue at " + path, e);
+        }
+    }
+}
