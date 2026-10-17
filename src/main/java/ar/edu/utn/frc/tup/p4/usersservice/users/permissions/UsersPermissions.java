@@ -63,8 +63,17 @@ public final class UsersPermissions {
     /** Assign packs and add or remove extras and denials. */
     public static final String ACCESS_WRITE = "users.access.write";
 
+    /** See the packs and denials of a platform account (platform). */
+    public static final String PLATFORM_ACCESS_READ = "platform.access.read";
+
+    /** Assign packs and add or remove permissions of a platform account (platform). */
+    public static final String PLATFORM_ACCESS_WRITE = "platform.access.write";
+
     /** Create organizations (platform). */
     public static final String PLATFORM_ORGANIZATION_WRITE = "platform.organization.write";
+
+    /** Create and revoke support grants (platform). */
+    public static final String PLATFORM_SUPPORT_WRITE = "platform.support.write";
 
     /** Ask for temporary support access to an organization (platform). */
     public static final String PLATFORM_SUPPORT_ACCESS = "platform.support.access";

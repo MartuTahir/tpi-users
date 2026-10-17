@@ -24,7 +24,16 @@ public class PermissionRuleException extends RuntimeException {
         WRONG_SCOPE,
 
         /** A change that leaves an organization without administrator. */
-        LAST_ORG_ADMIN
+        LAST_ORG_ADMIN,
+
+        /** The actor lacks the permission needed to make the change at all. */
+        MISSING_PERMISSION,
+
+        /** A missing resource, or one of another organization (answered alike). */
+        NOT_FOUND,
+
+        /** A change that clashes with the current state, such as a duplicated key. */
+        CONFLICT
     }
 
     /** The rule broken. */

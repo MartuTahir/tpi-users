@@ -36,10 +36,13 @@ Base: `tpi-users` `develop` at `329915e4`, `tpi-system-compose` `develop` at `88
 | `users.pack.write` | organization | none (new) | approved; build and edit organization packs |
 | `users.access.read` | organization | none (new) | approved; see packs, extras and denials of a person |
 | `users.access.write` | organization | none (new) | approved; assign packs, add extras, add or remove denials (anti-escalation applies) |
+| `platform.access.read` | platform | none (new) | added 17/10; see the packs and denials of a platform account |
+| `platform.access.write` | platform | none (new) | added 17/10; assign packs and add or remove permissions of a platform account (D-P5: the super-admin API) |
+| `platform.support.write` | platform | none (new) | added 17/10; create and revoke support grants (`SupportGrantPermissionChecker.requireManage`) |
 | `platform.organization.write` | platform | none (new) | package; create organizations. Suspend/reactivate is a separate operation (task O4b) |
 | `platform.support.access` | platform | none (new) | package; request temporary support access (semantics open: S1) |
 
-Counts: 13 derived + 6 organization-administration proposals + 2 platform = 21. `ORG_ADMIN` holds the organization-administration ones; `PLATFORM_SUPER_ADMIN` the two `platform.*`. The six factory packs and their exact contents are still to be written (P3a).
+Counts: 13 derived + 6 organization administration + 5 platform (`organization.write`, `support.access`, `support.write`, `access.read`, `access.write`) = 24. `ORG_ADMIN` holds the organization-administration ones; `PLATFORM_SUPER_ADMIN` the two `platform.*`. The six factory packs and their exact contents are still to be written (P3a).
 
 Not permissions: own data (`/me`, avatar, banner, mini profile, preferences, own access history) and the ten `users.*` service scopes.
 

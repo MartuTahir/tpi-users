@@ -1,0 +1,50 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** The factory packs and the catalogue compose generates must say the same thing. */
+class FactoryPackCatalogueTest {
+
+    private static PermissionCatalog catalogue;
+
+    @BeforeAll
+    static void load() throws IOException {
+        try (InputStream in = FactoryPackCatalogueTest.class.getResourceAsStream(
+                "/permission-catalog/users-catalogue.json")) {
+            catalogue = PermissionCatalog.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(FactoryPack.class)
+    void everyPermissionOfAPackIsDeclaredWithTheScopeOfItsHolder(FactoryPack pack) {
+        for (String code : pack.permissions()) {
+            assertThat(catalogue.find(code)).as(code).isPresent();
+            assertThat(catalogue.find(code).orElseThrow().scope()).as(code).isEqualTo(pack.kind().scope());
+        }
+    }
+
+    @Test
+    void everyPermissionOfUsersIsHeldByAtLeastOnePackOrIsAdministrationOfPlatformAccounts() {
+        var held = new java.util.HashSet<String>();
+        for (FactoryPack pack : FactoryPack.values()) {
+            held.addAll(pack.permissions());
+        }
+        var usersOwned = catalogue.codes().stream()
+                .filter(code -> code.startsWith("users.") || code.startsWith("platform."))
+                .filter(code -> !held.contains(code)).toList();
+
+        assertThat(usersOwned).containsExactlyInAnyOrder("platform.access.read", "platform.access.write",
+                "platform.support.write");
+    }
+}
