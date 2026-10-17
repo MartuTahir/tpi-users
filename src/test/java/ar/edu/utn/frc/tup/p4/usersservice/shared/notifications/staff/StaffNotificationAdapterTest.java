@@ -96,13 +96,14 @@ class StaffNotificationAdapterTest {
         StaffNotificationPort adapter = new StaffNotificationAdapter(mails,
                 mock(UserRepository.class), preferences);
         UUID invitationId = UUID.randomUUID();
+        UUID organizationId = UUID.randomUUID();
         String rawLink = "https://front.example/staff-invitation#token=secret-token";
 
-        adapter.staffInvitationIssued(invitationId, "invitee@utn.edu.ar", Role.GESTOR,
+        adapter.staffInvitationIssued(invitationId, organizationId, "invitee@utn.edu.ar", Role.GESTOR,
                 "Alicia", rawLink, Instant.parse("2026-10-16T12:00:00Z"));
 
         verify(mails).send(EmailType.STAFF_INVITATION, "whitelist", invitationId,
-                "invitee@utn.edu.ar", Map.of("role", "GESTOR", "firstNames", "Alicia",
+                organizationId, "invitee@utn.edu.ar", Map.of("role", "GESTOR", "firstNames", "Alicia",
                         "enlace", rawLink, "expiresAt", "2026-10-16T12:00:00Z"));
         verify(preferences, never()).isEnabled(any(), any());
         verify(preferences, never()).getPreferences(any());

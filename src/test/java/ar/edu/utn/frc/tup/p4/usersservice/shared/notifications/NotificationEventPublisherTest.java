@@ -22,6 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -56,8 +57,10 @@ class NotificationEventPublisherTest {
     @Test
     void mail_requests_are_written_in_the_snake_case_wire_tpi_notifications_reads() throws Exception {
         UUID entryId = UUID.randomUUID();
+        UUID organizationId = UUID.randomUUID();
 
-        publisher().send(EmailType.COURSE_INVITATION_NEW, "roster-entry", entryId, entryId.toString(),
+        publisher().send(EmailType.COURSE_INVITATION_NEW, "roster-entry", entryId, organizationId,
+                entryId.toString(),
                 "ana@frc.utn.edu.ar", Map.of(
                         "materia", "Programacion IV",
                         "enlace", "https://app.tpi.utn.frc/invitation#token=fake",
@@ -73,6 +76,7 @@ class NotificationEventPublisherTest {
         assertThat(root.path("event_id").asText()).isEqualTo(envelope.eventId().toString());
         assertThat(root.path("event_type").asText()).isEqualTo("EMAIL_COURSE_INVITATION_NEW");
         assertThat(root.path("event_version").asInt()).isEqualTo(1);
+        assertThat(root.path("organization_id").asText()).isEqualTo(organizationId.toString());
         assertThat(root.path("timestamp").isTextual())
                 .as("an ISO-8601 string, not a numeric date")
                 .isTrue();
@@ -90,6 +94,8 @@ class NotificationEventPublisherTest {
     @Test
     void a_mail_without_a_correlation_id_omits_the_key_instead_of_writing_null() throws Exception {
         UUID userId = UUID.randomUUID();
+        UUID organizationId = UUID.randomUUID();
+        when(outbox.userOrganization(userId)).thenReturn(organizationId);
 
         publisher().send(EmailType.TWO_FACTOR_CODE, userId, "ana@frc.utn.edu.ar",
                 Map.of("firstNames", "Ana", "code", "123456"));
@@ -100,6 +106,9 @@ class NotificationEventPublisherTest {
         String json = jsonCaptor.getValue();
 
         assertThat(json).doesNotContain("correlation_id");
-        assertThat(NOTIFICATIONS_MIRROR.readValue(json, MAIL_ENVELOPE).payload().correlationId()).isNull();
+        EventEnvelope<NotificationEventPublisher.MailRequestedPayload> parsed =
+                NOTIFICATIONS_MIRROR.readValue(json, MAIL_ENVELOPE);
+        assertThat(parsed.payload().correlationId()).isNull();
+        assertThat(parsed.organizationId()).isEqualTo(organizationId);
     }
 }

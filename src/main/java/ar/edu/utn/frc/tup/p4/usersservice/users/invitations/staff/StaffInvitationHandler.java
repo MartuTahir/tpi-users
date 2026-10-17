@@ -251,7 +251,8 @@ public class StaffInvitationHandler {
     }
 
     private void queueOtp(StaffInvitation invitation, String code, String firstNames) {
-        mails.send(EmailType.TWO_FACTOR_CODE, "staff-invitation", invitation.getId(), invitation.getEmail(),
+        mails.send(EmailType.TWO_FACTOR_CODE, "staff-invitation", invitation.getId(),
+                invitation.getOrganizationId(), invitation.getEmail(),
                 Map.of("firstNames", firstNames, "code", code));
     }
 

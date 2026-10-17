@@ -4,12 +4,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.otp.OtpService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.Optional;
@@ -208,6 +211,39 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     @Override
     public void deleteSession(UUID userId) {
         tokens.deleteSession(userId);
+    }
+
+    /** Issues a short person token and Redis session for one support grant.
+     * @param request platform identity, granted organization and bounded session data
+     * @return the signed access token
+     */
+    @Override
+    public String issueSupportSession(EphemeralTokenService.SupportSessionRequest request) {
+        Instant now = Instant.now();
+        TokenClaims claims = TokenClaims.forPerson(request.userId(), request.roles(), request.sessionId().toString(),
+                request.accountStatus(), request.passwordChangeRequired(), request.onboardingPending(),
+                request.organizationId()).withSupport().build();
+        TokenService.IssuedPersonToken issued = tokenService.signPersonTokenWithin(claims, request.lifetime());
+        ClientContext context = request.context();
+        tokens.saveSession(request.userId(), new TokenStore.SessionData(request.sessionId().toString(), null,
+                context == null ? null : context.userAgent(), context == null ? null : context.ipAddress(),
+                null, null, now, now), issued.lifetime());
+        return issued.accessToken();
+    }
+
+    /** Calculates the access-token cap for one support grant.
+     * @param maximumLifetime remaining grant lifetime
+     * @return the shorter of the grant lifetime and access-token TTL
+     */
+    @Override
+    public Duration supportSessionLifetime(Duration maximumLifetime) {
+        return tokenService.supportSessionLifetime(maximumLifetime);
+    }
+
+    /** Deletes one authentication session. */
+    @Override
+    public void deleteSession(UUID userId, String sessionId) {
+        tokens.deleteSession(userId, sessionId);
     }
 
     /**

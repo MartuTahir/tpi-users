@@ -223,7 +223,8 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
 
         Instant now = Instant.now();
         events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
-                EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
+                        state.courseCohortId(), state.organizationId()),
                 new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
                         "REDEEMED", u.getId(), now));
         events.publish(topics.identityAuditEvents(), u.getId().toString(), SESSION_ISSUED_EVENT_TYPE,
@@ -264,11 +265,14 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
             tokens.revoke(state.courseCohortId(), state.email());
             Instant now = Instant.now();
             events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
-                    EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                    EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
+                            state.courseCohortId(), state.organizationId()),
                     new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
                             "LOCKED", account.getId(), now));
             events.publish(topics.identityAuditEvents(), state.rosterEntryId().toString(),
-                    TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                    TOKEN_LOCKED_EVENT_TYPE, EVENT_VERSION,
+                    new AccountEventPublisher.EventSource(COHORT_AGGREGATE, state.courseCohortId(),
+                            state.organizationId()),
                     new InvitationTokenLockedPayload(state.rosterEntryId(), state.courseCohortId(),
                             attempts, now));
         });

@@ -127,7 +127,8 @@ class InvitationContractTest {
         root.get("payload").fieldNames().forEachRemaining(payloadKeys::add);
 
         assertThat(keys).containsExactlyInAnyOrder(
-                "event_id", "event_type", "event_version", "timestamp", "producer", "payload");
+                "event_id", "event_type", "event_version", "timestamp", "producer",
+                "organization_id", "payload");
         assertThat(payloadKeys).containsExactlyInAnyOrder("to", "variables", "correlation_id");
         assertThat(root.toString())
                 .doesNotContain("eventId", "eventType", "eventVersion", "correlationId");

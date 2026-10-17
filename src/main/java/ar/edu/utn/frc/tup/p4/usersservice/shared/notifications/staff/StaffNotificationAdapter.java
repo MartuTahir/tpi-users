@@ -101,9 +101,9 @@ public class StaffNotificationAdapter implements StaffNotificationPort {
      * @param expiresAt invitation expiration instant
      */
     @Override
-    public void staffInvitationIssued(UUID invitationId, String email, Role role,
+    public void staffInvitationIssued(UUID invitationId, UUID organizationId, String email, Role role,
                                       String firstNames, String rawLink, Instant expiresAt) {
-        mails.send(EmailType.STAFF_INVITATION, WHITELIST_AGGREGATE, invitationId, email, Map.of(
+        mails.send(EmailType.STAFF_INVITATION, WHITELIST_AGGREGATE, invitationId, organizationId, email, Map.of(
                 "role", role.name(), "firstNames", emptyIfNull(firstNames),
                 "enlace", rawLink, "expiresAt", expiresAt.toString()));
     }

@@ -77,10 +77,11 @@ class ArchitectureTest {
         ArchRule regla = noClasses().that().resideInAPackage(RAIZ + ".users..")
                 .should().dependOnClassesThat(
                         com.tngtech.archunit.base.DescribedPredicate.describe(
-                                "reside en auth.. y no son EphemeralTokenService",
-                                clase -> clase.getPackageName().startsWith(RAIZ + ".auth")
-                                        && !clase.getName().equals(
-                                                RAIZ + ".auth.store.EphemeralTokenService")));
+                                        "reside en auth.. y no son EphemeralTokenService",
+                                        clase -> clase.getPackageName().startsWith(RAIZ + ".auth")
+                                        && !clase.getName().equals(RAIZ + ".auth.store.EphemeralTokenService")
+                                        && !clase.getName().equals(RAIZ
+                                                + ".auth.store.EphemeralTokenService$SupportSessionRequest")));
         regla.check(clases);
     }
 

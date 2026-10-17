@@ -12,7 +12,10 @@ Keep versions unique across dotted and underscored Flyway version components
 |---|---|---|
 | `V1`–`V105` | Users baseline owner (organization front) | Existing Users schema and history |
 | `V106`–`V110` | Organization front | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
-| `V111` onward | Permissions front | Permission catalog assignments, packs, direct grants/denials, permission audit, and permission query support |
+| `V111`–`V149`, `V160` onward | Permissions front | Permission catalog assignments, packs, direct grants/denials, permission audit, and permission query support |
+| `V150` | Organization events and support front (U3) | Temporary support grants |
+| `V151` | Organization events and support front (U3) | Append-only support grant audit |
+| `V152`–`V159` | Organization events and support front (U3) | Event outbox correlation metadata and reserved follow-up migrations |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by
@@ -22,7 +25,7 @@ identifies a platform account; the initial `tup` organization is seeded by
 
 | Shared area or file | Organization front | Permissions front | Integration rule |
 |---|---|---|---|
-| Users migration baseline and `src/main/resources/db/migration/` | Owns the baseline and `V106`–`V110` | Owns `V111+` | Keep the migration stream linear and version-unique; merge model migrations before permission migrations that reference the organization/user tables. |
+| Users migration baseline and `src/main/resources/db/migration/` | Owns the baseline, `V106`–`V110`, and `V150`–`V159` | Owns `V111`–`V149` and `V160+` | Keep the migration stream linear and version-unique; merge model migrations before permission migrations that reference the organization/user tables. |
 | `users/entities/User.java` and user persistence | Owns `organization_id` and organization-scoped identity fields | Owns permission assignment relations only when introduced | Preserve the organization mapping and role label; make additive changes and coordinate overlapping edits. |
 | `authz-starter/` | Owns the organization `ResourceOrgGuard` module | Owns permission checks, cache, and permission client | Keep the modules independently usable in the same artifact. |
 | Gateway | Owns organization context, status checks, and public organization bootstrap routing | Defines the Users permissions endpoint contract and required service scope | Route and context changes stay with organization; permission policy and client stay with permissions. |

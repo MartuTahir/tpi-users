@@ -158,7 +158,8 @@ public class InvitationBatchService {
         }
 
         events.publish(topics.usersEvents(), batch.courseCohortId().toString(), CLASSIFIED_EVENT_TYPE,
-                EVENT_VERSION, ROSTER_AGGREGATE, batch.courseCohortId(),
+                EVENT_VERSION, new AccountEventPublisher.EventSource(ROSTER_AGGREGATE,
+                        batch.courseCohortId(), origin.getId()),
                 new CohortInvitationsClassifiedPayload(batch.batchId(), batch.courseCohortId(), classified));
         pendingMails.forEach(mail -> sendInvitationMail(batch, origin, mail));
         LOG.info("COHORT_INVITATIONS_CLASSIFIED batchId={} courseCohortId={} entries={} mails={}",
@@ -185,7 +186,8 @@ public class InvitationBatchService {
             pendingMails.add(new InvitationMail(entry.rosterEntryId(), email,
                     classification.kind(), issue.secret(), issue.ttl()));
             events.publish(topics.identityAuditEvents(), entry.rosterEntryId().toString(),
-                    TOKEN_ISSUED_EVENT_TYPE, EVENT_VERSION, ROSTER_AGGREGATE, entry.rosterEntryId(),
+                    TOKEN_ISSUED_EVENT_TYPE, EVENT_VERSION,
+                    new AccountEventPublisher.EventSource(ROSTER_AGGREGATE, entry.rosterEntryId(), origin.getId()),
                     new InvitationTokenIssuedPayload(entry.rosterEntryId(), batch.courseCohortId(),
                             classification.kind(), issue.state().expiresAt()));
         }
@@ -202,7 +204,7 @@ public class InvitationBatchService {
                 "materia", batch.courseName(),
                 "enlace", baseUrl + "/o/" + origin.getSlug() + "/invitation#token=" + mail.secret(),
                 "vence_en_horas", String.valueOf(mail.ttl().toHours()));
-        mails.send(type, ROSTER_AGGREGATE, mail.rosterEntryId(),
+        mails.send(type, ROSTER_AGGREGATE, mail.rosterEntryId(), origin.getId(),
                 mail.rosterEntryId().toString(), mail.email(), variables);
     }
 

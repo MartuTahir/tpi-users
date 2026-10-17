@@ -245,7 +245,8 @@ public class WhitelistService {
                                                           RequestStatus result, String reason, UUID requesterUserId) {
                         // This compatibility constructor does not publish mail.
                     }
-                    @Override public void staffInvitationIssued(UUID invitationId, String email, Role role,
+                    @Override public void staffInvitationIssued(UUID invitationId, UUID organizationId,
+                                                                String email, Role role,
                                                                 String firstNames, String rawLink, java.time.Instant expiresAt) {
                         // This compatibility constructor does not publish mail.
                     }
@@ -297,7 +298,7 @@ public class WhitelistService {
                 actorUser.getOrganizationId(), normalized, effectiveRole, actor));
 
         events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
-                "whitelist", created.getId(),
+                new AccountEventPublisher.EventSource("whitelist", created.getId(), created.getOrganizationId()),
                 new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
                         effectiveRole.name(), actor.toString()));
 
@@ -331,7 +332,7 @@ public class WhitelistService {
         whitelist.save(e);
 
         events.publish(topics.identityAuditEvents(), id.toString(), "WHITELIST_ENTRY_REMOVED", 1,
-                "whitelist", id,
+                new AccountEventPublisher.EventSource("whitelist", id, e.getOrganizationId()),
                 new WhitelistEntryRemovedPayload(id.toString(), actor.toString()));
     }
 
@@ -463,7 +464,7 @@ public class WhitelistService {
         requests.save(r);
 
         events.publish(topics.identityAuditEvents(), requestId.toString(), "WHITELIST_REQUEST_RESOLVED", 1,
-                "whitelist-request", requestId,
+                new AccountEventPublisher.EventSource("whitelist-request", requestId, r.getOrganizationId()),
                 new WhitelistRequestResolvedPayload(requestId.toString(), r.getRequestedEmail(), approve,
                         adminId.toString()));
 
@@ -558,7 +559,8 @@ public class WhitelistService {
             return;
         }
         String rawLink = staffInvitationUrl(entry.getOrganizationId(), issued.rawToken());
-        staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getEmail(), entry.getRole(),
+        staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getOrganizationId(),
+                entry.getEmail(), entry.getRole(),
                 existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
     }
 
@@ -602,7 +604,8 @@ public class WhitelistService {
         StaffInvitationTokenService.Issued issued = staffInvitationTokens.resendById(invitationId);
         StaffInvitationTokenService.StageRegistration stage = staffInvitationTokens.findRegistration(invitationId)
                 .orElse(null);
-        staffNotifications.staffInvitationIssued(invitationId, invitation.getEmail(), invitation.getRole(),
+        staffNotifications.staffInvitationIssued(invitationId, invitation.getOrganizationId(),
+                invitation.getEmail(), invitation.getRole(),
                 stage == null ? "" : stage.firstNames(),
                 staffInvitationUrl(invitation.getOrganizationId(), issued.rawToken()),
                 issued.invitation().getExpiresAt());

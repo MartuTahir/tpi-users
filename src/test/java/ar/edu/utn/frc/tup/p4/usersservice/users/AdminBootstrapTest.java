@@ -43,7 +43,7 @@ class AdminBootstrapTest {
 
     @Test
     void creates_an_ADMIN_required_to_change_the_password() {
-        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+        when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
         when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         bootstrap("validpassword1").run(null);
@@ -53,14 +53,14 @@ class AdminBootstrapTest {
 
     @Test
     void does_nothing_when_an_active_ADMIN_already_exists() {
-        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(1L);
+        when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(1L);
         bootstrap("validpassword1").run(null);
         verify(repo, never()).saveAndFlush(any());
     }
 
     @Test
     void a_weak_environment_password_makes_startup_fail() {
-        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+        when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
         when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> bootstrap("short").run(null))
@@ -71,12 +71,22 @@ class AdminBootstrapTest {
 
     @Test
     void a_missing_configured_password_generates_one_that_meets_the_policy() {
-        when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+        when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
         when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         bootstrap("").run(null);
 
         verify(repo).saveAndFlush(any());
+    }
+
+    @Test
+    void does_not_seed_a_repository_defined_platform_email_when_env_email_is_blank() {
+        when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
+
+        new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard,
+                "", "validpassword1", "Admin", "Initial", "v1").run(null);
+
+        verify(repo, never()).saveAndFlush(any());
     }
 
     // The ADMIN_BOOTSTRAP_CREATED event itself is covered by AdminBootstrapIT

@@ -6,6 +6,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** Transactional outbox boundary for staff invitation mail. */
+// Checkstyle requires one @param tag per method argument, exceeding PMD's Javadoc size cap.
+@SuppressWarnings("PMD.CommentSize")
 public interface StaffNotificationPort {
     /**
      * @param requestedEmail address requesting access
@@ -31,8 +33,9 @@ public interface StaffNotificationPort {
      * @param firstNames recipient name
      * @param rawLink one-time link, passed only to the outbox writer
      * @param invitationId invitation identifier
+     * @param organizationId organization owning the invitation, or null for a platform invitation
      * @param expiresAt invitation expiry instant
      */
-    void staffInvitationIssued(UUID invitationId, String email, Role role,
+    void staffInvitationIssued(UUID invitationId, UUID organizationId, String email, Role role,
                                String firstNames, String rawLink, Instant expiresAt);
 }

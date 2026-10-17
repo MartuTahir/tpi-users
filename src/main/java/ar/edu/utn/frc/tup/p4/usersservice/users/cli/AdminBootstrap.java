@@ -121,7 +121,11 @@ public class AdminBootstrap implements ApplicationRunner {
      */
     @Override
     public void run(ApplicationArguments args) {
-        if (repo.countByRoleAndDeletedAtIsNull(Role.ADMIN) > 0) {
+        if (email == null || email.isBlank()) {
+            LOG.info("ADMIN_BOOTSTRAP skipped: ADMIN_BOOTSTRAP_EMAIL is not configured.");
+            return;
+        }
+        if (repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN) > 0) {
             return; // idempotent
         }
         if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email.toLowerCase(Locale.ROOT)).isPresent()) {

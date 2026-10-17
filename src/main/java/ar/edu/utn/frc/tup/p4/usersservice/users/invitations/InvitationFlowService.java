@@ -292,7 +292,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         account.activate();
         repo.save(account);
         events.publish(topics.usersEvents(), state.courseCohortId().toString(), PROGRESS_EVENT_TYPE,
-                EVENT_VERSION, COHORT_AGGREGATE, state.courseCohortId(),
+                EVENT_VERSION, new AccountEventPublisher.EventSource(COHORT_AGGREGATE,
+                        state.courseCohortId(), state.organizationId()),
                 new CohortInvitationProgressPayload(state.rosterEntryId(), state.courseCohortId(),
                         "REGISTERED", account.getId(), Instant.now()));
         return new InvitationRegisterResponse(STATUS_READY_FOR_CODE);

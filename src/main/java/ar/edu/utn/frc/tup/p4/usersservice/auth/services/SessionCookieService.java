@@ -52,6 +52,15 @@ public class SessionCookieService {
     }
 
     /**
+     * @param accessToken the signed access token to carry
+     * @param lifetime the shorter lifetime of a scoped support session
+     * @return the Set-Cookie header carrying the access token
+     */
+    public ResponseCookie access(String accessToken, Duration lifetime) {
+        return build(ACCESS_COOKIE, accessToken, ACCESS_PATH, lifetime);
+    }
+
+    /**
      * @param refreshJti id of the refresh token to carry
      * @return the Set-Cookie header carrying the refresh token identifier
      */

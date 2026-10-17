@@ -79,7 +79,8 @@ public class NotificationEventPublisher {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
-        send(type, "user", userId, to, variables);
+        UUID organizationId = outbox.userOrganization(userId);
+        send(type, "user", userId, organizationId, to, variables);
     }
 
     /**
@@ -90,13 +91,14 @@ public class NotificationEventPublisher {
      * @param type email type to request
      * @param aggregateType aggregate category associated with the request
      * @param aggregateId aggregate identifier and Kafka partitioning key
+     * @param organizationId organization read from the aggregate's source row
      * @param to recipient address
      * @param variables template variables
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, String aggregateType, UUID aggregateId,
+    public void send(EmailType type, String aggregateType, UUID aggregateId, UUID organizationId,
                      String to, Map<String, Object> variables) {
-        send(type, aggregateType, aggregateId, null, to, variables);
+        send(type, aggregateType, aggregateId, organizationId, null, to, variables);
     }
 
     /**
@@ -107,16 +109,18 @@ public class NotificationEventPublisher {
      * @param type email type to request
      * @param aggregateType aggregate category associated with the request
      * @param aggregateId aggregate identifier and Kafka partitioning key
+     * @param organizationId organization read from the aggregate's source row
      * @param correlationId identifier the delivery result will quote back
      * @param to recipient address
      * @param variables template variables
      */
     @SuppressWarnings("PMD.CommentSize") // 2 @param entries push past the 6-line cap
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, String aggregateType, UUID aggregateId, String correlationId,
+    public void send(EmailType type, String aggregateType, UUID aggregateId, UUID organizationId,
+                     String correlationId,
                      String to, Map<String, Object> variables) {
         EventEnvelope<MailRequestedPayload> envelope = EventEnvelope.create(type.eventType(), 1,
-                new MailRequestedPayload(to, variables, correlationId));
+                organizationId, new MailRequestedPayload(to, variables, correlationId));
         outbox.publishSerialized(
                 topics.notificationsEvents(),
                 aggregateId.toString(),

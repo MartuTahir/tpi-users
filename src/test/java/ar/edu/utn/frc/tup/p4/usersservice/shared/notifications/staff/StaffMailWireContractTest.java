@@ -27,17 +27,19 @@ class StaffMailWireContractTest {
     void eventUsesExistingSnakeCaseEnvelopeAndSecretOnlyInInvitationEmail() {
         AccountEventPublisher outbox = mock(AccountEventPublisher.class);
         NotificationEventWire wire = new NotificationEventWire();
+        UserRepository users = mock(UserRepository.class);
         NotificationEventPublisher mails = new NotificationEventPublisher(outbox,
                 new KafkaTopicsProperties("users", "notifications", "audit", "courses"), wire);
         NotificationPreferenceService preferences = mock(NotificationPreferenceService.class);
         StaffNotificationAdapter adapter = new StaffNotificationAdapter(mails,
-                mock(UserRepository.class), preferences);
+                users, preferences);
         UUID invitationId = UUID.randomUUID();
+        UUID organizationId = UUID.randomUUID();
         String rawLink = "https://front.example/staff-invitation#token=raw-secret";
         ArgumentCaptor<EventEnvelope<?>> envelope = ArgumentCaptor.forClass(EventEnvelope.class);
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
 
-        adapter.staffInvitationIssued(invitationId, "invitee@utn.edu.ar", Role.GESTOR,
+        adapter.staffInvitationIssued(invitationId, organizationId, "invitee@utn.edu.ar", Role.GESTOR,
                 "Alicia", rawLink, Instant.parse("2026-10-16T12:00:00Z"));
 
         verify(outbox).publishSerialized(eq("notifications"), eq(invitationId.toString()),
@@ -50,6 +52,7 @@ class StaffMailWireContractTest {
         assertThat(json).contains("\"event_id\":\"" + sent.eventId() + "\"");
         assertThat(json).contains("\"event_id\"", "\"event_type\"", "\"event_version\"",
                 "\"timestamp\"", "\"producer\"", "\"payload\"", "\"to\"", "\"variables\"");
+        assertThat(json).contains("\"organization_id\":\"" + organizationId + "\"");
         assertThat(json).contains("\"enlace\":\"" + rawLink + "\"")
                 .contains("\"firstNames\":\"Alicia\"")
                 .contains("\"role\":\"GESTOR\"")

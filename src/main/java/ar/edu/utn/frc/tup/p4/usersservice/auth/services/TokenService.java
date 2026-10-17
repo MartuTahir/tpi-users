@@ -71,6 +71,34 @@ public class TokenService {
         return sign(claims, properties.accessTtl(), false);
     }
 
+    /** Person token with its effective lifetime after applying the access-token cap.
+     * @param accessToken signed access token
+     * @param lifetime effective token lifetime
+     */
+    public record IssuedPersonToken(String accessToken, Duration lifetime) { }
+
+    /** Signs a person access token capped at both the caller's limit and configured access TTL.
+     * @param claims claims to sign
+     * @param maximumLifetime maximum lifetime allowed by the caller
+     * @return signed token and its effective lifetime
+     */
+    public IssuedPersonToken signPersonTokenWithin(TokenClaims claims, Duration maximumLifetime) {
+        Duration lifetime = supportSessionLifetime(maximumLifetime);
+        return new IssuedPersonToken(sign(claims, lifetime, false), lifetime);
+    }
+
+    /** Returns the effective support-token lifetime after applying the access-token cap.
+     * @param maximumLifetime remaining grant lifetime
+     * @return the shorter of the grant lifetime and access-token TTL
+     */
+    public Duration supportSessionLifetime(Duration maximumLifetime) {
+        if (maximumLifetime == null || maximumLifetime.isZero() || maximumLifetime.isNegative()) {
+            throw new IllegalArgumentException("Person token lifetime must be positive.");
+        }
+        return maximumLifetime.compareTo(properties.accessTtl()) < 0
+                ? maximumLifetime : properties.accessTtl();
+    }
+
     /**
      * Signs a service token.
      *

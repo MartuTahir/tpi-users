@@ -54,6 +54,9 @@ public final class TokenClaims {
     /** Whether onboarding is still pending ({@code onb}). */
     private final Boolean onboardingPending;
 
+    /** Whether this person token represents temporary support access. */
+    private final boolean support;
+
     /** Destination audience for service tokens. */
     private final String audience;
 
@@ -84,6 +87,7 @@ public final class TokenClaims {
         this.accountStatus = builder.accountStatus;
         this.passwordChangeRequired = builder.passwordChangeRequired;
         this.onboardingPending = builder.onboardingPending;
+        this.support = builder.support;
         this.audience = builder.audience;
         this.scope = builder.scope;
         this.onBehalfOf = builder.onBehalfOf;
@@ -222,14 +226,7 @@ public final class TokenClaims {
                         ? expiresAt : now.plus(Objects.requireNonNull(lifetime, "lifetime"))));
 
         if (TYPE_USER.equals(type)) {
-            claims.claim("roles", roles)
-                    .claim("sid", sessionId)
-                    .claim("est", accountStatus)
-                    .claim("pwd", passwordChangeRequired)
-                    .claim("onb", onboardingPending);
-            if (organizationId != null) {
-                claims.claim("org_id", organizationId);
-            }
+            addUserClaims(claims);
         } else if (TYPE_REFRESH.equals(type)) {
             claims.claim("sid", sessionId);
             if (organizationId != null) {
@@ -245,6 +242,20 @@ public final class TokenClaims {
         }
 
         return claims.build();
+    }
+
+    private void addUserClaims(JWTClaimsSet.Builder claims) {
+        claims.claim("roles", roles)
+                .claim("sid", sessionId)
+                .claim("est", accountStatus)
+                .claim("pwd", passwordChangeRequired)
+                .claim("onb", onboardingPending);
+        if (organizationId != null) {
+            claims.claim("org_id", organizationId);
+        }
+        if (support) {
+            claims.claim("support", true);
+        }
     }
 
     /**
@@ -337,6 +348,9 @@ public final class TokenClaims {
         /** Whether onboarding is still pending ({@code onb}). */
         private Boolean onboardingPending;
 
+        /** Whether the person token represents temporary support access. */
+        private boolean support;
+
         /** Destination audience for service tokens. */
         private String audience;
 
@@ -386,6 +400,18 @@ public final class TokenClaims {
      */
         public Builder withJti(String jti) {
             this.jwtId = Objects.requireNonNull(jti, "jwtId");
+            return this;
+        }
+
+        /** Marks a person token as temporary support access.
+         *
+         * @return this builder
+         */
+        public Builder withSupport() {
+            if (!TYPE_USER.equals(type)) {
+                throw new IllegalStateException("support only applies to person tokens");
+            }
+            this.support = true;
             return this;
         }
 

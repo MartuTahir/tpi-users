@@ -4,6 +4,7 @@
   "event_version": 1,
   "timestamp": "2026-10-06T12:00:06Z",
   "producer": "tema-01-users-service",
+  "organization_id": "00000000-0000-4000-8000-000000000001",
   "payload": {
     "to": "bruno@utn.edu.ar",
     "variables": {

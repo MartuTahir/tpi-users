@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -116,16 +117,16 @@ class InvitationBatchServiceTest {
         assertThat(emails.getAllValues().get(0)).hasSize(2);
         assertThat(emails.getAllValues().get(1)).containsExactly("c@utn.edu.ar");
         ArgumentCaptor<Map> variables = ArgumentCaptor.forClass(Map.class);
-        verify(mails, times(3)).send(any(), anyString(), any(), anyString(), anyString(), variables.capture());
+        verify(mails, times(3)).send(any(), anyString(), any(), any(), anyString(), anyString(), variables.capture());
         assertThat(variables.getAllValues()).allSatisfy(value ->
                 assertThat(value.get("enlace").toString()).startsWith("https://front.test/o/tup/invitation#token="));
         ArgumentCaptor<InvitationTokenSpec> specs = ArgumentCaptor.forClass(InvitationTokenSpec.class);
         verify(tokens, times(3)).issueOrReuse(specs.capture());
         assertThat(specs.getAllValues()).allSatisfy(spec -> assertThat(spec.organizationId()).isEqualTo(TUP_ID));
         verify(events, times(1)).publish(eq("users.events"), eq(COHORT.toString()),
-                eq("COHORT_INVITATIONS_CLASSIFIED"), eq(1), anyString(), eq(COHORT),
+                eq("COHORT_INVITATIONS_CLASSIFIED"), eq(1), any(AccountEventPublisher.EventSource.class),
                 any(CohortInvitationsClassifiedPayload.class));
-        verify(mails, times(3)).send(any(), anyString(), any(), anyString(), anyString(), any());
+        verify(mails, times(3)).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
     }
 
     @Test
@@ -137,7 +138,7 @@ class InvitationBatchServiceTest {
         verify(repo, never()).findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection());
         verify(events, never()).publish(any(), anyString(), anyString(), anyInt(),
                 anyString(), any(), any());
-        verify(mails, never()).send(any(), anyString(), any(), anyString(), anyString(), any());
+        verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
     }
 
     @Test
@@ -150,12 +151,12 @@ class InvitationBatchServiceTest {
         service.handle(UUID.randomUUID(), batch("admin@utn.edu.ar"));
 
         verify(tokens, never()).issueOrReuse(any(InvitationTokenSpec.class));
-        verify(mails, never()).send(any(), anyString(), any(), anyString(), anyString(), any());
+        verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
         verify(events, times(1)).publish(eq("users.events"), eq(COHORT.toString()),
-                eq("COHORT_INVITATIONS_CLASSIFIED"), eq(1), anyString(), eq(COHORT),
+                eq("COHORT_INVITATIONS_CLASSIFIED"), eq(1), any(AccountEventPublisher.EventSource.class),
                 any(CohortInvitationsClassifiedPayload.class));
         verify(events, never()).publish(eq("identity.audit.events"), anyString(), anyString(),
-                anyInt(), anyString(), any(), any());
+                anyInt(), any(AccountEventPublisher.EventSource.class), any());
     }
 
     @Test
@@ -172,9 +173,11 @@ class InvitationBatchServiceTest {
         service.handle(UUID.randomUUID(), batch("Ana@UTN.edu.ar"));
 
         verify(mails).send(eq(ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType.COURSE_INVITATION_EXISTING),
-                eq("roster-entry"), any(), anyString(), eq("ana@utn.edu.ar"), any());
+                eq("roster-entry"), any(), eq(TUP_ID), anyString(), eq("ana@utn.edu.ar"), any());
         verify(events, times(1)).publish(eq("identity.audit.events"), anyString(),
-                eq("INVITATION_TOKEN_ISSUED"), eq(1), eq("roster-entry"), any(), any());
+                eq("INVITATION_TOKEN_ISSUED"), eq(1),
+                argThat(source -> "roster-entry".equals(source.aggregateType())
+                        && TUP_ID.equals(source.organizationId())), any());
     }
 
     @Test
@@ -201,7 +204,7 @@ class InvitationBatchServiceTest {
         verify(tokens).issueOrReuse(spec.capture());
         assertThat(spec.getValue().organizationId()).isEqualTo(OTHER_ORG_ID);
         ArgumentCaptor<Map> variables = ArgumentCaptor.forClass(Map.class);
-        verify(mails).send(any(), anyString(), any(), anyString(), anyString(), variables.capture());
+        verify(mails).send(any(), anyString(), any(), any(), anyString(), anyString(), variables.capture());
         assertThat(variables.getValue().get("enlace").toString())
                 .startsWith("https://front.test/o/other-org/invitation#token=");
     }

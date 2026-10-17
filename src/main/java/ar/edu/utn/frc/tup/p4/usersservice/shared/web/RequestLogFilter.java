@@ -44,6 +44,9 @@ public class RequestLogFilter extends OncePerRequestFilter {
     /** MDC key that carries the trace id. */
     private static final String MDC_TRACE_ID = "traceId";
 
+    /** MDC key that carries the validated W3C traceparent header. */
+    private static final String MDC_TRACEPARENT = "traceparent";
+
     /**
      * The header is chosen by the caller and ends up in a log file: a value
      * with line breaks manufactures fake log lines. Only something that can be
@@ -58,6 +61,10 @@ public class RequestLogFilter extends OncePerRequestFilter {
 
     /** Minimum dash-separated parts of a W3C traceparent header. */
     private static final int TRACEPARENT_MIN_PARTS = 3;
+    /** Required component count for a complete W3C traceparent header. */
+    private static final int TRACEPARENT_COMPONENT_COUNT = 4;
+    /** Index of the trace flags component in a W3C traceparent header. */
+    private static final int TRACEPARENT_FLAGS_INDEX = 3;
 
     /**
      * Copies the ids into the MDC, serves the request and logs one line with
@@ -72,7 +79,9 @@ public class RequestLogFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         long start = System.nanoTime();
         putInMdc(MDC_REQUEST_ID, req.getHeader("X-Request-Id"));
-        putInMdc(MDC_TRACE_ID, traceIdFrom(req.getHeader("traceparent")));
+        String traceparent = traceparentFrom(req.getHeader("traceparent"));
+        putInMdc(MDC_TRACEPARENT, traceparent);
+        putInMdc(MDC_TRACE_ID, traceIdFrom(traceparent));
         try {
             chain.doFilter(req, res);
         } finally {
@@ -82,6 +91,7 @@ public class RequestLogFilter extends OncePerRequestFilter {
                     res.getStatus(), (System.nanoTime() - start) / NANOS_PER_MILLISECOND);
             MDC.remove(MDC_REQUEST_ID);
             MDC.remove(MDC_TRACE_ID);
+            MDC.remove(MDC_TRACEPARENT);
         }
     }
 
@@ -104,5 +114,19 @@ public class RequestLogFilter extends OncePerRequestFilter {
         String[] parts = traceparent.split("-");
         return parts.length >= TRACEPARENT_MIN_PARTS && parts[1].matches("[0-9a-f]{32}")
                 ? parts[1] : null;
+    }
+
+    private String traceparentFrom(String value) {
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.toLowerCase(java.util.Locale.ROOT).split("-", -1);
+        if (parts.length != TRACEPARENT_COMPONENT_COUNT || !parts[0].matches("[0-9a-f]{2}") || "ff".equals(parts[0])
+                || !parts[1].matches("[0-9a-f]{32}") || parts[1].matches("0{32}")
+                || !parts[2].matches("[0-9a-f]{16}") || parts[2].matches("0{16}")
+                || !parts[TRACEPARENT_FLAGS_INDEX].matches("[0-9a-f]{2}")) {
+            return null;
+        }
+        return String.join("-", parts);
     }
 }

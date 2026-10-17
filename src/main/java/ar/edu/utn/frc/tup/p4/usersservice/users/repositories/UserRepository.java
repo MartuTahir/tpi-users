@@ -131,6 +131,23 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     long countByRoleAndDeletedAtIsNull(Role role);
 
     /**
+     * Counts active accounts in the platform namespace only.
+     *
+     * @param role account role to count
+     * @return number of active platform accounts with that role
+     */
+    long countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role role);
+
+    /**
+     * Counts active accounts of one role in an organization namespace.
+     *
+     * @param organizationId organization to count
+     * @param role account role to count
+     * @return number of active accounts with that role in the organization
+     */
+    long countByOrganizationIdAndRoleAndDeletedAtIsNull(UUID organizationId, Role role);
+
+    /**
      * Locks active accounts with {@code role} (DEC-20 rule 5) so a concurrent
      * deactivation cannot leave the platform without an ADMIN. Returns ids,
      * not a {@code count(...)}: Hibernate silently drops {@code FOR UPDATE}
@@ -139,7 +156,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * @return the ids of the active accounts under lock
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u.id from User u where u.role = :role and u.deletedAt is null")
+    @Query("select u.id from User u where u.role = :role and u.organizationId is null and u.deletedAt is null")
     List<UUID> lockActive(@Param("role") Role role);
 
     /**

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,8 @@ class InvitationRevocationServiceTest {
         events = mock(AccountEventPublisher.class);
         KafkaTopicsProperties topics = new KafkaTopicsProperties(
                 "users.events", "notifications.events", "identity.audit.events", "courses.events");
-        service = new InvitationRevocationService(tokens, events, topics);
+        service = new InvitationRevocationService(tokens, events, topics,
+                new CourseOriginProperties(UUID.fromString("00000000-0000-4000-8000-000000000001")));
     }
 
     @Test
@@ -46,7 +48,9 @@ class InvitationRevocationServiceTest {
 
         InOrder order = inOrder(events, tokens);
         order.verify(events).publish(eq("identity.audit.events"), eq(COHORT.toString()),
-                eq("INVITATION_TOKEN_REVOKED"), eq(1), eq("course-cohort"), eq(COHORT), any());
+                eq("INVITATION_TOKEN_REVOKED"), eq(1),
+                eq(new AccountEventPublisher.EventSource("course-cohort", COHORT,
+                        UUID.fromString("00000000-0000-4000-8000-000000000001"))), any());
         order.verify(tokens).revokeCohort(COHORT);
     }
 

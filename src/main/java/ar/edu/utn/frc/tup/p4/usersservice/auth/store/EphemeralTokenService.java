@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Optional;
@@ -91,6 +96,41 @@ public interface EphemeralTokenService {
  * @param userId the id of the user whose sessions are deleted
  */
     void deleteSession(UUID userId);
+
+    /** Input used to issue an access-only session for a support grant.
+     *
+     * @param userId platform account identifier
+     * @param roles role claims copied from the platform account
+     * @param accountStatus current account state
+     * @param passwordChangeRequired whether first-login password change is pending
+     * @param onboardingPending whether onboarding is pending
+     * @param organizationId granted organization scope
+     * @param sessionId session identifier generated for this support grant
+     * @param lifetime effective access and session lifetime
+     * @param context trusted client metadata for the session record
+     */
+    record SupportSessionRequest(UUID userId, List<Role> roles, AccountStatus accountStatus,
+                                 boolean passwordChangeRequired, boolean onboardingPending,
+                                 UUID organizationId, UUID sessionId, Duration lifetime,
+                                 ClientContext context) { }
+
+    /** Issues a person token and Redis session bounded by the requested grant lifetime.
+     * @param request platform identity, granted organization and bounded session data
+     * @return signed support access token
+     */
+    String issueSupportSession(SupportSessionRequest request);
+
+    /** Calculates the effective access and Redis session lifetime.
+     * @param maximumLifetime remaining grant lifetime
+     * @return the shorter of the remaining grant lifetime and access-token TTL
+     */
+    Duration supportSessionLifetime(Duration maximumLifetime);
+
+    /** Deletes one session through the authentication module's session store.
+     * @param userId session owner
+     * @param sessionId session identifier
+     */
+    void deleteSession(UUID userId, String sessionId);
 
     // `users/` needs the counter for `/resend-activation`: a PUBLIC endpoint
     // that sends mail, exactly like `/password/reset`, and the only one of the
