@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Reads the client IP and user agent of a request.
@@ -23,6 +27,13 @@ import java.net.InetAddress;
 @SuppressWarnings("PMD.CommentSize")
 @Component
 public class ClientContextResolver {
+
+    /** Name of the cookie that identifies a browser across logins. */
+    public static final String DEVICE_COOKIE = "fu_did";
+
+    /** A device id is a UUID; anything else in the cookie is ignored. */
+    private static final Pattern DEVICE_ID_PATTERN =
+            Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
     /** Proxies whose forwarding headers are believed. */
     private final TrustedProxies trusted;
@@ -49,7 +60,30 @@ public class ClientContextResolver {
             }
         }
         String ip = client == null ? null : IpLiteral.canonical(client);
-        return new ClientContext(ip, request.getHeader("User-Agent"));
+        String device = deviceCookie(request);
+        return new ClientContext(ip, request.getHeader("User-Agent"),
+                device == null ? UUID.randomUUID().toString() : device);
+    }
+
+    /**
+     * The device id the browser sent, if it is one this service could have issued. Anything
+     * else (an empty value, a forged string) counts as no cookie, so a new id replaces it.
+     *
+     * @param request the incoming request
+     * @return the device id in lower case, or {@code null} when the request carries none
+     */
+    private String deviceCookie(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        for (Cookie cookie : cookies) {
+            if (DEVICE_COOKIE.equals(cookie.getName()) && cookie.getValue() != null
+                    && DEVICE_ID_PATTERN.matcher(cookie.getValue()).matches()) {
+                return cookie.getValue().toLowerCase(Locale.ROOT);
+            }
+        }
+        return null;
     }
 
     private InetAddress forwardedClient(HttpServletRequest request) {
