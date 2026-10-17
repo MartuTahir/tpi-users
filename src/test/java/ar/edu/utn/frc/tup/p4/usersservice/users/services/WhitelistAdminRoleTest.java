@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -47,7 +48,8 @@ class WhitelistAdminRoleTest {
                 mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class),
                 mock(KafkaTopicsProperties.class), mock(WhitelistRequestExpirationService.class),
                 mock(StaffNotificationPort.class), null, new StaffInvitationPolicy(properties), properties,
-                new InstitutionalEmailPolicy(new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7))),
+                new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
+                        new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
                 "https://app.example");
     }
 

@@ -189,5 +189,16 @@ public final class ErrorTypes {
     /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
     public static final URI TERMS_VERSION_NOT_SCHEDULED  = URI.create(BASE + "terms-version-not-scheduled");
 
+    /** The request {@code Accept} header cannot be satisfied (406). */
+    public static final URI NOT_ACCEPTABLE           = URI.create(BASE + "not-acceptable");
+    /** A write conflicts with existing data and is neither an e-mail nor a legajo. */
+    public static final URI CONFLICT                 = URI.create(BASE + "conflict");
+    /** Unexpected failure; the body carries no internal detail. */
+    public static final URI INTERNAL_ERROR           = URI.create(BASE + "internal-error");
+    /** A dependency of this service did not answer (generic 503). */
+    public static final URI SERVICE_UNAVAILABLE      = URI.create(BASE + "service-unavailable");
+    /** A dependency of this service answered something unusable (generic 502). */
+    public static final URI BAD_GATEWAY              = URI.create(BASE + "bad-gateway");
+
     private ErrorTypes() { }
 }

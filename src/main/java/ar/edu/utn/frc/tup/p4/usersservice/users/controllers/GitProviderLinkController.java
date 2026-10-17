@@ -199,7 +199,7 @@ public class GitProviderLinkController {
         } catch (ApiException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(gp);
         }
         links.link(stateUser, gp, identity);
         return new GitLinkResponse(gp, identity.username());

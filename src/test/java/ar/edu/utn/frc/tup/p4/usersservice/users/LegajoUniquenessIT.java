@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -101,7 +102,10 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         second.setLegajo(legajo);
 
         assertThatThrownBy(() -> repo.saveAndFlush(second))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .satisfies(failure -> assertThat(failure.getCause())
+                        .isInstanceOfSatisfying(ConstraintViolationException.class,
+                                cause -> assertThat(cause.getConstraintName()).contains("uq_users_legajo")));
     }
 
     @Test
