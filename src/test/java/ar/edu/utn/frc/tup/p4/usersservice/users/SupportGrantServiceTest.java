@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.SupportGrantAudit;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.SupportGrantAuditAction;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AccessChanged;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.SupportGrantAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.SupportGrantRepository;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.SupportGrantService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +43,7 @@ class SupportGrantServiceTest {
     private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
     private final SupportGrantPermissionChecker permissions = mock(SupportGrantPermissionChecker.class);
+    private final ApplicationEventPublisher accessEvents = mock(ApplicationEventPublisher.class);
     private final User platformUser = User.createAdmin("Support", "Operator", "support@example.test",
             "encoded", "v1");
     private final UUID platformUserId = platformUser.getId();
@@ -48,7 +51,7 @@ class SupportGrantServiceTest {
     private final UUID organizationId = organization.getId();
     private final UUID grantId = UUID.randomUUID();
     private final SupportGrantService service = new SupportGrantService(grants, audits, users, organizations,
-            ephemeral, permissions);
+            ephemeral, permissions, accessEvents);
 
     @BeforeEach
     void setUp() {
@@ -71,6 +74,7 @@ class SupportGrantServiceTest {
         verify(audits).save(audit.capture());
         assertThat(audit.getValue().getAction()).isEqualTo(SupportGrantAuditAction.CREATED);
         verify(permissions).requireManage(platformUserId);
+        verifyPermissionChange("support-grant-created");
     }
 
     @Test
@@ -108,6 +112,7 @@ class SupportGrantServiceTest {
         verify(audits).save(audit.capture());
         assertThat(audit.getValue().getAction()).isEqualTo(SupportGrantAuditAction.USED);
         verify(permissions).requireUse(platformUserId, organizationId);
+        verifyPermissionChange("support-session-started");
     }
 
     @Test
@@ -162,6 +167,7 @@ class SupportGrantServiceTest {
         assertThat(grant.getSupportSessionId()).isNull();
         verify(ephemeral).revokeSessionAndFamily(platformUserId, supportSessionId.toString());
         verify(audits, never()).save(any(SupportGrantAudit.class));
+        verifyPermissionChange("support-session-ended");
     }
 
     @Test
@@ -213,5 +219,16 @@ class SupportGrantServiceTest {
         ArgumentCaptor<SupportGrantAudit> audit = ArgumentCaptor.forClass(SupportGrantAudit.class);
         verify(audits).save(audit.capture());
         assertThat(audit.getValue().getAction()).isEqualTo(SupportGrantAuditAction.REVOKED);
+        verifyPermissionChange("support-grant-revoked");
+    }
+
+    private void verifyPermissionChange(String operation) {
+        ArgumentCaptor<AccessChanged> change = ArgumentCaptor.forClass(AccessChanged.class);
+        verify(accessEvents).publishEvent(change.capture());
+        assertThat(change.getValue().scope()).isEqualTo(AccessChanged.Scope.USER);
+        assertThat(change.getValue().userId()).isEqualTo(platformUserId);
+        assertThat(change.getValue().organizationId()).isEqualTo(organizationId);
+        assertThat(change.getValue().actorId()).isEqualTo(platformUserId);
+        assertThat(change.getValue().operation()).isEqualTo(operation);
     }
 }

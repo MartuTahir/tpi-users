@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AccessChanged;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.SupportGrantAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.SupportGrantRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +48,8 @@ public class SupportGrantService {
     private final EphemeralTokenService ephemeral;
     /** Permission boundary supplied by the permissions front. */
     private final SupportGrantPermissionChecker permissions;
+    /** Publishes transactional permission invalidation events. */
+    private final ApplicationEventPublisher accessEvents;
 
     /**
      * Creates the support-grant application service.
@@ -56,19 +60,22 @@ public class SupportGrantService {
      * @param organizationRepository organization persistence
      * @param ephemeralTokenService authentication boundary for support sessions
      * @param permissionChecker permission boundary for support actions
+     * @param accessEventPublisher transactional permission invalidation publisher
      */
     public SupportGrantService(SupportGrantRepository grantRepository,
                                SupportGrantAuditRepository auditRepository,
                                UserRepository userRepository,
                                OrganizationRepository organizationRepository,
                                EphemeralTokenService ephemeralTokenService,
-                               SupportGrantPermissionChecker permissionChecker) {
+                               SupportGrantPermissionChecker permissionChecker,
+                               ApplicationEventPublisher accessEventPublisher) {
         this.grants = grantRepository;
         this.audits = auditRepository;
         this.users = userRepository;
         this.organizations = organizationRepository;
         this.ephemeral = ephemeralTokenService;
         this.permissions = permissionChecker;
+        this.accessEvents = accessEventPublisher;
     }
 
     /**
@@ -100,6 +107,7 @@ public class SupportGrantService {
         grants.saveAndFlush(grant);
         audits.save(SupportGrantAudit.record(grant.getId(), organization.getId(), actor.getId(),
                 SupportGrantAuditAction.CREATED, now));
+        publishPermissionChange(target.getId(), organization.getId(), actor.getId(), "support-grant-created");
         return grant;
     }
 
@@ -122,6 +130,8 @@ public class SupportGrantService {
             grants.save(grant);
             audits.save(SupportGrantAudit.record(grant.getId(), grant.getOrganizationId(), actor.getId(),
                     SupportGrantAuditAction.REVOKED, Instant.now()));
+            publishPermissionChange(grant.getPlatformUserId(), grant.getOrganizationId(), actor.getId(),
+                    "support-grant-revoked");
         }
     }
 
@@ -178,17 +188,7 @@ public class SupportGrantService {
                 platformUser.getId(), List.of(platformUser.getRole()), platformUser.getAccountStatus(),
                 platformUser.mustChangePassword(), platformUser.isFirstLogin(), organization.getId(),
                 sessionId, lifetime, context));
-        if (previousSessionId != null && !previousSessionId.isBlank()) {
-            ephemeral.revokeSessionAndFamily(platformUser.getId(), previousSessionId);
-            UUID previousSupportSession = tryParseSessionId(previousSessionId);
-            if (previousSupportSession != null) {
-                grants.findByPlatformUserIdAndSupportSessionIdForUpdate(platformUser.getId(), previousSupportSession)
-                        .filter(previousGrant -> previousGrant.clearSession(previousSupportSession))
-                        .ifPresent(previousGrant -> {
-                            grants.save(previousGrant);
-                        });
-            }
-        }
+        closePreviousSession(platformUser.getId(), previousSessionId, organization.getId());
         if (previousGrantSession != null && !previousGrantSession.equals(sessionId)
                 && !previousGrantSession.toString().equals(previousSessionId)) {
             ephemeral.deleteSession(platformUser.getId(), previousGrantSession.toString());
@@ -198,8 +198,30 @@ public class SupportGrantService {
         audits.save(SupportGrantAudit.record(grant.getId(), organization.getId(), platformUser.getId(),
                 SupportGrantAuditAction.USED, now));
         grants.save(grant);
+        publishPermissionChange(platformUser.getId(), organization.getId(), platformUser.getId(),
+                "support-session-started");
 
         return new IssuedSupportSession(accessToken, lifetime);
+    }
+
+    private void closePreviousSession(UUID platformUserId, String previousSessionId, UUID currentOrganizationId) {
+        if (previousSessionId == null || previousSessionId.isBlank()) {
+            return;
+        }
+        ephemeral.revokeSessionAndFamily(platformUserId, previousSessionId);
+        UUID previousSupportSession = tryParseSessionId(previousSessionId);
+        if (previousSupportSession == null) {
+            return;
+        }
+        grants.findByPlatformUserIdAndSupportSessionIdForUpdate(platformUserId, previousSupportSession)
+                .filter(previousGrant -> previousGrant.clearSession(previousSupportSession))
+                .ifPresent(previousGrant -> {
+                    grants.save(previousGrant);
+                    if (!previousGrant.getOrganizationId().equals(currentOrganizationId)) {
+                        publishPermissionChange(platformUserId, previousGrant.getOrganizationId(), platformUserId,
+                                "support-session-ended");
+                    }
+                });
     }
 
     /** Ends the current support browser session and returns the caller to platform login.
@@ -218,6 +240,8 @@ public class SupportGrantService {
         }
         grants.save(grant);
         ephemeral.revokeSessionAndFamily(platformUser.getId(), sessionId);
+        publishPermissionChange(platformUser.getId(), grant.getOrganizationId(), platformUser.getId(),
+                "support-session-ended");
     }
 
     /** Checks a grant against the exact current browser support session.
@@ -279,6 +303,11 @@ public class SupportGrantService {
         if (grant.getSupportSessionId() != null) {
             ephemeral.deleteSession(grant.getPlatformUserId(), grant.getSupportSessionId().toString());
         }
+    }
+
+    private void publishPermissionChange(UUID userId, UUID organizationId, UUID actorId, String operation) {
+        accessEvents.publishEvent(new AccessChanged(AccessChanged.Scope.USER, userId, null, organizationId,
+                actorId, operation, "support-grant"));
     }
 
     /** Access token and exact TTL for the support session cookie and response.

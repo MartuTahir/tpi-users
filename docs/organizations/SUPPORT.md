@@ -53,17 +53,19 @@ enumerate another person's grants.
 platform user, expiry, revocation and current support session. The append-only
 `support_grant_audit` table records creation, use and revocation with actor,
 organization, request ID and trace ID where available. Database changes and
-audit rows share a transaction.
+audit rows share a transaction. Grant creation, revocation, session start and
+session exit also write a user-scoped `PERMISSIONS_CHANGED` event through the
+permission-change listener and transactional outbox.
 
 ## Permission adapter dependency
 
-Create, revoke and use checks call `SupportGrantPermissionChecker`. Until the
-permissions front supplies its adapter and permission catalog entry, the
-default implementation denies every operation. The role enum is not used as a
-replacement for the pending permissions model. The permissions owner must wire
-the checker for the corresponding manage/use permissions before enabling this
-flow in an environment.
+Create, revoke and use checks call `SupportGrantPermissionChecker`. The
+permissions front supplies `EffectiveSupportGrantPermissions`, which checks
+`platform.support.write` for management and `platform.support.access` for use.
+The fallback implementation denies access when that adapter is absent. The role
+enum never grants support access.
 
-Organization suspension after a support session has been issued still needs
-the O4b suspension flow to invalidate that Redis session; this task checks
-organization status at grant and session issuance time.
+Organization suspension publishes `SUSPENDED` to the live status key, emits an
+organization-scoped `PERMISSIONS_CHANGED` event, and closes every account
+session and refresh family after the status transaction commits. Reactivating
+the organization does not restore those sessions; users must sign in again.
