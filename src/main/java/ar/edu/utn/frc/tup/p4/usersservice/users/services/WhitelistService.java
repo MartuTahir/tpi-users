@@ -64,9 +64,6 @@ public class WhitelistService {
     /** Wire name of the page index in an error item. */
     private static final String FIELD_PAGE = "page";
 
-    /** Wire name of the e-mail field in an error item. */
-    private static final String FIELD_EMAIL = "email";
-
     /** Developer-facing text for a page index beyond the last page. */
     private static final String DETAIL_PAGE_OUT_OF_RANGE = "Requested page is out of range.";
 
@@ -443,7 +440,7 @@ public class WhitelistService {
             throw ApiException.whitelistRequestExpired();
         }
         if (r.getStatus() != RequestStatus.PENDING) {
-            throw ApiException.invalidValue("The request has already been resolved.", "id");
+            throw ApiException.whitelistRequestAlreadyResolved("The request has already been resolved.");
         }
         if (!approve && (rejectionReason == null || rejectionReason.isBlank())) {
             throw ApiException.required("A rejection reason is required.", "rejection_reason");
@@ -570,16 +567,15 @@ public class WhitelistService {
     }
 
     private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
-        ApiException failure = ApiException.invalidValue(
-                "The email was authorized in the meantime. Reload and try again.", FIELD_EMAIL);
+        ApiException failure = ApiException.emailAlreadyWhitelisted(
+                "The email was authorized in the meantime. Reload and try again.");
         failure.initCause(cause);
         return failure;
     }
 
     private static ApiException alreadyAuthorizedUnderAnotherRole() {
-        return ApiException.invalidValue(
-                "The email is already authorized under another role. Remove it from the whitelist before approving this request.",
-                FIELD_EMAIL);
+        return ApiException.emailWhitelistedUnderOtherRole(
+                "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
     }
 
     private static List<String> allowedRoles() {

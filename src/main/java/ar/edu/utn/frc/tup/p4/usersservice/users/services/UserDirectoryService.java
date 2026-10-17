@@ -63,6 +63,9 @@ public class UserDirectoryService {
     public UserDirectoryPageResponse search(String query, int page, int size) {
         String term = query == null ? "" : query.trim();
         String lengthDetail = "q must be 2..100 characters";
+        if (term.isEmpty()) {
+            throw ApiException.required(lengthDetail, FIELD_QUERY);
+        }
         if (term.length() < MIN_QUERY) {
             throw ApiException.tooShort(lengthDetail, FIELD_QUERY, MIN_QUERY, ApiException.UNIT_CHARACTERS);
         }

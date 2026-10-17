@@ -126,7 +126,7 @@ public class UserProfileDetailsService {
         String normalized = text.trim().replaceAll("\\s+", " ");
         if (normalized.length() > maxLength) {
             throw ApiException.tooLong("The " + field + " cannot exceed " + maxLength + " characters.",
-                    field, maxLength);
+                    field, maxLength, ApiException.UNIT_CHARACTERS);
         }
         if (SocialLinks.HTML_TAG.matcher(normalized).find()) {
             throw ApiException.containsHtml("The " + field + " cannot contain HTML.", field);

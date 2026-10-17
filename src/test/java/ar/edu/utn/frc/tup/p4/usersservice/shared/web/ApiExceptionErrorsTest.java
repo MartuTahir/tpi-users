@@ -10,8 +10,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -74,10 +76,10 @@ class ApiExceptionErrorsTest {
 
     @Test
     void length_and_range_helpers_carry_their_bounds() {
-        assertThat(ApiException.tooShort("d", "password", 12).getErrors())
-                .containsExactly(item("password", "VALIDATION_TOO_SHORT", Map.of("min", 12)));
-        assertThat(ApiException.tooLong("d", "q", 100).getErrors())
-                .containsExactly(item("q", "VALIDATION_TOO_LONG", Map.of("max", 100)));
+        assertThat(ApiException.tooShort("d", "password", 12, ApiException.UNIT_CHARACTERS).getErrors())
+                .containsExactly(item("password", "VALIDATION_TOO_SHORT", Map.of("min", 12, "unit", "characters")));
+        assertThat(ApiException.tooLong("d", "q", 100, ApiException.UNIT_CHARACTERS).getErrors())
+                .containsExactly(item("q", "VALIDATION_TOO_LONG", Map.of("max", 100, "unit", "characters")));
         assertThat(ApiException.belowMinimum("d", "page", 0).getErrors())
                 .containsExactly(item("page", "VALIDATION_OUT_OF_RANGE", Map.of("min", 0)));
         assertThat(ApiException.required("d", "email").getErrors())
@@ -132,6 +134,41 @@ class ApiExceptionErrorsTest {
     }
 
     @Test
+    void the_allowed_domains_are_sorted_whatever_the_collection_order() {
+        Set<String> unordered = new LinkedHashSet<>(List.of("z.utn.edu.ar", "a.utn.edu.ar", "m.utn.edu.ar"));
+
+        assertThat(ApiException.emailNotWhitelisted("d", unordered).getParams())
+                .containsEntry("allowedDomains", List.of("a.utn.edu.ar", "m.utn.edu.ar", "z.utn.edu.ar"));
+    }
+
+    @Test
+    void the_whitelist_state_conflicts_carry_their_own_code_and_no_email_item() {
+        String meantime = "The email was authorized in the meantime. Reload and try again.";
+        String otherRole = "The email is already authorized under another role. "
+                + "Remove it from the whitelist before approving this request.";
+        String resolved = "The request has already been resolved.";
+        Map<ApiException, UsersErrorCode> conflicts = Map.of(
+                ApiException.emailAlreadyWhitelisted(meantime), UsersErrorCode.USERS_EMAIL_ALREADY_WHITELISTED,
+                ApiException.emailWhitelistedUnderOtherRole(otherRole),
+                UsersErrorCode.USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE,
+                ApiException.whitelistRequestAlreadyResolved(resolved),
+                UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED);
+
+        conflicts.forEach((error, code) -> {
+            ProblemDetail body = handler.api(error, new MockHttpServletRequest()).getBody();
+            assertThat(body.getStatus()).isEqualTo(400);
+            assertThat(body.getType()).isEqualTo(ErrorTypes.VALIDATION);
+            assertThat(body.getTitle()).isEqualTo("Invalid request");
+            assertThat(body.getProperties()).containsEntry(CODE, code.name())
+                    .containsEntry(PARAMS, Map.of())
+                    .containsEntry("errors", List.of());
+        });
+        assertThat(ApiException.emailAlreadyWhitelisted(meantime).getMessage()).isEqualTo(meantime);
+        assertThat(ApiException.emailWhitelistedUnderOtherRole(otherRole).getMessage()).isEqualTo(otherRole);
+        assertThat(ApiException.whitelistRequestAlreadyResolved(resolved).getMessage()).isEqualTo(resolved);
+    }
+
+    @Test
     void media_rejections_report_reason_and_limits_without_changing_the_detail() {
         ApiException size = ApiException.invalidAvatar("The avatar must be between 1 byte and 5 MB.",
                 MediaRejection.sizeOutOfRange(5L));
@@ -164,6 +201,25 @@ class ApiExceptionErrorsTest {
         assertThat(github.getProperties()).containsEntry(CODE, "VALIDATION_ERROR");
         assertThat(github.getProperties().get("errors")).isEqualTo(
                 List.of(item("github_username", "VALIDATION_INVALID_FORMAT", Map.of())));
+        assertThat(github.getProperties()).containsEntry(PARAMS, Map.of());
+        assertThat(tour.getProperties()).containsEntry(PARAMS, Map.of());
+    }
+
+    @Test
+    void an_entity_invariant_carries_its_params_and_its_field_params() {
+        ProblemDetail business = handler.invalidUserData(new InvalidUserDataException("rule",
+                UsersErrorCode.USERS_ONBOARDING_TOUR_INCOMPLETE, Map.of("step", 3)), new MockHttpServletRequest());
+        ProblemDetail field = handler.invalidUserData(new InvalidUserDataException("too long",
+                "bio", UsersErrorCode.VALIDATION_TOO_LONG, Map.of("max", 5)), new MockHttpServletRequest());
+
+        assertThat(business.getStatus()).isEqualTo(400);
+        assertThat(business.getType()).isEqualTo(ErrorTypes.VALIDATION);
+        assertThat(business.getProperties()).containsEntry(PARAMS, Map.of("step", 3))
+                .containsEntry("errors", List.of());
+        assertThat(field.getProperties()).containsEntry(CODE, "VALIDATION_ERROR")
+                .containsEntry(PARAMS, Map.of());
+        assertThat(field.getProperties().get("errors")).isEqualTo(
+                List.of(item("bio", "VALIDATION_TOO_LONG", Map.of("max", 5))));
     }
 
     @Test

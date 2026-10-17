@@ -180,6 +180,24 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_missing_or_blank_term_is_required_and_a_short_one_is_too_short() throws Exception {
+        for (String query : List.of("", "q=", "q=%20%20")) {
+            JsonNode body = json(get("/api/users/search?" + query, "MS," + SEARCH), 400);
+            assertThat(body.get("type").asText()).isEqualTo(VALIDATION);
+            assertThat(body.get("detail").asText()).isEqualTo("q must be 2..100 characters");
+            assertThat(body.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+            assertThat(body.get("errors")).hasSize(1);
+            assertThat(body.get("errors").get(0).get("field").asText()).isEqualTo("q");
+            assertThat(body.get("errors").get(0).get("code").asText()).isEqualTo("VALIDATION_REQUIRED");
+        }
+        JsonNode tooShort = json(get("/api/users/search?q=a", "MS," + SEARCH), 400);
+        JsonNode item = tooShort.get("errors").get(0);
+        assertThat(item.get("code").asText()).isEqualTo("VALIDATION_TOO_SHORT");
+        assertThat(item.get("params").get("min").asInt()).isEqualTo(2);
+        assertThat(item.get("params").get("unit").asText()).isEqualTo("characters");
+    }
+
+    @Test
     void lookup_returns_role_and_status_for_every_role_and_404_for_unknown_or_deleted() throws Exception {
         for (Role role : Role.values()) {
             User user = seed("Look", role.name(), role, AccountStatus.ACTIVE);

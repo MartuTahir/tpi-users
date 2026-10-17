@@ -170,11 +170,11 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(InvalidUserDataException.class)
     ProblemDetail invalidUserData(InvalidUserDataException ex, HttpServletRequest req) {
-        ProblemDetail pd = problem(ex.getErrorCode(), TITLE_INVALID_REQUEST, ex.getMessage(), req, Map.of());
-        if (ex.getField() != null) {
-            pd.setProperty("errors", List.of(ValidationErrors.item(ex.getField(), ex.getFieldCode(), Map.of())));
-        }
-        return pd;
+        UsersErrorCode code = ex.getErrorCode();
+        List<Map<String, Object>> errors = ex.getField() == null ? List.of()
+                : List.of(ValidationErrors.item(ex.getField(), ex.getFieldCode(), ex.getFieldParams()));
+        ProblemDetail pd = base(code.defaultStatus().value(), code.type(), TITLE_INVALID_REQUEST, ex.getMessage(), req);
+        return contract(pd, code, ex.getParams(), errors);
     }
 
     /**

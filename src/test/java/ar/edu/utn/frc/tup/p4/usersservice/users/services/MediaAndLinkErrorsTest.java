@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -80,5 +81,16 @@ class MediaAndLinkErrorsTest {
         assertThat(credentials.getErrors()).containsExactly(item("VALIDATION_INVALID_VALUE", Map.of()));
         assertThat(scheme.getMessage()).isEqualTo("A social link must be an http or https address.");
         assertThat(scheme.getErrors()).containsExactly(item("VALIDATION_INVALID_FORMAT", Map.of()));
+    }
+
+    @Test
+    void a_link_over_the_length_limit_is_too_long_in_characters() {
+        int max = UserProfileDetails.SOCIAL_LINK_MAX_LENGTH;
+        ApiException error = catchThrowableOfType(ApiException.class,
+                () -> SocialLinks.normalize(List.of("https://example.com/" + "a".repeat(max))));
+
+        assertThat(error.getMessage()).isEqualTo("A social link cannot exceed " + max + " characters.");
+        assertThat(error.getErrors()).containsExactly(
+                item("VALIDATION_TOO_LONG", Map.of("max", max, "unit", ApiException.UNIT_CHARACTERS)));
     }
 }

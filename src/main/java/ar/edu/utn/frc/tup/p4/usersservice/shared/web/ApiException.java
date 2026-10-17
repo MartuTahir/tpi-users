@@ -207,26 +207,6 @@ public final class ApiException extends RuntimeException {
      * @param detail why the request is invalid
      * @param field wire name of the field that is too short
      * @param min the shortest length accepted
-     * @return a 400 for a value that is too short
-     */
-    public static ApiException tooShort(String detail, String field, Object min) {
-        return validation(detail, field, UsersErrorCode.VALIDATION_TOO_SHORT, Map.of(PARAM_MIN, min));
-    }
-
-    /**
-     * @param detail why the request is invalid
-     * @param field wire name of the field that is too long
-     * @param max the longest length accepted
-     * @return a 400 for a value that is too long
-     */
-    public static ApiException tooLong(String detail, String field, Object max) {
-        return validation(detail, field, UsersErrorCode.VALIDATION_TOO_LONG, Map.of(PARAM_MAX, max));
-    }
-
-    /**
-     * @param detail why the request is invalid
-     * @param field wire name of the field that is too short
-     * @param min the shortest length accepted
      * @param unit what the length is counted in, e.g. {@link #UNIT_CHARACTERS}
      * @return a 400 for a value that is too short
      */
@@ -406,6 +386,33 @@ public final class ApiException extends RuntimeException {
                 TITLE_INVALID_REQUEST, detail);
     }
 
+    /**
+     * @param detail why the request cannot be approved
+     * @return a 400 for an e-mail whitelisted by a concurrent approval in the meantime
+     */
+    public static ApiException emailAlreadyWhitelisted(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_EMAIL_ALREADY_WHITELISTED,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the request cannot be approved
+     * @return a 400 for an e-mail that is already whitelisted under another role
+     */
+    public static ApiException emailWhitelistedUnderOtherRole(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the request cannot be resolved
+     * @return a 400 for a whitelist request that was already approved or rejected
+     */
+    public static ApiException whitelistRequestAlreadyResolved(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
     /** @return a controlled 400 for an expired whitelist request */
     public static ApiException whitelistRequestExpired() {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_WHITELIST_REQUEST_EXPIRED,
@@ -513,11 +520,11 @@ public final class ApiException extends RuntimeException {
 
     /**
      * @param detail why the e-mail is not whitelisted
-     * @param allowedDomains the e-mail domains that would have been accepted
+     * @param allowedDomains the e-mail domains that would have been accepted, reported sorted
      * @return a 403 for an e-mail outside the institutional domains
      */
     public static ApiException emailNotWhitelisted(String detail, Collection<String> allowedDomains) {
-        return emailNotWhitelisted(detail).param("allowedDomains", List.copyOf(allowedDomains));
+        return emailNotWhitelisted(detail).param("allowedDomains", allowedDomains.stream().sorted().toList());
     }
 
     /**

@@ -122,7 +122,7 @@ final class SocialLinks {
         if (canonical.length() > UserProfileDetails.SOCIAL_LINK_MAX_LENGTH) {
             throw ApiException.tooLong("A social link cannot exceed "
                     + UserProfileDetails.SOCIAL_LINK_MAX_LENGTH + " characters.", FIELD,
-                    UserProfileDetails.SOCIAL_LINK_MAX_LENGTH);
+                    UserProfileDetails.SOCIAL_LINK_MAX_LENGTH, ApiException.UNIT_CHARACTERS);
         }
         return canonical;
     }

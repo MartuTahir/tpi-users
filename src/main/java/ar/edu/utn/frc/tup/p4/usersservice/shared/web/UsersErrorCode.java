@@ -172,6 +172,12 @@ public enum UsersErrorCode {
     USERS_CANNOT_CLOSE_CURRENT_SESSION(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** The onboarding cannot close before the guided tour is completed. */
     USERS_ONBOARDING_TOUR_INCOMPLETE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A concurrent approval whitelisted the e-mail while this request was being approved. */
+    USERS_EMAIL_ALREADY_WHITELISTED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The e-mail of the request is already whitelisted under another role. */
+    USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The whitelist request was already approved or rejected. */
+    USERS_WHITELIST_REQUEST_ALREADY_RESOLVED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
 
     /** Field code: a required field is missing or blank. */
     VALIDATION_REQUIRED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),

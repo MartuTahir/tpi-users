@@ -38,10 +38,12 @@ class InputRuleErrorsTest {
     }
 
     @Test
-    void a_missing_password_is_required_with_the_same_detail() {
+    void a_missing_password_is_required_with_its_own_detail() {
         ApiException error = catchThrowableOfType(ApiException.class, () -> PasswordPolicy.validate(null));
 
-        assertThat(error.getMessage()).isEqualTo("The password must be at least 12 characters long.");
+        assertThat(error.getMessage()).isEqualTo("The password is required.");
+        assertThat(error.getStatus().value()).isEqualTo(400);
+        assertThat(error.getCode()).isEqualTo(UsersErrorCode.VALIDATION_ERROR);
         assertThat(error.getErrors()).containsExactly(item(PASSWORD, "VALIDATION_REQUIRED", Map.of()));
     }
 
@@ -103,6 +105,20 @@ class InputRuleErrorsTest {
         assertThat(shortTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_SHORT", Map.of("min", 2, UNIT, "characters")));
         assertThat(longTerm.getMessage()).isEqualTo("q must be 2..100 characters");
         assertThat(longTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_LONG", Map.of("max", 100, UNIT, "characters")));
+    }
+
+    @Test
+    void a_missing_or_blank_search_term_is_required_with_the_same_detail() {
+        UserDirectoryService service = new UserDirectoryService(null);
+
+        for (String blank : java.util.Arrays.asList(null, "", "   ")) {
+            ApiException error = catchThrowableOfType(ApiException.class, () -> service.search(blank, 0, 20));
+
+            assertThat(error.getMessage()).isEqualTo("q must be 2..100 characters");
+            assertThat(error.getStatus().value()).isEqualTo(400);
+            assertThat(error.getCode()).isEqualTo(UsersErrorCode.VALIDATION_ERROR);
+            assertThat(error.getErrors()).containsExactly(item(QUERY, "VALIDATION_REQUIRED", Map.of()));
+        }
     }
 
     @Test

@@ -38,12 +38,12 @@ public final class PasswordPolicy {
      * @param plain plaintext password to validate
      */
     public static void validate(String plain) {
-        String tooShort = "The password must be at least " + MIN_CHARACTERS + " characters long.";
         if (plain == null) {
-            throw ApiException.required(tooShort, FIELD);
+            throw ApiException.required("The password is required.", FIELD);
         }
         if (plain.length() < MIN_CHARACTERS) {
-            throw ApiException.tooShort(tooShort, FIELD, MIN_CHARACTERS, ApiException.UNIT_CHARACTERS);
+            throw ApiException.tooShort("The password must be at least " + MIN_CHARACTERS + " characters long.",
+                    FIELD, MIN_CHARACTERS, ApiException.UNIT_CHARACTERS);
         }
         if (plain.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             throw ApiException.tooLong(
