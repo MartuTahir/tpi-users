@@ -33,9 +33,10 @@ only when no active TUP administrator exists.
 `TUP_ADMIN_BOOTSTRAP_FIRST_NAMES` and `TUP_ADMIN_BOOTSTRAP_LAST_NAMES` set the
 account names. The new administrator must change the password at first login.
 
-The account is scoped to the existing TUP organization row and emits the
-identity audit event through the transactional outbox. Its `ADMIN` role does
-not create permission assignments. The seed still depends on the permissions
-front's P3a idempotent pack assignment routine; Users must not duplicate that
-model. An existing account with missing assignments cannot be reconciled until
-the P3a contract and routine are delivered.
+The account is scoped to the existing TUP organization row, receives the
+`ORG_ADMIN` system pack through the permissions front's idempotent P3a routine,
+and emits the identity audit event through the transactional outbox. The first
+platform `ADMIN` receives the `PLATFORM_SUPER_ADMIN` system pack through that
+same routine. Bootstrap creates each pack assignment in the same transaction
+as its account; reruns skip existing administrators and never add another
+assignment implicitly.

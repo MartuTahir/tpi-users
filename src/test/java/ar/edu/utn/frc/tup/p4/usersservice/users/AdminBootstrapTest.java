@@ -5,10 +5,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminBootstrap;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,6 +36,7 @@ class AdminBootstrapTest {
     TransactionTemplate tx = mock(TransactionTemplate.class);
     AccountEventPublisher events = mock(AccountEventPublisher.class);
     UserEmailScopeGuard emailScopeGuard = mock(UserEmailScopeGuard.class);
+    InitialPackAssignment initialPacks = mock(InitialPackAssignment.class);
     KafkaTopicsProperties topics = new KafkaTopicsProperties(
             "users.events", "notifications.events", "identity.audit.events", "courses.events");
 
@@ -42,7 +46,7 @@ class AdminBootstrapTest {
             return callback.doInTransaction(null);
         });
         when(repo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        return new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard,
+        return new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard, initialPacks,
                 "admin@frc.utn.edu.ar", password, "Admin", "Initial", "v1");
     }
 
@@ -53,8 +57,10 @@ class AdminBootstrapTest {
 
         bootstrap("validpassword1").run(null);
 
-        verify(repo).saveAndFlush(any());
-        verify(emailScopeGuard).assertAvailable(isNull(), eq("admin@frc.utn.edu.ar"), any());
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(repo).saveAndFlush(saved.capture());
+        verify(emailScopeGuard).assertAvailable(isNull(), eq("admin@frc.utn.edu.ar"), eq(saved.getValue().getId()));
+        verify(initialPacks).give(saved.getValue().getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
     }
 
     @Test
@@ -95,7 +101,7 @@ class AdminBootstrapTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard,
+            new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard, initialPacks,
                     "private-platform@example.test", "Secret-Platform-Password-987!", "Admin", "Initial", "v1")
                     .run(null);
 
@@ -112,7 +118,7 @@ class AdminBootstrapTest {
     void does_not_seed_a_repository_defined_platform_email_when_env_email_is_blank() {
         when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
 
-        new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard,
+        new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard, initialPacks,
                 "", "validpassword1", "Admin", "Initial", "v1").run(null);
 
         verify(repo, never()).saveAndFlush(any());

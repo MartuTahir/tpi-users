@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,33 +44,36 @@ public class TupAdminBootstrap implements ApplicationRunner {
     private final KafkaTopicsProperties topics;
     /** Cross-scope email uniqueness guard. */
     private final UserEmailScopeGuard emailScopeGuard;
+    /** Routine that gives the first TUP administrator its explicit system pack. */
+    private final InitialPackAssignment initialPacks;
     /** Environment-backed settings for the initial TUP administrator. */
     private final TupAdminBootstrapProperties properties;
 
     /**
      * Creates the TUP bootstrap with repositories, event publisher and credentials.
      *
-     * @param userRepository user persistence
-     * @param organizationRepository organization persistence
+     * @param repositories TUP user and organization persistence
      * @param passwordEncoder password hashing service
      * @param eventPublisher transactional account-event publisher
      * @param topicProperties Kafka topic catalogue
      * @param scopeGuard cross-scope email uniqueness guard
+     * @param packAssignment initial permission-pack assignment routine
      * @param bootstrapProperties environment-backed seed settings
      */
-    public TupAdminBootstrap(UserRepository userRepository,
-                             OrganizationRepository organizationRepository,
+    public TupAdminBootstrap(TupBootstrapRepositories repositories,
                              PasswordEncoder passwordEncoder,
                              AccountEventPublisher eventPublisher,
                              KafkaTopicsProperties topicProperties,
                              UserEmailScopeGuard scopeGuard,
+                             InitialPackAssignment packAssignment,
                              TupAdminBootstrapProperties bootstrapProperties) {
-        this.users = userRepository;
-        this.organizations = organizationRepository;
+        this.users = repositories.users();
+        this.organizations = repositories.organizations();
         this.encoder = passwordEncoder;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.emailScopeGuard = scopeGuard;
+        this.initialPacks = packAssignment;
         this.properties = bootstrapProperties;
     }
 
@@ -102,6 +107,7 @@ public class TupAdminBootstrap implements ApplicationRunner {
                 normalizedEmail, encoder.encode(clear), properties.termsVersion());
         emailScopeGuard.assertAvailable(tup.getId(), normalizedEmail, admin.getId());
         users.saveAndFlush(admin);
+        initialPacks.give(admin.getId(), FactoryPack.ORG_ADMIN);
         events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,
                 "user", admin.getId(), new AdminAccountCreatedPayload(admin.getId().toString(), normalizedEmail));
 

@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPaylo
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
@@ -76,6 +78,9 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Serializes platform/organization primary-email claims. */
     private final UserEmailScopeGuard emailScopeGuard;
 
+    /** Routine that gives the first platform administrator its explicit system pack. */
+    private final InitialPackAssignment initialPacks;
+
     /**
      * Creates the bootstrap runner with its collaborators and configuration.
      *
@@ -85,6 +90,7 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param eventPublisher publisher of the bootstrap audit event
      * @param topicProperties Kafka topic properties
      * @param scopeGuard serializes platform/organization primary-email claims
+     * @param packAssignment initial permission-pack assignment routine
      * @param bootstrapEmail configured administrator email
      * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
@@ -96,6 +102,7 @@ public class AdminBootstrap implements ApplicationRunner {
                           AccountEventPublisher eventPublisher,
                           KafkaTopicsProperties topicProperties,
                           UserEmailScopeGuard scopeGuard,
+                          InitialPackAssignment packAssignment,
                           @Value("${users.bootstrap.email}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
@@ -107,6 +114,7 @@ public class AdminBootstrap implements ApplicationRunner {
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.emailScopeGuard = scopeGuard;
+        this.initialPacks = packAssignment;
         this.email = bootstrapEmail;
         this.password = bootstrapPassword;
         this.firstNames = adminFirstNames;
@@ -143,6 +151,7 @@ public class AdminBootstrap implements ApplicationRunner {
                     encoder.encode(clear), currentTermsVersion);
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
+            initialPacks.give(admin.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,
                     "user", admin.getId(),

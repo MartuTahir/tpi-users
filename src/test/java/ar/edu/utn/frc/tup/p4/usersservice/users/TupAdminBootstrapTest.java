@@ -4,9 +4,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TupAdminBootstrapProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.TupAdminBootstrap;
+import ar.edu.utn.frc.tup.p4.usersservice.users.cli.TupBootstrapRepositories;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
@@ -34,6 +37,7 @@ class TupAdminBootstrapTest {
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
     private final AccountEventPublisher events = mock(AccountEventPublisher.class);
     private final UserEmailScopeGuard emailScopeGuard = mock(UserEmailScopeGuard.class);
+    private final InitialPackAssignment initialPacks = mock(InitialPackAssignment.class);
     private final KafkaTopicsProperties topics = new KafkaTopicsProperties(
             "users.events", "notifications.events", "identity.audit.events", "courses.events");
     private final Organization tup = Organization.create("tup", "TUP");
@@ -47,7 +51,8 @@ class TupAdminBootstrapTest {
         when(users.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
         var properties = new TupAdminBootstrapProperties(
                 email, password, "TUP", "Admin", "v1");
-        return new TupAdminBootstrap(users, organizations, encoder, events, topics, emailScopeGuard, properties);
+        return new TupAdminBootstrap(new TupBootstrapRepositories(users, organizations), encoder, events, topics, emailScopeGuard,
+                initialPacks, properties);
     }
 
     @Test
@@ -64,6 +69,7 @@ class TupAdminBootstrapTest {
         assertThat(saved.getValue().getOrganizationId()).isEqualTo(tup.getId());
         assertThat(saved.getValue().getRole()).isEqualTo(Role.ADMIN);
         verify(emailScopeGuard).assertAvailable(eq(tup.getId()), eq("tup-admin@example.test"), any());
+        verify(initialPacks).give(saved.getValue().getId(), FactoryPack.ORG_ADMIN);
         verify(events).publish(eq("identity.audit.events"), any(), eq("ADMIN_BOOTSTRAP_CREATED"), eq(1),
                 eq("user"), any(), any());
     }
@@ -85,6 +91,7 @@ class TupAdminBootstrapTest {
 
         verify(users, never()).saveAndFlush(any());
         verify(emailScopeGuard, never()).assertAvailable(any(), any(), any());
+        verify(initialPacks, never()).give(any(), any());
     }
 
     @Test
