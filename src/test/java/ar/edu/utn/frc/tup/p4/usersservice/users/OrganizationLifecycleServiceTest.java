@@ -50,7 +50,7 @@ class OrganizationLifecycleServiceTest {
         UUID firstUserId = UUID.randomUUID();
         UUID secondUserId = UUID.randomUUID();
         Organization organization = Organization.create("lifecycle-org", "Lifecycle Org");
-        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
+        when(organizations.findByIdForUpdate(organizationId)).thenReturn(Optional.of(organization));
         when(users.findActiveIdsByOrganizationId(organizationId)).thenReturn(List.of(firstUserId, secondUserId));
         TransactionSynchronizationManager.initSynchronization();
 
@@ -71,7 +71,7 @@ class OrganizationLifecycleServiceTest {
         UUID organizationId = UUID.randomUUID();
         Organization organization = Organization.create("reactivate-org", "Reactivate Org");
         organization.suspend();
-        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
+        when(organizations.findByIdForUpdate(organizationId)).thenReturn(Optional.of(organization));
 
         service.reactivate(organizationId);
 

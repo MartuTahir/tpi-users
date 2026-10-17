@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -20,6 +21,7 @@ import java.util.UUID;
  * given explicitly.
  */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class InitialPackAssignment {
 
     /** Packs. */
@@ -34,6 +36,9 @@ public class InitialPackAssignment {
     /** Source of the assignment instant. */
     private final Clock clock;
 
+    /** Publishes audit and invalidation when a platform provisions an administrator pack. */
+    private final ApplicationEventPublisher applicationEvents;
+
     /**
      * Creates the routine.
      *
@@ -41,14 +46,16 @@ public class InitialPackAssignment {
      * @param assignmentRepository packs given to accounts
      * @param versionService versions
      * @param timeSource source of the assignment instant
+     * @param eventPublisher publishes audit and invalidation events
      */
     public InitialPackAssignment(PermissionPackRepository packRepository,
                                  UserPackAssignmentRepository assignmentRepository, AccessVersionService versionService,
-                                 Clock timeSource) {
+                                 Clock timeSource, ApplicationEventPublisher eventPublisher) {
         this.packs = packRepository;
         this.assignments = assignmentRepository;
         this.versions = versionService;
         this.clock = timeSource;
+        this.applicationEvents = eventPublisher;
     }
 
     /**
@@ -86,12 +93,29 @@ public class InitialPackAssignment {
      */
     @Transactional
     public void give(UUID userId, FactoryPack pack) {
+        give(userId, pack, null, null);
+    }
+
+    /**
+     * Gives an explicitly provisioned pack and records a platform grant when it is the initial ORG_ADMIN pack.
+     *
+     * @param userId the account receiving the pack
+     * @param pack the factory pack
+     * @param actorId platform account that issued the initial invitation
+     * @param organizationId organization that owns the account
+     */
+    @Transactional
+    public void give(UUID userId, FactoryPack pack, UUID actorId, UUID organizationId) {
         PermissionPack row = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(pack.name())
                 .orElseThrow(() -> new IllegalStateException("system pack " + pack + " is not seeded"));
         UserPackAssignment.Key key = new UserPackAssignment.Key(userId, row.getId());
         if (!assignments.existsById(key)) {
             assignments.save(UserPackAssignment.of(userId, row.getId(), null, clock.instant()));
             versions.advance(List.of(userId));
+            if (pack == FactoryPack.ORG_ADMIN && actorId != null && organizationId != null) {
+                applicationEvents.publishEvent(new AccessChanged(AccessChanged.Scope.USER, userId, null,
+                        organizationId, actorId, "ORG_ADMIN_ASSIGNED", FactoryPack.ORG_ADMIN.name()));
+            }
         }
     }
 }

@@ -18,8 +18,12 @@ inactive organization is retried and dead-lettered. Course activation events
 require an envelope organization and match it to the account before claiming
 idempotency or changing state. No activation event is global, so none permits a
 null organization. Trace correlation stays in Kafka message headers.
-Organization lifecycle event types are reserved for O4a/O4b and are not
-published yet.
+Organization lifecycle events are emitted by the O4a/O4b platform endpoints to
+`users.events` with `event_version: 1`: `ORGANIZATION_CREATED`,
+`ORGANIZATION_SUSPENDED`, and `ORGANIZATION_REACTIVATED`. Their proposed payloads
+are documented in `PLATFORM-API.md`; the event owner has been sent the proposal
+for contract agreement. Treat these payload shapes as proposals until that
+agreement is recorded.
 
 Invitation token state stores its resolved organization, and a cohort-origin
 Redis entry retains that same source through the maximum link lifetime. This

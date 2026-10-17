@@ -14,9 +14,11 @@ components (for example, `V3_1` is version `3.1`).
 | `V102`–`V105` | Users baseline owner (develop integration) | Login-history families, profile details, banner reference, and TOTP |
 | `V106`–`V110` | Organization front | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
 | `V111`–`V113` | Permissions front | Permission packs, direct grants/denials, and permission audit |
+| `V114`–`V149` | Reserved | Available versions; no migration currently exists in these ranges |
 | `V150`–`V151` | Organization events and support front (U3) | Temporary support grants and append-only grant audit |
 | `V152` | Organization events and support front (U3) | Event outbox correlation metadata |
-| `V114`–`V149`, `V153`–`V159` | Reserved | Available versions; no migration currently exists in these ranges |
+| `V153` | Platform organization API (O4a/O4b) | Initial administrator invitation link and append-only platform organization audit |
+| `V154`–`V159` | Reserved | Available versions; no migration currently exists in these ranges |
 | `V160` onward | Permissions front | Future permission migrations |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`

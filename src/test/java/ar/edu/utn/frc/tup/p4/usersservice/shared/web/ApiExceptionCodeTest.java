@@ -45,6 +45,7 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.endpointRemoved(), "endpoint-removed",
                         UsersErrorCode.USERS_ENDPOINT_REMOVED, 410),
                 new Case(ApiException.accessDenied(), "access-denied", UsersErrorCode.FORBIDDEN, 403),
+                new Case(ApiException.conflict("x"), "conflict", UsersErrorCode.CONFLICT, 409),
                 new Case(ApiException.lastAdmin(), "last-admin", UsersErrorCode.USERS_LAST_ADMIN, 409),
                 new Case(ApiException.permissionEscalation(), "permission-escalation",
                         UsersErrorCode.USERS_PERMISSION_ESCALATION, 403),

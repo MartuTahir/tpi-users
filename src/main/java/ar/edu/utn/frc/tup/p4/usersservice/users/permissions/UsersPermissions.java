@@ -72,6 +72,12 @@ public final class UsersPermissions {
     /** Create organizations (platform). */
     public static final String PLATFORM_ORGANIZATION_WRITE = "platform.organization.write";
 
+    /** Read organizations (platform). */
+    public static final String PLATFORM_ORGANIZATION_READ = "platform.organization.read";
+
+    /** Suspend and reactivate organizations (platform). */
+    public static final String PLATFORM_ORGANIZATION_SUSPEND = "platform.organization.suspend";
+
     /** Create and revoke support grants (platform). */
     public static final String PLATFORM_SUPPORT_WRITE = "platform.support.write";
 

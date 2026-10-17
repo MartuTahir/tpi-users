@@ -16,6 +16,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +34,7 @@ import java.time.Duration;
 
 /** Defines StaffInvitationHandler for staff invitations. */
 @Service
+@SuppressWarnings({"PMD.GodClass", "PMD.CommentSize"})
 public class StaffInvitationHandler {
     /** Window for peek, verification, and resend attempt limits. */
     private static final Duration PEEK_RATE_WINDOW = Duration.ofMinutes(15);
@@ -62,6 +68,12 @@ public class StaffInvitationHandler {
     /** Gives a new account the pack of its role. */
     @Autowired
     private InitialPackAssignment initialPacks;
+    /** Maps the unique platform onboarding invitation to its organization. */
+    @Autowired
+    private OrganizationRepository organizations;
+    /** Revalidates the inviter's authority when a queued initial invitation is redeemed. */
+    @Autowired
+    private EffectivePermissionService effectivePermissions;
     /** Stores the termsVersion value. */
     @Value("${users.legal.terms-version:v1}")
     private String termsVersion;
@@ -214,6 +226,7 @@ public class StaffInvitationHandler {
             user.changeRole(invitation.getRole());
             user.activate();
             users.saveAndFlush(user);
+            assignInitialOrganizationAdmin(invitation, user);
             return user.getId();
         }
         User created = User.createForOrganization(invitation.getOrganizationId(),
@@ -223,7 +236,26 @@ public class StaffInvitationHandler {
         emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
         users.saveAndFlush(created);
         initialPacks.forNewAccount(created.getId(), created.getOrganizationId(), created.getRole());
+        assignInitialOrganizationAdmin(invitation, created);
         return created.getId();
+    }
+
+    private void assignInitialOrganizationAdmin(StaffInvitation invitation, User user) {
+        Organization organization = organizations.findByInitialAdminInvitationId(invitation.getId()).orElse(null);
+        if (organization == null) {
+            return;
+        }
+        if (!organization.getId().equals(user.getOrganizationId())) {
+            throw ApiException.invalidInvitation();
+        }
+        boolean stillAuthorized = effectivePermissions.snapshot(invitation.getInviterId())
+                .filter(snapshot -> snapshot.organizationId() == null)
+                .filter(snapshot -> snapshot.permissions().contains(UsersPermissions.PLATFORM_ORGANIZATION_WRITE))
+                .isPresent();
+        if (!stillAuthorized) {
+            throw ApiException.accessDenied();
+        }
+        initialPacks.give(user.getId(), FactoryPack.ORG_ADMIN, invitation.getInviterId(), organization.getId());
     }
 
     /**

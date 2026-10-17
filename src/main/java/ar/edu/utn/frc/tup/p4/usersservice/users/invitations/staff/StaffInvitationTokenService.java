@@ -232,6 +232,20 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         return repository.findById(invitationId);
     }
 
+    /** Expires an initial invitation whose TTL elapsed so a platform retry can issue a fresh link.
+     * @param invitationId invitation to expire when its deadline passed
+     */
+    @Transactional
+    public void expireIfPastDeadline(UUID invitationId) {
+        StaffInvitation invitation = repository.findByIdForUpdate(invitationId).orElse(null);
+        Instant now = Instant.now();
+        if (invitation != null && invitation.isLive() && !invitation.getExpiresAt().isAfter(now)) {
+            invitation.markExpired(now);
+            repository.save(invitation);
+            afterCommit(() -> ephemeral.delete(otpKey(invitation)));
+        }
+    }
+
     /**
      * Performs the supersede operation.
      * This implementation preserves the contract for subclasses.

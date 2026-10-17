@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
@@ -300,13 +301,63 @@ public class WhitelistService {
                 actorUser.getOrganizationId(), normalized, effectiveRole, actor));
 
         events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
-                new AccountEventPublisher.EventSource("whitelist", created.getId(), created.getOrganizationId()),
+                new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, created.getId(), created.getOrganizationId()),
                 new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
                         effectiveRole.name(), actor.toString()));
 
         queueRegistrationInvitation(created, actor);
 
         return created.getId();
+    }
+
+    /**
+     * Issues or recovers the one initial administrator invitation for platform onboarding.
+     * The caller must already have checked the platform permission and locked the organization row.
+     *
+     * @param organizationId organization being provisioned
+     * @param platformActorId platform account issuing the invitation
+     * @param email first administrator address
+     * @return an existing live invitation or the newly issued one
+     */
+    @Transactional
+    StaffInvitation issueInitialOrganizationAdminInvitation(UUID organizationId, UUID platformActorId, String email) {
+        if (staffInvitationTokens == null || staffNotifications == null) {
+            throw new IllegalStateException("Staff invitation support is unavailable");
+        }
+        String normalized = email.toLowerCase(Locale.ROOT);
+        institutionalEmailPolicy.validate(normalized);
+        rejectIfAlreadyRegistered(organizationId, normalized, Role.ADMIN);
+        if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
+                .anyMatch(user -> user.getDeletedAt() == null)
+                || whitelist.existsByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalized)) {
+            throw ApiException.duplicateEmail();
+        }
+
+        EmailWhitelist entry = whitelist.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalized)
+                .map(existing -> {
+                    if (existing.getRole() != Role.ADMIN) {
+                        throw ApiException.duplicateEmail();
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> {
+                    EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                            organizationId, normalized, Role.ADMIN, platformActorId));
+                    events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
+                            new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, created.getId(), organizationId),
+                            new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
+                                    Role.ADMIN.name(), platformActorId.toString()));
+                    return created;
+                });
+
+        staffInvitationTokens.findLive(entry.getId()).ifPresent(existing -> {
+            if (!existing.getExpiresAt().isAfter(java.time.Instant.now())) {
+                staffInvitationTokens.expireIfPastDeadline(existing.getId());
+            } else {
+                staffInvitationTokens.revokeById(existing.getId());
+            }
+        });
+        return queueRegistrationInvitation(entry, platformActorId);
     }
 
     /**
@@ -334,7 +385,7 @@ public class WhitelistService {
         whitelist.save(e);
 
         events.publish(topics.identityAuditEvents(), id.toString(), "WHITELIST_ENTRY_REMOVED", 1,
-                new AccountEventPublisher.EventSource("whitelist", id, e.getOrganizationId()),
+                new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, id, e.getOrganizationId()),
                 new WhitelistEntryRemovedPayload(id.toString(), actor.toString()));
     }
 
@@ -547,9 +598,9 @@ public class WhitelistService {
                 });
     }
 
-    private void queueRegistrationInvitation(EmailWhitelist entry, UUID inviterId) {
+    private StaffInvitation queueRegistrationInvitation(EmailWhitelist entry, UUID inviterId) {
         if (staffInvitationTokens == null) {
-            return;
+            return null;
         }
         User existing = users.findByOrganizationIdAndEmailIn(entry.getOrganizationId(), List.of(entry.getEmail())).stream()
                 .filter(user -> user.getDeletedAt() == null)
@@ -558,12 +609,13 @@ public class WhitelistService {
                 existing == null ? null : existing.getId());
         if (existing != null && existing.getAccountStatus() == AccountStatus.ACTIVE) {
             staffInvitationTokens.supersede(issued.invitation());
-            return;
+            return issued.invitation();
         }
         String rawLink = staffInvitationUrl(entry.getOrganizationId(), issued.rawToken());
         staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getOrganizationId(),
                 entry.getEmail(), entry.getRole(),
                 existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
+        return issued.invitation();
     }
 
     /**

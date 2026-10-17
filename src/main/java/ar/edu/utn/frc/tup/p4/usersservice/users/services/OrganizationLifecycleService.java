@@ -76,13 +76,14 @@ public class OrganizationLifecycleService {
     /** Suspends an organization and closes its sessions and refresh families.
      *
      * @param organizationId organization to suspend
+     * @return true when the status changed
      */
     @Transactional
-    public void suspend(UUID organizationId) {
-        Organization organization = organizations.findById(organizationId)
+    public boolean suspend(UUID organizationId) {
+        Organization organization = organizations.findByIdForUpdate(organizationId)
                 .orElseThrow(ApiException::routeNotFound);
         if (organization.getStatus() == Organization.Status.SUSPENDED) {
-            return;
+            return false;
         }
         List<UUID> affectedUsers = users.findActiveIdsByOrganizationId(organizationId);
         organization.suspend();
@@ -90,23 +91,26 @@ public class OrganizationLifecycleService {
         statuses.publishAfterCommit(organization);
         publishPermissionInvalidation(organizationId);
         afterCommit(() -> affectedUsers.forEach(ephemeral::deleteSession));
+        return true;
     }
 
     /** Reactivates an organization; users must create new sessions to enter it.
      *
      * @param organizationId organization to reactivate
+     * @return true when the status changed
      */
     @Transactional
-    public void reactivate(UUID organizationId) {
-        Organization organization = organizations.findById(organizationId)
+    public boolean reactivate(UUID organizationId) {
+        Organization organization = organizations.findByIdForUpdate(organizationId)
                 .orElseThrow(ApiException::routeNotFound);
         if (organization.getStatus() == Organization.Status.ACTIVE) {
-            return;
+            return false;
         }
         organization.activate();
         organizations.save(organization);
         statuses.publishAfterCommit(organization);
         publishPermissionInvalidation(organizationId);
+        return true;
     }
 
     private void publishPermissionInvalidation(UUID organizationId) {

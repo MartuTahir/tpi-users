@@ -245,6 +245,13 @@ public final class ApiException extends RuntimeException {
                 "Access denied", "You do not have permission for this operation.");
     }
 
+    /** @param detail why the requested state conflicts with persisted data
+     * @return a 409 for a write that conflicts with current data
+     */
+    public static ApiException conflict(String detail) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.CONFLICT, "Conflict", detail);
+    }
+
     /** @return a 409 for an operation that would leave the platform without an ADMIN */
     public static ApiException lastAdmin() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ADMIN,

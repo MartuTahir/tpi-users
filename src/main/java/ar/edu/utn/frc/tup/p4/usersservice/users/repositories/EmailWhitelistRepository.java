@@ -34,6 +34,14 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
     boolean existsByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
 
     /**
+     * Finds an active whitelist entry for an address inside one organization.
+     * @param organizationId organization identifier
+     * @param email normalized email address
+     * @return the active entry, if one exists
+     */
+    Optional<EmailWhitelist> findByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
+
+    /**
  * Checks whether an active whitelist row exists for the given e-mail and role.
  *
  * @param email the e-mail address to look up.

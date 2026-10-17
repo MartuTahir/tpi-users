@@ -60,6 +60,11 @@ public class Organization {
     @Column(name = "primary_color", length = MAX_PRIMARY_COLOR_LENGTH)
     private String primaryColor;
 
+    /** Initial administrator invitation provisioned by platform onboarding. */
+    @Column(name = "initial_admin_invitation_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID initialAdminInvitationId;
+
     /** Creation time of this organization. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -129,6 +134,18 @@ public class Organization {
         this.updatedAt = Instant.now();
     }
 
+    /** Records the invitation that grants the initial organization-admin pack.
+     *
+     * @param invitationId the staff invitation used for initial provisioning
+     */
+    public void setInitialAdminInvitation(UUID invitationId) {
+        if (invitationId == null) {
+            throw new IllegalArgumentException("Initial administrator invitation is required.");
+        }
+        this.initialAdminInvitationId = invitationId;
+        this.updatedAt = Instant.now();
+    }
+
     /** Refreshes the persisted update timestamp before a write.
      *
      * @implSpec Overrides update the timestamp for every persisted mutation.
@@ -178,6 +195,11 @@ public class Organization {
      */
     public String getPrimaryColor() {
         return primaryColor;
+    }
+
+    /** @return the initial administrator invitation, or {@code null} before onboarding */
+    public UUID getInitialAdminInvitationId() {
+        return initialAdminInvitationId;
     }
 
     /** @return the organization creation time
