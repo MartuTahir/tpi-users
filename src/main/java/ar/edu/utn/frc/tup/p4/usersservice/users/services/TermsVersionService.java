@@ -214,6 +214,8 @@ public class TermsVersionService {
             throw ApiException.termsVersionNotScheduled();
         }
         clearDanglingPreAcceptances(version.getVersionCode());
+        // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
+        events.publishScheduleCancelled(version);
     }
 
     /**

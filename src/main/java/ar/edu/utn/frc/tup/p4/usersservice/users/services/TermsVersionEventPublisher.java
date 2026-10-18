@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionScheduleCancelledPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionScheduledPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import org.springframework.stereotype.Component;
@@ -50,5 +51,18 @@ public class TermsVersionEventPublisher {
         events.publish(topics.usersEvents(), draft.getId().toString(), "TERMS_VERSION_SCHEDULED", 1,
                 AGGREGATE_TYPE, draft.getId(),
                 TermsVersionScheduledPayload.of(draft.getVersionCode(), effectiveFrom, enforcementDate));
+    }
+
+    /**
+     * DEC-T23 - undoes a previously published {@code TERMS_VERSION_SCHEDULED}, so
+     * {@code tpi-notifications} can retire or mark stale whatever advance notice it
+     * already sent for this version.
+     *
+     * @param version the version whose SCHEDULED state was just cancelled
+     */
+    public void publishScheduleCancelled(TermsVersion version) {
+        events.publish(topics.usersEvents(), version.getId().toString(), "TERMS_VERSION_SCHEDULE_CANCELLED", 1,
+                AGGREGATE_TYPE, version.getId(),
+                new TermsVersionScheduleCancelledPayload(version.getVersionCode()));
     }
 }

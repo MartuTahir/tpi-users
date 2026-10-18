@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -224,6 +225,7 @@ class TermsVersionServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED));
+        verify(events, never()).publishScheduleCancelled(any());
     }
 
     @Test
@@ -236,6 +238,8 @@ class TermsVersionServiceTest {
 
         assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
         assertThat(scheduled.getEffectiveFrom()).isNull();
+        // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
+        verify(events).publishScheduleCancelled(scheduled);
     }
 
     @Test

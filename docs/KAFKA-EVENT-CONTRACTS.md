@@ -293,6 +293,38 @@ Example:
 }
 ```
 
+### TERMS_VERSION_SCHEDULE_CANCELLED
+
+- Description: published when an admin cancels a SCHEDULED Terms and
+  Conditions version (back to `DRAFT`), undoing a `TERMS_VERSION_SCHEDULED`
+  that may have already gone out. Lets `tpi-notifications` retire or mark
+  stale the advance notice it sent for this `version_code`, if its own
+  model supports that - that part is up to them. **Event published, no
+  consumer confirmed yet** - same open coordination issue as the other
+  DEC-T15 events.
+- Event Type: `TERMS_VERSION_SCHEDULE_CANCELLED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, same reasoning as `TERMS_VERSION_PUBLISHED`.
+- Payload fields:
+  - `version_code`: string, required. The version whose schedule was just cancelled.
+
+Example:
+
+```json
+{
+  "event_id": "9e8d7c6b-5a4f-4312-9d0c-1b2a3f4e5d6c",
+  "event_type": "TERMS_VERSION_SCHEDULE_CANCELLED",
+  "event_version": 1,
+  "timestamp": "2026-10-12T15:30:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2"
+  }
+}
+```
+
 ### TERMS_VERSION_PUBLISHED
 
 - Description: published when any Terms and Conditions version becomes

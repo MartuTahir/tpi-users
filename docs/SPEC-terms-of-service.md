@@ -77,17 +77,19 @@ end to end.
   only thing that can be withdrawn, and even then only *logically*
   (soft-deleted), for a reason specific to this repository: see §5.
 - **DEC-T15 - Notification via the existing in-app channel, not a bespoke
-  banner or mail.** Three domain events, `TermsVersionScheduled`,
-  `TermsVersionPublished` and `TermsVersionEnforcementReached`, are published
-  to the outbox so that `tpi-notifications`' already-existing in-app channel
-  can eventually consume them (see `docs/KAFKA-EVENT-CONTRACTS.md`).
+  banner or mail.** Four domain events - `TermsVersionScheduled`,
+  `TermsVersionScheduleCancelled`, `TermsVersionPublished` and
+  `TermsVersionEnforcementReached` - are published to the outbox so that
+  `tpi-notifications`' already-existing in-app channel can eventually
+  consume them (see `docs/KAFKA-EVENT-CONTRACTS.md`).
   `TermsVersionScheduled` (DEC-T22) is the advance notice, fired when the
   admin schedules the version, ahead of the other two; without it the first
   active notice a user gets lands the same day the version is already
-  `ACTIVE` (or even already enforced, with no grace period). Registering the
-  trigger on the notifications side is explicitly out of scope here, same as
-  DEC-T06. Until that integration exists, the frontend keeps an interim
-  banner of its own.
+  `ACTIVE` (or even already enforced, with no grace period).
+  `TermsVersionScheduleCancelled` (DEC-T23) undoes it if the admin cancels
+  before `effectiveFrom`. Registering the trigger on the notifications side
+  is explicitly out of scope here, same as DEC-T06. Until that integration
+  exists, the frontend keeps an interim banner of its own.
 - **DEC-T16 - Multilingual end to end.** Both the UI copy (frontend-only) and
   the legal content itself (`terms_version_sections`, `terms_version_summaries`)
   are multilingual. The admin fills in content per locale; the fallback
@@ -143,6 +145,14 @@ end to end.
   `AccountEventPublisher` + `KafkaTopicsProperties`) instead of two more
   constructor parameters on `TermsVersionService`, which was already at
   checkstyle's parameter cap.
+- **DEC-T23 - `cancelSchedule` also publishes an event.** A
+  `TermsVersionScheduled` notice (DEC-T22) may already be out by the time an
+  admin cancels the schedule; without a matching
+  `TermsVersionScheduleCancelled`, a user could see an advance notice for a
+  version that never actually arrives, with nothing ever telling them it
+  won't. The payload is deliberately minimal (`versionCode` only) - this
+  event's only job is to let a consumer find and retire whatever it already
+  sent for that code, not to describe the version itself.
 
 ## 3. Data model
 
