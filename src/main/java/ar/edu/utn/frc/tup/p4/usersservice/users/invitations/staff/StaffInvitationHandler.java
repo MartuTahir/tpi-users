@@ -128,7 +128,8 @@ public class StaffInvitationHandler {
         if (existing.filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE).isPresent()) {
             return new StaffInvitationPeekResponse(invitation.getRole(), "sign_in", invitation.getExpiresAt());
         }
-        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED).isPresent()) {
+        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED
+                || user.getAccountStatus() == AccountStatus.SUSPENDED).isPresent()) {
             throw ApiException.invalidInvitation();
         }
         return new StaffInvitationPeekResponse(invitation.getRole(), "register", invitation.getExpiresAt());
@@ -163,10 +164,13 @@ public class StaffInvitationHandler {
         if (existing.filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE).isPresent()) {
             return new StaffInvitationStepResponse("sign_in");
         }
-        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED).isPresent()) {
+        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED
+                || user.getAccountStatus() == AccountStatus.SUSPENDED).isPresent()) {
             throw ApiException.invalidInvitation();
         }
-        if (properties.institutionalEmailRequired(invitation.getRole())) {
+        if (invitation.getOrganizationId() != null) {
+            emailPolicy.validate(invitation.getEmail(), invitation.getOrganizationId());
+        } else if (properties.institutionalEmailRequired(invitation.getRole())) {
             emailPolicy.validate(invitation.getEmail());
         }
         if (!termsVersion.equals(request.termsVersion())) {
@@ -207,6 +211,11 @@ public class StaffInvitationHandler {
     @Transactional
     public UUID verifyOtp(String token, String code, UUID organizationId) {
         tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT, organizationId);
+        StaffInvitation pending = organizationId == null
+                ? tokens.peek(token) : tokens.peek(token, organizationId);
+        if (pending.getOrganizationId() != null) {
+            emailPolicy.validate(pending.getEmail(), pending.getOrganizationId());
+        }
         StaffInvitation invitation = organizationId == null
                 ? tokens.consumeAfterOtp(token, code) : tokens.consumeAfterOtp(token, code, organizationId);
         StaffInvitationTokenService.StageRegistration stage = tokens.consumeRegistration(invitation.getId());

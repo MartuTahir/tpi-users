@@ -312,6 +312,6 @@ class OrganizationModelIT extends AbstractIntegrationTest {
     }
 
     private static String registrationEmail() {
-        return "org-registration-" + UUID.randomUUID() + "@utn.edu.ar";
+        return "org-registration-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 }

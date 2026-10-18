@@ -116,7 +116,7 @@ public class GoogleLinkService {
                 user.getOrganizationId(), identity.subject()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
-        policy.reject(identity.email(), user.getEmail());
+        policy.reject(identity.email(), user.getEmail(), user.getOrganizationId());
         if (users.takenBySomeoneElse(user.getOrganizationId(), identity.email(), userId)) {
             throw ApiException.secondaryEmailTaken();
         }
@@ -196,7 +196,7 @@ public class GoogleLinkService {
                 user.getOrganizationId(), intent.sub()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
-        policy.reject(intent.email(), user.getEmail());
+        policy.reject(intent.email(), user.getEmail(), user.getOrganizationId());
         if (users.takenBySomeoneElse(user.getOrganizationId(), intent.email(), user.getId())) {
             throw ApiException.secondaryEmailTaken();
         }

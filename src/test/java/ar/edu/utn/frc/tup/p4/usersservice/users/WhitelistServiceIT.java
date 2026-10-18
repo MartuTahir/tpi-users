@@ -6,11 +6,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,28 +35,50 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
     @Autowired WhitelistService whitelist;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired EmailWhitelistRepository whitelistRepo;
     @Autowired StaffInvitationRepository staffInvitationRepo;
 
     private UUID adminId() {
-        User u = User.createForOrganization(TUP_ID, "N", "A", "adm-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(TUP_ID, "N", "A", "adm-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", Role.ADMIN, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
     }
 
     private UUID professorId() {
-        User u = User.createForOrganization(TUP_ID, "N", "A", "prof-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(TUP_ID, "N", "A", "prof-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", Role.PROFESSOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
     }
 
     private UUID gestorId() {
-        User u = User.createForOrganization(TUP_ID, "N", "A", "gestor-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(TUP_ID, "N", "A", "gestor-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", Role.GESTOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u).getId();
+    }
+
+    private UUID organizationId(Set<String> domains) {
+        Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
+                "Test organization");
+        organization.replaceAllowedEmailDomains(domains);
+        return organizations.saveAndFlush(organization).getId();
+    }
+
+    private UUID adminId(UUID organizationId, String domain) {
+        User user = User.createForOrganization(organizationId, "N", "A",
+                "adm-" + UUID.randomUUID() + "@" + domain, "$2a$12$h", Role.ADMIN, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return repo.saveAndFlush(user).getId();
+    }
+
+    private UUID professorId(UUID organizationId, String domain) {
+        User user = User.createForOrganization(organizationId, "N", "A",
+                "prof-" + UUID.randomUUID() + "@" + domain, "$2a$12$h", Role.PROFESSOR, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return repo.saveAndFlush(user).getId();
     }
 
     private static void assertAccessDenied(ThrowingCallable call) {
@@ -66,7 +91,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     void add_publishes_a_WHITELIST_ENTRY_ADDED_event() {
         UUID actor = adminId();
 
-        UUID entryId = whitelist.add(actor, "added@utn.edu.ar", "PROFESSOR");
+        UUID entryId = whitelist.add(actor, "added@frc.utn.edu.ar", "PROFESSOR");
 
         OutboxEvent event = findOutboxEvent(entryId, "WHITELIST_ENTRY_ADDED");
         assertThat(event.getMessageKey()).isEqualTo(entryId.toString());
@@ -74,15 +99,48 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("entry_id").asText()).isEqualTo(entryId.toString());
-        assertThat(payload.get("email").asText()).isEqualTo("added@utn.edu.ar");
+        assertThat(payload.get("email").asText()).isEqualTo("added@frc.utn.edu.ar");
         assertThat(payload.get("role").asText()).isEqualTo(Role.PROFESSOR.name());
         assertThat(payload.get("added_by").asText()).isEqualTo(actor.toString());
     }
 
     @Test
+    void whitelist_and_staff_invitations_use_the_selected_organizations_domain_policy() {
+        UUID tupAdmin = adminId();
+        assertThatThrownBy(() -> whitelist.add(tupAdmin, "tup-foreign-" + UUID.randomUUID() + "@gmail.com",
+                "PROFESSOR"))
+                .isInstanceOf(ApiException.class)
+                .extracting(error -> ((ApiException) error).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED);
+
+        UUID ubaId = organizationId(Set.of("uba.edu.ar"));
+        UUID otherId = organizationId(Set.of("other.edu.ar"));
+        UUID ubaAdmin = adminId(ubaId, "uba.edu.ar");
+        UUID ubaProfessor = professorId(ubaId, "uba.edu.ar");
+        UUID otherAdmin = adminId(otherId, "other.edu.ar");
+        String otherAddress = "same-" + UUID.randomUUID() + "@other.edu.ar";
+
+        assertThatThrownBy(() -> whitelist.add(ubaAdmin, otherAddress, "PROFESSOR"))
+                .isInstanceOf(ApiException.class)
+                .extracting(error -> ((ApiException) error).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED);
+        assertThatThrownBy(() -> whitelist.request(ubaProfessor, otherAddress, "Colleague invitation"))
+                .isInstanceOf(ApiException.class)
+                .extracting(error -> ((ApiException) error).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED);
+
+        UUID otherEntryId = whitelist.add(otherAdmin, otherAddress, "PROFESSOR");
+        assertThat(whitelistRepo.findByIdAndDeletedAtIsNull(otherEntryId)).get()
+                .extracting(EmailWhitelist::getOrganizationId).isEqualTo(otherId);
+
+        UUID unrestrictedId = organizationId(Set.of());
+        UUID unrestrictedAdmin = adminId(unrestrictedId, "admin.example");
+        UUID unrestrictedEntryId = whitelist.add(unrestrictedAdmin,
+                "unrestricted-" + UUID.randomUUID() + "@gmail.com", "PROFESSOR");
+        assertThat(whitelistRepo.findByIdAndDeletedAtIsNull(unrestrictedEntryId)).isPresent();
+    }
+
+    @Test
     void add_queues_a_registration_invitation_for_the_whitelisted_email() {
         UUID actor = adminId();
-        String email = "invited-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "invited-" + UUID.randomUUID() + "@frc.utn.edu.ar";
 
         UUID entryId = whitelist.add(actor, email, "GESTOR");
 
@@ -103,7 +161,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void invitation_is_queued_without_a_synchronous_notifications_dependency() {
         UUID actor = adminId();
-        String email = "mail-down-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "mail-down-" + UUID.randomUUID() + "@frc.utn.edu.ar";
 
         // This test context has no Notifications service or SMTP dependency.
         UUID entryId = whitelist.add(actor, email, "PROFESSOR");
@@ -120,7 +178,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     void approving_a_request_queues_the_registration_invitation() {
         UUID admin = adminId();
         UUID professor = professorId();
-        String email = "approved-invitation-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "approved-invitation-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID requestId = whitelist.request(professor, email, "Colleague invitation");
 
         whitelist.resolve(admin, requestId, true, null);
@@ -138,7 +196,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void active_account_is_not_invited_again() {
         UUID actor = adminId();
-        String email = "already-active-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "already-active-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         User existing = User.createForOrganization(TUP_ID, "Already", "Active", email,
                 "$2a$12$h", Role.PROFESSOR, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
@@ -156,7 +214,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void pending_account_is_whitelisted_with_a_staff_invitation() {
         UUID actor = adminId();
-        String email = "already-pending-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "already-pending-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         User existing = User.createForOrganization(TUP_ID, "Already", "Pending", email,
                 "$2a$12$h", Role.PROFESSOR, "v1");
         assertThat(existing.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
@@ -171,7 +229,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void remove_publishes_a_WHITELIST_ENTRY_REMOVED_event() {
         UUID actor = adminId();
-        UUID entryId = whitelist.add(actor, "removed@utn.edu.ar", "PROFESSOR");
+        UUID entryId = whitelist.add(actor, "removed@frc.utn.edu.ar", "PROFESSOR");
 
         whitelist.remove(actor, entryId);
 
@@ -187,7 +245,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void removing_an_already_removed_entry_does_not_republish_the_event() {
         UUID actor = adminId();
-        UUID entryId = whitelist.add(actor, "double-removed@utn.edu.ar", "PROFESSOR");
+        UUID entryId = whitelist.add(actor, "double-removed@frc.utn.edu.ar", "PROFESSOR");
 
         whitelist.remove(actor, entryId);
         assertThatThrownBy(() -> whitelist.remove(actor, entryId))
@@ -200,7 +258,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     void resolve_publishes_a_WHITELIST_REQUEST_RESOLVED_event() {
         UUID admin = adminId();
         UUID professor = professorId();
-        UUID requestId = whitelist.request(professor, "resolved@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professor, "resolved@frc.utn.edu.ar", "reason");
 
         whitelist.resolve(admin, requestId, true, null);
 
@@ -210,7 +268,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
         JsonNode payload = outboxPayload(event);
         assertThat(payload.get("request_id").asText()).isEqualTo(requestId.toString());
-        assertThat(payload.get("requested_email").asText()).isEqualTo("resolved@utn.edu.ar");
+        assertThat(payload.get("requested_email").asText()).isEqualTo("resolved@frc.utn.edu.ar");
         assertThat(payload.get("approved").asBoolean()).isTrue();
         assertThat(payload.get("resolved_by").asText()).isEqualTo(admin.toString());
     }
@@ -221,7 +279,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void a_GESTOR_is_allowed_where_an_ADMIN_is() {
         UUID gestor = gestorId();
-        UUID entryId = whitelist.add(gestor, "gestor-allowed@utn.edu.ar", "PROFESSOR");
+        UUID entryId = whitelist.add(gestor, "gestor-allowed@frc.utn.edu.ar", "PROFESSOR");
 
         assertThat(whitelist.list(gestor, 0, 10).content()).extracting(e -> e.id())
                 .contains(entryId.toString());
@@ -230,14 +288,14 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void add_rejects_a_caller_that_is_NOT_admin_or_manager() {
         UUID professor = professorId();
-        assertAccessDenied(() -> whitelist.add(professor, "blocked@utn.edu.ar", "PROFESSOR"));
+        assertAccessDenied(() -> whitelist.add(professor, "blocked@frc.utn.edu.ar", "PROFESSOR"));
     }
 
     @Test
     void remove_rejects_a_caller_that_is_NOT_admin_or_manager() {
         UUID admin = adminId();
         UUID professor = professorId();
-        UUID entryId = whitelist.add(admin, "removable@utn.edu.ar", "PROFESSOR");
+        UUID entryId = whitelist.add(admin, "removable@frc.utn.edu.ar", "PROFESSOR");
 
         assertAccessDenied(() -> whitelist.remove(professor, entryId));
     }
@@ -245,7 +303,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Test
     void resolve_rejects_a_caller_that_is_NOT_admin_or_manager() {
         UUID professor = professorId();
-        UUID requestId = whitelist.request(professor, "resolve-blocked@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professor, "resolve-blocked@frc.utn.edu.ar", "reason");
 
         assertAccessDenied(() -> whitelist.resolve(professor, requestId, true, null));
     }
@@ -262,7 +320,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
 
     @Test
     void request_rejects_a_caller_that_is_NOT_a_professor() {
-        assertAccessDenied(() -> whitelist.request(adminId(), "not-a-professor@utn.edu.ar", "reason"));
+        assertAccessDenied(() -> whitelist.request(adminId(), "not-a-professor@frc.utn.edu.ar", "reason"));
     }
 
     @Test
@@ -311,7 +369,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     void resolve_rejects_approving_a_request_once_the_account_exists() {
         UUID admin = adminId();
         UUID professor = professorId();
-        String email = "late-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "late-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID requestId = whitelist.request(professor, email, "reason");
         account(email, Role.PROFESSOR);
 
@@ -322,7 +380,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     }
 
     private String account(Role role) {
-        return account(role.name().toLowerCase(java.util.Locale.ROOT) + "-" + UUID.randomUUID() + "@utn.edu.ar", role);
+        return account(role.name().toLowerCase(java.util.Locale.ROOT) + "-" + UUID.randomUUID() + "@frc.utn.edu.ar", role);
     }
 
     private String account(String email, Role role) {

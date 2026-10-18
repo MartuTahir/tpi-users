@@ -57,7 +57,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
     }
 
     private static String uniqueEmail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     @Test

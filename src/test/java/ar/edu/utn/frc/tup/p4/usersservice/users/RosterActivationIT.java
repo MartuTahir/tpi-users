@@ -54,7 +54,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     @Autowired RegistrationProperties registrationProperties;
 
     private User registerAndVerify(RosterMembership answer) {
-        String email = "roster-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "roster-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         roster.answer(RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
@@ -237,7 +237,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
 
     @Test
     void the_invitation_code_lives_for_the_configured_ttl() {
-        String email = "ttl-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "ttl-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
 
@@ -250,7 +250,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
 
     @Test
     void resending_the_activation_link_renews_the_invitation_code_ttl() {
-        String email = "renew-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "renew-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", INVITATION_CODE, "v1");
         redis.expire("invitacion:00000000-0000-4000-8000-000000000001:" + email, Duration.ofMinutes(5));
@@ -265,7 +265,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
 
     @Test
     void a_new_registration_resets_a_stale_attempt_counter() {
-        String email = "counter-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "counter-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         // A previous (deleted/deactivated) account with the same email left a
         // stale counter within the TTL; the new sign-up must not inherit it.
         redis.opsForValue().set("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email, "7");

@@ -6,11 +6,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher.Ev
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OrganizationEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationEmailDomainAuditEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationManagementAuditEntry;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationEmailDomainAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationManagementAuditRepository;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
 
 /** Writes the platform organization audit and its provisioning event in the caller's transaction. */
@@ -20,6 +23,8 @@ public class OrganizationAuditRecorder {
 
     /** Append-only organization audit. */
     private final OrganizationManagementAuditRepository audit;
+    /** Append-only detail audit for email-domain changes. */
+    private final OrganizationEmailDomainAuditRepository domainAudit;
     /** Transactional outbox writer. */
     private final AccountEventPublisher events;
     /** Kafka destination names. */
@@ -30,18 +35,35 @@ public class OrganizationAuditRecorder {
     /** Creates the recorder.
      *
      * @param auditRepository append-only organization audit
+     * @param domainAuditRepository append-only email-domain audit
      * @param eventPublisher transactional outbox writer
      * @param topicProperties Kafka destinations
      * @param timeSource operation clock
      */
     public OrganizationAuditRecorder(OrganizationManagementAuditRepository auditRepository,
+                                     OrganizationEmailDomainAuditRepository domainAuditRepository,
                                      AccountEventPublisher eventPublisher,
                                      KafkaTopicsProperties topicProperties,
                                      Clock timeSource) {
         this.audit = auditRepository;
+        this.domainAudit = domainAuditRepository;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.clock = timeSource;
+    }
+
+    /** Records a complete before/after email-domain change in the caller's transaction.
+     * @param organizationId organization changed
+     * @param actorUserId platform account that made the change
+     * @param previousDomains prior allow-list
+     * @param nextDomains replacement allow-list
+     */
+    public void recordEmailDomains(UUID organizationId, UUID actorUserId,
+                                   List<String> previousDomains, List<String> nextDomains) {
+        String traceparent = MDCTraceContext.traceparent();
+        String traceId = traceparent == null ? null : traceparent.split("-", -1)[1];
+        domainAudit.save(OrganizationEmailDomainAuditEntry.of(organizationId, actorUserId, previousDomains,
+                nextDomains, traceId, MDCTraceContext.requestId(), clock.instant()));
     }
 
     /** Records a platform operation with request correlation context.
@@ -67,7 +89,7 @@ public class OrganizationAuditRecorder {
                 OrganizationEventType.ORGANIZATION_CREATED.name(), 1,
                 new EventSource("organization", organization.getId(), organization.getId()),
                 new OrganizationCreatedPayload(organization.getId().toString(), organization.getSlug(),
-                        organization.getStatus().name()));
+                        organization.getStatus().name(), organization.getAllowedEmailDomains()));
     }
 
     /** Publishes an organization lifecycle state through the outbox.
@@ -86,8 +108,10 @@ public class OrganizationAuditRecorder {
      * @param organizationId organization identifier
      * @param slug immutable organization slug
      * @param status initial state
+     * @param allowedEmailDomains accepted signup domains, empty for unrestricted signups
      */
-    public record OrganizationCreatedPayload(String organizationId, String slug, String status) { }
+    public record OrganizationCreatedPayload(String organizationId, String slug, String status,
+                                             List<String> allowedEmailDomains) { }
 
     /** Fields of an organization status event.
      * @param organizationId organization identifier

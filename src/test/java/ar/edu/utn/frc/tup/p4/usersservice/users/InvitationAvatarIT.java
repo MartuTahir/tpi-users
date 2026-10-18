@@ -74,7 +74,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
     @MockitoBean S3Presigner presigner;
 
     private String uniqueEmail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private Organization tup() {

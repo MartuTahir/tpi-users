@@ -26,8 +26,8 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
     @Autowired EmailWhitelistRepository entries;
     @Autowired UserRepository repo;
 
-    private UUID professorId() { return createActive(Role.PROFESSOR, "prof-" + UUID.randomUUID() + "@utn.edu.ar"); }
-    private UUID adminId()  { return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@utn.edu.ar"); }
+    private UUID professorId() { return createActive(Role.PROFESSOR, "prof-" + UUID.randomUUID() + "@frc.utn.edu.ar"); }
+    private UUID adminId()  { return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@frc.utn.edu.ar"); }
 
     private UUID createActive(Role role, String email) {
         User u = User.createForOrganization(TUP_ID, "N", "A", email, "$2a$12$h", role, "v1");
@@ -37,22 +37,22 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
 
     @Test
     void approval_marks_APPROVED_and_inserts_into_the_whitelist_in_the_SAME_transaction() {
-        UUID requestId = whitelist.request(professorId(), "new1@utn.edu.ar", "is the course chair");
+        UUID requestId = whitelist.request(professorId(), "new1@frc.utn.edu.ar", "is the course chair");
         whitelist.resolve(adminId(), requestId, true, null);
 
         assertThat(requests.findById(requestId)).get()
                 .extracting(s -> s.getStatus()).isEqualTo(RequestStatus.APPROVED);
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, "new1@utn.edu.ar")).isTrue();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, "new1@frc.utn.edu.ar")).isTrue();
     }
 
     @Test
     void rejection_requires_a_reason_and_does_NOT_modify_the_whitelist() {
-        UUID requestId = whitelist.request(professorId(), "new2@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professorId(), "new2@frc.utn.edu.ar", "reason");
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, false, null))
                 .isInstanceOf(ApiException.class);
 
         whitelist.resolve(adminId(), requestId, false, "not applicable");
-        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, "new2@utn.edu.ar")).isFalse();
+        assertThat(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, "new2@frc.utn.edu.ar")).isFalse();
         // RF-NFR-01: a rejected request STAYS, with its reason. A standalone
         // email could not answer "what happened to my request?".
         assertThat(requests.findById(requestId)).get()
@@ -61,22 +61,22 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
 
     @Test
     void two_professors_cannot_open_two_requests_for_the_same_email() {
-        whitelist.request(professorId(), "duplicate@utn.edu.ar", "one");
-        assertThatThrownBy(() -> whitelist.request(professorId(), "duplicate@utn.edu.ar", "two"))
+        whitelist.request(professorId(), "duplicate@frc.utn.edu.ar", "one");
+        assertThatThrownBy(() -> whitelist.request(professorId(), "duplicate@frc.utn.edu.ar", "two"))
                 .isInstanceOf(RuntimeException.class);
     }
 
     @Test
     void the_same_email_can_be_requested_again_after_rejection() {
         // The unique key applies only among the PENDING ones (generated column).
-        UUID requestId = whitelist.request(professorId(), "retry@utn.edu.ar", "one");
+        UUID requestId = whitelist.request(professorId(), "retry@frc.utn.edu.ar", "one");
         whitelist.resolve(adminId(), requestId, false, "rejected");
-        assertThat(whitelist.request(professorId(), "retry@utn.edu.ar", "two")).isNotNull();
+        assertThat(whitelist.request(professorId(), "retry@frc.utn.edu.ar", "two")).isNotNull();
     }
 
     @Test
     void resolving_the_same_request_twice_fails() {
-        UUID requestId = whitelist.request(professorId(), "once@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professorId(), "once@frc.utn.edu.ar", "reason");
         whitelist.resolve(adminId(), requestId, true, null);
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, true, null))
                 .isInstanceOf(ApiException.class);

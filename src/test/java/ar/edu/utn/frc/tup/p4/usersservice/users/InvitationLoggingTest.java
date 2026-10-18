@@ -88,7 +88,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     }
 
     private String uniqueEmail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private Organization tup() {

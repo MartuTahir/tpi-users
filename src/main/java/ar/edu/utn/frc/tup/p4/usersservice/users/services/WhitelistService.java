@@ -290,10 +290,12 @@ public class WhitelistService {
                 staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {
             throw ApiException.accessDenied();
         }
-        if (staffInvitationProperties.institutionalEmailRequired(effectiveRole)) {
-            institutionalEmailPolicy.validate(email);
-        }
         String normalized = email.toLowerCase(Locale.ROOT);
+        if (actorUser.getOrganizationId() != null) {
+            institutionalEmailPolicy.validate(normalized, actorUser.getOrganizationId());
+        } else if (staffInvitationProperties.institutionalEmailRequired(effectiveRole)) {
+            institutionalEmailPolicy.validate(normalized);
+        }
         rejectIfAlreadyRegistered(actorUser.getOrganizationId(), normalized, effectiveRole);
         if (whitelist.existsByOrganizationIdAndEmailAndDeletedAtIsNull(actorUser.getOrganizationId(), normalized)) {
             throw ApiException.duplicateEmail();
@@ -326,7 +328,7 @@ public class WhitelistService {
             throw new IllegalStateException("Staff invitation support is unavailable");
         }
         String normalized = email.toLowerCase(Locale.ROOT);
-        institutionalEmailPolicy.validate(normalized);
+        institutionalEmailPolicy.validate(normalized, organizationId);
         rejectIfAlreadyRegistered(organizationId, normalized, Role.ADMIN);
         if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
                 .anyMatch(user -> user.getDeletedAt() == null)
@@ -499,6 +501,7 @@ public class WhitelistService {
         User professor = users.findByIdAndDeletedAtIsNull(professorId).orElseThrow(ApiException::accessDenied);
         UUID organizationId = professor.getOrganizationId();
         String normalized = email.toLowerCase(Locale.ROOT);
+        institutionalEmailPolicy.validate(normalized, organizationId);
         rejectIfAlreadyRegistered(organizationId, normalized, Role.PROFESSOR);
         expirePreviousRequest(organizationId, normalized);
         // The unique key remains the final guard against concurrent submissions.
@@ -576,6 +579,7 @@ public class WhitelistService {
     }
 
     private void approveAndAuthorize(WhitelistRequest r, UUID adminId) {
+        institutionalEmailPolicy.validate(r.getRequestedEmail(), r.getOrganizationId());
         // A professor request can be filed only before the person finishes signup.
         // If they register on their own while the request is still pending,
         // approving it would not change their role, so the only remaining

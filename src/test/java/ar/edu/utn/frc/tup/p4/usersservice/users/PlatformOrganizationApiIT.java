@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationManagementAuditRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationEmailDomainAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
@@ -60,6 +61,7 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     @Autowired PermissionPackRepository packs;
     @Autowired StaffInvitationRepository invitations;
     @Autowired OrganizationManagementAuditRepository organizationAudit;
+    @Autowired OrganizationEmailDomainAuditRepository domainAudit;
     @Autowired OutboxRepository outbox;
     @Autowired StaffInvitationTokenService invitationTokens;
     @Autowired EphemeralTokenService ephemeral;
@@ -122,6 +124,66 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         assertThat(organizationAudit.findAll().stream().filter(row -> row.getOrganizationId().equals(partial.getId()))
                 .map(OrganizationManagementAuditEntry::getAction).toList())
                 .contains("ORGANIZATION_CREATED", "INITIAL_ADMIN_INVITED");
+    }
+
+    @Test
+    void organizationDomainsAreNormalizedReturnedAuditedAndCannotInvalidateThePendingAdmin() throws Exception {
+        UUID actor = platformAccount(Set.of("platform.organization.write", "platform.organization.read"));
+        String slug = slug();
+        String domainAdmin = "admin-" + UUID.randomUUID() + "@example.edu";
+        HttpResponse<String> created = call(actor, "POST", "/api/users/platform/organizations",
+                createBodyWithDomains(slug, "Domain org", domainAdmin, "Example.edu", "example.edu"));
+
+        assertThat(created.statusCode()).isEqualTo(201);
+        JsonNode response = mapper.readTree(created.body());
+        UUID organizationId = UUID.fromString(response.path("id").asText());
+        assertThat(response.path("allowed_email_domains").toString()).isEqualTo("[\"example.edu\"]");
+        assertThat(mapper.readTree(findOutboxEvent(organizationId, "ORGANIZATION_CREATED").getPayload())
+                .path("payload").path("allowed_email_domains").toString()).isEqualTo("[\"example.edu\"]");
+
+        HttpResponse<String> detail = call(actor, "GET", "/api/users/platform/organizations/" + organizationId, null);
+        assertThat(mapper.readTree(detail.body()).path("allowed_email_domains").toString())
+                .isEqualTo("[\"example.edu\"]");
+        HttpResponse<String> page = call(actor, "GET", "/api/users/platform/organizations?page=0&size=100", null);
+        assertThat(mapper.readTree(page.body()).path("items").findValuesAsText("id"))
+                .contains(organizationId.toString());
+
+        HttpResponse<String> invalidReplacement = call(actor, "PUT", "/api/users/platform/organizations/"
+                + organizationId + "/allowed-email-domains", "{\"allowed_email_domains\":[\"other.edu\"]}");
+        assertProblem(invalidReplacement, 409, "permission-conflict");
+        detail = call(actor, "GET", "/api/users/platform/organizations/" + organizationId, null);
+        assertThat(mapper.readTree(detail.body()).path("allowed_email_domains").toString())
+                .isEqualTo("[\"example.edu\"]");
+
+        long previousAuditCount = domainAudit.count();
+        HttpResponse<String> replacement = call(actor, "PUT", "/api/users/platform/organizations/"
+                + organizationId + "/allowed-email-domains",
+                "{\"allowed_email_domains\":[\"other.edu\",\"example.edu\"]}");
+        assertThat(replacement.statusCode()).isEqualTo(204);
+        detail = call(actor, "GET", "/api/users/platform/organizations/" + organizationId, null);
+        assertThat(mapper.readTree(detail.body()).path("allowed_email_domains").toString())
+                .isEqualTo("[\"example.edu\",\"other.edu\"]");
+        assertThat(domainAudit.count()).isEqualTo(previousAuditCount + 1);
+
+        User organizationAdmin = account(organizationId, Role.ADMIN);
+        initialPacks.give(organizationAdmin.getId(), FactoryPack.ORG_ADMIN);
+        HttpResponse<String> mine = call(organizationAdmin.getId(), "GET",
+                "/api/users/me/organization/allowed-email-domains", null);
+        assertThat(mine.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(mine.body()).path("allowed_email_domains").toString())
+                .isEqualTo("[\"example.edu\",\"other.edu\"]");
+    }
+
+    @Test
+    void initialAdministratorMustMatchConfiguredOrganizationDomain() throws Exception {
+        UUID actor = platformAccount(Set.of("platform.organization.write"));
+        HttpResponse<String> created = call(actor, "POST", "/api/users/platform/organizations",
+                createBodyWithDomains(slug(), "Domain restricted org", "admin-" + UUID.randomUUID() + "@gmail.com",
+                        "example.edu"));
+
+        assertProblem(created, 403, "email-not-whitelisted");
+        assertThat(organizations.findAll().stream().noneMatch(organization ->
+                organization.getName().equals("Domain restricted org"))).isTrue();
     }
 
     @Test
@@ -324,6 +386,12 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     private static String createBody(String slug, String name, String email) {
         return "{\"slug\":\"" + slug + "\",\"name\":\"" + name
                 + "\",\"initial_admin_email\":\"" + email + "\"}";
+    }
+
+    private static String createBodyWithDomains(String slug, String name, String email, String... domains) {
+        return "{\"slug\":\"" + slug + "\",\"name\":\"" + name
+                + "\",\"initial_admin_email\":\"" + email + "\",\"allowed_email_domains\":[\""
+                + String.join("\",\"", domains) + "\"]}";
     }
 
     private static String slug() {

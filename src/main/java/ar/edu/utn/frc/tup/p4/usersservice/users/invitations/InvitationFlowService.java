@@ -207,6 +207,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
             case ACTIVE -> peek(state, InvitationKind.EXISTING, STEP_REDEEM);
             case PENDING_EMAIL -> peek(state, InvitationKind.RESUME, STEP_OTP);
             case PENDING_COURSE -> peek(state, InvitationKind.RESUME, STEP_REDEEM);
+            case SUSPENDED -> throw ApiException.invalidInvitation();
             // Unreachable: newestAccount resolves the newest row and the guard
             // above catches DEACTIVATED; kept so the switch stays exhaustive.
             case DEACTIVATED -> throw ApiException.invalidInvitation();
@@ -253,6 +254,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
                 yield new InvitationRegisterResponse(STATUS_OTP_SENT);
             }
             case ACTIVE, PENDING_COURSE -> new InvitationRegisterResponse(STATUS_READY_FOR_CODE);
+            case SUSPENDED -> throw ApiException.invalidInvitation();
             // Unreachable: newestAccount resolves the newest row and the guard
             // above catches DEACTIVATED; kept so the switch stays exhaustive.
             case DEACTIVATED -> throw ApiException.invalidInvitation();
@@ -365,7 +367,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     private void createNew(InvitationTokenState state, InvitationRegisterRequest request, String tokenHash) {
-        institutionalEmail.validate(state.email());
+        institutionalEmail.validate(state.email(), state.organizationId());
         requireCurrentTerms(request.termsVersion());
         PasswordPolicy.validate(request.password());
         String legajo = request.legajo().trim();

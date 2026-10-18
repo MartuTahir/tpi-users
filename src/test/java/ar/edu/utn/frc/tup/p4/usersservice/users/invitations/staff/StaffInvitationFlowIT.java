@@ -50,7 +50,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         UUID inviterId = UUID.randomUUID();
         StaffInvitationTokenService.Issued issued = tokens.issue(EmailWhitelist.createForOrganization(tup().getId(),
-                "staff-flow-" + UUID.randomUUID() + "@utn.edu.ar", Role.PROFESSOR, inviterId),
+                "staff-flow-" + UUID.randomUUID() + "@frc.utn.edu.ar", Role.PROFESSOR, inviterId),
                 inviterId, null, null);
         var valid = mvc.perform(post("/api/users/public/staff-invitations/peek")
                         .contentType("application/json").content(scopedToken(issued.rawToken())))
@@ -82,7 +82,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Test
     void peekRejectsADeactivatedAccount() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        String email = "staff-deactivated-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "staff-deactivated-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID inviterId = UUID.randomUUID();
         User account = User.createForOrganization(tup().getId(), "Ana", "Diaz", email, "hash", Role.PROFESSOR, "v1");
         account.deactivate();
@@ -99,7 +99,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Test
     void registrationAndMailboxProofActivateAndOpenASession() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        String email = "staff-register-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "staff-register-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID inviterId = UUID.randomUUID();
         StaffInvitationTokenService.Issued issued = tokens.issue(
                 EmailWhitelist.createForOrganization(tup().getId(), email, Role.GESTOR, inviterId), inviterId, null, null);
@@ -132,7 +132,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         UUID inviterId = UUID.randomUUID();
         StaffInvitationTokenService.Issued issued = tokens.issue(EmailWhitelist.createForOrganization(tup().getId(),
-                "staff-mismatch-" + UUID.randomUUID() + "@utn.edu.ar", Role.PROFESSOR, inviterId),
+                "staff-mismatch-" + UUID.randomUUID() + "@frc.utn.edu.ar", Role.PROFESSOR, inviterId),
                 inviterId, null, null);
         mvc.perform(post("/api/users/public/staff-invitations/register")
                         .contentType("application/json")
@@ -149,7 +149,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Test
     void anAdminInvitationRegistersVerifiesAndOpensASession() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        String email = "staff-admin-flow-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "staff-admin-flow-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         StaffInvitationTokenService.Issued issued = issueAdminInvitation(email);
 
         mvc.perform(post("/api/users/public/staff-invitations/peek")
@@ -175,7 +175,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Test
     void anAdminInvitationPromotesAnAccountThatIsStillPendingEmail() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
-        String email = "staff-admin-pending-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "staff-admin-pending-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         users.saveAndFlush(User.createForOrganization(tup().getId(), "Ana", "Diaz", email, "hash", Role.PROFESSOR, "v1"));
         StaffInvitationTokenService.Issued issued = issueAdminInvitation(email);
 

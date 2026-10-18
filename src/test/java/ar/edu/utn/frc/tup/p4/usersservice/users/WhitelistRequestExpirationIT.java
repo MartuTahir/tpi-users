@@ -140,7 +140,7 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
     }
 
     private String uniqueEmail() {
-        return "expiration-" + UUID.randomUUID() + "@utn.edu.ar";
+        return "expiration-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private WhitelistRequest pending(String email, Instant deadline) {

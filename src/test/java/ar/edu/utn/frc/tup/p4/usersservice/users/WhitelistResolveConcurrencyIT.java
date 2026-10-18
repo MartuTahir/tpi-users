@@ -49,11 +49,11 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
     }
 
     private UUID professorId() {
-        return createActive(Role.PROFESSOR, "prof-" + UUID.randomUUID() + "@utn.edu.ar");
+        return createActive(Role.PROFESSOR, "prof-" + UUID.randomUUID() + "@frc.utn.edu.ar");
     }
 
     private UUID adminId() {
-        return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@utn.edu.ar");
+        return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@frc.utn.edu.ar");
     }
 
     /** Resolves the request once per entry of {@code approvals}, all at the same time. */
@@ -99,7 +99,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void concurrent_approvals_of_the_same_request_yield_one_winner_and_clean_400s() throws Exception {
-        String email = "race-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "race-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID requestId = whitelist.request(professorId(), email, "is the course chair");
 
         List<Throwable> failures = resolveConcurrently(requestId, List.of(true, true, true, true));
@@ -114,7 +114,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void an_approval_racing_a_rejection_leaves_the_request_and_the_whitelist_consistent() throws Exception {
-        String email = "race-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "race-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID requestId = whitelist.request(professorId(), email, "is the course chair");
 
         List<Throwable> failures = resolveConcurrently(requestId, List.of(true, false));
@@ -128,7 +128,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void resolving_an_already_resolved_request_is_a_validation_error() {
-        UUID requestId = whitelist.request(professorId(), "once-" + UUID.randomUUID() + "@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professorId(), "once-" + UUID.randomUUID() + "@frc.utn.edu.ar", "reason");
         whitelist.resolve(adminId(), requestId, true, null);
 
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, true, null))
@@ -138,7 +138,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void rejecting_without_a_reason_is_a_validation_error() {
-        UUID requestId = whitelist.request(professorId(), "noreason-" + UUID.randomUUID() + "@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professorId(), "noreason-" + UUID.randomUUID() + "@frc.utn.edu.ar", "reason");
 
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, false, "  "))
                 .isInstanceOfSatisfying(ApiException.class,

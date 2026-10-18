@@ -5,10 +5,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
@@ -26,6 +28,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -54,6 +57,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Autowired RegistrationService registration;
     @Autowired UserRepository repo;
     @Autowired EmailWhitelistRepository whitelist;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired TestActivationSpy mailSpy;
     @Autowired ObjectMapper mapper;
@@ -66,11 +70,36 @@ class RegistrationIT extends AbstractIntegrationTest {
     }
 
     private String uniqueEmail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private String uniqueLegajo() {
         return "L" + UUID.randomUUID().toString().substring(0, 12);
+    }
+
+    private UUID organizationWithDomains(String domain) {
+        Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
+                "Test organization");
+        if (domain != null) {
+            organization.replaceAllowedEmailDomains(Set.of(domain));
+        }
+        return organizations.saveAndFlush(organization).getId();
+    }
+
+    private void assertDomainRejected(UUID organizationId, String email) {
+        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
+                "validpassword1", "invalid-invitation", "v1", organizationId))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)).isEmpty();
+    }
+
+    private void assertRegistrationPassedDomainCheck(UUID organizationId, String email) {
+        assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
+                "validpassword1", "invalid-invitation", "v1", organizationId))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.INVALID_INVITATION));
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)).isEmpty();
     }
 
     @Test
@@ -125,6 +154,26 @@ class RegistrationIT extends AbstractIntegrationTest {
         // DEC-34: the activation email is already queued, but the business event
         // identified by THIS account's userId does not exist yet.
         assertThat(outboxHasStudentRegistered(userId)).isFalse();
+    }
+
+    @Test
+    void student_signup_uses_the_selected_organizations_domain_policy() {
+        roster.answer(RosterMembership.NOT_MEMBER);
+        String tupForeign = "tup-foreign-" + UUID.randomUUID() + "@gmail.com";
+        assertDomainRejected(TUP_ID, tupForeign);
+
+        UUID ubaId = organizationWithDomains("uba.edu.ar");
+        String ubaForeign = "uba-foreign-" + UUID.randomUUID() + "@gmail.com";
+        assertDomainRejected(ubaId, ubaForeign);
+
+        UUID unrestrictedId = organizationWithDomains(null);
+        String unrestrictedAddress = "unrestricted-" + UUID.randomUUID() + "@gmail.com";
+        assertRegistrationPassedDomainCheck(unrestrictedId, unrestrictedAddress);
+
+        UUID otherId = organizationWithDomains("other.edu.ar");
+        String otherOrganizationAddress = "other-" + UUID.randomUUID() + "@other.edu.ar";
+        assertDomainRejected(ubaId, otherOrganizationAddress);
+        assertRegistrationPassedDomainCheck(otherId, otherOrganizationAddress);
     }
 
     @Test
@@ -292,7 +341,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
     @Test
     void a_student_with_a_non_institutional_domain_is_rejected() {
-        // The test profile allows utn.edu.ar; gmail.com is outside it.
+        // TUP accepts frc.utn.edu.ar; gmail.com is outside its organization policy.
         String email = "outsider-" + UUID.randomUUID() + "@gmail.com";
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,

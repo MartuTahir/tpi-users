@@ -253,7 +253,7 @@ public class RegistrationService {
         // SPEC §16.1 - a student's e-mail must belong to an institutional domain
         // (configurable). To extend this to PROFESSOR or GESTOR later, call
         // institutionalEmail.validate(email) at the top of the matching method.
-        institutionalEmail.validate(email);
+        institutionalEmail.validate(email, organizationId);
         if (organizationId == null) {
             throw ApiException.invalidInvitation();
         }
