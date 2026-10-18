@@ -253,6 +253,46 @@ Example:
 }
 ```
 
+### TERMS_VERSION_SCHEDULED
+
+- Description: published when an admin schedules a Terms and Conditions
+  version (`DRAFT` -> `SCHEDULED`), ahead of `TERMS_VERSION_PUBLISHED`. Lets
+  `tpi-notifications` give users advance notice of a coming change instead of
+  the first notice landing the same day the version already becomes `ACTIVE`.
+  **Event published, no consumer confirmed yet** - same open coordination
+  issue as the other two DEC-T15 events below.
+- Event Type: `TERMS_VERSION_SCHEDULED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, same reasoning as `TERMS_VERSION_PUBLISHED`.
+- Payload fields: same shape as `TERMS_VERSION_PUBLISHED` below, with the
+  same `requires_approval` semantics - here `effective_from` is the date the
+  version is *due* to become `ACTIVE`, not the date it already did.
+  - `version_code`: string, required. The version that was just scheduled.
+  - `effective_from`: string ISO-8601 UTC, required. When it is due to become `ACTIVE`.
+  - `enforcement_date`: string ISO-8601 UTC, or `null`. From when it will start
+    blocking non-acceptors; `null` means it never will.
+  - `requires_approval`: boolean. `enforcement_date != null` spelled out, same as below.
+
+Example:
+
+```json
+{
+  "event_id": "7f6e5d4c-3b2a-4190-8d7c-6b5a4f3e2d1c",
+  "event_type": "TERMS_VERSION_SCHEDULED",
+  "event_version": 1,
+  "timestamp": "2026-10-10T09:00:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2",
+    "effective_from": "2026-10-16T09:00:00.000Z",
+    "enforcement_date": "2026-11-01T00:00:00.000Z",
+    "requires_approval": true
+  }
+}
+```
+
 ### TERMS_VERSION_PUBLISHED
 
 - Description: published when any Terms and Conditions version becomes

@@ -44,6 +44,7 @@ class TermsVersionServiceTest {
     private final LegalSettings settings = mock(LegalSettings.class);
     private final UserRepository users = mock(UserRepository.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final TermsVersionEventPublisher events = mock(TermsVersionEventPublisher.class);
 
     private TermsVersionService service;
 
@@ -54,7 +55,7 @@ class TermsVersionServiceTest {
         when(settings.getMinDaysBetweenVersions()).thenReturn(7);
         when(versions.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
-        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock);
+        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock, events);
     }
 
     private static Map<Role, Map<String, String>> fullSections() {
@@ -197,6 +198,21 @@ class TermsVersionServiceTest {
 
         assertThat(draft.getStatus()).isEqualTo(TermsVersionStatus.SCHEDULED);
         assertThat(draft.getEffectiveFrom()).isEqualTo(effectiveFrom);
+        // DEC-T15: scheduling publishes the advance-notice event, not just activation does.
+        verify(events).publishScheduled(draft, effectiveFrom, null);
+    }
+
+    @Test
+    void schedule_publishesTheEnforcementDateWhenOneIsSet() {
+        TermsVersion draft = TermsVersion.draft("v2");
+        when(versions.findByStatusInForUpdate(anyCollection())).thenReturn(List.of());
+        when(versions.findByIdForUpdate(draft.getId())).thenReturn(Optional.of(draft));
+
+        Instant effectiveFrom = NOW.plus(Duration.ofDays(1));
+        Instant enforcementDate = effectiveFrom.plus(Duration.ofDays(2));
+        service.schedule(draft.getId(), effectiveFrom, enforcementDate);
+
+        verify(events).publishScheduled(draft, effectiveFrom, enforcementDate);
     }
 
     @Test

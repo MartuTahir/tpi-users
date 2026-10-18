@@ -77,12 +77,17 @@ end to end.
   only thing that can be withdrawn, and even then only *logically*
   (soft-deleted), for a reason specific to this repository: see §5.
 - **DEC-T15 - Notification via the existing in-app channel, not a bespoke
-  banner or mail.** Two domain events, `TermsVersionPublished` and
-  `TermsVersionEnforcementReached`, are published to the outbox so that
-  `tpi-notifications`' already-existing in-app channel can eventually consume
-  them (see `docs/KAFKA-EVENT-CONTRACTS.md`). Registering the trigger on that
-  side is explicitly out of scope here, same as DEC-T06. Until that
-  integration exists, the frontend keeps an interim banner of its own.
+  banner or mail.** Three domain events, `TermsVersionScheduled`,
+  `TermsVersionPublished` and `TermsVersionEnforcementReached`, are published
+  to the outbox so that `tpi-notifications`' already-existing in-app channel
+  can eventually consume them (see `docs/KAFKA-EVENT-CONTRACTS.md`).
+  `TermsVersionScheduled` (DEC-T22) is the advance notice, fired when the
+  admin schedules the version, ahead of the other two; without it the first
+  active notice a user gets lands the same day the version is already
+  `ACTIVE` (or even already enforced, with no grace period). Registering the
+  trigger on the notifications side is explicitly out of scope here, same as
+  DEC-T06. Until that integration exists, the frontend keeps an interim
+  banner of its own.
 - **DEC-T16 - Multilingual end to end.** Both the UI copy (frontend-only) and
   the legal content itself (`terms_version_sections`, `terms_version_summaries`)
   are multilingual. The admin fills in content per locale; the fallback
@@ -126,6 +131,18 @@ end to end.
   triggers; switching would silently stop auditing every promotion. Accepted
   as-is given this project's real cohort size, revisited only if that
   assumption stops holding.
+- **DEC-T22 - `TermsVersionScheduled` is published from `TermsVersionService
+  .schedule()`, not from the activation job.** The other two DEC-T15 events
+  are emitted by `TermsVersionActivationJob` because they both fire when a
+  scheduled clock condition becomes true (`effectiveFrom` reached,
+  `enforcementDate` reached), something only a poll can detect. Scheduling
+  itself is a synchronous admin action with no clock condition to poll for,
+  so its event is published directly inside the same transaction as the
+  `DRAFT -> SCHEDULED` write - same pattern, different trigger. The publish
+  call is behind a small `TermsVersionEventPublisher` collaborator (bundling
+  `AccountEventPublisher` + `KafkaTopicsProperties`) instead of two more
+  constructor parameters on `TermsVersionService`, which was already at
+  checkstyle's parameter cap.
 
 ## 3. Data model
 

@@ -57,6 +57,9 @@ public class TermsVersionService {
     /** Clock used for every "now" comparison, for testability. */
     private final Clock clock;
 
+    /** Publishes the DEC-T15 "just scheduled" event. */
+    private final TermsVersionEventPublisher events;
+
     /**
      * @param versionRepository persistence for the version rows
      * @param sectionRepository persistence for the per-role, per-locale legal text
@@ -64,19 +67,22 @@ public class TermsVersionService {
      * @param legalSettingsService reads the configured cooldown and fallback locale
      * @param userRepository clears a dead pre-acceptance when its version is cancelled or deleted
      * @param systemClock clock used for every "now" comparison
+     * @param eventPublisher publishes the DEC-T15 "just scheduled" event
      */
     public TermsVersionService(TermsVersionRepository versionRepository,
                                TermsVersionSectionRepository sectionRepository,
                                TermsVersionSummaryRepository summaryRepository,
                                LegalSettingsService legalSettingsService,
                                UserRepository userRepository,
-                               Clock systemClock) {
+                               Clock systemClock,
+                               TermsVersionEventPublisher eventPublisher) {
         this.versions = versionRepository;
         this.sections = sectionRepository;
         this.summaries = summaryRepository;
         this.settings = legalSettingsService;
         this.users = userRepository;
         this.clock = systemClock;
+        this.events = eventPublisher;
     }
 
     /**
@@ -185,6 +191,8 @@ public class TermsVersionService {
         } catch (IllegalArgumentException invalidDates) {
             throw ApiException.validation(invalidDates.getMessage());
         }
+
+        events.publishScheduled(draft, effectiveFrom, enforcementDate);
     }
 
     /**
