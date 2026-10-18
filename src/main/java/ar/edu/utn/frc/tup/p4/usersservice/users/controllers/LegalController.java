@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AcceptTermsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MyTermsHistoryEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MyTermsHistoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.TermsContentResponse;
@@ -51,6 +52,9 @@ public class LegalController {
 
     /** Successful response code shared by read operations. */
     private static final String OK = "200";
+
+    /** Successful response code shared by every {@code /me/terms/*} write. */
+    private static final String NO_CONTENT = "204";
 
     /** Authorization expression shared by every {@code /me/terms/*} endpoint. */
     private static final String PERSON_ONLY = "principal.isPerson()";
@@ -163,7 +167,7 @@ public class LegalController {
      * @param r the version being accepted
      */
     @Operation(summary = "Accepts a terms version")
-    @ApiResponse(responseCode = "204", description = "Accepted.")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Accepted.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Not the live version.")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
@@ -176,21 +180,26 @@ public class LegalController {
     }
 
     /**
-     * Records the non-blocking "entendido" for the current ACTIVE version
-     * (DEC-T15, scenario 4a). Not a formal acceptance.
+     * Records the non-blocking "entendido" for a version's notice: the current
+     * ACTIVE one by default (DEC-T15, scenario 4a), or the upcoming SCHEDULED
+     * one when its own code is passed, so that informational notice does not
+     * keep nagging once the caller has acknowledged it.
      *
      * @param p the authenticated caller
+     * @param r optional body naming the version seen; empty/no body means the ACTIVE one
      */
     @Operation(summary = "Dismisses the newer-terms notice")
-    @ApiResponse(responseCode = "204", description = "Recorded.")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Recorded.")
+    @ApiResponse(responseCode = "404", description = "`type`: `terms-version-not-found` (unknown versionCode).")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @PreAuthorize(PERSON_ONLY)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PostMapping("${app.api.private-path}/me/terms/dismiss-notice")
-    public void dismissNotice(@AuthenticationPrincipal GatewayPrincipal p) {
-        users.dismissTermsNotice(p.id());
+    public void dismissNotice(@AuthenticationPrincipal GatewayPrincipal p,
+                              @RequestBody(required = false) DismissTermsNoticeRequest r) {
+        users.dismissTermsNotice(p.id(), r == null ? null : r.versionCode());
     }
 
     /**
@@ -200,7 +209,7 @@ public class LegalController {
      * @param p the authenticated caller
      */
     @Operation(summary = "Revokes my terms acceptance")
-    @ApiResponse(responseCode = "204", description = "Revoked; the session is closed.")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Revoked; the session is closed.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Nothing to revoke.")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
@@ -210,6 +219,27 @@ public class LegalController {
     @PostMapping("${app.api.private-path}/me/terms/revoke")
     public void revoke(@AuthenticationPrincipal GatewayPrincipal p) {
         users.revokeTerms(p.id());
+    }
+
+    /**
+     * Withdraws an early acceptance of a still-SCHEDULED version (DEC-T01).
+     * Unlike {@link #revoke}, this never ends the session: the ACTIVE
+     * version's acceptance is never touched by a pre-acceptance in the
+     * first place, so there is nothing for the gate to re-check.
+     *
+     * @param p the authenticated caller
+     */
+    @Operation(summary = "Withdraws my early acceptance of the upcoming terms version")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Withdrawn; the session keeps going.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Nothing to withdraw.")
+    @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+    @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
+    @PreAuthorize(PERSON_ONLY)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PostMapping("${app.api.private-path}/me/terms/withdraw-pre-acceptance")
+    public void withdrawPreAcceptance(@AuthenticationPrincipal GatewayPrincipal p) {
+        users.withdrawPreAcceptance(p.id());
     }
 
     private TermsResponse toResponse(TermsVersion version, String locale) {

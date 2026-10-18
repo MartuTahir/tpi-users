@@ -31,4 +31,5 @@ public record UserMeResponse(String id,
                              @JsonProperty("current_terms_version") String currentTermsVersion,
                              @JsonProperty("current_terms_enforcement_date") Instant currentTermsEnforcementDate,
                              @JsonProperty("terms_reacceptance_required") boolean termsReacceptanceRequired,
-                             @JsonProperty("newer_terms_available") boolean newerTermsAvailable) { }
+                             @JsonProperty("newer_terms_available") boolean newerTermsAvailable,
+                             @JsonProperty("pre_accepted_terms_version") String preAcceptedTermsVersion) { }

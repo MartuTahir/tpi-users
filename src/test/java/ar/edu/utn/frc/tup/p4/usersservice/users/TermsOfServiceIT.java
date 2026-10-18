@@ -137,7 +137,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         Instant effectiveFrom = Instant.now().plusMillis(100);
         Instant enforcementDate = enforcementDelay == null ? null : effectiveFrom.plus(enforcementDelay);
         termsVersions.schedule(id, effectiveFrom, enforcementDate);
-        new TermsVersionActivationJob(termsRepo, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
                 Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
         return termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow();
     }
@@ -320,6 +320,25 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void dismiss_notice_with_a_specific_version_code_marks_that_one_seen_not_the_active_one() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("vdis-a"), null);
+        User user = activeUser(email("sdismiss"), active.getVersionCode());
+        UUID draftId = termsVersions.createDraft(uniqueCode("vdis-u"), sectionsFor("vdu"), summaryFor("vdu"));
+        termsVersions.schedule(draftId, Instant.now().plus(Duration.ofDays(5)), null);
+        TermsVersion upcoming = termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow();
+
+        String body = mapper.writeValueAsString(Map.of("version_code", upcoming.getVersionCode()));
+        mvc.perform(post("/api/users/me/terms/dismiss-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isNoContent());
+
+        User reloaded = users.findById(user.getId()).orElseThrow();
+        assertThat(reloaded.getTermsLastSeenVersion()).isEqualTo(upcoming.getVersionCode());
+    }
+
+    @Test
     void scenario_5a_a_future_enforcement_date_does_not_block_yet() throws Exception {
         TermsVersion previous = publishNow(uniqueCode("v5a-old"), null);
         User user = activeUser(email("s5a"), previous.getVersionCode());
@@ -363,6 +382,85 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_premature_acceptance_of_a_scheduled_version_does_not_block_the_current_one() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("vpre-act"), null);
+        User user = activeUser(email("spre"), active.getVersionCode());
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("vpre-up"), sectionsFor("vpre"), summaryFor("vpre"));
+        TermsVersion upcoming = termsVersions.requireLive(upcomingId);
+        // A small margin, not seconds: once promoted below, this becomes the real
+        // ACTIVE row's effectiveFrom, and anything bigger risks still being in the
+        // future by the time a later, much faster test reads a real clock against
+        // it, poisoning its own cooldown math (same margin publishNow itself uses).
+        Instant upcomingEffectiveFrom = Instant.now().plusMillis(100);
+        termsVersions.schedule(upcomingId, upcomingEffectiveFrom, null);
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + upcoming.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        // Accepting the upcoming version early must not touch acceptedTermsVersion -
+        // the gate still has to see the current ACTIVE version as accepted.
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk());
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
+            assertThat(u.getAcceptedTermsVersion()).isEqualTo(active.getVersionCode());
+            assertThat(u.getPreAcceptedTermsVersion()).isEqualTo(upcoming.getVersionCode());
+        });
+
+        // Once the activation job promotes the upcoming version to ACTIVE, the
+        // pre-acceptance is carried over automatically, no further action needed.
+        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
+                Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
+
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
+            assertThat(u.getAcceptedTermsVersion()).isEqualTo(upcoming.getVersionCode());
+            assertThat(u.getPreAcceptedTermsVersion()).isNull();
+        });
+    }
+
+    @Test
+    void withdrawing_a_premature_acceptance_leaves_the_active_version_untouched() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("vwd-act"), null);
+        User user = activeUser(email("swd"), active.getVersionCode());
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("vwd-up"), sectionsFor("vwd"), summaryFor("vwd"));
+        TermsVersion upcoming = termsVersions.requireLive(upcomingId);
+        termsVersions.schedule(upcomingId, Instant.now().plusMillis(100), null);
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + upcoming.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/users/me/terms/withdraw-pre-acceptance")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+
+        // Withdrawing an early acceptance never ends the session - it only ever
+        // touched preAcceptedTermsVersion, so the gate was never affected.
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk());
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
+            assertThat(u.getAcceptedTermsVersion()).isEqualTo(active.getVersionCode());
+            assertThat(u.getPreAcceptedTermsVersion()).isNull();
+        });
+
+        // Nothing left to withdraw a second time.
+        mvc.perform(post("/api/users/me/terms/withdraw-pre-acceptance")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void scenario_7a_publishing_before_the_cooldown_elapsed_is_rejected() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v7a-active"), null);
         legalSettings.update(7, "es");
@@ -389,12 +487,13 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         termsVersions.schedule(draftId, effectiveFrom, null);
 
         // Not due yet with the real clock.
-        new TermsVersionActivationJob(termsRepo, events, topics, txManager, Clock.fixed(now, ZoneOffset.UTC)).run();
+        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
+                Clock.fixed(now, ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.SCHEDULED);
 
         // Due once the job's own clock reaches effectiveFrom.
-        new TermsVersionActivationJob(termsRepo, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
                 Clock.fixed(effectiveFrom.plusSeconds(1), ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.ACTIVE);
@@ -424,7 +523,8 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
     @Test
     void scenario_8_the_seed_version_is_live_and_assigns_no_acceptance() {
-        Optional<TermsVersion> seed = termsRepo.findByVersionCodeAndDeletedAtIsNull("v1");
+        // V114 seeded "v1"; V117 later normalized it to the vX.Y.Z format ("v1.0.0").
+        Optional<TermsVersion> seed = termsRepo.findByVersionCodeAndDeletedAtIsNull("v1.0.0");
         assertThat(seed).isPresent();
         assertThat(seed.get().getDeletedAt()).isNull();
     }

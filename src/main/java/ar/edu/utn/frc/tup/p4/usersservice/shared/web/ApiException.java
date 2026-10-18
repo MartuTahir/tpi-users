@@ -754,6 +754,28 @@ public final class ApiException extends RuntimeException {
                 "Terms version not scheduled", "Only a scheduled version's schedule can be cancelled.");
     }
 
+    /**
+     * A draft's own code is fixed at creation time, but the platform keeps moving: a
+     * <em>different</em> draft may have been scheduled and activated since, so the version
+     * that looked valid when this one was created can still be behind the one now live.
+     *
+     * @param activeVersionCode the currently ACTIVE version's code
+     * @return a 409 for scheduling a draft whose code is not higher than the active version's
+     */
+    public static ApiException termsVersionCodeRegressive(String activeVersionCode) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_CODE_REGRESSIVE,
+                "Terms version code regressive",
+                "This draft's version code is not higher than the currently active version ("
+                        + activeVersionCode + ").")
+                .with("active_version_code", activeVersionCode);
+    }
+
+    /** @return a 409 for accepting a DRAFT or RETIRED version: only ACTIVE/SCHEDULED can be accepted */
+    public static ApiException termsVersionNotAcceptable() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_ACCEPTABLE,
+                "Terms version not acceptable", "Only an ACTIVE or SCHEDULED version can be accepted.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;

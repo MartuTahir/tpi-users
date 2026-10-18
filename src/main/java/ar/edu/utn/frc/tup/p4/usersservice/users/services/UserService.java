@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.data.domain.Page;
@@ -169,7 +170,7 @@ public class UserService {
                 u.isGoogleLinked(), u.getGoogleEmail(),
                 active == null ? null : active.getVersionCode(),
                 active == null ? null : active.getEnforcementDate(),
-                reacceptanceRequired, newerTermsAvailable);
+                reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion());
     }
 
     /**
@@ -462,31 +463,48 @@ public class UserService {
     /**
      * Accepts a terms version: the gate, a non-blocking notice turning into a
      * re-acceptance, or any time from the profile (DEC-T01). The version must
-     * be the live one; an old or unknown version is rejected.
+     * be ACTIVE or SCHEDULED; a DRAFT/RETIRED or unknown version is rejected.
+     * Accepting a SCHEDULED version early is recorded separately as a
+     * pre-acceptance (see {@link User#preAcceptTerms}) so it never overwrites
+     * the user's acceptance of the version actually in effect - the gate
+     * would otherwise wrongly block them until the new version goes live.
      *
      * @param userId the user accepting
      * @param versionCode the version being accepted
+     * @throws ApiException 409 if the version is a DRAFT or RETIRED
      */
     @Transactional
     public void acceptTerms(UUID userId, String versionCode) {
         TermsVersion live = termsVersions.requireLiveByVersionCode(versionCode);
         User u = find(userId);
-        u.acceptTerms(live.getVersionCode());
+        if (live.getStatus() == TermsVersionStatus.SCHEDULED) {
+            u.preAcceptTerms(live.getVersionCode());
+        } else if (live.getStatus() == TermsVersionStatus.ACTIVE) {
+            u.acceptTerms(live.getVersionCode());
+        } else {
+            throw ApiException.termsVersionNotAcceptable();
+        }
         repo.save(u);
         termsAcceptances.save(TermsAcceptance.accepted(userId, live.getVersionCode(), clock.instant()));
     }
 
     /**
-     * Records that the caller was shown the non-blocking notice for the
-     * current ACTIVE version (DEC-T15, scenario 4a): an "entendido", not a
-     * formal acceptance, so no event is logged.
+     * Records that the caller was shown the non-blocking notice for a version:
+     * the current ACTIVE one (DEC-T15, scenario 4a) when {@code versionCode} is
+     * {@code null}, or the given one - normally the upcoming SCHEDULED version,
+     * so its own "there's a new version coming" notice stops nagging once seen.
+     * An "entendido" either way, not a formal acceptance, so no event is logged.
      *
      * @param userId the user who saw the notice
+     * @param versionCode the version whose notice was seen, or {@code null} for the ACTIVE one
+     * @throws ApiException 404 if {@code versionCode} does not match any live version
      */
     @Transactional
-    public void dismissTermsNotice(UUID userId) {
-        TermsVersion active = termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound);
-        find(userId).markTermsNoticeSeen(active.getVersionCode());
+    public void dismissTermsNotice(UUID userId, String versionCode) {
+        String seen = versionCode != null
+                ? termsVersions.requireLiveByVersionCode(versionCode).getVersionCode()
+                : termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound).getVersionCode();
+        find(userId).markTermsNoticeSeen(seen);
     }
 
     /**
@@ -507,6 +525,27 @@ public class UserService {
         repo.save(u);
         termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
         deleteSessionAfterCommit(userId);
+    }
+
+    /**
+     * Withdraws an early acceptance of a still-SCHEDULED version (DEC-T01).
+     * Unlike {@link #revokeTerms}, this never touches the real acceptance of
+     * the currently ACTIVE version, so the gate is never affected and the
+     * session keeps going - there is nothing to re-check right away.
+     *
+     * @param userId the user withdrawing
+     * @throws ApiException 400 if there is no pending pre-acceptance to withdraw
+     */
+    @Transactional
+    public void withdrawPreAcceptance(UUID userId) {
+        User u = find(userId);
+        String previous = u.getPreAcceptedTermsVersion();
+        if (previous == null) {
+            throw ApiException.validation("There is no pre-accepted terms version to withdraw.");
+        }
+        u.withdrawPreAcceptance();
+        repo.save(u);
+        termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
     }
 
     /**

@@ -188,6 +188,10 @@ public final class ErrorTypes {
     public static final URI TERMS_VERSION_NOT_DRAFT      = URI.create(BASE + "terms-version-not-draft");
     /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
     public static final URI TERMS_VERSION_NOT_SCHEDULED  = URI.create(BASE + "terms-version-not-scheduled");
+    /** The draft's own code is not higher than the currently ACTIVE version's. */
+    public static final URI TERMS_VERSION_CODE_REGRESSIVE = URI.create(BASE + "terms-version-code-regressive");
+    /** Only an ACTIVE or SCHEDULED version can be accepted. */
+    public static final URI TERMS_VERSION_NOT_ACCEPTABLE = URI.create(BASE + "terms-version-not-acceptable");
 
     /** The request {@code Accept} header cannot be satisfied (406). */
     public static final URI NOT_ACCEPTABLE           = URI.create(BASE + "not-acceptable");

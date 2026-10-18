@@ -5,8 +5,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -42,6 +44,9 @@ public class TermsVersionActivationJob {
     /** Persistence for the version rows. */
     private final TermsVersionRepository versions;
 
+    /** Promotes pre-accepted users once their version goes ACTIVE. */
+    private final UserRepository users;
+
     /** Writes the domain events to the outbox. */
     private final AccountEventPublisher events;
 
@@ -56,17 +61,20 @@ public class TermsVersionActivationJob {
 
     /**
      * @param versionRepository persistence for the version rows
+     * @param userRepository promotes pre-accepted users once their version goes ACTIVE
      * @param eventPublisher writes the domain events to the outbox
      * @param topicProperties topic catalogue
      * @param transactionManager one transaction per tick
      * @param systemClock clock used for every "now" comparison
      */
     public TermsVersionActivationJob(TermsVersionRepository versionRepository,
+                                     UserRepository userRepository,
                                      AccountEventPublisher eventPublisher,
                                      KafkaTopicsProperties topicProperties,
                                      PlatformTransactionManager transactionManager,
                                      Clock systemClock) {
         this.versions = versionRepository;
+        this.users = userRepository;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.tx = new TransactionTemplate(transactionManager);
@@ -111,12 +119,27 @@ public class TermsVersionActivationJob {
 
             TermsVersion activated = due.get();
             activated.activate();
+            promotePreAcceptances(activated.getVersionCode(), now);
 
             events.publish(topics.usersEvents(), activated.getId().toString(), "TERMS_VERSION_PUBLISHED", 1,
                     AGGREGATE_TYPE, activated.getId(),
-                    new TermsVersionPublishedPayload(
+                    TermsVersionPublishedPayload.of(
                             activated.getVersionCode(), activated.getEffectiveFrom(), activated.getEnforcementDate()));
         });
+    }
+
+    /**
+     * Carries a user's early acceptance of {@code versionCode} (DEC-T01) over
+     * into their real acceptance now that the version is ACTIVE, without
+     * requiring them to do anything again.
+     *
+     * @param versionCode the version that just went ACTIVE
+     * @param when the activation instant, recorded as the acceptance time
+     */
+    private void promotePreAcceptances(String versionCode, Instant when) {
+        List<User> preAccepted = users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(versionCode);
+        preAccepted.forEach(u -> u.promotePreAcceptanceIfMatches(versionCode, when));
+        users.saveAll(preAccepted);
     }
 
     private void publishEnforcementReachedIfDue() {

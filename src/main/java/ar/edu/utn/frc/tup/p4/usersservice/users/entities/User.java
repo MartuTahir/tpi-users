@@ -132,6 +132,16 @@ public class User extends BaseSoftDeletableEntity {
     private Instant termsAcceptedAt;
 
     /**
+     * A SCHEDULED version accepted ahead of its effective date (DEC-T01 early
+     * accept). Deliberately separate from {@code acceptedTermsVersion}: the
+     * TERMS gate only ever compares that one against the ACTIVE version, so
+     * recording an early acceptance here never changes what the gate sees
+     * until {@link #promotePreAcceptanceIfMatches} actually applies it.
+     */
+    @Column(name = "pre_accepted_terms_version")
+    private String preAcceptedTermsVersion;
+
+    /**
      * Newest terms version this account has been shown a non-blocking notice
      * for (DEC-T15, scenario 4a), so the fallback banner does not reappear on
      * every request once acknowledged. {@code null} means none was ever shown.
@@ -714,6 +724,52 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Returns the SCHEDULED version accepted ahead of its effective date, if any.
+     *
+     * @return the version string, or {@code null} if none is pending
+     */
+    public String getPreAcceptedTermsVersion() {
+        return preAcceptedTermsVersion;
+    }
+
+    /**
+     * Accepts a version that is still SCHEDULED, ahead of its effective date
+     * (DEC-T01): recorded separately so it never substitutes for the real
+     * acceptance of the currently ACTIVE version until that version actually
+     * goes live - see {@link #promotePreAcceptanceIfMatches}.
+     *
+     * @param versionCode the SCHEDULED version accepted ahead of time
+     */
+    public void preAcceptTerms(String versionCode) {
+        this.preAcceptedTermsVersion = Objects.requireNonNull(versionCode, "versionCode is required");
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Called when {@code activatedVersionCode} goes ACTIVE: if it matches this
+     * account's pending early acceptance, promotes it into the real one, same
+     * as if the account had just accepted it - no further action needed from
+     * the user, and the TERMS gate never sees it as unaccepted.
+     *
+     * @param activatedVersionCode the version that just became ACTIVE
+     * @param when the instant of the promotion
+     * @return {@code true} if a matching pre-acceptance was consumed
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public boolean promotePreAcceptanceIfMatches(String activatedVersionCode, Instant when) {
+        if (preAcceptedTermsVersion == null || !preAcceptedTermsVersion.equals(activatedVersionCode)) {
+            return false;
+        }
+        this.acceptedTermsVersion = preAcceptedTermsVersion;
+        this.termsAcceptedAt = when;
+        // PMD NullAssignment: intentional - the pre-acceptance was just
+        // consumed into the real one above, so nothing is pending anymore.
+        this.preAcceptedTermsVersion = null;
+        setUpdatedAt(when);
+        return true;
+    }
+
+    /**
      * Withdraws the current acceptance (DEC-T10). The caller is responsible
      * for ending the session immediately, same as the forced rejection path.
      */
@@ -722,6 +778,19 @@ public class User extends BaseSoftDeletableEntity {
         // PMD NullAssignment: intentional - revoking means no accepted version.
         this.acceptedTermsVersion = null;
         this.termsAcceptedAt = null;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Withdraws an early acceptance of a still-SCHEDULED version (DEC-T01).
+     * Unlike {@link #revokeTerms}, this never touches {@code acceptedTermsVersion}
+     * and never needs to end the session: the gate only ever reads the real
+     * acceptance, which this never affected in the first place.
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void withdrawPreAcceptance() {
+        // PMD NullAssignment: intentional - withdrawing means nothing is pending.
+        this.preAcceptedTermsVersion = null;
         setUpdatedAt(Instant.now());
     }
 

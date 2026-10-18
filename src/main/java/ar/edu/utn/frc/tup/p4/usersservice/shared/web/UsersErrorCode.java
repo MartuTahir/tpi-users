@@ -178,6 +178,11 @@ public enum UsersErrorCode {
     USERS_TERMS_VERSION_NOT_DRAFT(ErrorTypes.TERMS_VERSION_NOT_DRAFT, HttpStatus.CONFLICT),
     /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
     USERS_TERMS_VERSION_NOT_SCHEDULED(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED, HttpStatus.CONFLICT),
+    /** The draft's own code is not higher than the currently ACTIVE version's. */
+    USERS_TERMS_VERSION_CODE_REGRESSIVE(
+            ErrorTypes.TERMS_VERSION_CODE_REGRESSIVE, HttpStatus.CONFLICT),
+    /** Only an ACTIVE or SCHEDULED version can be accepted. */
+    USERS_TERMS_VERSION_NOT_ACCEPTABLE(ErrorTypes.TERMS_VERSION_NOT_ACCEPTABLE, HttpStatus.CONFLICT),
 
     /** Field code: a required field is missing or blank. */
     VALIDATION_REQUIRED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),

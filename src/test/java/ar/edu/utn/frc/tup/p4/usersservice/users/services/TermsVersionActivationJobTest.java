@@ -5,8 +5,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,6 +36,7 @@ class TermsVersionActivationJobTest {
     private static final Instant NOW = Instant.parse("2026-03-01T00:00:00Z");
 
     private final TermsVersionRepository versions = mock(TermsVersionRepository.class);
+    private final UserRepository users = mock(UserRepository.class);
     private final AccountEventPublisher events = mock(AccountEventPublisher.class);
     private final KafkaTopicsProperties topics =
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
@@ -42,7 +46,9 @@ class TermsVersionActivationJobTest {
 
     @BeforeEach
     void setUp() {
-        job = new TermsVersionActivationJob(versions, events, topics, mock(PlatformTransactionManager.class), clock);
+        job = new TermsVersionActivationJob(
+                versions, users, events, topics, mock(PlatformTransactionManager.class), clock);
+        when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
     }
 
     @Test
@@ -63,7 +69,41 @@ class TermsVersionActivationJobTest {
         assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.ACTIVE);
         verify(events).publish(eq("users.events"), eq(scheduled.getId().toString()), eq("TERMS_VERSION_PUBLISHED"),
                 eq(1), eq("terms_version"), eq(scheduled.getId()),
-                eq(new TermsVersionPublishedPayload("v2", NOW.minusSeconds(1), null)));
+                eq(new TermsVersionPublishedPayload("v2", NOW.minusSeconds(1), null, false)));
+    }
+
+    @Test
+    void publishesRequiresApprovalTrueWhenTheActivatedVersionHasAnEnforcementDate() {
+        Instant enforcementDate = NOW.plusSeconds(60);
+        TermsVersion scheduled = TermsVersion.draft("v2");
+        scheduled.schedule(NOW.minusSeconds(5), NOW.minusSeconds(1), enforcementDate);
+        when(versions.findByStatusInForUpdate(anyCollection()))
+                .thenReturn(List.of(scheduled))
+                .thenReturn(List.of());
+
+        job.run();
+
+        verify(events).publish(eq("users.events"), eq(scheduled.getId().toString()), eq("TERMS_VERSION_PUBLISHED"),
+                eq(1), eq("terms_version"), eq(scheduled.getId()),
+                eq(new TermsVersionPublishedPayload("v2", NOW.minusSeconds(1), enforcementDate, true)));
+    }
+
+    @Test
+    void promotesPreAcceptedUsersWhenTheirVersionGoesActive() {
+        TermsVersion scheduled = TermsVersion.draft("v2");
+        scheduled.schedule(NOW.minusSeconds(5), NOW.minusSeconds(1), null);
+        when(versions.findByStatusInForUpdate(anyCollection()))
+                .thenReturn(List.of(scheduled))
+                .thenReturn(List.of());
+        User preAccepted = User.create("First", "Last", "pre@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        preAccepted.preAcceptTerms("v2");
+        when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull("v2")).thenReturn(List.of(preAccepted));
+
+        job.run();
+
+        assertThat(preAccepted.getAcceptedTermsVersion()).isEqualTo("v2");
+        assertThat(preAccepted.getPreAcceptedTermsVersion()).isNull();
+        verify(users).saveAll(List.of(preAccepted));
     }
 
     @Test

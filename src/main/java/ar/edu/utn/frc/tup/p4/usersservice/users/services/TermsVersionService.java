@@ -135,18 +135,30 @@ public class TermsVersionService {
             throw ApiException.termsVersionAlreadyScheduled();
         }
 
-        int minDays = settings.current().getMinDaysBetweenVersions();
-        liveNow.stream()
+        Optional<TermsVersion> active = liveNow.stream()
                 .filter(v -> v.getStatus() == TermsVersionStatus.ACTIVE)
-                .findFirst()
-                .ifPresent(active -> {
-                    Instant nextAllowed = active.getEffectiveFrom().plus(Duration.ofDays(minDays));
-                    if (effectiveFrom.isBefore(nextAllowed)) {
-                        throw ApiException.termsCooldownNotElapsed(nextAllowed);
-                    }
-                });
+                .findFirst();
+
+        int minDays = settings.current().getMinDaysBetweenVersions();
+        active.ifPresent(a -> {
+            Instant nextAllowed = a.getEffectiveFrom().plus(Duration.ofDays(minDays));
+            if (effectiveFrom.isBefore(nextAllowed)) {
+                throw ApiException.termsCooldownNotElapsed(nextAllowed);
+            }
+        });
 
         TermsVersion draft = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
+
+        // A draft's own code is fixed at creation and never re-checked since - but a
+        // *different* draft may have been scheduled and activated in the meantime, moving
+        // the live version past this one. The admin UI already blocks this proactively;
+        // this is the real guarantee, since scheduling can also be called directly.
+        active.ifPresent(a -> {
+            if (!SemanticVersion.isHigher(draft.getVersionCode(), a.getVersionCode())) {
+                throw ApiException.termsVersionCodeRegressive(a.getVersionCode());
+            }
+        });
+
         try {
             draft.schedule(clock.instant(), effectiveFrom, enforcementDate);
         } catch (IllegalStateException notADraft) {

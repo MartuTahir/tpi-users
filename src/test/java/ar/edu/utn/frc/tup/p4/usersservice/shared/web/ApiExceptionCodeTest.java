@@ -156,7 +156,11 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.termsVersionNotDraft(), "terms-version-not-draft",
                         UsersErrorCode.USERS_TERMS_VERSION_NOT_DRAFT, 409),
                 new Case(ApiException.termsVersionNotScheduled(), "terms-version-not-scheduled",
-                        UsersErrorCode.USERS_TERMS_VERSION_NOT_SCHEDULED, 409));
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_SCHEDULED, 409),
+                new Case(ApiException.termsVersionCodeRegressive("v1.0.0"), "terms-version-code-regressive",
+                        UsersErrorCode.USERS_TERMS_VERSION_CODE_REGRESSIVE, 409),
+                new Case(ApiException.termsVersionNotAcceptable(), "terms-version-not-acceptable",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_ACCEPTABLE, 409));
     }
 
     @Test
