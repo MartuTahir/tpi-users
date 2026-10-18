@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionScheduleCancelledPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionScheduledPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
@@ -10,11 +12,12 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 
 /**
- * Bundles the outbox publisher and the topic catalogue behind the one
- * DEC-T15 event {@link TermsVersionService} itself emits (on scheduling),
- * so its own constructor doesn't grow past checkstyle's parameter cap.
- * {@link TermsVersionActivationJob} emits the other two events directly -
- * it already sits at that same cap with its own collaborators.
+ * The one place that writes the DEC-T15 terms-version events to the outbox,
+ * for both {@link TermsVersionService} (scheduled, schedule cancelled) and
+ * {@link TermsVersionActivationJob} (published, enforcement reached). It
+ * bundles the outbox publisher and the topic catalogue so neither caller's
+ * constructor grows past checkstyle's parameter cap, and so a new event has
+ * one obvious home.
  */
 @Component
 @SuppressWarnings("PMD.CommentSize")
@@ -22,6 +25,9 @@ public class TermsVersionEventPublisher {
 
     /** Aggregate type used on the published event. */
     private static final String AGGREGATE_TYPE = "terms_version";
+
+    /** Schema version of every event published from here. */
+    private static final int SCHEMA_VERSION = 1;
 
     /** Writes the event to the outbox. */
     private final AccountEventPublisher events;
@@ -48,8 +54,7 @@ public class TermsVersionEventPublisher {
      * @param enforcementDate from when it will start blocking non-acceptors, or {@code null}
      */
     public void publishScheduled(TermsVersion draft, Instant effectiveFrom, Instant enforcementDate) {
-        events.publish(topics.usersEvents(), draft.getId().toString(), "TERMS_VERSION_SCHEDULED", 1,
-                AGGREGATE_TYPE, draft.getId(),
+        publish(draft, "TERMS_VERSION_SCHEDULED",
                 TermsVersionScheduledPayload.of(draft.getVersionCode(), effectiveFrom, enforcementDate));
     }
 
@@ -61,8 +66,33 @@ public class TermsVersionEventPublisher {
      * @param version the version whose SCHEDULED state was just cancelled
      */
     public void publishScheduleCancelled(TermsVersion version) {
-        events.publish(topics.usersEvents(), version.getId().toString(), "TERMS_VERSION_SCHEDULE_CANCELLED", 1,
-                AGGREGATE_TYPE, version.getId(),
+        publish(version, "TERMS_VERSION_SCHEDULE_CANCELLED",
                 new TermsVersionScheduleCancelledPayload(version.getVersionCode()));
+    }
+
+    /**
+     * DEC-T15 - the version just went ACTIVE.
+     *
+     * @param activated the version the activation job just promoted
+     */
+    public void publishPublished(TermsVersion activated) {
+        publish(activated, "TERMS_VERSION_PUBLISHED",
+                TermsVersionPublishedPayload.of(
+                        activated.getVersionCode(), activated.getEffectiveFrom(), activated.getEnforcementDate()));
+    }
+
+    /**
+     * DEC-T15 - the ACTIVE version's {@code enforcementDate} has been reached.
+     *
+     * @param active the ACTIVE version that now blocks non-acceptors
+     */
+    public void publishEnforcementReached(TermsVersion active) {
+        publish(active, "TERMS_VERSION_ENFORCEMENT_REACHED",
+                new TermsVersionEnforcementReachedPayload(active.getVersionCode(), active.getEnforcementDate()));
+    }
+
+    private void publish(TermsVersion version, String eventType, Object payload) {
+        events.publish(topics.usersEvents(), version.getId().toString(), eventType, SCHEMA_VERSION,
+                AGGREGATE_TYPE, version.getId(), payload);
     }
 }

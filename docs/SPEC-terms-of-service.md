@@ -140,11 +140,11 @@ end to end.
   `enforcementDate` reached), something only a poll can detect. Scheduling
   itself is a synchronous admin action with no clock condition to poll for,
   so its event is published directly inside the same transaction as the
-  `DRAFT -> SCHEDULED` write - same pattern, different trigger. The publish
-  call is behind a small `TermsVersionEventPublisher` collaborator (bundling
-  `AccountEventPublisher` + `KafkaTopicsProperties`) instead of two more
-  constructor parameters on `TermsVersionService`, which was already at
-  checkstyle's parameter cap.
+  `DRAFT -> SCHEDULED` write - same pattern, different trigger. Every DEC-T15
+  event, from the service and from the job alike, goes through the one
+  `TermsVersionEventPublisher` collaborator (bundling `AccountEventPublisher`
+  + `KafkaTopicsProperties`): it keeps both callers under checkstyle's
+  constructor-parameter cap and gives the next event an obvious home.
 - **DEC-T23 - `cancelSchedule` also publishes an event.** A
   `TermsVersionScheduled` notice (DEC-T22) may already be out by the time an
   admin cancels the schedule; without a matching

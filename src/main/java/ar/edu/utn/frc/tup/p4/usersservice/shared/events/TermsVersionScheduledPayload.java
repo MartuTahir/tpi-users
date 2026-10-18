@@ -29,10 +29,15 @@ public record TermsVersionScheduledPayload(String versionCode, Instant effective
      * @param effectiveFrom when it is due to become ACTIVE
      * @param enforcementDate from when it will start blocking non-acceptors, or {@code null}
      * @param requiresApproval whether this version will block non-acceptors from {@code enforcementDate}
+     * @throws IllegalArgumentException if {@code requiresApproval} disagrees with {@code enforcementDate != null}
      */
     public TermsVersionScheduledPayload {
         Objects.requireNonNull(versionCode, "versionCode is required");
         Objects.requireNonNull(effectiveFrom, "effectiveFrom is required");
+        Objects.requireNonNull(requiresApproval, "requiresApproval is required");
+        if (requiresApproval != (enforcementDate != null)) {
+            throw new IllegalArgumentException("requiresApproval must be true exactly when enforcementDate is set");
+        }
     }
 
     /**

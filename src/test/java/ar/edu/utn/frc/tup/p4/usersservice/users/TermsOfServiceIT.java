@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -17,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionActivationJob;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.hamcrest.Matcher;
@@ -84,7 +84,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired PasswordEncoder encoder;
     @Autowired PlatformTransactionManager txManager;
-    @Autowired AccountEventPublisher events;
+    @Autowired TermsVersionEventPublisher termsEvents;
     @Autowired KafkaTopicsProperties topics;
 
     private MockMvc mvc;
@@ -141,7 +141,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         Instant effectiveFrom = Instant.now().plusMillis(100);
         Instant enforcementDate = enforcementDelay == null ? null : effectiveFrom.plus(enforcementDelay);
         termsVersions.schedule(id, effectiveFrom, enforcementDate);
-        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
                 Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
         return termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow();
     }
@@ -418,7 +418,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
         // Once the activation job promotes the upcoming version to ACTIVE, the
         // pre-acceptance is carried over automatically, no further action needed.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
                 Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
 
         assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
@@ -491,13 +491,13 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         termsVersions.schedule(draftId, effectiveFrom, null);
 
         // Not due yet with the real clock.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
                 Clock.fixed(now, ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.SCHEDULED);
 
         // Due once the job's own clock reaches effectiveFrom.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
                 Clock.fixed(effectiveFrom.plusSeconds(1), ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.ACTIVE);
@@ -676,7 +676,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getCancelledAt()).isNull();
         assertCancelledNotice(user, null);
 
-        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
                 Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.ACTIVE);
@@ -804,7 +804,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         // Once the upcoming version activates, the revoked pre-acceptance must
         // NOT be promoted back into acceptedTermsVersion - the gate must still
         // see this account as never having accepted it.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
                 Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
 
         assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u ->
