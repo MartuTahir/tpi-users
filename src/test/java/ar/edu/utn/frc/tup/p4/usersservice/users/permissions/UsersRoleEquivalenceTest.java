@@ -23,10 +23,8 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Task P3b for Users: the endpoints a role may call today through
- * {@code @PreAuthorize} are exactly the endpoints whose permission the
- * matching factory pack holds. The endpoint to permission table below is the
- * contract; a role-guarded endpoint missing from it fails the suite.
+ * Task P3b for Users: each endpoint's permission reproduces the access each
+ * role had before permission enforcement. The tables below are the contract.
  */
 class UsersRoleEquivalenceTest {
 
@@ -34,12 +32,15 @@ class UsersRoleEquivalenceTest {
 
     private static final Set<String> PERSON_ROLES = Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");
 
-    private static final Pattern ROLES = Pattern.compile("has(?:Any)?Role\\(([^)]*)\\)");
+    private static final Pattern PERMISSION = Pattern.compile(
+            "@usersAuthorization\\.allowed\\(authentication, '([^']+)'");
 
-    private static final Pattern NAME = Pattern.compile("'(\\w+)'");
+    private static final Pattern ROLE_GUARD = Pattern.compile("has(?:Any)?Role\\(([^)]*)\\)");
 
-    /** Controller#method to the permission that replaces its role guard. */
-    private static final Map<String, String> PERMISSION_OF = new TreeMap<>(Map.ofEntries(
+    private static final Pattern ROLE = Pattern.compile("'([A-Z_]+)'");
+
+    /** Controller#method to its replacement permission. */
+    static final Map<String, String> PERMISSION_OF = new TreeMap<>(Map.ofEntries(
             Map.entry("UserController#list", UsersPermissions.USERS_READ),
             Map.entry("UserController#create", UsersPermissions.USERS_CREATE),
             Map.entry("UserController#deactivate", UsersPermissions.USERS_WRITE),
@@ -56,33 +57,59 @@ class UsersRoleEquivalenceTest {
             Map.entry("AccessHistoryController#userHistory", UsersPermissions.ACCESS_HISTORY_READ),
             Map.entry("AuditController#list", UsersPermissions.AUDIT_READ)));
 
-    /** Controller#method to the person roles its guard lets through. */
-    private static final Map<String, Set<String>> ROLES_OF = new TreeMap<>();
+    /** Controller#method to the person roles allowed before permission enforcement. */
+    static final Map<String, Set<String>> ROLES_OF = new TreeMap<>(Map.ofEntries(
+            Map.entry("UserController#list", Set.of("ADMIN", "GESTOR", "PROFESSOR")),
+            Map.entry("UserController#create", Set.of("ADMIN")),
+            Map.entry("UserController#deactivate", Set.of("ADMIN", "GESTOR")),
+            Map.entry("UserController#changeRole", Set.of("ADMIN", "GESTOR")),
+            Map.entry("WhitelistController#add", Set.of("ADMIN", "GESTOR")),
+            Map.entry("WhitelistController#remove", Set.of("ADMIN", "GESTOR")),
+            Map.entry("WhitelistController#list", Set.of("ADMIN", "GESTOR")),
+            Map.entry("WhitelistController#request", Set.of("PROFESSOR")),
+            Map.entry("WhitelistController#listRequests", Set.of("ADMIN", "GESTOR")),
+            Map.entry("WhitelistController#resolve", Set.of("ADMIN", "GESTOR")),
+            Map.entry("StaffInvitationAdminController#revoke", Set.of("ADMIN", "GESTOR")),
+            Map.entry("StaffInvitationAdminController#resend", Set.of("ADMIN", "GESTOR")),
+            Map.entry("InvitationAdminController#revoke", Set.of("ADMIN")),
+            Map.entry("AccessHistoryController#userHistory", Set.of("ADMIN")),
+            Map.entry("AuditController#list", Set.of("ADMIN"))));
+
+    private static final Map<String, String> GUARDED_PERMISSIONS = new TreeMap<>();
+    private static final Map<String, Set<String>> GUARDED_LEGACY_ROLES = new TreeMap<>();
 
     @BeforeAll
-    static void discoverRoleGuardedEndpoints() throws ClassNotFoundException {
+    static void discoverGuardedEndpoints() throws ClassNotFoundException {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
         for (var definition : scanner.findCandidateComponents(ROOT)) {
             Class<?> controller = Class.forName(((AnnotatedBeanDefinition) definition).getBeanClassName());
             for (Method method : controller.getDeclaredMethods()) {
                 PreAuthorize guard = method.getAnnotation(PreAuthorize.class);
-                Set<String> roles = guard == null ? Set.of() : personRolesIn(guard.value());
+                if (guard == null) {
+                    continue;
+                }
+                String endpoint = controller.getSimpleName() + "#" + method.getName();
+                Matcher permission = PERMISSION.matcher(guard.value());
+                if (permission.find()) {
+                    GUARDED_PERMISSIONS.put(endpoint, permission.group(1));
+                }
+                Set<String> roles = rolesIn(guard.value());
                 if (!roles.isEmpty()) {
-                    ROLES_OF.put(controller.getSimpleName() + "#" + method.getName(), roles);
+                    GUARDED_LEGACY_ROLES.put(endpoint, roles);
                 }
             }
         }
     }
 
-    private static Set<String> personRolesIn(String expression) {
+    private static Set<String> rolesIn(String expression) {
         Set<String> roles = new TreeSet<>();
-        Matcher call = ROLES.matcher(expression);
-        while (call.find()) {
-            Matcher name = NAME.matcher(call.group(1));
-            while (name.find()) {
-                if (PERSON_ROLES.contains(name.group(1))) {
-                    roles.add(name.group(1));
+        Matcher calls = ROLE_GUARD.matcher(expression);
+        while (calls.find()) {
+            Matcher names = ROLE.matcher(calls.group(1));
+            while (names.find()) {
+                if (PERSON_ROLES.contains(names.group(1))) {
+                    roles.add(names.group(1));
                 }
             }
         }
@@ -90,13 +117,15 @@ class UsersRoleEquivalenceTest {
     }
 
     @Test
-    void everyRoleGuardedEndpointHasAPermissionAndNoMappingIsStale() {
-        assertThat(ROLES_OF.keySet()).containsExactlyInAnyOrderElementsOf(PERMISSION_OF.keySet());
+    void everyMappedEndpointUsesItsPermissionAndNoPersonRoleGuardRemains() {
+        assertThat(GUARDED_PERMISSIONS.keySet()).containsExactlyInAnyOrderElementsOf(PERMISSION_OF.keySet());
+        assertThat(GUARDED_PERMISSIONS).isEqualTo(PERMISSION_OF);
+        assertThat(GUARDED_LEGACY_ROLES).isEmpty();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"STUDENT", "PROFESSOR", "GESTOR", "ADMIN"})
-    void theRolePackGivesAccessToTheSameEndpointsTheRoleHadBefore(String role) {
+    void factoryPackGivesAccessToTheSameEndpointsTheRoleHadBefore(String role) {
         Set<String> byRole = new TreeSet<>();
         ROLES_OF.forEach((endpoint, roles) -> {
             if (roles.contains(role)) {
@@ -112,6 +141,16 @@ class UsersRoleEquivalenceTest {
         });
 
         assertThat(byPermission).isEqualTo(byRole);
+    }
+
+    @Test
+    void eachPermissionIsHeldByExactlyItsPreviousFactoryRoles() {
+        PERMISSION_OF.forEach((endpoint, permission) -> {
+            Set<String> rolesHoldingPermission = PERSON_ROLES.stream()
+                    .filter(role -> FactoryPack.forRole(role).permissions().contains(permission))
+                    .collect(java.util.stream.Collectors.toSet());
+            assertThat(rolesHoldingPermission).as(endpoint).isEqualTo(ROLES_OF.get(endpoint));
+        });
     }
 
     @Test
