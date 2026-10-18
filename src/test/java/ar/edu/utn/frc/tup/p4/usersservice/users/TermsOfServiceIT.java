@@ -523,7 +523,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
     @Test
     void scenario_8_the_seed_version_is_live_and_assigns_no_acceptance() {
-        // V114 seeded "v1"; V117 later normalized it to the vX.Y.Z format ("v1.0.0").
+        // V115 seeded "v1"; V118 later normalized it to the vX.Y.Z format ("v1.0.0").
         Optional<TermsVersion> seed = termsRepo.findByVersionCodeAndDeletedAtIsNull("v1.0.0");
         assertThat(seed).isPresent();
         assertThat(seed.get().getDeletedAt()).isNull();

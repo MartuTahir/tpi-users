@@ -162,8 +162,8 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.ofString(registration("a-long-enough-password", "v0"))).build());
 
         JsonNode body = assertBadRequest(response, "USERS_TERMS_VERSION_OUTDATED",
-                "The current Terms and Conditions must be accepted (version v1).");
-        assertThat(body.get("params").get("currentVersion").asText()).isEqualTo("v1");
+                "The current Terms and Conditions must be accepted (version v1.0.0).");
+        assertThat(body.get("params").get("currentVersion").asText()).isEqualTo("v1.0.0");
         assertThat(body.get("errors")).isEmpty();
     }
 
@@ -174,7 +174,7 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
 
         HttpResponse<String> response = send(request(REGISTER_STUDENT)
                 .header(CONTENT_TYPE, JSON_TYPE)
-                .POST(HttpRequest.BodyPublishers.ofString(registration(password, "v1"))).build());
+                .POST(HttpRequest.BodyPublishers.ofString(registration(password, "v1.0.0"))).build());
 
         JsonNode body = assertBadRequest(response, "VALIDATION_ERROR",
                 "The password cannot exceed 72 bytes. Accented characters take more than one byte.");

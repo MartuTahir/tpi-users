@@ -138,7 +138,7 @@ end to end.
 | `terms_acceptances` | Append-only `ACCEPTED`/`REVOKED` event log, one row per user action. |
 | `legal_settings` | Single configurable row (`min_days_between_versions`, `fallback_locale`). |
 | `legal_settings_audit` | Standard `*_audit` mirror. |
-| `users.terms_version_accepted` / `terms_accepted_at` | The account's current acceptance, unchanged columns from before this feature (widened to `VARCHAR(50)` in V116 to match `version_code`). |
+| `users.terms_version_accepted` / `terms_accepted_at` | The account's current acceptance, unchanged columns from before this feature (widened to `VARCHAR(50)` in V117 to match `version_code`). |
 | `users.terms_last_seen_version` | New: the newest version the account was shown a non-blocking notice for (DEC-T15's "entendido"), so the fallback banner does not reappear once dismissed. |
 
 A `DRAFT` that is withdrawn (B2's "delete a draft") is **soft-deleted**, not
