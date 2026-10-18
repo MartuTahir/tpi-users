@@ -89,6 +89,43 @@ end to end.
   locale (`legal_settings.fallback_locale`, default `es`) is mandatory, every
   other locale is optional, and the server resolves content with fallback
   before it ever reaches the frontend.
+- **DEC-T17 - A pre-acceptance's lifecycle is tied to its version, not just to
+  promotion.** Promoting a pre-acceptance into a real acceptance (B3) logs its
+  own `ACCEPTED` event with `occurredAt` = the activation instant: the one
+  logged at pre-accept time only ever covered the pre-acceptance itself.
+  `cancelSchedule` and `deleteDraft` clear `preAcceptedTermsVersion` for every
+  account pointing at that version's code, so a cancelled or withdrawn
+  version never leaves a dangling pre-acceptance behind. Revoking a real
+  acceptance (DEC-T10) also clears any pending pre-acceptance in the same
+  write, logging its own `REVOKED` event: otherwise a later promotion would
+  silently undo the explicit revocation. `withdrawPreAcceptance` only logs a
+  `REVOKED` event when the version it withdraws is still `SCHEDULED` - one
+  already cancelled or deleted never became an acceptance to begin with.
+- **DEC-T18 - `versionCode` must be `vX.Y.Z` for anything created from here
+  on.** `CreateTermsVersionRequest` enforces the pattern at the boundary.
+  `SemanticVersion.isHigher` still fails open (never blocks) when either side
+  does not parse - defense-in-depth for a code that pre-dates this
+  validation, not a second format validator - and never throws, including on
+  a syntactically matching code whose digits overflow `int`. The `FULL`
+  pattern (`vX.Y.Z`) is case-insensitive, same as the legacy bare `vN` one,
+  so `V1.2.3` parses like `v1.2.3`.
+- **DEC-T19 - `TermsVersionPublished.requiresApproval` is additive, not a
+  schema bump.** It stays on `event_version 1`: any outbox row written before
+  this field existed, still pending delivery at deploy time, simply lacks it.
+  The Java payload type is `Boolean`, not a primitive, so this service's own
+  model never conflates "absent" with "false"; see
+  `docs/KAFKA-EVENT-CONTRACTS.md` for what that means for a consumer.
+- **DEC-T20 - The TERMS gate's extra query stays, for now.** It runs on every
+  authenticated request against users-service, reading the one `ACTIVE` row -
+  which changes rarely. A short-TTL cache invalidated on activation would
+  remove it, but is deferred rather than added under this PR; the cost is
+  bounded and known (`AccountGateInterceptor.isTermsPending`).
+- **DEC-T21 - Pre-acceptance promotion (B3) stays per-entity, not a bulk
+  `UPDATE`.** `users_audit` is populated by `AuditHibernateListener`, a
+  Hibernate entity-level listener that a bulk JPQL/native `UPDATE` never
+  triggers; switching would silently stop auditing every promotion. Accepted
+  as-is given this project's real cohort size, revisited only if that
+  assumption stops holding.
 
 ## 3. Data model
 

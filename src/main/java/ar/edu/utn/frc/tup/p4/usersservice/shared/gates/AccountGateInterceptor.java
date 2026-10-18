@@ -118,6 +118,9 @@ public class AccountGateInterceptor implements HandlerInterceptor {
         if (u.getAcceptedTermsVersion() == null) {
             return true;
         }
+        // One extra query per authenticated request (DEC-T20): the ACTIVE row
+        // changes rarely, so a short-TTL cache invalidated on activation would
+        // remove it, but that is deferred - see docs/SPEC-terms-of-service.md.
         Optional<TermsVersion> active = termsVersions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE);
         if (active.isEmpty()) {
             return false;
