@@ -19,6 +19,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** DEC-36 - the route accepts person tokens in addition to MS. */
 class ProfileIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @Autowired UserService users;
     @Autowired UserRepository repo;
 
@@ -31,7 +41,7 @@ class ProfileIT extends AbstractIntegrationTest {
         u.completeOnboarding(true);
         u.clearFirstLogin();
         u.mirrorGithubUsername("anaperez");
-        repo.saveAndFlush(u);
+        withPack(repo.saveAndFlush(u));
 
         var profile = users.profile(null, u.getId(), false);
 
@@ -50,7 +60,7 @@ class ProfileIT extends AbstractIntegrationTest {
         u.completeOnboarding(true);
         u.clearFirstLogin();
         u.mirrorGithubUsername("bq");
-        repo.saveAndFlush(u);
+        withPack(repo.saveAndFlush(u));
         assertThat(users.profile(null, u.getId(), false).githubUsername()).doesNotContain("http");
     }
 
@@ -59,12 +69,12 @@ class ProfileIT extends AbstractIntegrationTest {
         User student = User.create("Student", "One", "student-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         student.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(student);
+        withPack(repo.saveAndFlush(student));
 
         User other = User.create("Other", "Person", "other-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         other.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(other);
+        withPack(repo.saveAndFlush(other));
 
         assertThatThrownBy(() -> users.profile(student.getId(), other.getId(), false))
                 .isInstanceOf(ApiException.class)
@@ -82,12 +92,12 @@ class ProfileIT extends AbstractIntegrationTest {
         User admin = User.create("Admin", "One", "admin-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.ADMIN, "v1");
         admin.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(admin);
+        withPack(repo.saveAndFlush(admin));
 
         User target = User.create("Target", "Person", "target-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         target.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(target);
+        withPack(repo.saveAndFlush(target));
 
         assertThat(users.profile(admin.getId(), target.getId(), false).firstNames()).isEqualTo("Target");
     }

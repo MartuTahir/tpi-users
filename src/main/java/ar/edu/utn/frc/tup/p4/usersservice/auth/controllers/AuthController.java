@@ -329,10 +329,10 @@ public class AuthController {
                         two schemas for one operation.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Password changed. The session is closed.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
-             `type`: `invalid-link` (or `validation` if the body does not match the schema).
-             The same error is returned for an expired, previously used, or nonexistent link.
-             It is separate from `invalid-code` because the recovery action differs: a code
-             can be entered again, while a link must be requested again.""")
+             `type`: `invalid-code` (or `validation` if the body does not match the schema).
+             The same error is returned for an expired, previously used, or nonexistent link,
+             so the response never reveals whether the account exists. The frontend reset page
+             branches on this type.""")
     @PostMapping("/password/reset/confirm")
     public void confirmReset(@Valid @RequestBody OrganizationAuthRequests.ResetConfirm req) {
         CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());

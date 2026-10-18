@@ -267,16 +267,23 @@ public class PermissionAdministration {
     public void clearPermission(UUID actorId, UUID targetId, String code) {
         Actor actor = actor(actorId);
         User target = target(actor, targetId);
-        requireAccessRight(actor, target);
         UserPermissionGrant grant = grants.findByUserIdAndPermissionCode(targetId, code)
                 .orElseThrow(PermissionAdministration::notFound);
+        // Taking back a restriction one set on oneself never needs the access right, which the restriction may remove.
+        boolean ownDenial = actorId.equals(targetId) && grant.getEffect() == UserPermissionGrant.Effect.DENY
+                && actorId.equals(grant.getCreatedByUserId());
+        if (!ownDenial) {
+            requireAccessRight(actor, target);
+        }
         AccessGrants before = effective.grantsOf(targetId);
         Set<String> extras = new HashSet<>(before.extras());
         Set<String> denials = new HashSet<>(before.denials());
         extras.remove(code);
         denials.remove(code);
-        EscalationGuard.requireNoEscalation(actor.permissions(), before,
-                new AccessGrants(before.packs(), extras, denials));
+        if (!ownDenial) {
+            EscalationGuard.requireNoEscalation(actor.permissions(), before,
+                    new AccessGrants(before.packs(), extras, denials));
+        }
         mutate(target, () -> grants.delete(grant));
         changed(target, actorId, "permission cleared", code);
     }
@@ -309,7 +316,7 @@ public class PermissionAdministration {
         if (target.getOrganizationId() != null) {
             administrators.run(target.getOrganizationId(), change);
         } else {
-            change.run();
+            platformAdministrators.run(change);
         }
     }
 

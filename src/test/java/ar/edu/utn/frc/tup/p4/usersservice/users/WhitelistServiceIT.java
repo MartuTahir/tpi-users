@@ -31,6 +31,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Audit-event coverage of the whitelist admin actions (add/remove/resolve). */
 class WhitelistServiceIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired WhitelistService whitelist;
@@ -43,21 +53,21 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         User u = User.createForOrganization(TUP_ID, "N", "A", "adm-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", Role.ADMIN, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     private UUID professorId() {
         User u = User.createForOrganization(TUP_ID, "N", "A", "prof-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", Role.PROFESSOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     private UUID gestorId() {
         User u = User.createForOrganization(TUP_ID, "N", "A", "gestor-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", Role.GESTOR, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     private UUID organizationId(Set<String> domains) {
@@ -71,14 +81,14 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         User user = User.createForOrganization(organizationId, "N", "A",
                 "adm-" + UUID.randomUUID() + "@" + domain, "$2a$12$h", Role.ADMIN, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(user).getId();
+        return withPack(repo.saveAndFlush(user)).getId();
     }
 
     private UUID professorId(UUID organizationId, String domain) {
         User user = User.createForOrganization(organizationId, "N", "A",
                 "prof-" + UUID.randomUUID() + "@" + domain, "$2a$12$h", Role.PROFESSOR, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(user).getId();
+        return withPack(repo.saveAndFlush(user)).getId();
     }
 
     private static void assertAccessDenied(ThrowingCallable call) {
@@ -200,7 +210,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         User existing = User.createForOrganization(TUP_ID, "Already", "Active", email,
                 "$2a$12$h", Role.PROFESSOR, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(existing);
+        withPack(repo.saveAndFlush(existing));
 
         assertThatThrownBy(() -> whitelist.add(actor, email, "PROFESSOR"))
                 .isInstanceOf(ApiException.class)
@@ -218,7 +228,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
         User existing = User.createForOrganization(TUP_ID, "Already", "Pending", email,
                 "$2a$12$h", Role.PROFESSOR, "v1");
         assertThat(existing.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
-        repo.saveAndFlush(existing);
+        withPack(repo.saveAndFlush(existing));
 
         UUID entryId = whitelist.add(actor, email, "PROFESSOR");
 
@@ -386,7 +396,7 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     private String account(String email, Role role) {
         User existing = User.createForOrganization(TUP_ID, "Ana", "Paz", email, "$2a$12$h", role, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(existing);
+        withPack(repo.saveAndFlush(existing));
         return email;
     }
 

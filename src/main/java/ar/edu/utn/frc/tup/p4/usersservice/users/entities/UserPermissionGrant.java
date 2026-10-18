@@ -95,6 +95,15 @@ public class UserPermissionGrant {
     }
 
     /**
+     * Returns who made the latest change.
+     *
+     * @return the account that set the current effect, or null for the system
+     */
+    public UUID getCreatedByUserId() {
+        return createdByUserId;
+    }
+
+    /**
      * Returns the account.
      *
      * @return the account id

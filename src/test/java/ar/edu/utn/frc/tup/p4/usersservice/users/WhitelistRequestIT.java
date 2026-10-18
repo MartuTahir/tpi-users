@@ -19,6 +19,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** DEC-29: a request with STATUS, not a standalone email. */
 class WhitelistRequestIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired WhitelistService whitelist;
@@ -32,7 +42,7 @@ class WhitelistRequestIT extends AbstractIntegrationTest {
     private UUID createActive(Role role, String email) {
         User u = User.createForOrganization(TUP_ID, "N", "A", email, "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     @Test

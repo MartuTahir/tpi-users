@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionFactsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -14,11 +16,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Serializes platform access changes that could remove the final active
  * super-admin.
  */
+// Javadoc kept whole: each @param needs its own line.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class PlatformAdminGuard {
 
@@ -34,6 +39,9 @@ public class PlatformAdminGuard {
     /** Assignments that determine platform administrator membership. */
     private final UserPackAssignmentRepository assignments;
 
+    /** Current denials, read after the platform lock is acquired. */
+    private final PermissionFactsRepository facts;
+
     /** Flushes mutations before checking the administrator invariant. */
     private final EntityManager entityManager;
 
@@ -43,13 +51,16 @@ public class PlatformAdminGuard {
      * @param userRepository platform account rows
      * @param packRepository platform factory packs
      * @param assignmentRepository pack assignments
+     * @param factsRepository current permission denials
      * @param manager flushes mutations before checking the invariant
      */
     public PlatformAdminGuard(UserRepository userRepository, PermissionPackRepository packRepository,
-                              UserPackAssignmentRepository assignmentRepository, EntityManager manager) {
+                              UserPackAssignmentRepository assignmentRepository,
+                              PermissionFactsRepository factsRepository, EntityManager manager) {
         this.users = userRepository;
         this.packs = packRepository;
         this.assignments = assignmentRepository;
+        this.facts = factsRepository;
         this.entityManager = manager;
     }
 
@@ -84,13 +95,19 @@ public class PlatformAdminGuard {
     }
 
     private boolean hasActiveSuperAdmin(List<User> accounts) {
-        UUID packId = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(SUPER_ADMIN_PACK)
-                .map(PermissionPack::getId).orElse(null);
-        if (packId == null) {
+        PermissionPack pack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(SUPER_ADMIN_PACK).orElse(null);
+        if (pack == null) {
             return false;
         }
-        Set<UUID> holders = Set.copyOf(assignments.findUserIdsByPackId(packId));
+        Set<UUID> holders = Set.copyOf(assignments.findUserIdsByPackId(pack.getId()));
+        if (holders.isEmpty()) {
+            return false;
+        }
+        Set<UUID> deniedAdministrators = facts.denialsOf(holders, UserPermissionGrant.Effect.DENY).stream()
+                .filter(denial -> pack.getPermissions().contains(denial.getPermissionCode()))
+                .map(PermissionFactsRepository.DenialFacts::getUserId)
+                .collect(Collectors.toSet());
         return accounts.stream().anyMatch(user -> user.getAccountStatus() == AccountStatus.ACTIVE
-                && holders.contains(user.getId()));
+                && holders.contains(user.getId()) && !deniedAdministrators.contains(user.getId()));
     }
 }

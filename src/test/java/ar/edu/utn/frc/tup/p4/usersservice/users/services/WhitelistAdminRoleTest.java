@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackActors;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
@@ -58,7 +59,7 @@ class WhitelistAdminRoleTest {
                 mock(StaffNotificationPort.class), null, new StaffInvitationPolicy(properties), properties,
                 new InstitutionalEmailPolicy(organizations, new InstitutionalDomainsProvider(
                         new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
-                "https://app.example");
+                FactoryPackActors.of(id -> users.findByIdAndDeletedAtIsNull(id).map(User::getRole)), "https://app.example");
     }
 
     private UUID actor(Role role) {

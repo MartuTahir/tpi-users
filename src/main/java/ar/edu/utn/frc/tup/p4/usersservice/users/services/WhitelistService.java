@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolved
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
@@ -103,6 +105,9 @@ public class WhitelistService {
     /** Stores the institutionalEmailPolicy value. */
     private final InstitutionalEmailPolicy institutionalEmailPolicy;
 
+    /** Effective permissions of the acting person. */
+    private final ActorPermissions permissions;
+
     /** Public frontend URL used by registration invitation links. */
     private final String frontUrl;
 
@@ -123,7 +128,8 @@ public class WhitelistService {
  * @param invitationConfig invitation configuration
  * @param emailPolicy institutional address validation
  * @param organizationRepository the repository used to resolve organizations.
- */
+ * @param actorPermissions effective permissions of the acting person
+     */
     @Autowired
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
@@ -138,6 +144,7 @@ public class WhitelistService {
                             StaffInvitationProperties invitationConfig,
                             InstitutionalEmailPolicy emailPolicy,
                             OrganizationRepository organizationRepository,
+                            ActorPermissions actorPermissions,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
@@ -152,6 +159,7 @@ public class WhitelistService {
         this.staffInvitationPolicy = invitationPolicy;
         this.staffInvitationProperties = invitationConfig;
         this.institutionalEmailPolicy = emailPolicy;
+        this.permissions = actorPermissions;
         this.frontUrl = frontendUrl;
     }
 
@@ -170,7 +178,8 @@ public class WhitelistService {
      * @param invitationConfig the invitation rate and lifetime settings.
      * @param emailPolicy the policy used to validate an email address.
      * @param frontendUrl the frontend base URL used in links.
- */
+ * @param actorPermissions effective permissions of the acting person
+     */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -183,10 +192,11 @@ public class WhitelistService {
                             StaffInvitationPolicy invitationPolicy,
                             StaffInvitationProperties invitationConfig,
                             InstitutionalEmailPolicy emailPolicy,
+                            ActorPermissions actorPermissions,
                             String frontendUrl) {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
                 topicProperties, expirationService, staffNotificationPort, invitationTokenService,
-                invitationPolicy, invitationConfig, emailPolicy, null, frontendUrl);
+                invitationPolicy, invitationConfig, emailPolicy, null, actorPermissions, frontendUrl);
     }
 
     /**
@@ -201,7 +211,8 @@ public class WhitelistService {
  * @param expirationService the expirationService value
  * @param notificationPort the outbox port for staff notifications
  * @param frontendUrl public frontend URL used in invitation links
- */
+ * @param actorPermissions effective permissions of the acting person
+     */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -210,12 +221,14 @@ public class WhitelistService {
                             KafkaTopicsProperties topicProperties,
                             WhitelistRequestExpirationService expirationService,
                             StaffNotificationPort notificationPort,
+                            ActorPermissions actorPermissions,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher, topicProperties,
                 expirationService, notificationPort, null, new StaffInvitationPolicy(),
                 new StaffInvitationProperties(), new InstitutionalEmailPolicy(
                         new InstitutionalDomainsProvider(new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS)))), null, frontendUrl);
+                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS)))), null, actorPermissions,
+                frontendUrl);
     }
 
     /**
@@ -229,7 +242,8 @@ public class WhitelistService {
  * @param topicProperties the topicProperties value
  * @param expirationService the expirationService value
  * @param frontendUrl the frontendUrl value
- */
+ * @param actorPermissions effective permissions of the acting person
+     */
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -237,6 +251,7 @@ public class WhitelistService {
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
                             WhitelistRequestExpirationService expirationService,
+                            ActorPermissions actorPermissions,
                             String frontendUrl) {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
                 topicProperties, expirationService, new StaffNotificationPort() {
@@ -253,7 +268,7 @@ public class WhitelistService {
                                                                 String firstNames, String rawLink, java.time.Instant expiresAt) {
                         // This compatibility constructor does not publish mail.
                     }
-                }, frontendUrl);
+                }, actorPermissions, frontendUrl);
     }
 
     /**
@@ -266,7 +281,7 @@ public class WhitelistService {
      */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
-        requireAdminOrManager(actor);
+        permissions.require(actor, UsersPermissions.WHITELIST_WRITE);
         // `rawRole` stays a raw string here, not the enum, for the same reason
         // it stays raw in AddEmailRequest: an invalid enum value at the HTTP
         // boundary would fail Jackson deserialization before Bean Validation
@@ -286,8 +301,8 @@ public class WhitelistService {
         }
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         requireOrganizationActor(actorUser);
-        if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
-                staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {
+        if (!staffInvitationPolicy.canInvite(inviterLevel(actor), effectiveRole,
+                staffInvitationProperties.targetEnabled(inviterLevel(actor), effectiveRole))) {
             throw ApiException.accessDenied();
         }
         String normalized = email.toLowerCase(Locale.ROOT);
@@ -373,13 +388,13 @@ public class WhitelistService {
  */
     @Transactional
     public void remove(UUID actor, UUID id) {
-        requireAdminOrManager(actor);
+        permissions.require(actor, UsersPermissions.WHITELIST_WRITE);
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         requireOrganizationActor(actorUser);
         EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id)
                 .filter(entry -> Objects.equals(entry.getOrganizationId(), actorUser.getOrganizationId()))
                 .orElseThrow(ApiException::routeNotFound);
-        if (!staffInvitationPolicy.canInvite(actorUser.getRole(), e.getRole())) {
+        if (!staffInvitationPolicy.canInvite(inviterLevel(actor), e.getRole())) {
             throw ApiException.accessDenied();
         }
         if (staffInvitationTokens != null) {
@@ -416,7 +431,7 @@ public class WhitelistService {
      */
     @Transactional(readOnly = true)
     public WhitelistPageResponse list(UUID actor, int page, int size, UUID organizationId) {
-        requireAdminOrManager(actor);
+        permissions.require(actor, UsersPermissions.WHITELIST_READ);
         if (page < 0) {
             throw ApiException.validation("Page must be zero or greater.");
         }
@@ -433,7 +448,7 @@ public class WhitelistService {
             throw ApiException.routeNotFound();
         }
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        Page<EmailWhitelist> result = actorUser.getRole() == Role.ADMIN
+        Page<EmailWhitelist> result = permissions.managesEveryRole(actor)
                 ? whitelist.findAllByOrganizationIdAndDeletedAtIsNull(organizationId, pageRequest)
                 : whitelist.findAllByOrganizationIdAndRoleInAndDeletedAtIsNull(
                         organizationId, List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
@@ -472,7 +487,7 @@ public class WhitelistService {
      */
     @Transactional(readOnly = true)
     public List<WhitelistRequestResponse> listRequests(UUID actor, UUID organizationId) {
-        requireAdminOrManager(actor);
+        permissions.require(actor, UsersPermissions.WHITELIST_REQUESTS_READ);
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (actorUser.getOrganizationId() != null
                 && !Objects.equals(actorUser.getOrganizationId(), organizationId)) {
@@ -497,8 +512,9 @@ public class WhitelistService {
  */
     @Transactional
     public UUID request(UUID professorId, String email, String reason) {
-        requireProfessor(professorId);
+        permissions.require(professorId, UsersPermissions.WHITELIST_REQUESTS_WRITE);
         User professor = users.findByIdAndDeletedAtIsNull(professorId).orElseThrow(ApiException::accessDenied);
+        requireOrganizationActor(professor);
         UUID organizationId = professor.getOrganizationId();
         String normalized = email.toLowerCase(Locale.ROOT);
         institutionalEmailPolicy.validate(normalized, organizationId);
@@ -538,7 +554,7 @@ public class WhitelistService {
  */
     @Transactional
     public void resolve(UUID adminId, UUID requestId, boolean approve, String rejectionReason) {
-        requireAdminOrManager(adminId);
+        permissions.require(adminId, UsersPermissions.WHITELIST_REQUESTS_RESOLVE);
         User admin = users.findByIdAndDeletedAtIsNull(adminId).orElseThrow(ApiException::accessDenied);
         requireOrganizationActor(admin);
         // The row lock serializes admins resolving the same request: the second
@@ -668,6 +684,7 @@ public class WhitelistService {
         if (staffInvitationTokens == null) {
             throw ApiException.invalidInvitation();
         }
+        permissions.require(actorId, UsersPermissions.STAFF_INVITATIONS_WRITE);
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         requireOrganizationActor(actor);
         var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
@@ -675,7 +692,7 @@ public class WhitelistService {
         if (!Objects.equals(actor.getOrganizationId(), invitation.getOrganizationId())) {
             throw ApiException.routeNotFound();
         }
-        if (!staffInvitationPolicy.canInvite(actor.getRole(), invitation.getRole())) {
+        if (!staffInvitationPolicy.canInvite(inviterLevel(actorId), invitation.getRole())) {
             throw ApiException.accessDenied();
         }
         staffInvitationTokens.revokeById(invitationId);
@@ -692,6 +709,7 @@ public class WhitelistService {
         if (staffInvitationTokens == null) {
             throw ApiException.invalidInvitation();
         }
+        permissions.require(actorId, UsersPermissions.STAFF_INVITATIONS_WRITE);
         User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
         requireOrganizationActor(actor);
         var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
@@ -699,7 +717,7 @@ public class WhitelistService {
         if (!Objects.equals(actor.getOrganizationId(), invitation.getOrganizationId())) {
             throw ApiException.routeNotFound();
         }
-        if (!staffInvitationPolicy.canInvite(actor.getRole(), invitation.getRole())) {
+        if (!staffInvitationPolicy.canInvite(inviterLevel(actorId), invitation.getRole())) {
             throw ApiException.accessDenied();
         }
         StaffInvitationTokenService.Issued issued = staffInvitationTokens.resendById(invitationId);
@@ -735,34 +753,9 @@ public class WhitelistService {
                 "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
     }
 
-    /**
- * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
- * restriction was until now only an {@code @PreAuthorize} on the
- * controller, so calling this service directly (a future consumer, a
- * test, another entry point) skipped it entirely.
- *
- * @param actorId the id of the caller to check
- */
-    private void requireAdminOrManager(UUID actorId) {
-        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
-        if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
-            throw ApiException.accessDenied();
-        }
-    }
-
-    /**
- * Same two-layer defense as {@link #requireAdminOrManager}: {@code request()}
- * was until now only guarded by the controller's {@code @PreAuthorize},
- * so a future non-HTTP caller inherited no restriction at all.
- *
- * @param actorId the id of the caller to check
- */
-    private void requireProfessor(UUID actorId) {
-        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
-        requireOrganizationActor(actor);
-        if (actor.getRole() != Role.PROFESSOR) {
-            throw ApiException.accessDenied();
-        }
+    // The most senior role the actor may invite is read from permissions, never from the role label.
+    private Role inviterLevel(UUID actorId) {
+        return permissions.managesEveryRole(actorId) ? Role.ADMIN : Role.GESTOR;
     }
 
     private static void requireOrganizationActor(User actor) {

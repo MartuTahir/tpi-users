@@ -130,8 +130,10 @@ class PasswordResetIT extends AbstractIntegrationTest {
         String token = spy.lastToken();
 
         passwords.confirmReset(token, "newvalidpassword1");
+        // The frontend reset page branches on invalid-code; an unknown or used link must not differ.
         assertThatThrownBy(() -> passwords.confirmReset(token, "anothervalidpassword2"))
-                .isInstanceOf(ApiException.class);
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType().toString()).endsWith("invalid-code"));
     }
 
     @Test

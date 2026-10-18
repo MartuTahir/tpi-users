@@ -33,6 +33,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @LocalServerPort int port;
     @Autowired UserRepository repo;
     @Autowired ObjectMapper objectMapper;
@@ -61,7 +71,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     private JsonNode profileAs(UUID callerId, String role) throws IOException, InterruptedException {

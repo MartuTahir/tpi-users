@@ -28,6 +28,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(TestResetSpy.Config.class)
 class PasswordChangedAtIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     private static final String SUF = "-" + UUID.randomUUID() + "@utn.edu.ar";
     private static final String WIRE_NAME = "password_changed_at";
     /** The service-caller legajo flag of {@code profile(...)}: irrelevant to these tests. */
@@ -44,7 +54,7 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
     private User createUser(String email, Role role) {
         User user = User.create("Ana", "P", email, encoder.encode("validpassword1"), role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(user);
+        return withPack(repo.saveAndFlush(user));
     }
 
     @Test
@@ -69,7 +79,7 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
     void the_forced_first_change_stamps_the_date_and_clears_the_flag() {
         User admin = User.createAdmin("Root", "Admin", "forced" + SUF,
                 encoder.encode("validpassword1"), "v1");
-        repo.saveAndFlush(admin);
+        withPack(repo.saveAndFlush(admin));
         assertThat(admin.mustChangePassword()).isTrue();
         Instant before = Instant.now().minusSeconds(1);
 

@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
@@ -70,6 +72,9 @@ public class UserService {
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
 
+    /** Effective permissions of the acting person. */
+    private final ActorPermissions permissions;
+
     /** Serializes platform/organization primary-email claims. */
     @Autowired
     private UserEmailScopeGuard emailScopeGuard;
@@ -102,6 +107,7 @@ public class UserService {
  * @param termsVersion        the current terms and conditions version
  * @param gitLinkService      the service for git provider links
  * @param imageStorage        the profile image storage
+ * @param actorPermissions    the effective permissions of the acting person
  */
     // 9 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
@@ -109,7 +115,8 @@ public class UserService {
                        AccountEventPublisher eventPublisher,
                        KafkaTopicsProperties topicProperties,
                        @Value("${users.legal.terms-version}") String termsVersion,
-                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage) {
+                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
+                       ActorPermissions actorPermissions) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -119,6 +126,7 @@ public class UserService {
         this.currentTermsVersion = termsVersion;
         this.gitLinks = gitLinkService;
         this.images = imageStorage;
+        this.permissions = actorPermissions;
     }
 
     /**
@@ -217,13 +225,12 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo, UUID organizationId) {
-        Role actorRole = actorId != null ? find(actorId).getRole() : null;
-        if (actorRole == Role.STUDENT) {
-            throw ApiException.accessDenied();
+        if (actorId != null) {
+            permissions.require(actorId, UsersPermissions.USERS_READ);
         }
         User u = findInOrganization(organizationId, id);
-        boolean isAdmin = actorRole == Role.ADMIN;
-        boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
+        boolean isAdmin = actorId != null && permissions.managesEveryRole(actorId);
+        boolean canReadLegajo = isAdmin || (actorId == null && serviceCanReadLegajo);
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
@@ -253,8 +260,9 @@ public class UserService {
     }
 
     /**
- * Active accounts, newest first. ADMIN sees every account. GESTOR and
- * PROFESSOR see only PROFESSOR and GESTOR. Any other role is denied.
+ * Active accounts, newest first. Whoever manages every role sees every account;
+ * any other holder of {@code users.users.read} sees only PROFESSOR and GESTOR.
+ * Without that permission the call is denied.
  *
  * @param actorId the id of the operator requesting the list
  * @return the directory rows, newest first
@@ -271,13 +279,11 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId, UUID organizationId) {
-        Role actorRole = find(actorId).getRole();
-        List<User> users = switch (actorRole) {
-            case ADMIN -> repo.findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(organizationId);
-            case GESTOR, PROFESSOR -> repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
-                    organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
-            default -> throw ApiException.accessDenied();
-        };
+        permissions.require(actorId, UsersPermissions.USERS_READ);
+        List<User> users = permissions.managesEveryRole(actorId)
+                ? repo.findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(organizationId)
+                : repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+                        organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
         return users.stream()
                 .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
                         u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
@@ -376,20 +382,15 @@ public class UserService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req, UUID organizationId) {
         User target = findInOrganization(organizationId, targetId);
-        User actor = findInOrganization(organizationId, actorId);
+        findInOrganization(organizationId, actorId);
 
-        // A GESTOR manages PROFESSOR and GESTOR accounts only - never ADMIN or STUDENT.
-        if (actor.getRole() == Role.GESTOR
-                && target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR) {
+        // Without whole-organization scope the actor manages PROFESSOR and GESTOR accounts only.
+        if (!permissions.managesEveryRole(actorId) && target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR) {
             throw ApiException.accessDenied();
         }
 
-        if (actor.getRole() == Role.GESTOR && actorId.equals(targetId)) {
-            throw ApiException.validation("A GESTOR cannot deactivate their own account.");
-        }
-
-        if (target.getRole() == Role.ADMIN && actorId.equals(targetId)) {
-            throw ApiException.validation("An ADMIN cannot deactivate their own account.");
+        if (actorId.equals(targetId)) {
+            throw ApiException.validation("You cannot deactivate your own account.");
         }
 
         // ---- RF-ROL-06 step 1: reinforced identity. EVERY target. ----------
@@ -487,19 +488,19 @@ public class UserService {
     @Transactional
     public void changeRole(UUID actorId, UUID targetId, Role newRole, UUID organizationId) {
         User target = findInOrganization(organizationId, targetId);
-        User actor = findInOrganization(organizationId, actorId);
+        findInOrganization(organizationId, actorId);
 
         // A GESTOR can only move PROFESSOR/GESTOR accounts between those two
         // roles: it can neither touch an existing ADMIN or STUDENT, nor grant
         // ADMIN or STUDENT.
         boolean outOfScope = (target.getRole() != Role.PROFESSOR && target.getRole() != Role.GESTOR)
                 || (newRole != Role.PROFESSOR && newRole != Role.GESTOR);
-        if (actor.getRole() == Role.GESTOR && outOfScope) {
+        if (!permissions.managesEveryRole(actorId) && outOfScope) {
             throw ApiException.accessDenied();
         }
 
-        if (actor.getRole() == Role.GESTOR && actorId.equals(targetId)) {
-            throw ApiException.validation("A GESTOR cannot change their own role.");
+        if (!permissions.managesEveryRole(actorId) && actorId.equals(targetId)) {
+            throw ApiException.validation("You cannot change your own role.");
         }
 
         List<UUID> activeAdmins = organizationId == null

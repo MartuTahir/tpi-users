@@ -339,4 +339,34 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         assertThat(outboxPayload(findOutboxEvent(pack, "PERMISSIONS_CHANGED")).get("scope").asText())
                 .isEqualTo("pack");
     }
+
+    @Test
+    void anAdministratorCanRemoveADenialTheySetOnThemselvesButNotOneSetByAnother() {
+        UUID org = organization();
+        UUID first = orgAdmin(org);
+        UUID second = orgAdmin(org);
+        UUID professor = account(org, Role.PROFESSOR);
+        initial.forRole(professor, Role.PROFESSOR);
+
+        administration.denyPermission(first, first, UsersPermissions.ACCESS_WRITE);
+        assertThat(permissionsOf(first)).doesNotContain(UsersPermissions.ACCESS_WRITE);
+
+        administration.clearPermission(first, first, UsersPermissions.ACCESS_WRITE);
+        assertThat(permissionsOf(first)).contains(UsersPermissions.ACCESS_WRITE);
+
+        administration.denyPermission(second, professor, UsersPermissions.USERS_READ);
+        assertRule(() -> administration.clearPermission(professor, professor, UsersPermissions.USERS_READ),
+                Rule.MISSING_PERMISSION);
+        assertThat(permissionsOf(professor)).doesNotContain(UsersPermissions.USERS_READ);
+    }
+
+    @Test
+    void theOnlyAdministratorCannotDenyThemselvesTheirManagementPermissions() {
+        UUID org = organization();
+        UUID only = orgAdmin(org);
+
+        assertRule(() -> administration.denyPermission(only, only, UsersPermissions.PACK_WRITE), Rule.LAST_ORG_ADMIN);
+        assertRule(() -> administration.denyPermission(only, only, UsersPermissions.ACCESS_WRITE), Rule.LAST_ORG_ADMIN);
+        assertThat(permissionsOf(only)).contains(UsersPermissions.PACK_WRITE, UsersPermissions.ACCESS_WRITE);
+    }
 }

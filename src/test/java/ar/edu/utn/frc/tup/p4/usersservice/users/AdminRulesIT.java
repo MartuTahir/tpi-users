@@ -44,6 +44,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(TestOtpSpy.Config.class)   // every deactivation needs a REAL second factor
 class AdminRulesIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @Autowired UserService users;
     @Autowired UserRepository repo;
     @Autowired PasswordEncoder encoder;
@@ -63,12 +73,25 @@ class AdminRulesIT extends AbstractIntegrationTest {
     private User admin(String email) {
         User u = User.createAdmin("Ad", "Min", email, encoder.encode("validpassword1"), "v1");
         u.changePassword(encoder.encode("validpassword1"));   // clears mustChangePassword
-        return repo.saveAndFlush(u);
+        return withPack(repo.saveAndFlush(u));
+    }
+
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    // Directory listings are scoped to an organization, which the platform-level fixtures above lack.
+    private User inOrganization(Role role, String email) {
+        User u = role == Role.ADMIN
+                ? User.createAdminForOrganization(TUP_ID, "First", "Last", email,
+                        encoder.encode("validpassword1"), "v1")
+                : User.createForOrganization(TUP_ID, "First", "Last", email,
+                        encoder.encode("validpassword1"), role, "v1");
+        u.forceStatusForTest(ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE);
+        return withPack(repo.saveAndFlush(u));
     }
 
     private User withRole(Role role, String email) {
         User u = User.create("First", "Last", email, encoder.encode("validpassword1"), role, "v1");
-        return repo.saveAndFlush(u);
+        return withPack(repo.saveAndFlush(u));
     }
 
     /**
@@ -453,11 +476,11 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
     @Test
     void a_GESTOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
-        User manager = withRole(Role.GESTOR, "manager-list@utn.edu.ar");
-        User otherManager = withRole(Role.GESTOR, "target-list-manager@utn.edu.ar");
-        User professor = withRole(Role.PROFESSOR, "target-list-prof@utn.edu.ar");
-        admin("target-list-admin@utn.edu.ar");
-        withRole(Role.STUDENT, "target-list-student@utn.edu.ar");
+        User manager = inOrganization(Role.GESTOR, "manager-list@utn.edu.ar");
+        User otherManager = inOrganization(Role.GESTOR, "target-list-manager@utn.edu.ar");
+        User professor = inOrganization(Role.PROFESSOR, "target-list-prof@utn.edu.ar");
+        inOrganization(Role.ADMIN, "target-list-admin@utn.edu.ar");
+        inOrganization(Role.STUDENT, "target-list-student@utn.edu.ar");
 
         List<UserListItemResponse> usersList = users.list(manager.getId());
 
@@ -469,11 +492,11 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
     @Test
     void a_PROFESSOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
-        User professor = withRole(Role.PROFESSOR, "professor-list@utn.edu.ar");
-        User otherProfessor = withRole(Role.PROFESSOR, "target-list-prof-caller@utn.edu.ar");
-        User manager = withRole(Role.GESTOR, "target-list-manager-for-prof@utn.edu.ar");
-        admin("target-list-admin-for-prof@utn.edu.ar");
-        withRole(Role.STUDENT, "target-list-student-for-prof@utn.edu.ar");
+        User professor = inOrganization(Role.PROFESSOR, "professor-list@utn.edu.ar");
+        User otherProfessor = inOrganization(Role.PROFESSOR, "target-list-prof-caller@utn.edu.ar");
+        User manager = inOrganization(Role.GESTOR, "target-list-manager-for-prof@utn.edu.ar");
+        inOrganization(Role.ADMIN, "target-list-admin-for-prof@utn.edu.ar");
+        inOrganization(Role.STUDENT, "target-list-student-for-prof@utn.edu.ar");
 
         List<UserListItemResponse> usersList = users.list(professor.getId());
 

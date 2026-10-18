@@ -36,6 +36,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class StaffNotificationOutboxIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @Autowired private UserRepository users;
     @Autowired private OrganizationRepository organizations;
     @Autowired private EmailWhitelistRepository whitelist;
@@ -144,7 +154,7 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
-        return users.saveAndFlush(user);
+        return withPack(users.saveAndFlush(user));
     }
 
     private User activeOrganizationUser(Role role, String prefix, UUID organizationId) {
@@ -153,7 +163,7 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
-        return users.saveAndFlush(user);
+        return withPack(users.saveAndFlush(user));
     }
 
     private List<OutboxEvent> events(String eventType, Set<UUID> aggregateIds) {
