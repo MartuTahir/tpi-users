@@ -1470,6 +1470,8 @@ public class AuthController { … }
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
+| `GET /api/users/profile/{id}/mini` | `users/` | signed-in person or `users.profile.read` | account gates for people; N/A for services |
+| `POST /api/users/profile/mini/by-ids` | `users/` | signed-in person or `users.profile.mini.read` | account gates for people; N/A for services |
 | `POST /api/users/assets/upload-url` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `POST /api/users/assets/confirm` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `GET /api/users/search` | `users/` | `hasAuthority('users.directory.search')` | **N/A** (token de servicio) · #141 |
@@ -1490,6 +1492,18 @@ controls only the `legajo` field in that profile: without it, the field is
 PROFESSOR and GESTOR still receive none of those fields. The new scope must be
 registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
+
+**Batch mini profiles (#171):** `POST /api/users/profile/mini/by-ids` accepts
+`{"user_ids": [uuid, ...]}` with 1..200 ids. A person may call it; a service
+token needs the dedicated `users.profile.mini.read` scope (`users-service`).
+That scope does not grant `GET /api/users/profile/{id}` or the single mini-profile
+route. The response is an array with one row per distinct id in first-appearance
+order. Found rows always contain `id`, `found`, `first_names`, `last_names`,
+`github_username` and `avatar_url`; optional values are explicit `null`s.
+Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
+`found: false`. The endpoint reads all users in one query, and avatar URLs are
+locally presigned for one hour. Register the new scope in `tpi-system-compose`
+and re-seed each approved service client before consumers request it.
 
 **Service directory (#141):** three service-to-service endpoints so the chat module of
 `notifications-service` can read user data without projecting Kafka events. All answer
