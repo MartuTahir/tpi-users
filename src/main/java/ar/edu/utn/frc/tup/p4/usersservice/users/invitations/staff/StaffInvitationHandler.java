@@ -11,10 +11,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationPeekResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import org.springframework.beans.factory.annotation.Value;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,8 @@ import java.util.UUID;
 import java.time.Duration;
 
 /** Defines StaffInvitationHandler for staff invitations. */
+// The constructor documents one @param per dependency, which exceeds PMD's 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class StaffInvitationHandler {
     /** Window for peek, verification, and resend attempt limits. */
@@ -51,9 +54,8 @@ public class StaffInvitationHandler {
     private final PasswordEncoder encoder;
     /** Stores the mails value. */
     private final NotificationEventPublisher mails;
-    /** Stores the termsVersion value. */
-    @Value("${users.legal.terms-version:v1}")
-    private String termsVersion;
+    /** Reads the live ACTIVE terms version, never a fixed property (DEC-T01/T05). */
+    private final TermsVersionService termsVersions;
 
     /**
      * @param userRepository user accounts
@@ -62,19 +64,22 @@ public class StaffInvitationHandler {
      * @param passwordEncoder password hashing
      * @param invitationTokenService token and OTP operations
      * @param notificationPublisher notification outbox writer
+     * @param termsVersionService reads the current ACTIVE terms version
      */
     public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
                                   UserRepository userRepository,
                                   InstitutionalEmailPolicy institutionalEmailPolicy,
                                   StaffInvitationProperties invitationProperties,
                                   PasswordEncoder passwordEncoder,
-                                  NotificationEventPublisher notificationPublisher) {
+                                  NotificationEventPublisher notificationPublisher,
+                                  TermsVersionService termsVersionService) {
         this.tokens = invitationTokenService;
         this.users = userRepository;
         this.emailPolicy = institutionalEmailPolicy;
         this.properties = invitationProperties;
         this.encoder = passwordEncoder;
         this.mails = notificationPublisher;
+        this.termsVersions = termsVersionService;
     }
 
     /**
@@ -123,8 +128,12 @@ public class StaffInvitationHandler {
         if (properties.institutionalEmailRequired(invitation.getRole())) {
             emailPolicy.validate(invitation.getEmail());
         }
-        if (!termsVersion.equals(request.termsVersion())) {
-            throw ApiException.termsVersionOutdated("La versión de los términos ya no está vigente.", termsVersion);
+        // DEC-T01/T05: read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
+        if (!java.util.Objects.equals(currentTermsVersion, request.termsVersion())) {
+            throw ApiException.termsVersionOutdated(
+                    "La versión de los términos ya no está vigente.", currentTermsVersion);
         }
         if (!request.password().equals(request.passwordConfirmation())) {
             throw ApiException.passwordMismatch("The password confirmation does not match.");

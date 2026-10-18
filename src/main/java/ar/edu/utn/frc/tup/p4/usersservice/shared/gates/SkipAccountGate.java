@@ -36,6 +36,9 @@ public @interface SkipAccountGate {
         PASSWORD,
 
         /** Onboarding-completion gate. */
-        ONBOARDING
+        ONBOARDING,
+
+        /** Terms-and-conditions acceptance gate (DEC-T01/T04). */
+        TERMS
     }
 }

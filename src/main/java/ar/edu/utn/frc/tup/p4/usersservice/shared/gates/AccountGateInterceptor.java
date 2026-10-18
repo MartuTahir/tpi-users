@@ -2,8 +2,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.gates;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -14,16 +17,19 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
+import java.time.Clock;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 
 import static ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate.Gate.ACCOUNT_STATUS;
 import static ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate.Gate.ONBOARDING;
 import static ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate.Gate.PASSWORD;
+import static ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate.Gate.TERMS;
 
 /**
- * DEC-14 - the three gates of section 8, in order, each with its own error type.
- * They only apply to X-Principal-Type: user.
+ * DEC-14/DEC-T04 - the four gates of section 8, in order, each with its own
+ * error type. They only apply to X-Principal-Type: user.
  *
  * DEC-23: these are the FINE gates, over users-service routes. The coarse gate
  * over other services' routes is applied by the gateway, reading the est/pwd/onb
@@ -35,13 +41,24 @@ public class AccountGateInterceptor implements HandlerInterceptor {
     /** Repository used to read the account state of the caller. */
     private final UserRepository repo;
 
+    /** Repository used to read the active terms version (DEC-T01). */
+    private final TermsVersionRepository termsVersions;
+
+    /** Clock the TERMS gate compares {@code enforcementDate} against. */
+    private final Clock clock;
+
     /**
      * Creates the interceptor with the user repository.
      *
      * @param userRepository the repository of platform users
+     * @param termsVersionRepository the repository of terms versions
+     * @param systemClock clock the TERMS gate compares {@code enforcementDate} against
      */
-    public AccountGateInterceptor(UserRepository userRepository) {
+    public AccountGateInterceptor(UserRepository userRepository, TermsVersionRepository termsVersionRepository,
+                                  Clock systemClock) {
         this.repo = userRepository;
+        this.termsVersions = termsVersionRepository;
+        this.clock = systemClock;
     }
 
     /**
@@ -83,7 +100,35 @@ public class AccountGateInterceptor implements HandlerInterceptor {
         if (!exemptions.contains(ONBOARDING) && u.isFirstLogin()) {
             throw ApiException.onboardingPending();
         }
+        if (!exemptions.contains(TERMS) && isTermsPending(u)) {
+            throw ApiException.termsPending();
+        }
         return true;
+    }
+
+    /**
+     * DEC-T01: pending if never accepted, or if the ACTIVE version's
+     * {@code enforcementDate} passed without accepting that exact version.
+     * No {@code enforcementDate} means an indefinite grace period.
+     *
+     * @param u the caller's account row
+     * @return {@code true} when the TERMS gate blocks this request
+     */
+    private boolean isTermsPending(User u) {
+        if (u.getAcceptedTermsVersion() == null) {
+            return true;
+        }
+        // One extra query per authenticated request (DEC-T20): the ACTIVE row
+        // changes rarely, so a short-TTL cache invalidated on activation would
+        // remove it, but that is deferred - see docs/SPEC-terms-of-service.md.
+        Optional<TermsVersion> active = termsVersions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE);
+        if (active.isEmpty()) {
+            return false;
+        }
+        TermsVersion v = active.get();
+        return v.getEnforcementDate() != null
+                && !v.getEnforcementDate().isAfter(clock.instant())
+                && !v.getVersionCode().equals(u.getAcceptedTermsVersion());
     }
 
     private Set<SkipAccountGate.Gate> exemptionsFor(HandlerMethod hm) {

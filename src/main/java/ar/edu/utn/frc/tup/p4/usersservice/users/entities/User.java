@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -123,13 +124,31 @@ public class User extends BaseSoftDeletableEntity {
     @Column(name = "guided_tour_completed")
     private boolean guidedTourCompleted;
 
-    /** Version of the terms accepted at registration. */
+    /** Version of the terms accepted at registration, or by a later re-acceptance. */
     @Column(name = "terms_version_accepted")
     private String acceptedTermsVersion;
 
-    /** Instant when the terms were accepted. */
+    /** Instant when the terms were accepted. {@code null} when {@code acceptedTermsVersion} is {@code null}. */
     @Column(name = "terms_accepted_at")
     private Instant termsAcceptedAt;
+
+    /**
+     * A SCHEDULED version accepted ahead of its effective date (DEC-T01 early
+     * accept). Deliberately separate from {@code acceptedTermsVersion}: the
+     * TERMS gate only ever compares that one against the ACTIVE version, so
+     * recording an early acceptance here never changes what the gate sees
+     * until {@link #promotePreAcceptanceIfMatches} actually applies it.
+     */
+    @Column(name = "pre_accepted_terms_version")
+    private String preAcceptedTermsVersion;
+
+    /**
+     * Newest terms version this account has been shown a non-blocking notice
+     * for (DEC-T15, scenario 4a), so the fallback banner does not reappear on
+     * every request once acknowledged. {@code null} means none was ever shown.
+     */
+    @Column(name = "terms_last_seen_version")
+    private String termsLastSeenVersion;
 
     /** Instant of the last password change; {@code null} if never changed since sign-up. */
     @Column(name = "password_changed_at")
@@ -149,9 +168,12 @@ public class User extends BaseSoftDeletableEntity {
      * @param email the account email
      * @param passwordHash the BCrypt password hash
      * @param role the role granted at creation
-     * @param termsVersion the accepted terms version
+     * @param termsVersion the accepted terms version, or {@code null} for the two
+     *        infrastructure admin flows that must fall into the gate (DEC-T08):
+     *        {@code AdminBootstrap} and {@code AdminRecoveryCommand}
      * @return the new user
      */
+    @SuppressWarnings("PMD.NullAssignment")
     public static User create(String firstNames, String lastNames, String email,
                              String passwordHash, Role role, String termsVersion) {
         User u = new User();
@@ -164,7 +186,9 @@ public class User extends BaseSoftDeletableEntity {
         u.accountStatus = PENDING_EMAIL;
         u.firstLogin = true;
         u.acceptedTermsVersion = termsVersion;
-        u.termsAcceptedAt = Instant.now();
+        // PMD NullAssignment: intentional - DEC-T08, no version means no
+        // acceptance happened, so there is no instant to record.
+        u.termsAcceptedAt = termsVersion == null ? null : Instant.now();
         Instant now = Instant.now();
         u.setCreatedAt(now);
         u.setUpdatedAt(now);
@@ -687,5 +711,114 @@ public class User extends BaseSoftDeletableEntity {
      */
     public String getAcceptedTermsVersion() {
         return acceptedTermsVersion;
+    }
+
+    /**
+     * Records acceptance of a terms version: the gate (first acceptance or
+     * re-acceptance after enforcement), or a voluntary re-acceptance from
+     * the profile (DEC-T01/T10).
+     *
+     * @param versionCode the version accepted
+     */
+    public void acceptTerms(String versionCode) {
+        this.acceptedTermsVersion = Objects.requireNonNull(versionCode, "versionCode is required");
+        this.termsAcceptedAt = Instant.now();
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Returns the SCHEDULED version accepted ahead of its effective date, if any.
+     *
+     * @return the version string, or {@code null} if none is pending
+     */
+    public String getPreAcceptedTermsVersion() {
+        return preAcceptedTermsVersion;
+    }
+
+    /**
+     * Accepts a version that is still SCHEDULED, ahead of its effective date
+     * (DEC-T01): recorded separately so it never substitutes for the real
+     * acceptance of the currently ACTIVE version until that version actually
+     * goes live - see {@link #promotePreAcceptanceIfMatches}.
+     *
+     * @param versionCode the SCHEDULED version accepted ahead of time
+     */
+    public void preAcceptTerms(String versionCode) {
+        this.preAcceptedTermsVersion = Objects.requireNonNull(versionCode, "versionCode is required");
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Called when {@code activatedVersionCode} goes ACTIVE: if it matches this
+     * account's pending early acceptance, promotes it into the real one, same
+     * as if the account had just accepted it - no further action needed from
+     * the user, and the TERMS gate never sees it as unaccepted.
+     *
+     * @param activatedVersionCode the version that just became ACTIVE
+     * @param when the instant of the promotion
+     * @return {@code true} if a matching pre-acceptance was consumed
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public boolean promotePreAcceptanceIfMatches(String activatedVersionCode, Instant when) {
+        if (preAcceptedTermsVersion == null || !preAcceptedTermsVersion.equals(activatedVersionCode)) {
+            return false;
+        }
+        this.acceptedTermsVersion = preAcceptedTermsVersion;
+        this.termsAcceptedAt = when;
+        // PMD NullAssignment: intentional - the pre-acceptance was just
+        // consumed into the real one above, so nothing is pending anymore.
+        this.preAcceptedTermsVersion = null;
+        setUpdatedAt(when);
+        return true;
+    }
+
+    /**
+     * Withdraws the current acceptance (DEC-T10). The caller is responsible
+     * for ending the session immediately, same as the forced rejection path.
+     * Also clears any pending pre-acceptance (DEC-T01): otherwise a later
+     * promotion would silently restore {@code acceptedTermsVersion} to the
+     * version just revoked, undoing an explicit revocation with no new
+     * acceptance event.
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void revokeTerms() {
+        // PMD NullAssignment: intentional - revoking means no accepted version.
+        this.acceptedTermsVersion = null;
+        this.termsAcceptedAt = null;
+        this.preAcceptedTermsVersion = null;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Withdraws an early acceptance of a still-SCHEDULED version (DEC-T01).
+     * Unlike {@link #revokeTerms}, this never touches {@code acceptedTermsVersion}
+     * and never needs to end the session: the gate only ever reads the real
+     * acceptance, which this never affected in the first place.
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void withdrawPreAcceptance() {
+        // PMD NullAssignment: intentional - withdrawing means nothing is pending.
+        this.preAcceptedTermsVersion = null;
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Returns the newest terms version this account was shown a non-blocking notice for.
+     *
+     * @return the version string, or {@code null} if none was ever shown
+     */
+    public String getTermsLastSeenVersion() {
+        return termsLastSeenVersion;
+    }
+
+    /**
+     * Records that the account was shown the non-blocking notice for a version
+     * (DEC-T15, scenario 4a), so the fallback banner stops reappearing for it.
+     *
+     * @param versionCode the version the notice was shown for
+     */
+    public void markTermsNoticeSeen(String versionCode) {
+        this.termsLastSeenVersion = versionCode;
+        setUpdatedAt(Instant.now());
     }
 }

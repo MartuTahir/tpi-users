@@ -253,6 +253,86 @@ Example:
 }
 ```
 
+### TERMS_VERSION_PUBLISHED
+
+- Description: published when any Terms and Conditions version becomes
+  `ACTIVE` - either the activation job promoting a due `SCHEDULED` version,
+  or (for the very first version) the migration seed. **Event published, no
+  consumer confirmed yet.** It exists so that `tpi-notifications`' already
+  mature in-app channel can eventually show it; registering the trigger for
+  it is a separate issue in that repo (DEC-T15 of
+  `docs/SPEC-terms-of-service.md`), tracked but not implemented here.
+- Event Type: `TERMS_VERSION_PUBLISHED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, not `userId` - this event concerns one
+  document, not one account, and every platform user is a potential reader.
+- Payload fields:
+  - `version_code`: string, required. The version that became `ACTIVE`.
+  - `effective_from`: string ISO-8601 UTC, required. When it became `ACTIVE`.
+  - `enforcement_date`: string ISO-8601 UTC, or `null`. From when it starts
+    blocking non-acceptors; `null` means it never does.
+  - `requires_approval`: boolean, additive (DEC-T19) - present on every row
+    published from here on, but absent on any outbox row written before this
+    field existed and still pending delivery at deploy time. It spells out
+    `enforcement_date != null` explicitly, so a consumer doesn't have to know
+    that convention to tell a blocking version (needs explicit approval) from
+    an auto-approved one (can be ignored/auto-dismissed). Still `event_version
+    1`: a consumer that deserializes it as a nullable boolean and derives a
+    missing value from `enforcement_date` itself needs no contract bump; one
+    that assumes it is always present should treat its absence as "unknown",
+    never as `false`.
+
+Example:
+
+```json
+{
+  "event_id": "3c2b1a0f-9e8d-47c6-b5a4-f3e2d1c0b9a8",
+  "event_type": "TERMS_VERSION_PUBLISHED",
+  "event_version": 1,
+  "timestamp": "2026-10-16T09:00:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2",
+    "effective_from": "2026-10-16T09:00:00.000Z",
+    "enforcement_date": "2026-11-01T00:00:00.000Z",
+    "requires_approval": true
+  }
+}
+```
+
+### TERMS_VERSION_ENFORCEMENT_REACHED
+
+- Description: published once, when the `ACTIVE` version's
+  `enforcement_date` is crossed. **Event published, no consumer confirmed
+  yet** - same reasoning and the same open coordination issue as
+  `TERMS_VERSION_PUBLISHED`.
+- Event Type: `TERMS_VERSION_ENFORCEMENT_REACHED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, same reasoning as `TERMS_VERSION_PUBLISHED`.
+- Payload fields:
+  - `version_code`: string, required. The version whose enforcement date was reached.
+  - `enforcement_date`: string ISO-8601 UTC, required. The date that was reached.
+
+Example:
+
+```json
+{
+  "event_id": "1a0f9e8d-7c6b-45a4-93e2-d1c0b9a8f7e6",
+  "event_type": "TERMS_VERSION_ENFORCEMENT_REACHED",
+  "event_version": 1,
+  "timestamp": "2026-11-01T00:01:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2",
+    "enforcement_date": "2026-11-01T00:00:00.000Z"
+  }
+}
+```
+
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`

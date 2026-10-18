@@ -174,6 +174,25 @@ public final class ErrorTypes {
     /** The password given to confirm an identity-sensitive action is wrong. */
     public static final URI INVALID_PASSWORD         = URI.create(BASE + "invalid-password");
 
+    /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
+    public static final URI TERMS_COOLDOWN_NOT_ELAPSED   = URI.create(BASE + "terms-cooldown-not-elapsed");
+    /** DEC-T05 scenario 7c: another version is already SCHEDULED. */
+    public static final URI TERMS_VERSION_ALREADY_SCHEDULED = URI.create(BASE + "terms-version-already-scheduled");
+    /** A non-DRAFT version cannot be deleted (DEC-T14). */
+    public static final URI TERMS_VERSION_NOT_DELETABLE  = URI.create(BASE + "terms-version-not-deletable");
+    /** The contract's own literal type for the TERMS gate (section 6). */
+    public static final URI TERMS_PENDING                = URI.create(BASE + "terms-pending");
+    /** No live terms version exists for the given id or versionCode. */
+    public static final URI TERMS_VERSION_NOT_FOUND      = URI.create(BASE + "terms-version-not-found");
+    /** The version is not a DRAFT, so it cannot be scheduled. */
+    public static final URI TERMS_VERSION_NOT_DRAFT      = URI.create(BASE + "terms-version-not-draft");
+    /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
+    public static final URI TERMS_VERSION_NOT_SCHEDULED  = URI.create(BASE + "terms-version-not-scheduled");
+    /** The draft's own code is not higher than the currently ACTIVE version's. */
+    public static final URI TERMS_VERSION_CODE_REGRESSIVE = URI.create(BASE + "terms-version-code-regressive");
+    /** Only an ACTIVE or SCHEDULED version can be accepted. */
+    public static final URI TERMS_VERSION_NOT_ACCEPTABLE = URI.create(BASE + "terms-version-not-acceptable");
+
     /** The request {@code Accept} header cannot be satisfied (406). */
     public static final URI NOT_ACCEPTABLE           = URI.create(BASE + "not-acceptable");
     /** A write conflicts with existing data and is neither an e-mail nor a legajo. */

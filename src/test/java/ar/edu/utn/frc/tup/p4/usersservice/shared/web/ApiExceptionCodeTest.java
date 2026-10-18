@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Modifier;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -146,7 +147,24 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.googleEmailUnusable(), "google-email-unusable",
                         UsersErrorCode.USERS_GOOGLE_EMAIL_UNUSABLE, 409),
                 new Case(ApiException.googleUnavailable(), "google-unavailable",
-                        UsersErrorCode.SERVICE_UNAVAILABLE, 503));
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.termsCooldownNotElapsed(Instant.EPOCH), "terms-cooldown-not-elapsed",
+                        UsersErrorCode.USERS_TERMS_COOLDOWN_NOT_ELAPSED, 409),
+                new Case(ApiException.termsVersionAlreadyScheduled(), "terms-version-already-scheduled",
+                        UsersErrorCode.USERS_TERMS_VERSION_ALREADY_SCHEDULED, 409),
+                new Case(ApiException.termsVersionNotDeletable(), "terms-version-not-deletable",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_DELETABLE, 409),
+                new Case(ApiException.termsPending(), "terms-pending", UsersErrorCode.USERS_TERMS_PENDING, 403),
+                new Case(ApiException.termsVersionNotFound(), "terms-version-not-found",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_FOUND, 404),
+                new Case(ApiException.termsVersionNotDraft(), "terms-version-not-draft",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_DRAFT, 409),
+                new Case(ApiException.termsVersionNotScheduled(), "terms-version-not-scheduled",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_SCHEDULED, 409),
+                new Case(ApiException.termsVersionCodeRegressive("v1.0.0"), "terms-version-code-regressive",
+                        UsersErrorCode.USERS_TERMS_VERSION_CODE_REGRESSIVE, 409),
+                new Case(ApiException.termsVersionNotAcceptable(), "terms-version-not-acceptable",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_ACCEPTABLE, 409));
     }
 
     // The input-rule and business-rule factories added with the per-field errors[] (PR B).

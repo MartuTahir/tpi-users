@@ -179,6 +179,27 @@ public enum UsersErrorCode {
     /** The whitelist request was already approved or rejected. */
     USERS_WHITELIST_REQUEST_ALREADY_RESOLVED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
 
+    /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
+    USERS_TERMS_COOLDOWN_NOT_ELAPSED(ErrorTypes.TERMS_COOLDOWN_NOT_ELAPSED, HttpStatus.CONFLICT),
+    /** DEC-T05 scenario 7c: another version is already SCHEDULED. */
+    USERS_TERMS_VERSION_ALREADY_SCHEDULED(
+            ErrorTypes.TERMS_VERSION_ALREADY_SCHEDULED, HttpStatus.CONFLICT),
+    /** A non-DRAFT version cannot be deleted (DEC-T14). */
+    USERS_TERMS_VERSION_NOT_DELETABLE(ErrorTypes.TERMS_VERSION_NOT_DELETABLE, HttpStatus.CONFLICT),
+    /** The TERMS gate: the current version must be accepted before continuing. */
+    USERS_TERMS_PENDING(ErrorTypes.TERMS_PENDING, HttpStatus.FORBIDDEN),
+    /** No live terms version matches the given id or versionCode. */
+    USERS_TERMS_VERSION_NOT_FOUND(ErrorTypes.TERMS_VERSION_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** The version is not a DRAFT, so it cannot be scheduled. */
+    USERS_TERMS_VERSION_NOT_DRAFT(ErrorTypes.TERMS_VERSION_NOT_DRAFT, HttpStatus.CONFLICT),
+    /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
+    USERS_TERMS_VERSION_NOT_SCHEDULED(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED, HttpStatus.CONFLICT),
+    /** The draft's own code is not higher than the currently ACTIVE version's. */
+    USERS_TERMS_VERSION_CODE_REGRESSIVE(
+            ErrorTypes.TERMS_VERSION_CODE_REGRESSIVE, HttpStatus.CONFLICT),
+    /** Only an ACTIVE or SCHEDULED version can be accepted. */
+    USERS_TERMS_VERSION_NOT_ACCEPTABLE(ErrorTypes.TERMS_VERSION_NOT_ACCEPTABLE, HttpStatus.CONFLICT),
+
     /** Field code: a required field is missing or blank. */
     VALIDATION_REQUIRED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: shorter than allowed; {@code min}. */

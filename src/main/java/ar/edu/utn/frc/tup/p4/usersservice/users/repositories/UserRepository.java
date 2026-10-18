@@ -243,6 +243,14 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     List<User> findByIdInAndDeletedAtIsNull(Collection<UUID> ids);
 
     /**
+     * Accounts that pre-accepted the given version (DEC-T01) ahead of its
+     * effective date, now due for promotion into {@code acceptedTermsVersion}.
+     * @param versionCode the version code that just went ACTIVE
+     * @return the matching non-deleted accounts
+     */
+    List<User> findByPreAcceptedTermsVersionAndDeletedAtIsNull(String versionCode);
+
+    /**
      * Active admins and managers, with one preference flag when a row exists.
      * A missing flag is null and means the notice stays on.
      * @param roles the roles allowed to review a request

@@ -1033,6 +1033,78 @@ public final class ApiException extends RuntimeException {
                 .param(PARAM_DEPENDENCY, "google");
     }
 
+    /**
+     * DEC-T05: scenario 7a.
+     *
+     * @param nextAllowedDate earliest instant a new version may be published
+     * @return a 409 for publishing before the configured cooldown elapsed
+     */
+    public static ApiException termsCooldownNotElapsed(java.time.Instant nextAllowedDate) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_COOLDOWN_NOT_ELAPSED,
+                "Cooldown not elapsed", "The configured cooldown between published versions has not elapsed.")
+                .with("next_allowed_date", nextAllowedDate.toString());
+    }
+
+    /** @return a 409 for scheduling a version while another is already SCHEDULED (scenario 7c) */
+    public static ApiException termsVersionAlreadyScheduled() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_ALREADY_SCHEDULED,
+                "Terms version already scheduled",
+                "Another version is already scheduled. Cancel it or wait for it to activate.");
+    }
+
+    /** @return a 409 for deleting a terms version that is not a DRAFT (DEC-T14) */
+    public static ApiException termsVersionNotDeletable() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_DELETABLE,
+                "Terms version not deletable",
+                "Only a draft that was never scheduled can be deleted.");
+    }
+
+    /** @return a 403 for a request blocked by the TERMS gate (section 6 of the API contract) */
+    public static ApiException termsPending() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_TERMS_PENDING,
+                "Terms pending", "The current Terms and Conditions must be accepted before continuing.");
+    }
+
+    /** @return a 404 when no live terms version matches the given id or versionCode */
+    public static ApiException termsVersionNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_TERMS_VERSION_NOT_FOUND,
+                "Terms version not found", "No live terms version matches the given identifier.");
+    }
+
+    /** @return a 409 for scheduling a version that is not a DRAFT */
+    public static ApiException termsVersionNotDraft() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_DRAFT,
+                "Terms version not a draft", "Only a draft can be scheduled.");
+    }
+
+    /** @return a 409 for cancelling the schedule of a version that is not SCHEDULED */
+    public static ApiException termsVersionNotScheduled() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_SCHEDULED,
+                "Terms version not scheduled", "Only a scheduled version's schedule can be cancelled.");
+    }
+
+    /**
+     * A draft's own code is fixed at creation time, but the platform keeps moving: a
+     * <em>different</em> draft may have been scheduled and activated since, so the version
+     * that looked valid when this one was created can still be behind the one now live.
+     *
+     * @param activeVersionCode the currently ACTIVE version's code
+     * @return a 409 for scheduling a draft whose code is not higher than the active version's
+     */
+    public static ApiException termsVersionCodeRegressive(String activeVersionCode) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_CODE_REGRESSIVE,
+                "Terms version code regressive",
+                "This draft's version code is not higher than the currently active version ("
+                        + activeVersionCode + ").")
+                .with("active_version_code", activeVersionCode);
+    }
+
+    /** @return a 409 for accepting a DRAFT or RETIRED version: only ACTIVE/SCHEDULED can be accepted */
+    public static ApiException termsVersionNotAcceptable() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_ACCEPTABLE,
+                "Terms version not acceptable", "Only an ACTIVE or SCHEDULED version can be accepted.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;
