@@ -16,6 +16,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -48,7 +51,7 @@ public class AuditController {
      * Lists the audit log, newest entries first.
      * Subclasses overriding this endpoint must preserve its role authorization.
      *
-     * @param entity only entries of this kind of entity
+     * @param entity only entries of these kinds of entity; repeat the parameter or comma-separate it
      * @param queryParameters query parameters; entity_id takes precedence over the entityId alias
      * @param actor only entries produced by this user
      * @param from only entries at or after this instant (ISO-8601)
@@ -71,7 +74,9 @@ public class AuditController {
                         Every entry is the state an audited record had right before one of its
                         updates, together with who wrote that state and when. Newest first.
 
-                        All filters are optional and combine with AND. `entity_id` is the id of the
+                        All filters are optional and combine with AND. `entity` may be repeated
+                        (`entity=USER&entity=SERVICE_CLIENT`) or comma-separated; an entry matches
+                        if it is of any of the given kinds. `entity_id` is the id of the
                         audited row: for `USER` entries it is the affected user. The legacy `entityId`
                         alias is accepted; `entity_id` takes precedence if both are supplied. `actor`
                         is the user who produced the entry's state. `from` is inclusive and `to` is
@@ -85,7 +90,11 @@ public class AuditController {
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public AuditPageResponse list(
-            @RequestParam(required = false) AuditEntityType entity,
+            @Parameter(description = "Kinds of entity to include. Repeat the parameter "
+                    + "(entity=USER&entity=SERVICE_CLIENT) or comma-separate the values "
+                    + "(entity=USER,SERVICE_CLIENT); an entry matches any of them. "
+                    + "Omit it for every kind.")
+            @RequestParam(required = false) List<AuditEntityType> entity,
             @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> queryParameters,
             @RequestParam(required = false) UUID actor,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
@@ -96,7 +105,20 @@ public class AuditController {
         String parameterName = hasSnakeCaseEntityId ? "entity_id" : "entityId";
         String rawEntityId = queryParameters.getFirst(parameterName);
         UUID effectiveEntityId = parseEntityId(rawEntityId, parameterName);
-        return audit.search(new AuditFilter(entity, effectiveEntityId, actor, from, to), page, size);
+        return audit.search(new AuditFilter(entityTypes(entity), effectiveEntityId, actor, from, to), page, size);
+    }
+
+    private static Set<AuditEntityType> entityTypes(List<AuditEntityType> requested) {
+        if (requested == null) {
+            return Set.of();
+        }
+        if (requested.contains(null)) {
+            // An empty token ("USER," or "entity=USER&entity=") binds to null.
+            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.invalidValue(
+                    "Parameter 'entity' contains an empty value.", "entity",
+                    List.of(AuditEntityType.values()));
+        }
+        return new HashSet<>(requested);
     }
 
     @SuppressWarnings("PMD.PreserveStackTrace")
