@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSummary;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionSectionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionSummaryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -31,7 +33,10 @@ import java.util.UUID;
  * service is only for the admin-authored lifecycle.
  */
 @Service
-@SuppressWarnings("PMD.CommentSize")
+// Clearing dangling pre-acceptances (DEC-T17) pushed the admin lifecycle
+// orchestration this class already owned over PMD's class-complexity
+// threshold. Splitting it into a new layer is outside this review-fix change.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 public class TermsVersionService {
 
     /** Persistence for the version rows themselves. */
@@ -46,6 +51,9 @@ public class TermsVersionService {
     /** Reads the configured cooldown and fallback locale. */
     private final LegalSettingsService settings;
 
+    /** Clears a dead pre-acceptance when its version is cancelled or deleted. */
+    private final UserRepository users;
+
     /** Clock used for every "now" comparison, for testability. */
     private final Clock clock;
 
@@ -54,17 +62,20 @@ public class TermsVersionService {
      * @param sectionRepository persistence for the per-role, per-locale legal text
      * @param summaryRepository persistence for the per-locale change summary
      * @param legalSettingsService reads the configured cooldown and fallback locale
+     * @param userRepository clears a dead pre-acceptance when its version is cancelled or deleted
      * @param systemClock clock used for every "now" comparison
      */
     public TermsVersionService(TermsVersionRepository versionRepository,
                                TermsVersionSectionRepository sectionRepository,
                                TermsVersionSummaryRepository summaryRepository,
                                LegalSettingsService legalSettingsService,
+                               UserRepository userRepository,
                                Clock systemClock) {
         this.versions = versionRepository;
         this.sections = sectionRepository;
         this.summaries = summaryRepository;
         this.settings = legalSettingsService;
+        this.users = userRepository;
         this.clock = systemClock;
     }
 
@@ -118,16 +129,26 @@ public class TermsVersionService {
      * @param id the draft to schedule
      * @param effectiveFrom when the activation job should promote this version
      * @param enforcementDate when it starts blocking non-acceptors, or {@code null} to never block
-     * @throws ApiException 404 if no live version matches, 409 if another version is
-     *         already SCHEDULED or the cooldown has not elapsed, 400 if the dates are invalid
+     * @throws ApiException 400 if {@code effectiveFrom} is {@code null} or the dates are invalid,
+     *         404 if no live version matches, 409 if another version is already SCHEDULED, the
+     *         cooldown has not elapsed, or the code is regressive
      */
     // The entity's own IllegalState/IllegalArgumentException is a validation
     // signal, not a failure worth chaining as a cause on the ApiException.
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional
     public void schedule(UUID id, Instant effectiveFrom, Instant enforcementDate) {
+        if (effectiveFrom == null) {
+            throw ApiException.validation("effectiveFrom is required");
+        }
+
         List<TermsVersion> liveNow = versions.findByStatusInForUpdate(
                 EnumSet.of(TermsVersionStatus.ACTIVE, TermsVersionStatus.SCHEDULED));
+
+        // Resource existence (404) is checked before any business-state conflict
+        // (409): otherwise an unknown id can surface as "already scheduled" or
+        // "cooldown not elapsed" instead of "not found".
+        TermsVersion draft = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
 
         boolean anotherAlreadyScheduled = liveNow.stream()
                 .anyMatch(v -> v.getStatus() == TermsVersionStatus.SCHEDULED && !v.getId().equals(id));
@@ -146,8 +167,6 @@ public class TermsVersionService {
                 throw ApiException.termsCooldownNotElapsed(nextAllowed);
             }
         });
-
-        TermsVersion draft = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
 
         // A draft's own code is fixed at creation and never re-checked since - but a
         // *different* draft may have been scheduled and activated in the meantime, moving
@@ -169,7 +188,10 @@ public class TermsVersionService {
     }
 
     /**
-     * SCHEDULED -> DRAFT.
+     * SCHEDULED -> DRAFT. Also clears {@code preAcceptedTermsVersion} for every
+     * account pointing at this version's code: once cancelled, it will never
+     * go ACTIVE under this code, so the pre-acceptance would otherwise dangle
+     * (never promoted, never cleaned) until an unrelated revoke touched it.
      *
      * @param id the scheduled version to cancel
      * @throws ApiException 404 if no live version matches, 409 if it is not SCHEDULED
@@ -183,11 +205,16 @@ public class TermsVersionService {
         } catch (IllegalStateException notScheduled) {
             throw ApiException.termsVersionNotScheduled();
         }
+        clearDanglingPreAcceptances(version.getVersionCode());
     }
 
     /**
      * Withdraws a DRAFT that never reached SCHEDULED (administrative hygiene).
      * Logical deletion only (DEC-T14); see {@link TermsVersion#deleteDraft(Instant)}.
+     * Also clears {@code preAcceptedTermsVersion} for every account pointing
+     * at this draft's code, same reason as {@link #cancelSchedule}: a draft
+     * can only reach this state after being cancelled back from SCHEDULED, by
+     * which point a stray pre-acceptance may already exist.
      *
      * @param id the draft to withdraw
      * @throws ApiException 404 if no live version matches, 409 if it is not a DRAFT
@@ -201,6 +228,20 @@ public class TermsVersionService {
         } catch (IllegalStateException notADraft) {
             throw ApiException.termsVersionNotDeletable();
         }
+        clearDanglingPreAcceptances(draft.getVersionCode());
+    }
+
+    /**
+     * Clears {@code preAcceptedTermsVersion} for every account still pointing
+     * at a version code that can no longer be promoted (DEC-T17): cancelled
+     * back to DRAFT, or withdrawn.
+     *
+     * @param versionCode the version code that stopped being SCHEDULED
+     */
+    private void clearDanglingPreAcceptances(String versionCode) {
+        List<User> dangling = users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(versionCode);
+        dangling.forEach(User::withdrawPreAcceptance);
+        users.saveAll(dangling);
     }
 
     /**
@@ -238,6 +279,46 @@ public class TermsVersionService {
     public TermsVersion requireLiveByVersionCode(String versionCode) {
         return versions.findByVersionCodeAndDeletedAtIsNull(versionCode)
                 .orElseThrow(ApiException::termsVersionNotFound);
+    }
+
+    /**
+     * Same as {@link #requireLiveByVersionCode}, but only ACTIVE or SCHEDULED
+     * counts as a match (DEC-T07/anti-enumeration, AGENTS.md #5): a DRAFT or
+     * RETIRED code gets the exact same 404 as one that never existed, so a
+     * caller can never probe which draft codes an admin is preparing.
+     *
+     * @param versionCode the public version identifier
+     * @return the matching ACTIVE or SCHEDULED version
+     * @throws ApiException 404 if no ACTIVE or SCHEDULED version matches
+     */
+    @Transactional(readOnly = true)
+    public TermsVersion requirePublicByVersionCode(String versionCode) {
+        TermsVersion version = requireLiveByVersionCode(versionCode);
+        if (version.getStatus() != TermsVersionStatus.ACTIVE && version.getStatus() != TermsVersionStatus.SCHEDULED) {
+            throw ApiException.termsVersionNotFound();
+        }
+        return version;
+    }
+
+    /**
+     * Same as {@link #requireLiveByVersionCode}, but a DRAFT never counts as a
+     * match (anti-enumeration, AGENTS.md #5): reading one specific version's
+     * full content by code - {@code GET public/legal/terms/{version_code]},
+     * no authentication required - must never expose a version an admin is
+     * still preparing. Unlike {@link #requirePublicByVersionCode}, a RETIRED
+     * version does match: its content stays public forever (DEC-T14).
+     *
+     * @param versionCode the public version identifier
+     * @return the matching ACTIVE, SCHEDULED or RETIRED version
+     * @throws ApiException 404 if no such version matches, or it is a DRAFT
+     */
+    @Transactional(readOnly = true)
+    public TermsVersion requireReadableByVersionCode(String versionCode) {
+        TermsVersion version = requireLiveByVersionCode(versionCode);
+        if (version.getStatus() == TermsVersionStatus.DRAFT) {
+            throw ApiException.termsVersionNotFound();
+        }
+        return version;
     }
 
     /**

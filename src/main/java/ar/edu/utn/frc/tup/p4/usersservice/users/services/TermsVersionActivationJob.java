@@ -4,9 +4,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
@@ -33,6 +35,8 @@ import java.util.Optional;
 @Component
 @ConditionalOnProperty(prefix = "users.terms", name = "activation-job-enabled",
         havingValue = "true", matchIfMissing = true)
+// One @param per constructor collaborator exceeds PMD's 6-line CommentSize cap below.
+@SuppressWarnings("PMD.CommentSize")
 public class TermsVersionActivationJob {
 
     /** Logs failed cycles; never throws out of the job. */
@@ -46,6 +50,9 @@ public class TermsVersionActivationJob {
 
     /** Promotes pre-accepted users once their version goes ACTIVE. */
     private final UserRepository users;
+
+    /** Logs the ACCEPTED event for each pre-acceptance promoted into a real one. */
+    private final TermsAcceptanceRepository acceptances;
 
     /** Writes the domain events to the outbox. */
     private final AccountEventPublisher events;
@@ -62,6 +69,7 @@ public class TermsVersionActivationJob {
     /**
      * @param versionRepository persistence for the version rows
      * @param userRepository promotes pre-accepted users once their version goes ACTIVE
+     * @param acceptanceRepository logs the ACCEPTED event for each promotion
      * @param eventPublisher writes the domain events to the outbox
      * @param topicProperties topic catalogue
      * @param transactionManager one transaction per tick
@@ -69,12 +77,14 @@ public class TermsVersionActivationJob {
      */
     public TermsVersionActivationJob(TermsVersionRepository versionRepository,
                                      UserRepository userRepository,
+                                     TermsAcceptanceRepository acceptanceRepository,
                                      AccountEventPublisher eventPublisher,
                                      KafkaTopicsProperties topicProperties,
                                      PlatformTransactionManager transactionManager,
                                      Clock systemClock) {
         this.versions = versionRepository;
         this.users = userRepository;
+        this.acceptances = acceptanceRepository;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.tx = new TransactionTemplate(transactionManager);
@@ -130,16 +140,22 @@ public class TermsVersionActivationJob {
 
     /**
      * Carries a user's early acceptance of {@code versionCode} (DEC-T01) over
-     * into their real acceptance now that the version is ACTIVE, without
-     * requiring them to do anything again.
+     * into their real acceptance now that the version is ACTIVE. Each
+     * promotion logs its own ACCEPTED event (DEC-T13/T17): the one logged at
+     * pre-accept time only ever covered the pre-acceptance itself.
      *
      * @param versionCode the version that just went ACTIVE
      * @param when the activation instant, recorded as the acceptance time
      */
+    // DEC-T21: deliberately per-entity, not a bulk UPDATE - users_audit is
+    // populated by a Hibernate entity-level listener a bulk UPDATE never triggers.
     private void promotePreAcceptances(String versionCode, Instant when) {
         List<User> preAccepted = users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(versionCode);
         preAccepted.forEach(u -> u.promotePreAcceptanceIfMatches(versionCode, when));
         users.saveAll(preAccepted);
+        acceptances.saveAll(preAccepted.stream()
+                .map(u -> TermsAcceptance.accepted(u.getId(), versionCode, when))
+                .toList());
     }
 
     private void publishEnforcementReachedIfDue() {

@@ -103,7 +103,7 @@ public class LegalController {
     @GetMapping("${app.api.public-path}/legal/terms/{version_code}")
     public TermsResponse specificTerms(@PathVariable("version_code") String versionCode,
                                        @RequestParam(defaultValue = DEFAULT_LOCALE) String locale) {
-        TermsVersion version = termsVersions.requireLiveByVersionCode(versionCode);
+        TermsVersion version = termsVersions.requireReadableByVersionCode(versionCode);
         return toResponse(version, locale);
     }
 

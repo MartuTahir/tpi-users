@@ -463,26 +463,26 @@ public class UserService {
     /**
      * Accepts a terms version: the gate, a non-blocking notice turning into a
      * re-acceptance, or any time from the profile (DEC-T01). The version must
-     * be ACTIVE or SCHEDULED; a DRAFT/RETIRED or unknown version is rejected.
-     * Accepting a SCHEDULED version early is recorded separately as a
-     * pre-acceptance (see {@link User#preAcceptTerms}) so it never overwrites
-     * the user's acceptance of the version actually in effect - the gate
-     * would otherwise wrongly block them until the new version goes live.
+     * be ACTIVE or SCHEDULED; a DRAFT/RETIRED or unknown version is rejected
+     * with the same 404 (anti-enumeration, AGENTS.md #5), never revealing
+     * that a draft code exists. Accepting a SCHEDULED version early is
+     * recorded separately as a pre-acceptance (see {@link User#preAcceptTerms})
+     * so it never overwrites the user's acceptance of the version actually in
+     * effect - the gate would otherwise wrongly block them until the new
+     * version goes live.
      *
      * @param userId the user accepting
      * @param versionCode the version being accepted
-     * @throws ApiException 409 if the version is a DRAFT or RETIRED
+     * @throws ApiException 404 if the version is not ACTIVE or SCHEDULED
      */
     @Transactional
     public void acceptTerms(UUID userId, String versionCode) {
-        TermsVersion live = termsVersions.requireLiveByVersionCode(versionCode);
+        TermsVersion live = termsVersions.requirePublicByVersionCode(versionCode);
         User u = find(userId);
         if (live.getStatus() == TermsVersionStatus.SCHEDULED) {
             u.preAcceptTerms(live.getVersionCode());
-        } else if (live.getStatus() == TermsVersionStatus.ACTIVE) {
-            u.acceptTerms(live.getVersionCode());
         } else {
-            throw ApiException.termsVersionNotAcceptable();
+            u.acceptTerms(live.getVersionCode());
         }
         repo.save(u);
         termsAcceptances.save(TermsAcceptance.accepted(userId, live.getVersionCode(), clock.instant()));
@@ -494,15 +494,17 @@ public class UserService {
      * {@code null}, or the given one - normally the upcoming SCHEDULED version,
      * so its own "there's a new version coming" notice stops nagging once seen.
      * An "entendido" either way, not a formal acceptance, so no event is logged.
+     * A DRAFT/RETIRED or unknown {@code versionCode} gets the same 404
+     * (anti-enumeration, AGENTS.md #5).
      *
      * @param userId the user who saw the notice
      * @param versionCode the version whose notice was seen, or {@code null} for the ACTIVE one
-     * @throws ApiException 404 if {@code versionCode} does not match any live version
+     * @throws ApiException 404 if {@code versionCode} is not ACTIVE or SCHEDULED
      */
     @Transactional
     public void dismissTermsNotice(UUID userId, String versionCode) {
         String seen = versionCode != null
-                ? termsVersions.requireLiveByVersionCode(versionCode).getVersionCode()
+                ? termsVersions.requirePublicByVersionCode(versionCode).getVersionCode()
                 : termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound).getVersionCode();
         find(userId).markTermsNoticeSeen(seen);
     }
@@ -511,27 +513,43 @@ public class UserService {
      * Voluntarily withdraws the caller's acceptance (DEC-T10): clears it,
      * logs a REVOKED event, and ends the session immediately so the next
      * request falls into the TERMS gate (same loop as a forced rejection).
+     * Also clears any pending pre-acceptance of an upcoming SCHEDULED version
+     * ({@link User#revokeTerms}), logging its own REVOKED event, so a later
+     * promotion never restores what was just revoked. A caller with only a
+     * pre-acceptance and no real acceptance can revoke too; the session is
+     * only ended when a real acceptance existed, since the gate never let
+     * one through otherwise.
      *
      * @param userId the user revoking
+     * @throws ApiException 400 if there is nothing accepted or pre-accepted to revoke
      */
     @Transactional
     public void revokeTerms(UUID userId) {
         User u = find(userId);
-        String previous = u.getAcceptedTermsVersion();
-        if (previous == null) {
+        String previousAccepted = u.getAcceptedTermsVersion();
+        String previousPreAccepted = u.getPreAcceptedTermsVersion();
+        if (previousAccepted == null && previousPreAccepted == null) {
             throw ApiException.validation("There is no accepted terms version to revoke.");
         }
         u.revokeTerms();
         repo.save(u);
-        termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
-        deleteSessionAfterCommit(userId);
+        if (previousAccepted != null) {
+            termsAcceptances.save(TermsAcceptance.revoked(userId, previousAccepted, clock.instant()));
+            deleteSessionAfterCommit(userId);
+        }
+        if (previousPreAccepted != null) {
+            termsAcceptances.save(TermsAcceptance.revoked(userId, previousPreAccepted, clock.instant()));
+        }
     }
 
     /**
      * Withdraws an early acceptance of a still-SCHEDULED version (DEC-T01).
      * Unlike {@link #revokeTerms}, this never touches the real acceptance of
      * the currently ACTIVE version, so the gate is never affected and the
-     * session keeps going - there is nothing to re-check right away.
+     * session keeps going - there is nothing to re-check right away. Logs a
+     * REVOKED event only when the pre-accepted version is still SCHEDULED:
+     * one that was cancelled or deleted never became an acceptance in the
+     * first place, so there is nothing real to revoke.
      *
      * @param userId the user withdrawing
      * @throws ApiException 400 if there is no pending pre-acceptance to withdraw
@@ -545,7 +563,11 @@ public class UserService {
         }
         u.withdrawPreAcceptance();
         repo.save(u);
-        termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
+        boolean stillScheduled = termsVersions.getScheduledVersion()
+                .map(TermsVersion::getVersionCode).filter(previous::equals).isPresent();
+        if (stillScheduled) {
+            termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
+        }
     }
 
     /**
