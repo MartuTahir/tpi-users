@@ -50,7 +50,7 @@ public class StaffInvitationAdminController {
      */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.staff-invitations.write', 'ADMIN', 'GESTOR')")
     public void revoke(@AuthenticationPrincipal GatewayPrincipal actor, @PathVariable UUID id) {
         organizationGuard.requireWritableOrganizationActor(actor);
         whitelist.revokeInvitation(actor.id(), id);
@@ -65,7 +65,7 @@ public class StaffInvitationAdminController {
      */
     @PostMapping("/{id}/resend")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.staff-invitations.write', 'ADMIN', 'GESTOR')")
     public StaffInvitationResponse resend(@AuthenticationPrincipal GatewayPrincipal actor, @PathVariable UUID id) {
         organizationGuard.requireWritableOrganizationActor(actor);
         whitelist.resendInvitation(actor.id(), id);

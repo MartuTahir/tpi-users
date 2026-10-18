@@ -202,7 +202,7 @@ public class UserController {
                         PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.""")
     @ApiResponse(responseCode = OK, description = "List of active accounts.")
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.read', 'ADMIN', 'GESTOR', 'PROFESSOR')")
     public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
         UUID organizationId = organizationGuard.requireReadableOrganization(p);
         return users.list(p.id(), organizationId);
@@ -227,7 +227,7 @@ public class UserController {
     @ApiResponse(responseCode = OK, description = "Created. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.create', 'ADMIN')")
     public Map<String, String> create(@AuthenticationPrincipal GatewayPrincipal p,
                                       @Valid @RequestBody CreateUserRequest r) {
         UUID organizationId = organizationGuard.requireWritableOrganizationActor(p);
@@ -273,7 +273,7 @@ public class UserController {
     @ApiResponse(responseCode = "409", description = """
             `type`: `last-admin`. The platform cannot be left without an active ADMIN.""")
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.write', 'ADMIN', 'GESTOR')")
     public void deactivate(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody AdminDeactivationRequest req) {
         UUID organizationId = organizationGuard.requireWritableTarget(p, id);
@@ -303,7 +303,7 @@ public class UserController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. A GESTOR attempted to exceed the PROFESSOR/GESTOR scope.")
     @ApiResponse(responseCode = "409", description = "`type`: `last-admin`.")
     @PatchMapping("/{id}/role")
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.roles.write', 'ADMIN', 'GESTOR')")
     public void changeRole(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody RoleChangeRequest req) {
         UUID organizationId = organizationGuard.requireWritableTarget(p, id);

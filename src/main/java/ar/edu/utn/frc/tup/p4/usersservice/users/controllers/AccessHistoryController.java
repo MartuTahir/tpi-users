@@ -100,7 +100,7 @@ public class AccessHistoryController {
     @ApiResponse(responseCode = "403", description = """
             `type`: `access-denied`. The caller is not ADMIN, or the target user does not exist.""")
     @GetMapping("/{id}/access-history")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.access-history.read', 'ADMIN')")
     public AccessHistoryPageResponse userHistory(
             @AuthenticationPrincipal GatewayPrincipal principal,
             @PathVariable UUID id,

@@ -46,7 +46,8 @@ public class WhitelistController {
     /** Successful response code shared by whitelist operations. */
     private static final String HTTP_OK = "200";
     /** Authorization expression shared by administrator and manager operations. */
-    private static final String ADMIN_OR_MANAGER = "hasAnyRole('ADMIN', 'GESTOR')";
+    private static final String ADMIN_OR_MANAGER =
+            "@usersAuthorization.allowed(authentication, 'users.whitelist.write', 'ADMIN', 'GESTOR')";
 
     /** Applies whitelist and authorization-request business rules. */
     private final WhitelistService whitelist;
@@ -108,7 +109,7 @@ public class WhitelistController {
     @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
-    @PreAuthorize(ADMIN_OR_MANAGER)
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist.read', 'ADMIN', 'GESTOR')")
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "10") int size) {
@@ -155,7 +156,7 @@ public class WhitelistController {
             `type`: `already-registered` when that email already belongs to a professor.
             `type`: `already-registered-other-role` (with `current_role`) when it belongs to another role.""")
     @PostMapping("/requests")
-    @PreAuthorize("hasRole('PROFESSOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.write', 'PROFESSOR')")
     public WhitelistRequestCreatedResponse request(@AuthenticationPrincipal GatewayPrincipal p,
                                                    @Valid @RequestBody CreateWhitelistRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);
@@ -176,7 +177,7 @@ public class WhitelistController {
             Each row contains `id`, `email`, `requested_by`, `status`, `reason`, `rejection_reason`,
             `created_at`, and `expires_at`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
     @GetMapping("/requests")
-    @PreAuthorize(ADMIN_OR_MANAGER)
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.read', 'ADMIN', 'GESTOR')")
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
         UUID organizationId = organizationGuard.requireReadableTenant(p);
         return whitelist.listRequests(p.id(), organizationId);
@@ -201,7 +202,7 @@ public class WhitelistController {
              `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
              even if the expiration job has not run yet.""")
     @PatchMapping("/requests/{id}")
-    @PreAuthorize(ADMIN_OR_MANAGER)
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.resolve', 'ADMIN', 'GESTOR')")
     public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                         @Valid @RequestBody ResolveWhitelistRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);

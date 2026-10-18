@@ -95,7 +95,7 @@ public class AuditController {
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Bad paging or date range.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.audit.read', 'ADMIN')")
     public AuditPageResponse list(
             @AuthenticationPrincipal GatewayPrincipal principal,
             @RequestParam(required = false) AuditEntityType entity,
