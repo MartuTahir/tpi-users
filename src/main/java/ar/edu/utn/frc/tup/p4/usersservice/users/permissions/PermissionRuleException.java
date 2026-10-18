@@ -26,6 +26,9 @@ public class PermissionRuleException extends RuntimeException {
         /** A change that leaves an organization without administrator. */
         LAST_ORG_ADMIN,
 
+        /** A change that leaves the platform without an active super-admin. */
+        LAST_PLATFORM_ADMIN,
+
         /** The actor lacks the permission needed to make the change at all. */
         MISSING_PERMISSION,
 

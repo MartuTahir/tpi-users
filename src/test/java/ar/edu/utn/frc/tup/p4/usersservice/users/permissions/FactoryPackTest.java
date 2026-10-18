@@ -64,7 +64,7 @@ class FactoryPackTest {
         assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).containsExactlyInAnyOrder(
                 "platform.organization.read", "platform.organization.write", "platform.organization.suspend",
                 "platform.support.access", "platform.support.write",
-                "platform.access.read", "platform.access.write");
+                "platform.access.read", "platform.access.write", "platform.account.read", "platform.account.write");
     }
 
     @Test

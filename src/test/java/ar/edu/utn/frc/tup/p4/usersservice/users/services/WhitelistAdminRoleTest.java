@@ -10,10 +10,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,19 +39,24 @@ import static org.mockito.Mockito.when;
 /** The role rules {@code WhitelistService.add} applies when the target is ADMIN. */
 class WhitelistAdminRoleTest {
 
-    private static final String INTERNAL = "new-admin@utn.edu.ar";
+    private static final String INTERNAL = "new-admin@frc.utn.edu.ar";
     private static final String EXTERNAL = "new-admin@example.test";
 
     private final EmailWhitelistRepository entries = mock(EmailWhitelistRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
 
     private WhitelistService service(StaffInvitationProperties properties) {
         when(entries.saveAndFlush(any(EmailWhitelist.class))).thenAnswer(call -> call.getArgument(0));
+        UUID organizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        Organization organization = Organization.create("tup-test", "TUP test");
+        organization.replaceAllowedEmailDomains(Set.of("frc.utn.edu.ar"));
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
         return new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
                 mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class),
                 mock(KafkaTopicsProperties.class), mock(WhitelistRequestExpirationService.class),
                 mock(StaffNotificationPort.class), null, new StaffInvitationPolicy(properties), properties,
-                new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
+                new InstitutionalEmailPolicy(organizations, new InstitutionalDomainsProvider(
                         new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
                 "https://app.example");
     }
@@ -90,12 +98,15 @@ class WhitelistAdminRoleTest {
     }
 
     @Test
-    void an_external_address_is_accepted_for_an_admin_when_the_requirement_is_switched_off() {
+    void an_external_address_stays_blocked_when_the_organization_domain_list_is_restricted() {
         UUID admin = actor(Role.ADMIN);
+        WhitelistService service = service(properties(Map.of(Role.ADMIN, false), List.of()));
 
-        service(properties(Map.of(Role.ADMIN, false), List.of())).add(admin, EXTERNAL, "ADMIN");
+        assertThatThrownBy(() -> service.add(admin, EXTERNAL, "ADMIN"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
 
-        verify(entries).saveAndFlush(any(EmailWhitelist.class));
+        verify(entries, never()).saveAndFlush(any(EmailWhitelist.class));
     }
 
     @Test

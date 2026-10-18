@@ -157,6 +157,19 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
             UUID organizationId, List<Role> roles);
 
+    /** Platform accounts visible to platform account administration.
+     * @param pageable pagination and stable sort
+     * @return one page of non-deleted platform accounts
+     */
+    Page<User> findByOrganizationIdIsNullAndDeletedAtIsNull(Pageable pageable);
+
+    /** Locks all non-deleted platform accounts while the final super-admin is protected.
+     * @return locked platform accounts
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select user from User user where user.organizationId is null and user.deletedAt is null order by user.id")
+    List<User> lockPlatformAccounts();
+
     /**
      * @param role the role to count
      * @return count of active accounts with this role

@@ -1,6 +1,20 @@
 {
-  "revision": "342cb839f5f908ae4fbd7df37832689fd6884990bc5c57ed040463af138642ca",
+  "revision": "7e8d9ff85bb03744173f3892b4887ca48ad9ad9f26813bde10916c8b1e3db91c",
   "permissions": [
+    {
+      "code": "platform.account.read",
+      "label": "Plataforma: ver cuentas",
+      "description": "Listar cuentas de plataforma",
+      "scope": "platform",
+      "service": "users-service"
+    },
+    {
+      "code": "platform.account.write",
+      "label": "Plataforma: administrar cuentas",
+      "description": "Crear, suspender y reactivar cuentas de plataforma",
+      "scope": "platform",
+      "service": "users-service"
+    },
     {
       "code": "platform.access.read",
       "label": "Plataforma: ver accesos",

@@ -38,13 +38,15 @@ Base: `tpi-users` `develop` at `329915e4`, `tpi-system-compose` `develop` at `88
 | `users.access.write` | organization | none (new) | approved; assign packs, add extras, add or remove denials (anti-escalation applies) |
 | `platform.access.read` | platform | none (new) | added 17/10; see the packs and denials of a platform account |
 | `platform.access.write` | platform | none (new) | added 17/10; assign packs and add or remove permissions of a platform account (D-P5: the super-admin API) |
+| `platform.account.read` | platform | none (new) | M13; list platform accounts |
+| `platform.account.write` | platform | none (new) | M13; create, suspend, and reactivate platform accounts |
 | `platform.support.write` | platform | none (new) | added 17/10; create and revoke support grants (`SupportGrantPermissionChecker.requireManage`) |
 | `platform.organization.read` | platform | none (new) | added for O4a/O4b; list organizations and read their details |
 | `platform.organization.write` | platform | none (new) | package; create organizations. Suspend/reactivate is a separate operation (task O4b) |
 | `platform.organization.suspend` | platform | none (new) | approved for O4b; suspend and reactivate organizations, separate from create/edit |
 | `platform.support.access` | platform | none (new) | package; request temporary support access (semantics open: S1) |
 
-Counts: 13 derived + 6 organization administration + 7 platform (`organization.read`, `organization.write`, `organization.suspend`, `support.access`, `support.write`, `access.read`, `access.write`) = 26. `ORG_ADMIN` holds the organization-administration ones; `PLATFORM_SUPER_ADMIN` holds the platform pack contents defined in Users code.
+Counts: 13 derived + 6 organization administration + 9 platform (`organization.read`, `organization.write`, `organization.suspend`, `support.access`, `support.write`, `access.read`, `access.write`, `account.read`, `account.write`) = 28. `ORG_ADMIN` holds the organization-administration ones; `PLATFORM_SUPER_ADMIN` holds the platform pack contents defined in Users code.
 
 Not permissions: own data (`/me`, avatar, banner, mini profile, preferences, own access history) and the ten `users.*` service scopes.
 

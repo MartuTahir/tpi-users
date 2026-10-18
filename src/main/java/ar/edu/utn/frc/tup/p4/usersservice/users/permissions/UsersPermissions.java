@@ -69,6 +69,12 @@ public final class UsersPermissions {
     /** Assign packs and add or remove permissions of a platform account (platform). */
     public static final String PLATFORM_ACCESS_WRITE = "platform.access.write";
 
+    /** List platform accounts. */
+    public static final String PLATFORM_ACCOUNT_READ = "platform.account.read";
+
+    /** Create, suspend and reactivate platform accounts. */
+    public static final String PLATFORM_ACCOUNT_WRITE = "platform.account.write";
+
     /** Create organizations (platform). */
     public static final String PLATFORM_ORGANIZATION_WRITE = "platform.organization.write";
 

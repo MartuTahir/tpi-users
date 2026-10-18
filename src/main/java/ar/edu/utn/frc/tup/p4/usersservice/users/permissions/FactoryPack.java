@@ -14,6 +14,8 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissi
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PACK_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCESS_READ;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCESS_WRITE;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCOUNT_READ;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCOUNT_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_READ;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND;
@@ -59,7 +61,8 @@ public enum FactoryPack {
     /** Operates the platform; held by platform accounts only. */
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_READ, PLATFORM_ORGANIZATION_WRITE,
             PLATFORM_ORGANIZATION_SUSPEND, PLATFORM_SUPPORT_ACCESS,
-            PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE));
+            PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE,
+            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE));
 
     /** The kind of account that may hold this pack. */
     private final AccountKind holder;

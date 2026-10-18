@@ -21,11 +21,14 @@ import java.util.UUID;
 @Service
 public class PermissionQueries {
 
+    /** Shared public response detail for absent resources. */
+    private static final String RESOURCE_NOT_FOUND = "not found";
+
     /** Accounts, packs, assignments and grants. */
     private final PermissionStore store;
 
     /** The calculation of what an account may do. */
-    private final EffectivePermissionService effective;
+    private final EffectivePermissionService effectivePermissions;
 
     /** The closed list of permissions. */
     private final PermissionCatalog catalog;
@@ -51,7 +54,7 @@ public class PermissionQueries {
     public PermissionQueries(PermissionStore permissionStore, EffectivePermissionService effectiveService,
                              PermissionCatalog permissionCatalog) {
         this.store = permissionStore;
-        this.effective = effectiveService;
+        this.effectivePermissions = effectiveService;
         this.catalog = permissionCatalog;
     }
 
@@ -91,6 +94,78 @@ public class PermissionQueries {
     }
 
     /**
+     * Lists platform-only packs for an authorized platform operator.
+     *
+     * @param actorId authenticated platform operator
+     * @return platform factory packs
+     */
+    @Transactional(readOnly = true)
+    public List<PermissionPack> platformPacks(UUID actorId) {
+        EffectivePermissionService.Snapshot actor = snapshot(actorId);
+        if (actor.organizationId() != null
+                || !actor.permissions().contains(UsersPermissions.PLATFORM_ACCESS_READ)) {
+            throw new PermissionRuleException(Rule.MISSING_PERMISSION, Set.of(UsersPermissions.PLATFORM_ACCESS_READ),
+                    "cannot read platform packs");
+        }
+        return store.packs().findVisibleTo(null).stream()
+                .filter(pack -> pack.getHolderKind() == AccountKind.PLATFORM).toList();
+    }
+
+    /**
+     * Reads a factory pack that represents a role label in the actor's scope.
+     *
+     * @param actorId authenticated operator
+     * @param role role label to resolve
+     * @return matching factory pack
+     */
+    @Transactional(readOnly = true)
+    public PermissionPack rolePack(UUID actorId, String role) {
+        EffectivePermissionService.Snapshot actor = snapshot(actorId);
+        boolean platform = actor.organizationId() == null;
+        String required = platform ? UsersPermissions.PLATFORM_ACCESS_READ : UsersPermissions.PACK_READ;
+        if (!actor.permissions().contains(required)) {
+            throw new PermissionRuleException(Rule.MISSING_PERMISSION, Set.of(required), "cannot read role access");
+        }
+        String key;
+        if (platform) {
+            if (!FactoryPack.PLATFORM_SUPER_ADMIN.name().equals(role)) {
+                throw new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND);
+            }
+            key = FactoryPack.PLATFORM_SUPER_ADMIN.name();
+        } else {
+            if (!Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN").contains(role)) {
+                throw new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND);
+            }
+            key = role;
+        }
+        return store.packs().findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(key)
+                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND));
+    }
+
+    /**
+     * Reads the effective permission snapshot of a same-scope account.
+     *
+     * @param actorId authenticated operator
+     * @param targetId account whose effective permissions are read
+     * @return calculated permission snapshot
+     */
+    @Transactional(readOnly = true)
+    public EffectivePermissionService.Snapshot effective(UUID actorId, UUID targetId) {
+        EffectivePermissionService.Snapshot actor = snapshot(actorId);
+        User target = store.users().findById(targetId)
+                .filter(user -> user.getDeletedAt() == null)
+                .filter(user -> Objects.equals(user.getOrganizationId(), actor.organizationId()))
+                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND));
+        String required = target.getOrganizationId() == null ? UsersPermissions.PLATFORM_ACCESS_READ
+                : UsersPermissions.ACCESS_READ;
+        if (!actor.permissions().contains(required)) {
+            throw new PermissionRuleException(Rule.MISSING_PERMISSION, Set.of(required), "cannot read access");
+        }
+        return effectivePermissions.snapshot(targetId)
+                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND));
+    }
+
+    /**
      * Reads what an account was given.
      *
      * @param actorId who asks
@@ -103,13 +178,13 @@ public class PermissionQueries {
         User target = store.users().findById(targetId)
                 .filter(user -> user.getDeletedAt() == null)
                 .filter(user -> Objects.equals(user.getOrganizationId(), actor.organizationId()))
-                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), "not found"));
+                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND));
         String required = target.getOrganizationId() == null ? UsersPermissions.PLATFORM_ACCESS_READ
                 : UsersPermissions.ACCESS_READ;
         if (!actor.permissions().contains(required)) {
             throw new PermissionRuleException(Rule.MISSING_PERMISSION, Set.of(required), "cannot read access");
         }
-        AccessGrants grants = effective.grantsOf(targetId);
+        AccessGrants grants = effectivePermissions.grantsOf(targetId);
         List<UUID> packIds = store.assignments().findByUserId(targetId).stream()
                 .map(UserPackAssignment::getPackId).toList();
         return new AccessView(targetId, store.packs().findByIdInAndDeletedAtIsNull(packIds),
@@ -117,7 +192,7 @@ public class PermissionQueries {
     }
 
     private EffectivePermissionService.Snapshot snapshot(UUID actorId) {
-        return effective.snapshot(actorId)
-                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), "not found"));
+        return effectivePermissions.snapshot(actorId)
+                .orElseThrow(() -> new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND));
     }
 }

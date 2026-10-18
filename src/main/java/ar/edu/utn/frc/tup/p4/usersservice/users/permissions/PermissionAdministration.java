@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -56,6 +57,10 @@ public class PermissionAdministration {
 
     /** Administrator rule. */
     private final AdministratorGuard administrators;
+
+    /** Platform administrator invariant. */
+    @Autowired
+    private PlatformAdminGuard platformAdministrators;
 
     /** The closed list of permissions. */
     private final PermissionCatalog catalog;
@@ -218,6 +223,8 @@ public class PermissionAdministration {
         Runnable remove = () -> assignments.deleteById(key);
         if (administrators.isOrgAdminPack(pack) && target.getOrganizationId() != null) {
             administrators.run(target.getOrganizationId(), remove);
+        } else if (platformAdministrators.isSuperAdminPack(pack) && target.getOrganizationId() == null) {
+            platformAdministrators.run(remove);
         } else {
             remove.run();
         }

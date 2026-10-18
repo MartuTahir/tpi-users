@@ -28,6 +28,7 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIV
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.DEACTIVATED;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDING_COURSE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.PENDING_EMAIL;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.SUSPENDED;
 
 /**
  * Platform user account: identity, credentials and account lifecycle state.
@@ -43,7 +44,8 @@ public class User extends BaseSoftDeletableEntity {
     private static final Map<AccountStatus, Set<AccountStatus>> VALID_TRANSITIONS = Map.of(
             PENDING_EMAIL, EnumSet.of(ACTIVE, PENDING_COURSE, DEACTIVATED),
             PENDING_COURSE, EnumSet.of(ACTIVE, DEACTIVATED),
-            ACTIVE, EnumSet.of(DEACTIVATED),
+            ACTIVE, EnumSet.of(DEACTIVATED, SUSPENDED),
+            SUSPENDED, EnumSet.of(ACTIVE, DEACTIVATED),
             DEACTIVATED, EnumSet.noneOf(AccountStatus.class));
 
     /** GitHub's own username rules: 1-39 chars, alphanumeric or single hyphens, never leading/trailing/doubled. */
@@ -276,6 +278,16 @@ public class User extends BaseSoftDeletableEntity {
     public void deactivate() {
         transitionTo(DEACTIVATED);
         setDeletedAt(Instant.now());
+    }
+
+    /** Temporarily suspends the account without soft-deleting it. */
+    public void suspend() {
+        transitionTo(SUSPENDED);
+    }
+
+    /** Reactivates an account previously suspended by platform administration. */
+    public void reactivate() {
+        transitionTo(ACTIVE);
     }
 
     /**

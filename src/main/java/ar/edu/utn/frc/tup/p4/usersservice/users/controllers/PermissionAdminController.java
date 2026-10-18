@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CatalogueEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PackResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PackWriteRequests;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.EffectivePermissionsResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RolePackResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
@@ -88,6 +90,29 @@ public class PermissionAdminController {
     @GetMapping("/packs")
     public List<PackResponse> packs(@AuthenticationPrincipal GatewayPrincipal p) {
         return call(() -> queries.packs(p.id()).stream().map(PermissionAdminController::pack).toList());
+    }
+
+    /** Reads the factory pack associated with an organization role label.
+     * @param p the signed-in person
+     * @param role the role label
+     * @return the role and its baseline pack
+     */
+    @Operation(summary = "Reads the permissions associated with a role label")
+    @GetMapping("/permissions/roles/{role}")
+    public RolePackResponse role(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable String role) {
+        return call(() -> new RolePackResponse(role, pack(queries.rolePack(p.id(), role))));
+    }
+
+    /** Reads the effective permissions of an account in the caller's scope.
+     * @param p the signed-in person
+     * @param userId the account
+     * @return its effective permission snapshot
+     */
+    @Operation(summary = "Effective permissions of an account")
+    @GetMapping("/access/{userId}/effective-permissions")
+    public EffectivePermissionsResponse effective(@AuthenticationPrincipal GatewayPrincipal p,
+                                                  @PathVariable UUID userId) {
+        return call(() -> effectiveResponse(queries.effective(p.id(), userId)));
     }
 
     /**
@@ -261,7 +286,7 @@ public class PermissionAdminController {
 
     // Turns a broken rule of the model into the answer that rule has; the rule is a signal, not a failure to trace.
     @SuppressWarnings("PMD.PreserveStackTrace")
-    private static <T> T call(Supplier<T> action) {
+    static <T> T call(Supplier<T> action) {
         try {
             return action.get();
         } catch (PermissionRuleException e) {
@@ -270,7 +295,7 @@ public class PermissionAdminController {
     }
 
     // Each broken rule has its own answer; a missing resource and one of another organization look alike.
-    private static ApiException answer(PermissionRuleException e) {
+    static ApiException answer(PermissionRuleException e) {
         return switch (e.rule()) {
             case NOT_FOUND -> ApiException.routeNotFound();
             case MISSING_PERMISSION -> ApiException.accessDenied();
@@ -278,16 +303,24 @@ public class PermissionAdminController {
             case UNKNOWN_PERMISSION -> ApiException.unknownPermission();
             case WRONG_SCOPE -> ApiException.permissionWrongScope();
             case LAST_ORG_ADMIN -> ApiException.lastOrgAdmin();
+            case LAST_PLATFORM_ADMIN -> ApiException.lastAdmin();
             case CONFLICT -> ApiException.permissionConflict();
         };
     }
 
-    private static CatalogueEntryResponse entry(PermissionCatalog.Entry entry) {
+    static CatalogueEntryResponse entry(PermissionCatalog.Entry entry) {
         return new CatalogueEntryResponse(entry.code(), entry.label(), entry.description(), entry.scope(),
                 entry.service());
     }
 
-    private static PackResponse pack(PermissionPack pack) {
+    private static EffectivePermissionsResponse effectiveResponse(
+            ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService.Snapshot snapshot) {
+        return new EffectivePermissionsResponse(snapshot.userId().toString(),
+                snapshot.organizationId() == null ? null : snapshot.organizationId().toString(), snapshot.version(),
+                snapshot.permissions().stream().sorted().toList());
+    }
+
+    static PackResponse pack(PermissionPack pack) {
         return new PackResponse(pack.getId().toString(), pack.getKey(), pack.getName(), pack.getDescription(),
                 pack.getKind().name(), pack.getHolderKind().name(),
                 pack.getOrganizationId() == null ? null : pack.getOrganizationId().toString(),
