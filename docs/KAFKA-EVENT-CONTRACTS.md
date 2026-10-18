@@ -273,6 +273,16 @@ Example:
   - `effective_from`: string ISO-8601 UTC, required. When it became `ACTIVE`.
   - `enforcement_date`: string ISO-8601 UTC, or `null`. From when it starts
     blocking non-acceptors; `null` means it never does.
+  - `requires_approval`: boolean, additive (DEC-T19) - present on every row
+    published from here on, but absent on any outbox row written before this
+    field existed and still pending delivery at deploy time. It spells out
+    `enforcement_date != null` explicitly, so a consumer doesn't have to know
+    that convention to tell a blocking version (needs explicit approval) from
+    an auto-approved one (can be ignored/auto-dismissed). Still `event_version
+    1`: a consumer that deserializes it as a nullable boolean and derives a
+    missing value from `enforcement_date` itself needs no contract bump; one
+    that assumes it is always present should treat its absence as "unknown",
+    never as `false`.
 
 Example:
 
@@ -286,7 +296,8 @@ Example:
   "payload": {
     "version_code": "v2",
     "effective_from": "2026-10-16T09:00:00.000Z",
-    "enforcement_date": "2026-11-01T00:00:00.000Z"
+    "enforcement_date": "2026-11-01T00:00:00.000Z",
+    "requires_approval": true
   }
 }
 ```
