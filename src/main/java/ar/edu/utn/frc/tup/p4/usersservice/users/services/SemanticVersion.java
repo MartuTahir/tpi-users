@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 public record SemanticVersion(int major, int minor, int patch) implements Comparable<SemanticVersion> {
 
     /** Matches the full `vX.Y.Z` form. */
-    private static final Pattern FULL = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$");
+    private static final Pattern FULL = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$", Pattern.CASE_INSENSITIVE);
     /** Matches the legacy bare `vN` form, from before `X.Y.Z` existed. */
     private static final Pattern LEGACY = Pattern.compile("^v?(\\d+)$", Pattern.CASE_INSENSITIVE);
     /** Regex group index of the major number in {@link #FULL}/{@link #LEGACY}. */
@@ -29,31 +29,41 @@ public record SemanticVersion(int major, int minor, int patch) implements Compar
     /**
      * Parses a version code as `vX.Y.Z`, or, for versions created before that format
      * existed, a bare `vN` as `N.0.0`. Mirrors the frontend's own parser exactly.
+     * A syntactically matching code whose digits overflow {@code int} parses to
+     * empty, same as a code that does not match either form at all - this method
+     * never throws.
      *
      * @param code the version code to parse
-     * @return the parsed version, or empty if it matches neither form
+     * @return the parsed version, or empty if it matches neither form or overflows
      */
     public static Optional<SemanticVersion> parse(String code) {
         if (code == null) {
             return Optional.empty();
         }
         String trimmed = code.trim();
-        Matcher full = FULL.matcher(trimmed);
-        if (full.matches()) {
-            return Optional.of(new SemanticVersion(Integer.parseInt(full.group(GROUP_MAJOR)),
-                    Integer.parseInt(full.group(GROUP_MINOR)), Integer.parseInt(full.group(GROUP_PATCH))));
+        try {
+            Matcher full = FULL.matcher(trimmed);
+            if (full.matches()) {
+                return Optional.of(new SemanticVersion(Integer.parseInt(full.group(GROUP_MAJOR)),
+                        Integer.parseInt(full.group(GROUP_MINOR)), Integer.parseInt(full.group(GROUP_PATCH))));
+            }
+            Matcher legacy = LEGACY.matcher(trimmed);
+            return legacy.matches()
+                    ? Optional.of(new SemanticVersion(Integer.parseInt(legacy.group(GROUP_MAJOR)), 0, 0))
+                    : Optional.empty();
+        } catch (NumberFormatException overflow) {
+            return Optional.empty();
         }
-        Matcher legacy = LEGACY.matcher(trimmed);
-        return legacy.matches()
-                ? Optional.of(new SemanticVersion(Integer.parseInt(legacy.group(GROUP_MAJOR)), 0, 0))
-                : Optional.empty();
     }
 
     /**
      * @param candidate a version code to check
      * @param reference the version code it must be strictly higher than
      * @return true when both parse and candidate is higher; also true (never blocks) when
-     *         either fails to parse - this is defense-in-depth, not a format validator
+     *         either fails to parse - this is defense-in-depth, not a format validator.
+     *         {@code CreateTermsVersionRequest.versionCode} is what actually enforces the
+     *         `vX.Y.Z` shape for anything created going forward (DEC-T18); this only ever
+     *         has to fail open for a code that pre-dates that validation.
      */
     public static boolean isHigher(String candidate, String reference) {
         Optional<SemanticVersion> candidateParsed = parse(candidate);
