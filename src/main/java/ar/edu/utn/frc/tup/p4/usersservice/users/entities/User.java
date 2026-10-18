@@ -150,6 +150,17 @@ public class User extends BaseSoftDeletableEntity {
     @Column(name = "terms_last_seen_version")
     private String termsLastSeenVersion;
 
+    /**
+     * Newest cancelled-schedule version this account has been shown the
+     * cancellation notice for (DEC-T24), kept separate from
+     * {@link #termsLastSeenVersion} - dismissing "a version is coming" must
+     * not also dismiss "that launch was cancelled" if it later is, since
+     * both notices can land for the same version code at different times.
+     * {@code null} means no cancellation notice was ever shown.
+     */
+    @Column(name = "terms_cancelled_notice_seen_version")
+    private String termsCancelledNoticeSeenVersion;
+
     /** Instant of the last password change; {@code null} if never changed since sign-up. */
     @Column(name = "password_changed_at")
     private Instant passwordChangedAt;
@@ -819,6 +830,22 @@ public class User extends BaseSoftDeletableEntity {
      */
     public void markTermsNoticeSeen(String versionCode) {
         this.termsLastSeenVersion = versionCode;
+        setUpdatedAt(Instant.now());
+    }
+
+    /** @return the cancelled version last acknowledged, or {@code null} if none was ever shown */
+    public String getTermsCancelledNoticeSeenVersion() {
+        return termsCancelledNoticeSeenVersion;
+    }
+
+    /**
+     * Records that this account has been shown (and dismissed) the
+     * cancellation notice for {@code versionCode} (DEC-T24).
+     *
+     * @param versionCode the cancelled version the notice was shown for
+     */
+    public void markCancelledNoticeSeen(String versionCode) {
+        this.termsCancelledNoticeSeenVersion = versionCode;
         setUpdatedAt(Instant.now());
     }
 }

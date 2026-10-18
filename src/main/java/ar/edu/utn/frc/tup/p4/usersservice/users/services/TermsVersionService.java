@@ -209,7 +209,7 @@ public class TermsVersionService {
     public void cancelSchedule(UUID id) {
         TermsVersion version = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
         try {
-            version.cancelSchedule();
+            version.cancelSchedule(clock.instant());
         } catch (IllegalStateException notScheduled) {
             throw ApiException.termsVersionNotScheduled();
         }
@@ -268,6 +268,17 @@ public class TermsVersionService {
     @Transactional(readOnly = true)
     public Optional<TermsVersion> getScheduledVersion() {
         return versions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.SCHEDULED);
+    }
+
+    /**
+     * DEC-T24 - the single most recently cancelled, still-DRAFT run, if any.
+     *
+     * @return that version, if one was ever cancelled and never relaunched
+     */
+    @Transactional(readOnly = true)
+    public Optional<TermsVersion> getLastCancelledVersion() {
+        return versions.findFirstByStatusAndCancelledAtIsNotNullAndDeletedAtIsNullOrderByCancelledAtDesc(
+                TermsVersionStatus.DRAFT);
     }
 
     /**

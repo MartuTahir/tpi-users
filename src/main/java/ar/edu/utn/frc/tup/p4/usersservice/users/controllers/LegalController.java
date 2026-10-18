@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AcceptTermsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissCancelledTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MyTermsHistoryEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MyTermsHistoryPageResponse;
@@ -55,6 +56,9 @@ public class LegalController {
 
     /** Successful response code shared by every {@code /me/terms/*} write. */
     private static final String NO_CONTENT = "204";
+
+    /** Validation-error response code shared by several endpoints below. */
+    private static final String BAD_REQUEST = "400";
 
     /** Authorization expression shared by every {@code /me/terms/*} endpoint. */
     private static final String PERSON_ONLY = "principal.isPerson()";
@@ -168,7 +172,7 @@ public class LegalController {
      */
     @Operation(summary = "Accepts a terms version")
     @ApiResponse(responseCode = NO_CONTENT, description = "Accepted.")
-    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Not the live version.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `validation`. Not the live version.")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
@@ -203,6 +207,27 @@ public class LegalController {
     }
 
     /**
+     * Records the "entendido" for a cancelled launch's notice (DEC-T24), so
+     * it stops showing once acknowledged.
+     *
+     * @param p the authenticated caller
+     * @param r the cancelled version seen
+     */
+    @Operation(summary = "Dismisses the cancelled-launch notice")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Recorded.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `validation`. `versionCode` is missing.")
+    @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+    @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
+    @PreAuthorize(PERSON_ONLY)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PostMapping("${app.api.private-path}/me/terms/dismiss-cancelled-notice")
+    public void dismissCancelledNotice(@AuthenticationPrincipal GatewayPrincipal p,
+                                       @RequestBody DismissCancelledTermsNoticeRequest r) {
+        users.dismissCancelledNotice(p.id(), r.versionCode());
+    }
+
+    /**
      * Voluntarily withdraws the caller's acceptance and ends their session
      * immediately (DEC-T10).
      *
@@ -210,7 +235,7 @@ public class LegalController {
      */
     @Operation(summary = "Revokes my terms acceptance")
     @ApiResponse(responseCode = NO_CONTENT, description = "Revoked; the session is closed.")
-    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Nothing to revoke.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `validation`. Nothing to revoke.")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
@@ -231,7 +256,7 @@ public class LegalController {
      */
     @Operation(summary = "Withdraws my early acceptance of the upcoming terms version")
     @ApiResponse(responseCode = NO_CONTENT, description = "Withdrawn; the session keeps going.")
-    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Nothing to withdraw.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `validation`. Nothing to withdraw.")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})

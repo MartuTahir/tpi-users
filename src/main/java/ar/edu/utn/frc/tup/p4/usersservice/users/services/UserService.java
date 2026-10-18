@@ -159,6 +159,11 @@ public class UserService {
                 && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
                 && !active.getVersionCode().equals(u.getTermsLastSeenVersion())
                 && !reacceptanceRequired;
+        // DEC-T24: the latest cancelled launch this account hasn't acknowledged yet,
+        // so a user who pre-accepted (or just read about) it finds out it's not coming.
+        TermsVersion cancelled = termsVersions.getLastCancelledVersion().orElse(null);
+        boolean cancelledNoticePending = cancelled != null
+                && !cancelled.getVersionCode().equals(u.getTermsCancelledNoticeSeenVersion());
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -170,7 +175,8 @@ public class UserService {
                 u.isGoogleLinked(), u.getGoogleEmail(),
                 active == null ? null : active.getVersionCode(),
                 active == null ? null : active.getEnforcementDate(),
-                reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion());
+                reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
+                cancelledNoticePending ? cancelled.getVersionCode() : null);
     }
 
     /**
@@ -510,6 +516,26 @@ public class UserService {
                 ? termsVersions.requirePublicByVersionCode(versionCode).getVersionCode()
                 : termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound).getVersionCode();
         find(userId).markTermsNoticeSeen(seen);
+    }
+
+    /**
+     * Records that the caller was shown the cancellation notice for a version
+     * (DEC-T24), so it stops showing on every request once acknowledged. No
+     * lookup against {@code termsVersions}: the version is back to DRAFT by
+     * now, so it would fail the same anti-enumeration checks the public
+     * endpoints use on purpose - the caller only ever has this code because
+     * {@code GET /me} just handed it to them.
+     *
+     * @param userId the user who saw the notice
+     * @param versionCode the cancelled version the notice was shown for
+     * @throws ApiException 400 if {@code versionCode} is blank
+     */
+    @Transactional
+    public void dismissCancelledNotice(UUID userId, String versionCode) {
+        if (versionCode == null || versionCode.isBlank()) {
+            throw ApiException.validation("versionCode is required");
+        }
+        find(userId).markCancelledNoticeSeen(versionCode);
     }
 
     /**

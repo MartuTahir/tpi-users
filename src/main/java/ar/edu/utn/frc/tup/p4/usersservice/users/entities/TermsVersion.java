@@ -36,6 +36,9 @@ import java.util.UUID;
 @AuditedTable
 public class TermsVersion extends BaseSoftDeletableEntity {
 
+    /** Shared {@link Objects#requireNonNull} message for every {@code now} parameter below. */
+    private static final String NOW_REQUIRED = "now is required";
+
     /** Public, admin-chosen identifier of this version; unique among live rows. */
     @Column(name = "version_code")
     private String versionCode;
@@ -59,6 +62,10 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     /** When this version was retired in favor of a newer one. */
     @Column(name = "retired_at")
     private Instant retiredAt;
+
+    /** When a SCHEDULED run of this version was cancelled back to DRAFT, or {@code null}. */
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
 
     /**
      * When the activation job published {@code TermsVersionEnforcementReached}
@@ -122,18 +129,22 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     }
 
     /**
-     * SCHEDULED -> DRAFT, clearing the dates it was scheduled with.
+     * SCHEDULED -> DRAFT, clearing the dates it was scheduled with and
+     * recording when, so a dangling pre-acceptance or notice can explain
+     * itself later (DEC-T24).
      *
+     * @param now instant of the cancellation
      * @throws IllegalStateException if this version is not SCHEDULED
      */
     @SuppressWarnings("PMD.NullAssignment")
-    public void cancelSchedule() {
+    public void cancelSchedule(Instant now) {
         requireStatus(TermsVersionStatus.SCHEDULED);
         this.status = TermsVersionStatus.DRAFT;
         // PMD NullAssignment: intentional - back to DRAFT means no schedule dates.
         this.effectiveFrom = null;
         this.enforcementDate = null;
-        setUpdatedAt(Instant.now());
+        this.cancelledAt = Objects.requireNonNull(now, NOW_REQUIRED);
+        setUpdatedAt(now);
     }
 
     /**
@@ -156,7 +167,7 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     public void retire(Instant now) {
         requireStatus(TermsVersionStatus.ACTIVE);
         this.status = TermsVersionStatus.RETIRED;
-        this.retiredAt = Objects.requireNonNull(now, "now is required");
+        this.retiredAt = Objects.requireNonNull(now, NOW_REQUIRED);
         setUpdatedAt(now);
     }
 
@@ -170,7 +181,7 @@ public class TermsVersion extends BaseSoftDeletableEntity {
      */
     public void deleteDraft(Instant now) {
         requireStatus(TermsVersionStatus.DRAFT);
-        setDeletedAt(Objects.requireNonNull(now, "now is required"));
+        setDeletedAt(Objects.requireNonNull(now, NOW_REQUIRED));
     }
 
     /**
@@ -185,7 +196,7 @@ public class TermsVersion extends BaseSoftDeletableEntity {
         if (this.enforcementDate == null) {
             throw new IllegalStateException("This version has no enforcementDate to notify");
         }
-        this.enforcementNotifiedAt = Objects.requireNonNull(now, "now is required");
+        this.enforcementNotifiedAt = Objects.requireNonNull(now, NOW_REQUIRED);
         setUpdatedAt(now);
     }
 
@@ -219,6 +230,11 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     /** @return when this version was retired, or {@code null} if it never was */
     public Instant getRetiredAt() {
         return retiredAt;
+    }
+
+    /** @return when a SCHEDULED run of this version was cancelled, or {@code null} if never */
+    public Instant getCancelledAt() {
+        return cancelledAt;
     }
 
     /** @return when the enforcement-reached notice was published, or {@code null} if never */

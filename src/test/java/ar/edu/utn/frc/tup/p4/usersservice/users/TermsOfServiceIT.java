@@ -42,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -519,6 +520,49 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                         .isEqualTo(ErrorTypes.TERMS_VERSION_ALREADY_SCHEDULED));
 
         termsVersions.cancelSchedule(firstDraft);
+    }
+
+    @Test
+    void scenario_24_cancelling_a_pre_accepted_schedule_notifies_and_dismisses_once(
+    ) throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v24-act"), null);
+        User user = activeUser(email("s24"), active.getVersionCode());
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("v24-up"), sectionsFor("v24"), summaryFor("v24"));
+        TermsVersion upcoming = termsVersions.requireLive(upcomingId);
+        termsVersions.schedule(upcomingId, Instant.now().plus(Duration.ofDays(5)), null);
+
+        // Pre-accepted early, same as the scenario in the plan that motivated this.
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + upcoming.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        termsVersions.cancelSchedule(upcomingId);
+
+        // The dangling pre-acceptance is cleared (DEC-T17, already covered elsewhere)
+        // and /me now carries the cancelled version so the profile can explain it.
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancelled_terms_version").value(upcoming.getVersionCode()))
+                .andExpect(jsonPath("$.current_terms_version").value(active.getVersionCode()));
+
+        mvc.perform(post("/api/users/me/terms/dismiss-cancelled-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"version_code\":\"" + upcoming.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        // Dismissed: does not keep showing for the same cancelled version.
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancelled_terms_version").value(nullValue()));
     }
 
     @Test

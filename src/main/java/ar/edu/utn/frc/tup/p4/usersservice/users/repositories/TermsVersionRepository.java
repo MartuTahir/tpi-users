@@ -68,4 +68,15 @@ public interface TermsVersionRepository extends JpaRepository<TermsVersion, UUID
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from TermsVersion v where v.id = :id and v.deletedAt is null")
     Optional<TermsVersion> findByIdForUpdate(@Param("id") UUID id);
+
+    /**
+     * DEC-T24 - the single most recently cancelled run, if any. {@code status
+     * = DRAFT}: one later rescheduled and activated has nothing left to
+     * explain - {@code TERMS_VERSION_PUBLISHED} already covers that.
+     *
+     * @param status the status to look up (callers pass DRAFT)
+     * @return the live DRAFT with the newest {@code cancelledAt}, if any
+     */
+    Optional<TermsVersion> findFirstByStatusAndCancelledAtIsNotNullAndDeletedAtIsNullOrderByCancelledAtDesc(
+            TermsVersionStatus status);
 }
