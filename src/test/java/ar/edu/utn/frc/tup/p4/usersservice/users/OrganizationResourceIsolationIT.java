@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
@@ -39,6 +41,8 @@ class OrganizationResourceIsolationIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired OrganizationRepository organizations;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository users;
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired LoginHistoryRepository loginHistory;
@@ -177,7 +181,10 @@ class OrganizationResourceIsolationIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
-        return users.saveAndFlush(user);
+        User saved = users.saveAndFlush(user);
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), role);
+        return saved;
     }
 
     private void changeRole(User user, Role role) {

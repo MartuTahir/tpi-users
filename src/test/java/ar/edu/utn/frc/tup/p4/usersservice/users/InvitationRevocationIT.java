@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -38,6 +40,8 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired OutboxRepository outbox;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository repo;
 
     private UUID adminId;
@@ -56,7 +60,10 @@ class InvitationRevocationIT extends AbstractIntegrationTest {
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        return repo.saveAndFlush(u).getId();
+        UUID id = repo.saveAndFlush(u).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 
     private String uniqueEmail(String prefix) {

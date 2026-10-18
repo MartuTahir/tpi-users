@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.locks.WhitelistRequestExpirationLock;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.WhitelistRequestAuditRepository;
@@ -118,6 +120,8 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
     @MockitoSpyBean WhitelistRequestRepository requests;
     @Autowired WhitelistRequestAuditRepository history;
     @Autowired EmailWhitelistRepository entries;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository users;
     @Autowired TransactionTemplate transactions;
     @Autowired TestClock clock;
@@ -136,7 +140,10 @@ class WhitelistRequestExpirationIT extends AbstractIntegrationTest {
                 "$2a$12$h", role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.clearFirstLogin();
-        return users.saveAndFlush(user).getId();
+        UUID id = users.saveAndFlush(user).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 
     private String uniqueEmail() {

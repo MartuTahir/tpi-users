@@ -44,7 +44,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /** HTTP authorization matrix for every endpoint moved from role checks to permissions. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "AUTHZ_MODE=on")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
 
     private static final List<String> ROLES = List.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");

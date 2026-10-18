@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
@@ -40,6 +42,8 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
     private static final String PASSWORD = "validpassword1";
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository users;
     @Autowired LoginHistoryRepository history;
     @Autowired LoginHistoryService loginHistoryService;
@@ -56,7 +60,10 @@ class AccessHistoryReadIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
-        return users.saveAndFlush(user);
+        User saved = users.saveAndFlush(user);
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), role);
+        return saved;
     }
 
     @Test

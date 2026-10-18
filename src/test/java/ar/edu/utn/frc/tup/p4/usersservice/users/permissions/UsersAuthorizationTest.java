@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -22,54 +21,42 @@ class UsersAuthorizationTest {
     private static final String USER_READ = UsersPermissions.USERS_READ;
 
     @Test
-    void offUsesTheSameRoleAuthoritiesAsThePreviousAnnotations() {
-        EffectivePermissionService effective = mock(EffectivePermissionService.class);
-        UsersAuthorization authorization = new UsersAuthorization(effective, "off");
-
-        assertThat(authorization.allowed(person(UUID.randomUUID(), "ROLE_ADMIN"), USER_READ, "ADMIN", "GESTOR"))
-                .isTrue();
-        assertThat(authorization.allowed(person(UUID.randomUUID(), "ROLE_STUDENT"), USER_READ, "ADMIN", "GESTOR"))
-                .isFalse();
-        verifyNoInteractions(effective);
-    }
-
-    @Test
-    void onUsesTheEffectivePermissionsEvenWhenTheRoleIsNotInTheLegacySet() {
+    void effectiveGrantAllowsAnAccountRegardlessOfItsRoleAuthority() {
         UUID userId = UUID.randomUUID();
         EffectivePermissionService effective = mock(EffectivePermissionService.class);
         when(effective.snapshot(userId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
                 userId, UUID.randomUUID(), 1, Set.of(USER_READ))));
-        UsersAuthorization authorization = new UsersAuthorization(effective, "on");
 
-        assertThat(authorization.allowed(person(userId, "ROLE_STUDENT"), USER_READ, "ADMIN", "GESTOR")).isTrue();
+        assertThat(new UsersAuthorization(effective).allowed(person(userId, "ROLE_STUDENT"), USER_READ)).isTrue();
     }
 
     @Test
-    void onHonorsDenialsEvenWhenTheLegacyRoleWouldHaveBeenAllowed() {
+    void missingPermissionDeniesAnAccountRegardlessOfItsRoleAuthority() {
         UUID userId = UUID.randomUUID();
         EffectivePermissionService effective = mock(EffectivePermissionService.class);
         when(effective.snapshot(userId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
                 userId, UUID.randomUUID(), 1, Set.of())));
-        UsersAuthorization authorization = new UsersAuthorization(effective, "on");
 
-        assertThat(authorization.allowed(person(userId, "ROLE_ADMIN"), USER_READ, "ADMIN")).isFalse();
+        assertThat(new UsersAuthorization(effective).allowed(person(userId, "ROLE_ADMIN"), USER_READ)).isFalse();
     }
 
     @Test
-    void onFailsClosedWhenTheAccountHasNoEffectiveSnapshot() {
+    void missingSnapshotFailsClosed() {
         UUID userId = UUID.randomUUID();
         EffectivePermissionService effective = mock(EffectivePermissionService.class);
         when(effective.snapshot(userId)).thenReturn(Optional.empty());
-        UsersAuthorization authorization = new UsersAuthorization(effective, "on");
 
-        assertThat(authorization.allowed(person(userId, "ROLE_ADMIN"), USER_READ, "ADMIN")).isFalse();
+        assertThat(new UsersAuthorization(effective).allowed(person(userId, "ROLE_ADMIN"), USER_READ)).isFalse();
     }
 
     @Test
-    void unsupportedModeFailsDuringConstruction() {
-        assertThatThrownBy(() -> new UsersAuthorization(mock(EffectivePermissionService.class), "shadow"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("authz.mode");
+    void servicePrincipalsCannotUsePersonPermissions() {
+        EffectivePermissionService effective = mock(EffectivePermissionService.class);
+        Authentication service = UsernamePasswordAuthenticationToken.authenticated(
+                new GatewayPrincipal("service", UUID.randomUUID(), null), null, List.of());
+
+        assertThat(new UsersAuthorization(effective).allowed(service, USER_READ)).isFalse();
+        verifyNoInteractions(effective);
     }
 
     private static Authentication person(UUID userId, String authority) {

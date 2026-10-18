@@ -64,7 +64,7 @@ public class InvitationAdminController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.invitations.write', 'ADMIN')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.invitations.write')")
     public void revoke(@RequestParam("course_cohort_id") UUID courseCohortId,
                        @RequestParam(name = "email", required = false) String email,
                        @AuthenticationPrincipal GatewayPrincipal principal) {

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -52,6 +54,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
     private static final String AUDIT_PATH = "/api/users/admin/audit";
 
     @LocalServerPort int port;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository users;
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired WhitelistRequestRepository whitelistRequests;
@@ -398,7 +402,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        return users.saveAndFlush(u).getId();
+        UUID id = users.saveAndFlush(u).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 
     private HttpResponse<String> get(String query, UUID caller, String roles)

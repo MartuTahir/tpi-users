@@ -33,7 +33,7 @@ class UsersRoleEquivalenceTest {
     private static final Set<String> PERSON_ROLES = Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");
 
     private static final Pattern PERMISSION = Pattern.compile(
-            "@usersAuthorization\\.allowed\\(authentication, '([^']+)'");
+            "@usersAuthorization\\.allowed\\(authentication, '([^']+)'\\)");
 
     private static final Pattern ROLE_GUARD = Pattern.compile("has(?:Any)?Role\\(([^)]*)\\)");
 

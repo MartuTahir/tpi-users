@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
@@ -50,6 +52,8 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
 
     @Autowired WhitelistService service;
     @Autowired EmailWhitelistRepository entries;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager entityManager;
@@ -65,6 +69,8 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
         manager.completeOnboarding(true);
         manager.clearFirstLogin();
         actor = users.saveAndFlush(manager).getId();
+        packSeeder.seed();
+        initialPacks.forRole(actor, Role.GESTOR);
     }
 
     private String entryAt(Instant createdAt) {
@@ -169,6 +175,7 @@ class WhitelistPaginationIT extends AbstractIntegrationTest {
             caller.completeOnboarding(true);
             caller.clearFirstLogin();
             UUID callerId = users.saveAndFlush(caller).getId();
+            initialPacks.forRole(callerId, role);
             var result = mvc.perform(get("/api/users/whitelist?page=0&size=10")
                     .header("X-Principal-Type", "user")
                     .header("X-User-Id", callerId.toString()).header("X-Organization-Id", TUP_ID.toString())
