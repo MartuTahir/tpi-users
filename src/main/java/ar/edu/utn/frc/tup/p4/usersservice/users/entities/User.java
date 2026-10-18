@@ -772,12 +772,17 @@ public class User extends BaseSoftDeletableEntity {
     /**
      * Withdraws the current acceptance (DEC-T10). The caller is responsible
      * for ending the session immediately, same as the forced rejection path.
+     * Also clears any pending pre-acceptance (DEC-T01): otherwise a later
+     * promotion would silently restore {@code acceptedTermsVersion} to the
+     * version just revoked, undoing an explicit revocation with no new
+     * acceptance event.
      */
     @SuppressWarnings("PMD.NullAssignment")
     public void revokeTerms() {
         // PMD NullAssignment: intentional - revoking means no accepted version.
         this.acceptedTermsVersion = null;
         this.termsAcceptedAt = null;
+        this.preAcceptedTermsVersion = null;
         setUpdatedAt(Instant.now());
     }
 
