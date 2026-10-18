@@ -137,7 +137,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         Instant effectiveFrom = Instant.now().plusMillis(100);
         Instant enforcementDate = enforcementDelay == null ? null : effectiveFrom.plus(enforcementDelay);
         termsVersions.schedule(id, effectiveFrom, enforcementDate);
-        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
                 Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
         return termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow();
     }
@@ -414,7 +414,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
         // Once the activation job promotes the upcoming version to ACTIVE, the
         // pre-acceptance is carried over automatically, no further action needed.
-        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
                 Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
 
         assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
@@ -487,13 +487,13 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         termsVersions.schedule(draftId, effectiveFrom, null);
 
         // Not due yet with the real clock.
-        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
                 Clock.fixed(now, ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.SCHEDULED);
 
         // Due once the job's own clock reaches effectiveFrom.
-        new TermsVersionActivationJob(termsRepo, users, events, topics, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
                 Clock.fixed(effectiveFrom.plusSeconds(1), ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.ACTIVE);
@@ -554,6 +554,135 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void revoking_with_a_pending_pre_acceptance_is_not_undone_by_a_later_promotion() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v9rv-act"), null);
+        User user = activeUser(email("s9rv"), active.getVersionCode());
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("v9rv-up"), sectionsFor("v9rv"), summaryFor("v9rv"));
+        TermsVersion upcoming = termsVersions.requireLive(upcomingId);
+        Instant upcomingEffectiveFrom = Instant.now().plusMillis(100);
+        termsVersions.schedule(upcomingId, upcomingEffectiveFrom, null);
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + upcoming.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(post("/api/users/me/terms/revoke")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
+            assertThat(u.getAcceptedTermsVersion()).isNull();
+            assertThat(u.getPreAcceptedTermsVersion()).isNull();
+        });
+
+        // Once the upcoming version activates, the revoked pre-acceptance must
+        // NOT be promoted back into acceptedTermsVersion - the gate must still
+        // see this account as never having accepted it.
+        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+                Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
+
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u ->
+                assertThat(u.getAcceptedTermsVersion()).isNull());
+        mvc.perform(get("/api/users/me/access-history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-pending")));
+    }
+
+    @Test
+    void revoking_with_only_a_pre_acceptance_and_no_real_acceptance_succeeds() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v9rv2-act"), null);
+        User user = activeUser(email("s9rv2"), null);
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("v9rv2-up"), sectionsFor("v9rv2"), summaryFor("v9rv2"));
+        TermsVersion upcoming = termsVersions.requireLive(upcomingId);
+        termsVersions.schedule(upcomingId, Instant.now().plus(Duration.ofDays(5)), null);
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + upcoming.getVersionCode() + "\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u ->
+                assertThat(u.getAcceptedTermsVersion()).isNull());
+
+        mvc.perform(post("/api/users/me/terms/revoke")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+
+        assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u ->
+                assertThat(u.getPreAcceptedTermsVersion()).isNull());
+        assertThat(active.getVersionCode()).isNotBlank();
+        termsVersions.cancelSchedule(upcomingId);
+    }
+
+    @Test
+    void accept_and_dismiss_notice_404_on_a_draft_code_instead_of_leaking_its_existence() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v3-drf"), null);
+        User user = activeUser(email("s3drf"), active.getVersionCode());
+        UUID draftId = termsVersions.createDraft(uniqueCode("v3-draft"), sectionsFor("v3d"), summaryFor("v3d"));
+        TermsVersion draft = termsVersions.requireLive(draftId);
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + draft.getVersionCode() + "\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-version-not-found")));
+
+        String body = mapper.writeValueAsString(Map.of("version_code", draft.getVersionCode()));
+        mvc.perform(post("/api/users/me/terms/dismiss-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-version-not-found")));
+    }
+
+    @Test
+    void accept_and_dismiss_notice_404_on_a_retired_code_too() throws Exception {
+        TermsVersion retired = publishNow(uniqueCode("v3-ret-old"), null);
+        TermsVersion active = publishNow(uniqueCode("v3-ret-new"), null);
+        User user = activeUser(email("s3ret"), active.getVersionCode());
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + retired.getVersionCode() + "\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-version-not-found")));
+
+        String body = mapper.writeValueAsString(Map.of("version_code", retired.getVersionCode()));
+        mvc.perform(post("/api/users/me/terms/dismiss-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-version-not-found")));
+    }
+
+    @Test
+    void the_public_specific_version_endpoint_404s_on_a_draft_but_still_serves_a_retired_one() throws Exception {
+        TermsVersion retired = publishNow(uniqueCode("v-read-ret"), null);
+        publishNow(uniqueCode("v-read-new"), null);
+        UUID draftId = termsVersions.createDraft(uniqueCode("v-read-draft"), sectionsFor("vrd"), summaryFor("vrd"));
+        TermsVersion draft = termsVersions.requireLive(draftId);
+
+        mvc.perform(get("/api/users/public/legal/terms/" + draft.getVersionCode()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(endsWith("terms-version-not-found")));
+
+        mvc.perform(get("/api/users/public/legal/terms/" + retired.getVersionCode()).param("locale", "es"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.change_summary").value(containsString("Resumen de")));
+    }
+
+    @Test
     void scenario_10_the_profile_sees_the_live_and_upcoming_version() throws Exception {
         publishNow(uniqueCode("v10-active"), null);
         UUID upcomingId = termsVersions.createDraft(uniqueCode("v10-upcoming"), sectionsFor("v10"), summaryFor("v10"));
@@ -609,8 +738,11 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         User admin = staffUser(email("admin"), Role.ADMIN);
         String adminId = admin.getId().toString();
         String code = uniqueCode("v-admin");
+        // The create endpoint now enforces the vX.Y.Z shape (DEC-T18); uniqueCode's
+        // own "<prefix>-<uuid>" shape is only valid as free-text content below.
+        String versionCode = "v" + Math.abs(UUID.randomUUID().hashCode() % 1000) + ".0.0";
         String createBody = mapper.writeValueAsString(Map.of(
-                "version_code", code,
+                "version_code", versionCode,
                 "sections", sectionsFor(code),
                 "change_summary", summaryFor(code)));
 
@@ -653,6 +785,21 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                         .header("X-Principal-Type", "user").header("X-User-Id", adminId)
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void creating_a_draft_rejects_a_version_code_that_is_not_v_x_y_z() throws Exception {
+        User admin = staffUser(email("admin-badcode"), Role.ADMIN);
+        String createBody = mapper.writeValueAsString(Map.of(
+                "version_code", "not-a-semver",
+                "sections", sectionsFor("badcode"),
+                "change_summary", summaryFor("badcode")));
+
+        mvc.perform(post("/api/users/admin/legal/terms-versions")
+                        .header("X-Principal-Type", "user").header("X-User-Id", admin.getId().toString())
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType("application/json").content(createBody))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

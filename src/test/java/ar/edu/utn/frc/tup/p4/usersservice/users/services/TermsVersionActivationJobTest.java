@@ -4,10 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -37,6 +41,7 @@ class TermsVersionActivationJobTest {
 
     private final TermsVersionRepository versions = mock(TermsVersionRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final TermsAcceptanceRepository acceptances = mock(TermsAcceptanceRepository.class);
     private final AccountEventPublisher events = mock(AccountEventPublisher.class);
     private final KafkaTopicsProperties topics =
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
@@ -47,7 +52,7 @@ class TermsVersionActivationJobTest {
     @BeforeEach
     void setUp() {
         job = new TermsVersionActivationJob(
-                versions, users, events, topics, mock(PlatformTransactionManager.class), clock);
+                versions, users, acceptances, events, topics, mock(PlatformTransactionManager.class), clock);
         when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
     }
 
@@ -104,6 +109,10 @@ class TermsVersionActivationJobTest {
         assertThat(preAccepted.getAcceptedTermsVersion()).isEqualTo("v2");
         assertThat(preAccepted.getPreAcceptedTermsVersion()).isNull();
         verify(users).saveAll(List.of(preAccepted));
+        verify(acceptances).saveAll(argThat((List<TermsAcceptance> saved) -> saved.size() == 1
+                && saved.get(0).getUserId().equals(preAccepted.getId())
+                && saved.get(0).getVersionCode().equals("v2")
+                && saved.get(0).getEventType() == TermsAcceptanceEventType.ACCEPTED));
     }
 
     @Test
