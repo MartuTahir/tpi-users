@@ -52,7 +52,8 @@ class TermsVersionActivationJobTest {
     @BeforeEach
     void setUp() {
         job = new TermsVersionActivationJob(
-                versions, users, acceptances, events, topics, mock(PlatformTransactionManager.class), clock);
+                versions, users, acceptances, new TermsVersionEventPublisher(events, topics),
+                mock(PlatformTransactionManager.class), clock);
         when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
     }
 

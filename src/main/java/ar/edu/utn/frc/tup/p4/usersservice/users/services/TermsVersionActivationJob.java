@@ -1,9 +1,5 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionEnforcementReachedPayload;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TermsVersionPublishedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -42,9 +38,6 @@ public class TermsVersionActivationJob {
     /** Logs failed cycles; never throws out of the job. */
     private static final Logger LOG = LoggerFactory.getLogger(TermsVersionActivationJob.class);
 
-    /** Aggregate type used on the published events. */
-    private static final String AGGREGATE_TYPE = "terms_version";
-
     /** Persistence for the version rows. */
     private final TermsVersionRepository versions;
 
@@ -54,11 +47,8 @@ public class TermsVersionActivationJob {
     /** Logs the ACCEPTED event for each pre-acceptance promoted into a real one. */
     private final TermsAcceptanceRepository acceptances;
 
-    /** Writes the domain events to the outbox. */
-    private final AccountEventPublisher events;
-
-    /** Topic catalogue. */
-    private final KafkaTopicsProperties topics;
+    /** Writes the DEC-T15 domain events to the outbox. */
+    private final TermsVersionEventPublisher events;
 
     /** One transaction per tick. */
     private final TransactionTemplate tx;
@@ -70,23 +60,20 @@ public class TermsVersionActivationJob {
      * @param versionRepository persistence for the version rows
      * @param userRepository promotes pre-accepted users once their version goes ACTIVE
      * @param acceptanceRepository logs the ACCEPTED event for each promotion
-     * @param eventPublisher writes the domain events to the outbox
-     * @param topicProperties topic catalogue
+     * @param eventPublisher writes the DEC-T15 domain events to the outbox
      * @param transactionManager one transaction per tick
      * @param systemClock clock used for every "now" comparison
      */
     public TermsVersionActivationJob(TermsVersionRepository versionRepository,
                                      UserRepository userRepository,
                                      TermsAcceptanceRepository acceptanceRepository,
-                                     AccountEventPublisher eventPublisher,
-                                     KafkaTopicsProperties topicProperties,
+                                     TermsVersionEventPublisher eventPublisher,
                                      PlatformTransactionManager transactionManager,
                                      Clock systemClock) {
         this.versions = versionRepository;
         this.users = userRepository;
         this.acceptances = acceptanceRepository;
         this.events = eventPublisher;
-        this.topics = topicProperties;
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = systemClock;
     }
@@ -131,10 +118,7 @@ public class TermsVersionActivationJob {
             activated.activate();
             promotePreAcceptances(activated.getVersionCode(), now);
 
-            events.publish(topics.usersEvents(), activated.getId().toString(), "TERMS_VERSION_PUBLISHED", 1,
-                    AGGREGATE_TYPE, activated.getId(),
-                    TermsVersionPublishedPayload.of(
-                            activated.getVersionCode(), activated.getEffectiveFrom(), activated.getEnforcementDate()));
+            events.publishPublished(activated);
         });
     }
 
@@ -168,10 +152,7 @@ public class TermsVersionActivationJob {
                     .findFirst()
                     .ifPresent(active -> {
                         active.markEnforcementNotified(now);
-                        events.publish(topics.usersEvents(), active.getId().toString(),
-                                "TERMS_VERSION_ENFORCEMENT_REACHED", 1, AGGREGATE_TYPE, active.getId(),
-                                new TermsVersionEnforcementReachedPayload(
-                                        active.getVersionCode(), active.getEnforcementDate()));
+                        events.publishEnforcementReached(active);
                     });
         });
     }

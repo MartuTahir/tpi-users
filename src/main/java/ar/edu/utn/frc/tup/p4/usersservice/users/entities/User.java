@@ -150,6 +150,16 @@ public class User extends BaseSoftDeletableEntity {
     @Column(name = "terms_last_seen_version")
     private String termsLastSeenVersion;
 
+    /**
+     * Version whose launch was cancelled after this account was told about it
+     * (DEC-T24): set at cancel time only for accounts that dismissed its
+     * advance notice ({@link #termsLastSeenVersion}) or pre-accepted it, and
+     * cleared once they acknowledge it. {@code null} means no cancellation
+     * notice is pending - including for accounts that never heard of the launch.
+     */
+    @Column(name = "cancelled_terms_notice_version")
+    private String cancelledTermsNoticeVersion;
+
     /** Instant of the last password change; {@code null} if never changed since sign-up. */
     @Column(name = "password_changed_at")
     private Instant passwordChangedAt;
@@ -820,5 +830,40 @@ public class User extends BaseSoftDeletableEntity {
     public void markTermsNoticeSeen(String versionCode) {
         this.termsLastSeenVersion = versionCode;
         setUpdatedAt(Instant.now());
+    }
+
+    /** @return the version whose cancellation this account still has to be told about, or {@code null} */
+    public String getCancelledTermsNoticeVersion() {
+        return cancelledTermsNoticeVersion;
+    }
+
+    /**
+     * Marks the cancellation of {@code versionCode} as pending for this account
+     * (DEC-T24), replacing an older pending one it never acknowledged.
+     *
+     * @param versionCode the version whose launch was just cancelled
+     */
+    public void flagCancelledTermsNotice(String versionCode) {
+        this.cancelledTermsNoticeVersion = Objects.requireNonNull(versionCode, "versionCode is required");
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Clears the pending cancellation notice, but only if it is the one for
+     * {@code versionCode}: a stale acknowledgement of an older cancellation
+     * must not swallow a newer one (DEC-T24).
+     *
+     * @param versionCode the version the notice being cleared is about
+     * @return {@code true} if a matching notice was pending and is now cleared
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public boolean clearCancelledTermsNoticeIfMatches(String versionCode) {
+        if (cancelledTermsNoticeVersion == null || !cancelledTermsNoticeVersion.equals(versionCode)) {
+            return false;
+        }
+        // PMD NullAssignment: intentional - nothing is pending once acknowledged.
+        this.cancelledTermsNoticeVersion = null;
+        setUpdatedAt(Instant.now());
+        return true;
     }
 }

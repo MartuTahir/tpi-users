@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissCancelledTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
@@ -48,6 +49,9 @@ public class UserService {
 
     /** Outbox aggregate type of every event this service publishes about an account. */
     private static final String USER_AGGREGATE = "user";
+
+    /** Width of every {@code terms_*_version} column on {@code users}, mirroring {@code version_code}. */
+    private static final int MAX_VERSION_CODE_LENGTH = DismissCancelledTermsNoticeRequest.MAX_VERSION_CODE_LENGTH;
 
     /** User data repository. */
     private final UserRepository repo;
@@ -170,7 +174,9 @@ public class UserService {
                 u.isGoogleLinked(), u.getGoogleEmail(),
                 active == null ? null : active.getVersionCode(),
                 active == null ? null : active.getEnforcementDate(),
-                reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion());
+                reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
+                // DEC-T24: flagged at cancel time for the accounts that were told about the launch.
+                u.getCancelledTermsNoticeVersion());
     }
 
     /**
@@ -510,6 +516,27 @@ public class UserService {
                 ? termsVersions.requirePublicByVersionCode(versionCode).getVersionCode()
                 : termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound).getVersionCode();
         find(userId).markTermsNoticeSeen(seen);
+    }
+
+    /**
+     * Acknowledges the cancellation notice the caller was handed by {@code GET /me}
+     * (DEC-T24). Idempotent and keyed on the account's own pending marker: a code
+     * that is not the pending one is a no-op, so a stale acknowledgement cannot
+     * swallow a newer cancellation and a client cannot pre-dismiss a future one.
+     * No lookup against {@code termsVersions}: the version is back to DRAFT by
+     * now, so it would fail the anti-enumeration checks of the public endpoints.
+     *
+     * @param userId the user who saw the notice
+     * @param versionCode the cancelled version the notice was shown for
+     * @throws ApiException 400 if {@code versionCode} is blank or wider than its column
+     */
+    @Transactional
+    public void dismissCancelledNotice(UUID userId, String versionCode) {
+        if (versionCode == null || versionCode.isBlank() || versionCode.length() > MAX_VERSION_CODE_LENGTH) {
+            throw ApiException.validation("versionCode is required and must be at most "
+                    + MAX_VERSION_CODE_LENGTH + " characters");
+        }
+        find(userId).clearCancelledTermsNoticeIfMatches(versionCode);
     }
 
     /**

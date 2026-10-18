@@ -57,6 +57,9 @@ public class TermsVersionService {
     /** Clock used for every "now" comparison, for testability. */
     private final Clock clock;
 
+    /** Publishes the DEC-T15 "just scheduled" event. */
+    private final TermsVersionEventPublisher events;
+
     /**
      * @param versionRepository persistence for the version rows
      * @param sectionRepository persistence for the per-role, per-locale legal text
@@ -64,19 +67,22 @@ public class TermsVersionService {
      * @param legalSettingsService reads the configured cooldown and fallback locale
      * @param userRepository clears a dead pre-acceptance when its version is cancelled or deleted
      * @param systemClock clock used for every "now" comparison
+     * @param eventPublisher publishes the DEC-T15 "just scheduled" event
      */
     public TermsVersionService(TermsVersionRepository versionRepository,
                                TermsVersionSectionRepository sectionRepository,
                                TermsVersionSummaryRepository summaryRepository,
                                LegalSettingsService legalSettingsService,
                                UserRepository userRepository,
-                               Clock systemClock) {
+                               Clock systemClock,
+                               TermsVersionEventPublisher eventPublisher) {
         this.versions = versionRepository;
         this.sections = sectionRepository;
         this.summaries = summaryRepository;
         this.settings = legalSettingsService;
         this.users = userRepository;
         this.clock = systemClock;
+        this.events = eventPublisher;
     }
 
     /**
@@ -185,6 +191,13 @@ public class TermsVersionService {
         } catch (IllegalArgumentException invalidDates) {
             throw ApiException.validation(invalidDates.getMessage());
         }
+
+        // DEC-T24: a relaunch under the same code makes any unacknowledged "it was cancelled"
+        // notice for it wrong, and the new advance notice replaces it.
+        List<User> staleNotices = users.findByCancelledTermsNoticeVersionAndDeletedAtIsNull(draft.getVersionCode());
+        staleNotices.forEach(u -> u.clearCancelledTermsNoticeIfMatches(draft.getVersionCode()));
+        users.saveAll(staleNotices);
+        events.publishScheduled(draft, effectiveFrom, enforcementDate);
     }
 
     /**
@@ -201,11 +214,15 @@ public class TermsVersionService {
     public void cancelSchedule(UUID id) {
         TermsVersion version = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
         try {
-            version.cancelSchedule();
+            version.cancelSchedule(clock.instant());
         } catch (IllegalStateException notScheduled) {
             throw ApiException.termsVersionNotScheduled();
         }
+        // DEC-T24: before the pre-acceptances are cleared - they are part of who was told.
+        flagCancelledNotice(version.getVersionCode());
         clearDanglingPreAcceptances(version.getVersionCode());
+        // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
+        events.publishScheduleCancelled(version);
     }
 
     /**
@@ -229,6 +246,19 @@ public class TermsVersionService {
             throw ApiException.termsVersionNotDeletable();
         }
         clearDanglingPreAcceptances(draft.getVersionCode());
+    }
+
+    /**
+     * DEC-T24 - marks the cancellation as pending for the accounts that were
+     * told about this launch: they dismissed its advance notice or pre-accepted
+     * it. Per-entity, not a bulk {@code UPDATE}, so it is audited (DEC-T21).
+     *
+     * @param versionCode the version code of the launch that was just cancelled
+     */
+    private void flagCancelledNotice(String versionCode) {
+        List<User> notified = users.findNotifiedOfScheduledTermsVersion(versionCode);
+        notified.forEach(u -> u.flagCancelledTermsNotice(versionCode));
+        users.saveAll(notified);
     }
 
     /**

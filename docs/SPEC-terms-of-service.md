@@ -77,12 +77,19 @@ end to end.
   only thing that can be withdrawn, and even then only *logically*
   (soft-deleted), for a reason specific to this repository: see §5.
 - **DEC-T15 - Notification via the existing in-app channel, not a bespoke
-  banner or mail.** Two domain events, `TermsVersionPublished` and
-  `TermsVersionEnforcementReached`, are published to the outbox so that
-  `tpi-notifications`' already-existing in-app channel can eventually consume
-  them (see `docs/KAFKA-EVENT-CONTRACTS.md`). Registering the trigger on that
-  side is explicitly out of scope here, same as DEC-T06. Until that
-  integration exists, the frontend keeps an interim banner of its own.
+  banner or mail.** Four domain events - `TermsVersionScheduled`,
+  `TermsVersionScheduleCancelled`, `TermsVersionPublished` and
+  `TermsVersionEnforcementReached` - are published to the outbox so that
+  `tpi-notifications`' already-existing in-app channel can eventually
+  consume them (see `docs/KAFKA-EVENT-CONTRACTS.md`).
+  `TermsVersionScheduled` (DEC-T22) is the advance notice, fired when the
+  admin schedules the version, ahead of the other two; without it the first
+  active notice a user gets lands the same day the version is already
+  `ACTIVE` (or even already enforced, with no grace period).
+  `TermsVersionScheduleCancelled` (DEC-T23) undoes it if the admin cancels
+  before `effectiveFrom`. Registering the trigger on the notifications side
+  is explicitly out of scope here, same as DEC-T06. Until that integration
+  exists, the frontend keeps an interim banner of its own.
 - **DEC-T16 - Multilingual end to end.** Both the UI copy (frontend-only) and
   the legal content itself (`terms_version_sections`, `terms_version_summaries`)
   are multilingual. The admin fills in content per locale; the fallback
@@ -126,6 +133,46 @@ end to end.
   triggers; switching would silently stop auditing every promotion. Accepted
   as-is given this project's real cohort size, revisited only if that
   assumption stops holding.
+- **DEC-T22 - `TermsVersionScheduled` is published from `TermsVersionService
+  .schedule()`, not from the activation job.** The other two DEC-T15 events
+  are emitted by `TermsVersionActivationJob` because they both fire when a
+  scheduled clock condition becomes true (`effectiveFrom` reached,
+  `enforcementDate` reached), something only a poll can detect. Scheduling
+  itself is a synchronous admin action with no clock condition to poll for,
+  so its event is published directly inside the same transaction as the
+  `DRAFT -> SCHEDULED` write - same pattern, different trigger. Every DEC-T15
+  event, from the service and from the job alike, goes through the one
+  `TermsVersionEventPublisher` collaborator (bundling `AccountEventPublisher`
+  + `KafkaTopicsProperties`): it keeps both callers under checkstyle's
+  constructor-parameter cap and gives the next event an obvious home.
+- **DEC-T23 - `cancelSchedule` also publishes an event.** A
+  `TermsVersionScheduled` notice (DEC-T22) may already be out by the time an
+  admin cancels the schedule; without a matching
+  `TermsVersionScheduleCancelled`, a user could see an advance notice for a
+  version that never actually arrives, with nothing ever telling them it
+  won't. The payload is deliberately minimal (`versionCode` only) - this
+  event's only job is to let a consumer find and retire whatever it already
+  sent for that code, not to describe the version itself.
+- **DEC-T24 - The cancellation notice goes only to the accounts that were told
+  about the launch, tracked per account.** When an admin cancels a SCHEDULED
+  version, `GET /me` carries `cancelled_terms_version` for the accounts that
+  had either dismissed its advance notice (`terms_last_seen_version`) or
+  pre-accepted it (`pre_accepted_terms_version`); anyone else never heard of
+  the launch, so a notice about it would only confuse. Who was told is not
+  recorded anywhere else, so `cancelSchedule` flags those accounts
+  (`users.cancelled_terms_notice_version`) in the same transaction, *before*
+  it clears the dangling pre-acceptances (DEC-T17) - they are part of the
+  audience. `POST /me/terms/dismiss-cancelled-notice` clears the flag only if
+  the code matches the pending one, so a stale acknowledgement cannot swallow
+  a newer cancellation and a client cannot pre-dismiss a future one. A pending
+  flag is also dropped when the same version is scheduled again (`schedule()`),
+  since "it was cancelled" stopped being true. Keying on a per-account pending
+  marker, rather than on the last code a user dismissed, is what keeps a reused
+  `version_code` (DEC-T14 lets a withdrawn draft's code be created again) from
+  being suppressed by an older dismissal; it also makes `/me` read one column
+  instead of querying `terms_versions`. Per-entity saves, not a bulk `UPDATE`,
+  for the audit reason in DEC-T21. `terms_versions.cancelled_at` records the
+  last cancellation and is cleared when the version is scheduled again.
 
 ## 3. Data model
 
@@ -140,6 +187,7 @@ end to end.
 | `legal_settings_audit` | Standard `*_audit` mirror. |
 | `users.terms_version_accepted` / `terms_accepted_at` | The account's current acceptance, unchanged columns from before this feature (widened to `VARCHAR(50)` in V117 to match `version_code`). |
 | `users.terms_last_seen_version` | New: the newest version the account was shown a non-blocking notice for (DEC-T15's "entendido"), so the fallback banner does not reappear once dismissed. |
+| `users.cancelled_terms_notice_version` | The version whose cancelled launch this account still has to be told about (DEC-T24); set at cancel time, cleared on acknowledgement. |
 
 A `DRAFT` that is withdrawn (B2's "delete a draft") is **soft-deleted**, not
 physically removed. `TermsVersion` uses `@AuditedTable`, and the shared

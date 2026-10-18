@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,6 +45,7 @@ class TermsVersionServiceTest {
     private final LegalSettings settings = mock(LegalSettings.class);
     private final UserRepository users = mock(UserRepository.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final TermsVersionEventPublisher events = mock(TermsVersionEventPublisher.class);
 
     private TermsVersionService service;
 
@@ -54,7 +56,7 @@ class TermsVersionServiceTest {
         when(settings.getMinDaysBetweenVersions()).thenReturn(7);
         when(versions.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
-        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock);
+        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock, events);
     }
 
     private static Map<Role, Map<String, String>> fullSections() {
@@ -197,6 +199,21 @@ class TermsVersionServiceTest {
 
         assertThat(draft.getStatus()).isEqualTo(TermsVersionStatus.SCHEDULED);
         assertThat(draft.getEffectiveFrom()).isEqualTo(effectiveFrom);
+        // DEC-T15: scheduling publishes the advance-notice event, not just activation does.
+        verify(events).publishScheduled(draft, effectiveFrom, null);
+    }
+
+    @Test
+    void schedule_publishesTheEnforcementDateWhenOneIsSet() {
+        TermsVersion draft = TermsVersion.draft("v2");
+        when(versions.findByStatusInForUpdate(anyCollection())).thenReturn(List.of());
+        when(versions.findByIdForUpdate(draft.getId())).thenReturn(Optional.of(draft));
+
+        Instant effectiveFrom = NOW.plus(Duration.ofDays(1));
+        Instant enforcementDate = effectiveFrom.plus(Duration.ofDays(2));
+        service.schedule(draft.getId(), effectiveFrom, enforcementDate);
+
+        verify(events).publishScheduled(draft, effectiveFrom, enforcementDate);
     }
 
     @Test
@@ -208,6 +225,7 @@ class TermsVersionServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED));
+        verify(events, never()).publishScheduleCancelled(any());
     }
 
     @Test
@@ -220,6 +238,8 @@ class TermsVersionServiceTest {
 
         assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
         assertThat(scheduled.getEffectiveFrom()).isNull();
+        // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
+        verify(events).publishScheduleCancelled(scheduled);
     }
 
     @Test
@@ -235,6 +255,53 @@ class TermsVersionServiceTest {
 
         assertThat(preAccepted.getPreAcceptedTermsVersion()).isNull();
         verify(users).saveAll(List.of(preAccepted));
+    }
+
+    @Test
+    void cancelSchedule_flagsTheCancellationForEveryAccountThatWasToldAboutTheLaunch() {
+        TermsVersion scheduled = TermsVersion.draft("v2");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+        User preAccepted = User.create("Ana", "P", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        preAccepted.preAcceptTerms("v2");
+        User readTheNotice = User.create("Beto", "Q", "beto@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        readTheNotice.markTermsNoticeSeen("v2");
+        when(users.findNotifiedOfScheduledTermsVersion("v2")).thenReturn(List.of(preAccepted, readTheNotice));
+        when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull("v2")).thenReturn(List.of(preAccepted));
+
+        service.cancelSchedule(scheduled.getId());
+
+        assertThat(preAccepted.getCancelledTermsNoticeVersion()).isEqualTo("v2");
+        assertThat(readTheNotice.getCancelledTermsNoticeVersion()).isEqualTo("v2");
+        // Flagging reads the pre-acceptance, so it has to happen before that gets cleared.
+        assertThat(preAccepted.getPreAcceptedTermsVersion()).isNull();
+    }
+
+    @Test
+    void cancelSchedule_flagsNobodyWhenNoAccountWasToldAboutTheLaunch() {
+        TermsVersion scheduled = TermsVersion.draft("v2");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+        User bystander = User.create("Cris", "R", "cris@utn.edu.ar", "hash", Role.STUDENT, "v1");
+
+        service.cancelSchedule(scheduled.getId());
+
+        assertThat(bystander.getCancelledTermsNoticeVersion()).isNull();
+        verify(users).findNotifiedOfScheduledTermsVersion("v2");
+    }
+
+    @Test
+    void schedule_dropsAPendingCancellationNoticeForTheSameCode() {
+        TermsVersion draft = TermsVersion.draft("v2");
+        when(versions.findByStatusInForUpdate(anyCollection())).thenReturn(List.of());
+        when(versions.findByIdForUpdate(draft.getId())).thenReturn(Optional.of(draft));
+        User pending = User.create("Ana", "P", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        pending.flagCancelledTermsNotice("v2");
+        when(users.findByCancelledTermsNoticeVersionAndDeletedAtIsNull("v2")).thenReturn(List.of(pending));
+
+        service.schedule(draft.getId(), NOW.plus(Duration.ofDays(1)), null);
+
+        assertThat(pending.getCancelledTermsNoticeVersion()).isNull();
     }
 
     @Test
