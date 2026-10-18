@@ -151,15 +151,14 @@ public class User extends BaseSoftDeletableEntity {
     private String termsLastSeenVersion;
 
     /**
-     * Newest cancelled-schedule version this account has been shown the
-     * cancellation notice for (DEC-T24), kept separate from
-     * {@link #termsLastSeenVersion} - dismissing "a version is coming" must
-     * not also dismiss "that launch was cancelled" if it later is, since
-     * both notices can land for the same version code at different times.
-     * {@code null} means no cancellation notice was ever shown.
+     * Version whose launch was cancelled after this account was told about it
+     * (DEC-T24): set at cancel time only for accounts that dismissed its
+     * advance notice ({@link #termsLastSeenVersion}) or pre-accepted it, and
+     * cleared once they acknowledge it. {@code null} means no cancellation
+     * notice is pending - including for accounts that never heard of the launch.
      */
-    @Column(name = "terms_cancelled_notice_seen_version")
-    private String termsCancelledNoticeSeenVersion;
+    @Column(name = "cancelled_terms_notice_version")
+    private String cancelledTermsNoticeVersion;
 
     /** Instant of the last password change; {@code null} if never changed since sign-up. */
     @Column(name = "password_changed_at")
@@ -833,19 +832,38 @@ public class User extends BaseSoftDeletableEntity {
         setUpdatedAt(Instant.now());
     }
 
-    /** @return the cancelled version last acknowledged, or {@code null} if none was ever shown */
-    public String getTermsCancelledNoticeSeenVersion() {
-        return termsCancelledNoticeSeenVersion;
+    /** @return the version whose cancellation this account still has to be told about, or {@code null} */
+    public String getCancelledTermsNoticeVersion() {
+        return cancelledTermsNoticeVersion;
     }
 
     /**
-     * Records that this account has been shown (and dismissed) the
-     * cancellation notice for {@code versionCode} (DEC-T24).
+     * Marks the cancellation of {@code versionCode} as pending for this account
+     * (DEC-T24), replacing an older pending one it never acknowledged.
      *
-     * @param versionCode the cancelled version the notice was shown for
+     * @param versionCode the version whose launch was just cancelled
      */
-    public void markCancelledNoticeSeen(String versionCode) {
-        this.termsCancelledNoticeSeenVersion = versionCode;
+    public void flagCancelledTermsNotice(String versionCode) {
+        this.cancelledTermsNoticeVersion = Objects.requireNonNull(versionCode, "versionCode is required");
         setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Clears the pending cancellation notice, but only if it is the one for
+     * {@code versionCode}: a stale acknowledgement of an older cancellation
+     * must not swallow a newer one (DEC-T24).
+     *
+     * @param versionCode the version the notice being cleared is about
+     * @return {@code true} if a matching notice was pending and is now cleared
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public boolean clearCancelledTermsNoticeIfMatches(String versionCode) {
+        if (cancelledTermsNoticeVersion == null || !cancelledTermsNoticeVersion.equals(versionCode)) {
+            return false;
+        }
+        // PMD NullAssignment: intentional - nothing is pending once acknowledged.
+        this.cancelledTermsNoticeVersion = null;
+        setUpdatedAt(Instant.now());
+        return true;
     }
 }

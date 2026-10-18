@@ -192,6 +192,11 @@ public class TermsVersionService {
             throw ApiException.validation(invalidDates.getMessage());
         }
 
+        // DEC-T24: a relaunch under the same code makes any unacknowledged "it was cancelled"
+        // notice for it wrong, and the new advance notice replaces it.
+        List<User> staleNotices = users.findByCancelledTermsNoticeVersionAndDeletedAtIsNull(draft.getVersionCode());
+        staleNotices.forEach(u -> u.clearCancelledTermsNoticeIfMatches(draft.getVersionCode()));
+        users.saveAll(staleNotices);
         events.publishScheduled(draft, effectiveFrom, enforcementDate);
     }
 
@@ -213,6 +218,8 @@ public class TermsVersionService {
         } catch (IllegalStateException notScheduled) {
             throw ApiException.termsVersionNotScheduled();
         }
+        // DEC-T24: before the pre-acceptances are cleared - they are part of who was told.
+        flagCancelledNotice(version.getVersionCode());
         clearDanglingPreAcceptances(version.getVersionCode());
         // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
         events.publishScheduleCancelled(version);
@@ -242,6 +249,19 @@ public class TermsVersionService {
     }
 
     /**
+     * DEC-T24 - marks the cancellation as pending for the accounts that were
+     * told about this launch: they dismissed its advance notice or pre-accepted
+     * it. Per-entity, not a bulk {@code UPDATE}, so it is audited (DEC-T21).
+     *
+     * @param versionCode the version code of the launch that was just cancelled
+     */
+    private void flagCancelledNotice(String versionCode) {
+        List<User> notified = users.findNotifiedOfScheduledTermsVersion(versionCode);
+        notified.forEach(u -> u.flagCancelledTermsNotice(versionCode));
+        users.saveAll(notified);
+    }
+
+    /**
      * Clears {@code preAcceptedTermsVersion} for every account still pointing
      * at a version code that can no longer be promoted (DEC-T17): cancelled
      * back to DRAFT, or withdrawn.
@@ -268,17 +288,6 @@ public class TermsVersionService {
     @Transactional(readOnly = true)
     public Optional<TermsVersion> getScheduledVersion() {
         return versions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.SCHEDULED);
-    }
-
-    /**
-     * DEC-T24 - the single most recently cancelled, still-DRAFT run, if any.
-     *
-     * @return that version, if one was ever cancelled and never relaunched
-     */
-    @Transactional(readOnly = true)
-    public Optional<TermsVersion> getLastCancelledVersion() {
-        return versions.findFirstByStatusAndCancelledAtIsNotNullAndDeletedAtIsNullOrderByCancelledAtDesc(
-                TermsVersionStatus.DRAFT);
     }
 
     /**

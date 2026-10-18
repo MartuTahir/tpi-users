@@ -153,6 +153,26 @@ end to end.
   won't. The payload is deliberately minimal (`versionCode` only) - this
   event's only job is to let a consumer find and retire whatever it already
   sent for that code, not to describe the version itself.
+- **DEC-T24 - The cancellation notice goes only to the accounts that were told
+  about the launch, tracked per account.** When an admin cancels a SCHEDULED
+  version, `GET /me` carries `cancelled_terms_version` for the accounts that
+  had either dismissed its advance notice (`terms_last_seen_version`) or
+  pre-accepted it (`pre_accepted_terms_version`); anyone else never heard of
+  the launch, so a notice about it would only confuse. Who was told is not
+  recorded anywhere else, so `cancelSchedule` flags those accounts
+  (`users.cancelled_terms_notice_version`) in the same transaction, *before*
+  it clears the dangling pre-acceptances (DEC-T17) - they are part of the
+  audience. `POST /me/terms/dismiss-cancelled-notice` clears the flag only if
+  the code matches the pending one, so a stale acknowledgement cannot swallow
+  a newer cancellation and a client cannot pre-dismiss a future one. A pending
+  flag is also dropped when the same version is scheduled again (`schedule()`),
+  since "it was cancelled" stopped being true. Keying on a per-account pending
+  marker, rather than on the last code a user dismissed, is what keeps a reused
+  `version_code` (DEC-T14 lets a withdrawn draft's code be created again) from
+  being suppressed by an older dismissal; it also makes `/me` read one column
+  instead of querying `terms_versions`. Per-entity saves, not a bulk `UPDATE`,
+  for the audit reason in DEC-T21. `terms_versions.cancelled_at` records the
+  last cancellation and is cleared when the version is scheduled again.
 
 ## 3. Data model
 
@@ -167,6 +187,7 @@ end to end.
 | `legal_settings_audit` | Standard `*_audit` mirror. |
 | `users.terms_version_accepted` / `terms_accepted_at` | The account's current acceptance, unchanged columns from before this feature (widened to `VARCHAR(50)` in V117 to match `version_code`). |
 | `users.terms_last_seen_version` | New: the newest version the account was shown a non-blocking notice for (DEC-T15's "entendido"), so the fallback banner does not reappear once dismissed. |
+| `users.cancelled_terms_notice_version` | The version whose cancelled launch this account still has to be told about (DEC-T24); set at cancel time, cleared on acknowledgement. |
 
 A `DRAFT` that is withdrawn (B2's "delete a draft") is **soft-deleted**, not
 physically removed. `TermsVersion` uses `@AuditedTable`, and the shared

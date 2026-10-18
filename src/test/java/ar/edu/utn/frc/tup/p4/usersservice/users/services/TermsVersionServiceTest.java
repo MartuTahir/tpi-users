@@ -258,6 +258,53 @@ class TermsVersionServiceTest {
     }
 
     @Test
+    void cancelSchedule_flagsTheCancellationForEveryAccountThatWasToldAboutTheLaunch() {
+        TermsVersion scheduled = TermsVersion.draft("v2");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+        User preAccepted = User.create("Ana", "P", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        preAccepted.preAcceptTerms("v2");
+        User readTheNotice = User.create("Beto", "Q", "beto@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        readTheNotice.markTermsNoticeSeen("v2");
+        when(users.findNotifiedOfScheduledTermsVersion("v2")).thenReturn(List.of(preAccepted, readTheNotice));
+        when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull("v2")).thenReturn(List.of(preAccepted));
+
+        service.cancelSchedule(scheduled.getId());
+
+        assertThat(preAccepted.getCancelledTermsNoticeVersion()).isEqualTo("v2");
+        assertThat(readTheNotice.getCancelledTermsNoticeVersion()).isEqualTo("v2");
+        // Flagging reads the pre-acceptance, so it has to happen before that gets cleared.
+        assertThat(preAccepted.getPreAcceptedTermsVersion()).isNull();
+    }
+
+    @Test
+    void cancelSchedule_flagsNobodyWhenNoAccountWasToldAboutTheLaunch() {
+        TermsVersion scheduled = TermsVersion.draft("v2");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+        User bystander = User.create("Cris", "R", "cris@utn.edu.ar", "hash", Role.STUDENT, "v1");
+
+        service.cancelSchedule(scheduled.getId());
+
+        assertThat(bystander.getCancelledTermsNoticeVersion()).isNull();
+        verify(users).findNotifiedOfScheduledTermsVersion("v2");
+    }
+
+    @Test
+    void schedule_dropsAPendingCancellationNoticeForTheSameCode() {
+        TermsVersion draft = TermsVersion.draft("v2");
+        when(versions.findByStatusInForUpdate(anyCollection())).thenReturn(List.of());
+        when(versions.findByIdForUpdate(draft.getId())).thenReturn(Optional.of(draft));
+        User pending = User.create("Ana", "P", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        pending.flagCancelledTermsNotice("v2");
+        when(users.findByCancelledTermsNoticeVersionAndDeletedAtIsNull("v2")).thenReturn(List.of(pending));
+
+        service.schedule(draft.getId(), NOW.plus(Duration.ofDays(1)), null);
+
+        assertThat(pending.getCancelledTermsNoticeVersion()).isNull();
+    }
+
+    @Test
     void deleteDraft_softDeletesADraftThatWasNeverScheduled() {
         TermsVersion draft = TermsVersion.draft("v2");
         when(versions.findByIdForUpdate(draft.getId())).thenReturn(Optional.of(draft));

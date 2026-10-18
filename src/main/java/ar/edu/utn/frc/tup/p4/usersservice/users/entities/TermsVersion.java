@@ -104,7 +104,8 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     /**
      * DRAFT -> SCHEDULED. Cross-row invariants (cooldown, at most one
      * SCHEDULED/ACTIVE) are checked by the service under the row lock, not
-     * here: a single entity cannot see other rows.
+     * here: a single entity cannot see other rows. Clears {@code cancelledAt}:
+     * it describes a run that is no longer the current one (DEC-T24).
      *
      * @param now current instant, used only to validate {@code effectiveFrom}
      * @param newEffectiveFrom when the activation job should promote this version
@@ -113,6 +114,7 @@ public class TermsVersion extends BaseSoftDeletableEntity {
      * @throws IllegalArgumentException if the dates are not {@code effectiveFrom >= now}
      *         and, when set, {@code enforcementDate >= effectiveFrom}
      */
+    @SuppressWarnings("PMD.NullAssignment")
     public void schedule(Instant now, Instant newEffectiveFrom, Instant newEnforcementDate) {
         requireStatus(TermsVersionStatus.DRAFT);
         Objects.requireNonNull(newEffectiveFrom, "effectiveFrom is required");
@@ -125,6 +127,8 @@ public class TermsVersion extends BaseSoftDeletableEntity {
         this.status = TermsVersionStatus.SCHEDULED;
         this.effectiveFrom = newEffectiveFrom;
         this.enforcementDate = newEnforcementDate;
+        // PMD NullAssignment: intentional - a fresh run supersedes the last cancellation.
+        this.cancelledAt = null;
         setUpdatedAt(Instant.now());
     }
 

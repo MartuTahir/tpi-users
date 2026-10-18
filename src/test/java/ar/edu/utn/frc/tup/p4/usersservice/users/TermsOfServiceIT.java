@@ -19,12 +19,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionActivationJob;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.hamcrest.Matcher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.context.WebApplicationContext;
@@ -42,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -585,6 +588,161 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                         .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void scenario_24c_only_accounts_told_about_the_launch_hear_about_its_cancellation() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v24c-act"), null);
+        User reader = activeUser(email("s24c-reader"), active.getVersionCode());
+        User bystander = activeUser(email("s24c-by"), active.getVersionCode());
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("v24c-up"), sectionsFor("v24c"), summaryFor("v24c"));
+        String code = termsVersions.requireLive(upcomingId).getVersionCode();
+        termsVersions.schedule(upcomingId, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(reader, code);
+
+        termsVersions.cancelSchedule(upcomingId);
+
+        assertCancelledNotice(reader, code);
+        assertCancelledNotice(bystander, null);
+
+        // Acknowledging some other code is a no-op: it can neither clear this one nor pre-dismiss a future one.
+        dismissCancelledNotice(reader, "not-the-pending-one", status().isNoContent());
+        assertCancelledNotice(reader, code);
+        dismissCancelledNotice(reader, code, status().isNoContent());
+        assertCancelledNotice(reader, null);
+    }
+
+    @Test
+    void scenario_24d_a_reused_version_code_shows_its_second_cancellation_again() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v24d-act"), null);
+        User user = activeUser(email("s24d"), active.getVersionCode());
+        String code = uniqueCode("v24d-up");
+        UUID firstRun = termsVersions.createDraft(code, sectionsFor("v24d1"), summaryFor("v24d1"));
+        termsVersions.schedule(firstRun, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, code);
+        termsVersions.cancelSchedule(firstRun);
+        assertCancelledNotice(user, code);
+        dismissCancelledNotice(user, code, status().isNoContent());
+        assertCancelledNotice(user, null);
+
+        // The admin withdraws the draft and later reuses the very same code.
+        termsVersions.deleteDraft(firstRun);
+        UUID secondRun = termsVersions.createDraft(code, sectionsFor("v24d2"), summaryFor("v24d2"));
+        termsVersions.schedule(secondRun, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, code);
+        termsVersions.cancelSchedule(secondRun);
+
+        assertCancelledNotice(user, code);
+    }
+
+    @Test
+    void scenario_24e_a_newer_cancellation_replaces_an_older_one_that_was_never_dismissed() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v24e-act"), null);
+        User user = activeUser(email("s24e"), active.getVersionCode());
+        UUID first = termsVersions.createDraft(uniqueCode("v24e-a"), sectionsFor("v24ea"), summaryFor("v24ea"));
+        String firstCode = termsVersions.requireLive(first).getVersionCode();
+        termsVersions.schedule(first, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, firstCode);
+        termsVersions.cancelSchedule(first);
+        assertCancelledNotice(user, firstCode);
+
+        UUID second = termsVersions.createDraft(uniqueCode("v24e-b"), sectionsFor("v24eb"), summaryFor("v24eb"));
+        String secondCode = termsVersions.requireLive(second).getVersionCode();
+        termsVersions.schedule(second, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, secondCode);
+        termsVersions.cancelSchedule(second);
+
+        assertCancelledNotice(user, secondCode);
+        // The stale acknowledgement of the older one must not swallow the newer notice.
+        dismissCancelledNotice(user, firstCode, status().isNoContent());
+        assertCancelledNotice(user, secondCode);
+    }
+
+    @Test
+    void scenario_24f_a_cancelled_version_that_is_rescheduled_and_activated_leaves_me() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v24f-act"), null);
+        User user = activeUser(email("s24f"), active.getVersionCode());
+        UUID id = termsVersions.createDraft(uniqueCode("v24f-up"), sectionsFor("v24f"), summaryFor("v24f"));
+        String code = termsVersions.requireLive(id).getVersionCode();
+        termsVersions.schedule(id, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, code);
+        termsVersions.cancelSchedule(id);
+        assertCancelledNotice(user, code);
+        assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getCancelledAt()).isNotNull();
+
+        Instant effectiveFrom = Instant.now().plusMillis(100);
+        termsVersions.schedule(id, effectiveFrom, null);
+
+        assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getCancelledAt()).isNull();
+        assertCancelledNotice(user, null);
+
+        new TermsVersionActivationJob(termsRepo, users, acceptances, events, topics, txManager,
+                Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
+        assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getStatus())
+                .isEqualTo(TermsVersionStatus.ACTIVE);
+        assertCancelledNotice(user, null);
+    }
+
+    @Test
+    void scenario_22_23_scheduling_then_cancelling_leaves_two_chained_outbox_rows() {
+        publishNow(uniqueCode("v22-act"), null);
+        UUID id = termsVersions.createDraft(uniqueCode("v22-up"), sectionsFor("v22"), summaryFor("v22"));
+        String code = termsVersions.requireLive(id).getVersionCode();
+
+        termsVersions.schedule(id, Instant.now().plus(Duration.ofDays(5)), null);
+        termsVersions.cancelSchedule(id);
+
+        OutboxEvent scheduled = findOutboxEvent(id, "TERMS_VERSION_SCHEDULED");
+        OutboxEvent cancelled = findOutboxEvent(id, "TERMS_VERSION_SCHEDULE_CANCELLED");
+        assertThat(scheduled.getAggregateId()).isEqualTo(cancelled.getAggregateId()).isEqualTo(id);
+        assertThat(scheduled.getMessageKey()).isEqualTo(cancelled.getMessageKey());
+        assertThat(scheduled.getDestinationTopic()).isEqualTo(cancelled.getDestinationTopic())
+                .isEqualTo(topics.usersEvents());
+        assertThat(scheduled.getCreatedAt()).isBeforeOrEqualTo(cancelled.getCreatedAt());
+        assertThat(scheduled.getPayload()).contains(code);
+        assertThat(cancelled.getPayload()).contains(code);
+    }
+
+    @Test
+    void scenario_22_23_a_rejected_schedule_or_cancel_writes_no_outbox_row() {
+        TermsVersion active = publishNow(uniqueCode("v22r-act"), null);
+        UUID id = termsVersions.createDraft(uniqueCode("v22r-up"), sectionsFor("v22r"), summaryFor("v22r"));
+        legalSettings.update(7, "es");
+
+        assertThatThrownBy(() -> termsVersions.schedule(id, active.getEffectiveFrom().plus(Duration.ofDays(1)), null))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> termsVersions.cancelSchedule(id)).isInstanceOf(ApiException.class);
+
+        assertThat(countOutboxEvents(id, "TERMS_VERSION_SCHEDULED")).isZero();
+        assertThat(countOutboxEvents(id, "TERMS_VERSION_SCHEDULE_CANCELLED")).isZero();
+    }
+
+    private void dismissScheduledNotice(User user, String code) throws Exception {
+        mvc.perform(post("/api/users/me/terms/dismiss-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content(mapper.writeValueAsString(Map.of("version_code", code))))
+                .andExpect(status().isNoContent());
+    }
+
+    private void dismissCancelledNotice(User user, String code, ResultMatcher expected) throws Exception {
+        mvc.perform(post("/api/users/me/terms/dismiss-cancelled-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content(mapper.writeValueAsString(Map.of("version_code", code))))
+                .andExpect(expected);
+    }
+
+    /** Asserts what {@code GET /me} reports as the pending cancellation notice; {@code null} means none. */
+    private void assertCancelledNotice(User user, String expected) throws Exception {
+        Matcher<Object> matcher = expected == null ? nullValue() : equalTo((Object) expected);
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancelled_terms_version").value(matcher));
     }
 
     @Test
