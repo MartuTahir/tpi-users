@@ -11,7 +11,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResult;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,6 +53,8 @@ public class SecondaryEmailService {
 
     /** Accounts. */
     private final UserRepository users;
+    /** Public organization slugs used by links sent from account flows. */
+    private final OrganizationRepository organizations;
     /** Short-lived codes, intents and links. */
     private final EphemeralTokenService tokens;
     /** Outbox mail publisher. */
@@ -70,6 +74,7 @@ public class SecondaryEmailService {
 
     /**
      * @param userRepository accounts
+     * @param organizationRepository public organization slugs
      * @param tokenService short-lived codes, intents and links
      * @param mailPublisher outbox mail publisher
      * @param googleEvents outbox writer for the Google link events
@@ -79,13 +84,15 @@ public class SecondaryEmailService {
      * @param objectMapper reads and writes the pending intent
      * @param publicFrontendUrl public URL used to build the proof link
      */
-    public SecondaryEmailService(UserRepository userRepository, EphemeralTokenService tokenService,
+    public SecondaryEmailService(UserRepository userRepository, OrganizationRepository organizationRepository,
+                                 EphemeralTokenService tokenService,
                                  NotificationEventPublisher mailPublisher, GoogleAccountEvents googleEvents,
                                  SecondaryEmailDomainPolicy domainPolicy,
                                  RateLimitProperties rateLimits, OtpProperties otpProperties,
                                  ObjectMapper objectMapper,
                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String publicFrontendUrl) {
         this.users = userRepository;
+        this.organizations = organizationRepository;
         this.tokens = tokenService;
         this.mails = mailPublisher;
         this.accountEvents = googleEvents;
@@ -328,7 +335,16 @@ public class SecondaryEmailService {
         OnRollback.run(() -> restoreLink(user.getId(), digest, previous));
         mails.send(EmailType.SECONDARY_EMAIL_VERIFICATION, user.getId(), email, Map.of(
                 "firstNames", user.getFirstNames(),
-                "enlace", frontendUrl + "/secondary-email?token=" + token));
+                "enlace", entryUrl(user) + "/secondary-email?token=" + token));
+    }
+
+    private String entryUrl(User user) {
+        if (user.getOrganizationId() == null) {
+            return frontendUrl + "/platform";
+        }
+        Organization organization = organizations.findById(user.getOrganizationId())
+                .orElseThrow(() -> new IllegalStateException("Organization is missing for an account."));
+        return frontendUrl + "/o/" + organization.getSlug();
     }
 
     private void restoreLink(UUID userId, String digest, String previous) {

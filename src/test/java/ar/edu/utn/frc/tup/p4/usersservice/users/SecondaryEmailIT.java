@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.SecondaryEmailService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 
@@ -46,6 +47,7 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired StringRedisTemplate redis;
+    @Value("${users.front-url}") String frontendUrl;
 
     @Test
     void requestingASecondaryEmailPublishesTheChangeCodeOnlyToTheInstitutionalAddress() {
@@ -128,7 +130,25 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
         assertThat(stored.isSecondaryEmailVerified()).isFalse();
         JsonNode payload = payload(latest(user.getId(), PROOF));
         assertThat(payload.get("to").asText()).isEqualTo(personal);
-        assertThat(payload.get("variables").get("enlace").asText()).contains("/secondary-email?token=");
+        assertThat(payload.get("variables").get("enlace").asText())
+                .startsWith(frontendUrl + "/platform/secondary-email?token=");
+    }
+
+    @Test
+    void secondaryEmailProofLinkUsesTheUsersOrganizationContext() {
+        Organization organization = organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE)
+                .orElseThrow();
+        User user = activeInOrganization(organization, "org-proof-" + SUF + "@utn.edu.ar");
+        String personal = personal();
+        secondary.request(user.getId(), personal);
+        secondary.confirm(user.getId(), personal, codeOf(latest(user.getId(), CHANGE)));
+
+        String link = payload(latest(user.getId(), PROOF)).get("variables").get("enlace").asText();
+
+        assertThat(link).startsWith(frontendUrl + "/o/" + organization.getSlug()
+                + "/secondary-email?token=");
+        assertThat(link.substring(link.indexOf("?token=") + "?token=".length()))
+                .matches("[A-Za-z0-9_-]{43}");
     }
 
     @Test
@@ -344,6 +364,13 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
 
     private User active(String email) {
         User user = User.create("Ana", "Perez", email, "hash", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return users.saveAndFlush(user);
+    }
+
+    private User activeInOrganization(Organization organization, String email) {
+        User user = User.createForOrganization(organization.getId(), "Ana", "Perez", email,
+                "hash", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         return users.saveAndFlush(user);
     }

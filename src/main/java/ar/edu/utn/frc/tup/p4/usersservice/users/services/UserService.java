@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
@@ -84,6 +85,10 @@ public class UserService {
     /** Gives a new account the pack of its role. */
     @Autowired
     private InitialPackAssignment initialPacks;
+
+    /** Applies the selected organization's primary-email policy to manual account creation. */
+    @Autowired
+    private InstitutionalEmailPolicy institutionalEmailPolicy;
 
     /**
  * Creates the service with its dependencies.
@@ -578,6 +583,9 @@ public class UserService {
         PasswordPolicy.validate(password);
         String normalized = email.toLowerCase(Locale.ROOT);
         findInOrganization(organizationId, actorId);
+        if (organizationId != null) {
+            institutionalEmailPolicy.validate(normalized, organizationId);
+        }
         if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()
                 || repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, normalized).isPresent()) {
             throw ApiException.duplicateEmail();

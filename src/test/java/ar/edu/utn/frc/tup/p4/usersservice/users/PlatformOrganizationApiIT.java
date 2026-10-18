@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -41,6 +42,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -70,6 +72,7 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired StringRedisTemplate redis;
     @MockitoSpyBean StaffNotificationAdapter notifications;
+    @Value("${users.front-url}") String frontendUrl;
 
     @BeforeEach
     void seedPacks() {
@@ -187,6 +190,52 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void manualAdminCreationEnforcesOrganizationDomainsAndLeavesAnEmptyListUnrestricted() throws Exception {
+        UUID platformActor = platformAccount(Set.of("platform.organization.write"));
+        String restrictedSlug = slug();
+        String initialAdminEmail = "initial-" + UUID.randomUUID() + "@example.edu";
+        HttpResponse<String> restrictedCreated = call(platformActor, "POST", "/api/users/platform/organizations",
+                createBodyWithDomains(restrictedSlug, "Restricted " + restrictedSlug, initialAdminEmail,
+                        "example.edu"));
+        assertThat(restrictedCreated.statusCode()).isEqualTo(201);
+        UUID restrictedOrganizationId = UUID.fromString(mapper.readTree(restrictedCreated.body())
+                .path("id").asText());
+        User restrictedAdmin = account(restrictedOrganizationId, Role.ADMIN);
+        initialPacks.give(restrictedAdmin.getId(), FactoryPack.ORG_ADMIN);
+
+        String foreignEmail = "manual-" + UUID.randomUUID() + "@gmail.com";
+        HttpResponse<String> rejected = callInOrganization(restrictedAdmin.getId(), restrictedOrganizationId,
+                "POST", "/api/users", createUserBody(foreignEmail));
+        assertProblem(rejected, 403, "email-not-whitelisted");
+        assertThat(users.findByOrganizationIdAndEmailIn(restrictedOrganizationId, List.of(foreignEmail))).isEmpty();
+
+        String allowedEmail = "manual-" + UUID.randomUUID() + "@example.edu";
+        HttpResponse<String> accepted = callInOrganization(restrictedAdmin.getId(), restrictedOrganizationId,
+                "POST", "/api/users", createUserBody(allowedEmail));
+        assertThat(accepted.statusCode()).isEqualTo(200);
+        UUID acceptedId = UUID.fromString(mapper.readTree(accepted.body()).path("id").asText());
+        assertThat(users.findById(acceptedId).orElseThrow().getOrganizationId()).isEqualTo(restrictedOrganizationId);
+
+        String openSlug = slug();
+        HttpResponse<String> openCreated = call(platformActor, "POST", "/api/users/platform/organizations",
+                createBody(openSlug, "Open " + openSlug, email()));
+        assertThat(openCreated.statusCode()).isEqualTo(201);
+        UUID openOrganizationId = UUID.fromString(mapper.readTree(openCreated.body()).path("id").asText());
+        JsonNode openDomains = mapper.readTree(openCreated.body()).path("allowed_email_domains");
+        assertThat(openDomains.isArray()).isTrue();
+        assertThat(openDomains).isEmpty();
+        User openAdmin = account(openOrganizationId, Role.ADMIN);
+        initialPacks.give(openAdmin.getId(), FactoryPack.ORG_ADMIN);
+
+        String unrestrictedEmail = "manual-" + UUID.randomUUID() + "@gmail.com";
+        HttpResponse<String> unrestricted = callInOrganization(openAdmin.getId(), openOrganizationId,
+                "POST", "/api/users", createUserBody(unrestrictedEmail));
+        assertThat(unrestricted.statusCode()).isEqualTo(200);
+        UUID unrestrictedId = UUID.fromString(mapper.readTree(unrestricted.body()).path("id").asText());
+        assertThat(users.findById(unrestrictedId).orElseThrow().getOrganizationId()).isEqualTo(openOrganizationId);
+    }
+
+    @Test
     void listAndLifecycleUseSeparatePlatformPermissionsAndRejectOrganizationAccounts() throws Exception {
         UUID creator = platformAccount(Set.of("platform.organization.write"));
         HttpResponse<String> created = call(creator, "POST", "/api/users/platform/organizations",
@@ -254,22 +303,42 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         var invitation = invitations.findById(invitationId).orElseThrow();
 
         String token = invitationToken(invitationId, organizationId, email);
+        String organizationSlug = organizations.findById(organizationId).orElseThrow().getSlug();
+        HttpResponse<String> opened = call(null, "POST", "/api/users/public/staff-invitations/peek", """
+                {"token":"%s","organization_slug":"%s"}
+                """.formatted(token, organizationSlug));
+        assertThat(opened.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(opened.body()).path("role").asText()).isEqualTo("ADMIN");
+        assertThat(mapper.readTree(opened.body()).path("next_step").asText()).isEqualTo("register");
+
         HttpResponse<String> registered = call(null, "POST", "/api/users/public/staff-invitations/register", """
                 {"token":"%s","first_names":"First","last_names":"Admin",
                  "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
                  "terms_version":"v1","organization_slug":"%s"}
-                """.formatted(token, organizations.findById(organizationId).orElseThrow().getSlug()));
+                """.formatted(token, organizationSlug));
         assertThat(registered.statusCode()).isEqualTo(200);
         String otpKey = "invit:staff:otp:" + organizationId + ":" + invitation.getWhitelistEntryId();
         String code = ephemeral.find(otpKey).orElseThrow();
         HttpResponse<String> verified = call(null, "POST", "/api/users/public/staff-invitations/verify-otp", """
                 {"token":"%s","code":"%s","organization_slug":"%s"}
-                """.formatted(token, code, organizations.findById(organizationId).orElseThrow().getSlug()));
+                """.formatted(token, code, organizationSlug));
         assertThat(verified.statusCode()).isEqualTo(200);
+        JsonNode verifiedBody = mapper.readTree(verified.body());
+        assertThat(verifiedBody.path("next_step").asText()).isEqualTo("portal");
+        assertThat(verifiedBody.path("expires_in").isNumber()).isTrue();
+        assertThat(verified.headers().allValues("Set-Cookie")).anyMatch(value -> value.startsWith("fu_at="));
 
         User firstAdmin = users.findByOrganizationIdAndEmailIn(organizationId, java.util.List.of(email)).get(0);
+        assertThat(firstAdmin.getOrganizationId()).isEqualTo(organizationId);
+        assertThat(firstAdmin.getRole()).isEqualTo(Role.ADMIN);
+        assertThat(firstAdmin.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(firstAdmin.isEmailVerified()).isTrue();
         UUID orgAdminPack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("ORG_ADMIN").orElseThrow().getId();
         assertThat(assignments.findByUserId(firstAdmin.getId())).anyMatch(row -> row.getPackId().equals(orgAdminPack));
+
+        assertProblem(call(null, "POST", "/api/users/public/staff-invitations/peek", """
+                {"token":"%s","organization_slug":"%s"}
+                """.formatted(token, organizationSlug)), 404, "invalid-invitation");
     }
 
     @Test
@@ -340,7 +409,12 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         verify(notifications).staffInvitationIssued(eq(invitationId), eq(organizationId), eq(email), eq(Role.ADMIN),
                 any(), link.capture(), any());
         String rawLink = link.getValue();
-        return rawLink.substring(rawLink.indexOf("#token=") + "#token=".length());
+        String slug = organizations.findById(organizationId).orElseThrow().getSlug();
+        String prefix = frontendUrl + "/o/" + slug + "/staff-invitation#token=";
+        assertThat(rawLink).startsWith(prefix);
+        String token = rawLink.substring(prefix.length());
+        assertThat(token).matches("[A-Za-z0-9_-]{43}");
+        return token;
     }
 
     private UUID platformAccount(Set<String> permissions) {
@@ -377,6 +451,21 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> callInOrganization(UUID caller, UUID organizationId, String method, String path,
+                                                    String body) throws IOException, InterruptedException {
+        HttpRequest.BodyPublisher publisher = body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body);
+        HttpRequest request = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path))
+                .method(method, publisher)
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                .header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString())
+                .header(HttpHeaders.CONTENT_TYPE, "application/json")
+                .build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
     private void assertProblem(HttpResponse<String> response, int status, String typeSuffix) throws IOException {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue(HttpHeaders.CONTENT_TYPE).orElse("")).startsWith("application/problem+json");
@@ -392,6 +481,11 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         return "{\"slug\":\"" + slug + "\",\"name\":\"" + name
                 + "\",\"initial_admin_email\":\"" + email + "\",\"allowed_email_domains\":[\""
                 + String.join("\",\"", domains) + "\"]}";
+    }
+
+    private static String createUserBody(String email) {
+        return "{\"first_names\":\"Manual\",\"last_names\":\"Admin\",\"email\":\"" + email
+                + "\",\"password\":\"ValidPassphrase-123!\"}";
     }
 
     private static String slug() {
