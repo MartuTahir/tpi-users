@@ -594,6 +594,9 @@ public class UserService {
 
         User u = User.createAdminForOrganization(organizationId, firstNames, lastNames, normalized,
                 encoder.encode(password), currentTermsVersion);
+        if (organizationId == null) {
+            u.resolveOnboardingNotApplicable();
+        }
         emailScopeGuard.assertAvailable(organizationId, normalized, u.getId());
         repo.saveAndFlush(u);
         initialPacks.forNewAccount(u.getId(), u.getOrganizationId(), u.getRole());

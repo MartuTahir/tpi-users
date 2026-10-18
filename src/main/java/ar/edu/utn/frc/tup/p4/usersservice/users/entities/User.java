@@ -305,6 +305,17 @@ public class User extends BaseSoftDeletableEntity {
         setUpdatedAt(Instant.now());
     }
 
+    /**
+ * Resolves onboarding for an account that has none: a platform account has no
+ * course terms, profile or guided tour, so it must not wait behind the
+ * onboarding gate once its mandatory password change is done.
+ */
+    public void resolveOnboardingNotApplicable() {
+        this.guidedTourCompleted = true;
+        this.firstLogin = false;
+        setUpdatedAt(Instant.now());
+    }
+
     /** DEC-GL-14: only path that clears first_login (via closeOnboardingIfReady). */
     public void clearFirstLogin() {
         this.firstLogin = false;
