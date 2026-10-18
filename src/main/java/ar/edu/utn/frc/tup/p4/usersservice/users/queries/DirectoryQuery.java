@@ -1,0 +1,70 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.queries;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.util.MultiValueMap;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * @param predicate existing directory visibility combined with filters
+ * @param page bounded page
+ */
+public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
+    /** Maximum search phrase length. */
+    private static final int SEARCH_LENGTH = 200;
+    /** Public legajo bound. */
+    private static final int LEGAJO_LENGTH = 20;
+    /** Creation timestamp attribute. */
+    private static final String CREATED = "createdAt";
+    /** Email sort and entity attribute. */
+    private static final String EMAIL = "email";
+    /** Public status filter and sort. */
+    private static final String STATUS = "status";
+    /** Explicit public query keys. */
+    private static final Set<String> KEYS = Set.of("page", "size", "q", STATUS, "legajo", "createdFrom", "createdTo", "sort", "direction");
+    /** Public ordering mappings. */
+    private static final Map<String, List<String>> SORTS = Map.of(CREATED, List.of(CREATED), EMAIL, List.of(EMAIL),
+            "name", List.of("firstNames", "lastNames"), STATUS, List.of("accountStatus"));
+
+    /**
+     * @param parameters client input
+     * @param role persisted caller role
+     * @param sizes configured bounds
+     * @return filtered visible directory query
+     */
+    public static DirectoryQuery from(MultiValueMap<String, String> parameters, Role role, QueryPaging.Sizes sizes) {
+        Specification<User> predicate = visible(role);
+        QueryParameters input = new QueryParameters(parameters, KEYS);
+        String phrase = input.text("q", SEARCH_LENGTH);
+        String legajo = input.text("legajo", LEGAJO_LENGTH);
+        List<AccountStatus> statuses = input.categories(STATUS, AccountStatus.class);
+        predicate = predicate.and(search(phrase))
+                .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
+                .and((root, query, cb) -> statuses.isEmpty() ? cb.conjunction() : root.get("accountStatus").in(statuses))
+                .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
+        return new DirectoryQuery(predicate, QueryPaging.page(input, sizes, SORTS, CREATED));
+    }
+
+    private static Specification<User> visible(Role role) {
+        Specification<User> predicate = CollectionPredicates.active();
+        return switch (role) {
+            case ADMIN -> predicate;
+            case GESTOR, PROFESSOR -> predicate.and((root, query, cb) -> root.get("role").in(Role.GESTOR, Role.PROFESSOR));
+            default -> throw ApiException.accessDenied();
+        };
+    }
+
+    private static Specification<User> search(String phrase) {
+        return (root, query, cb) -> phrase == null ? cb.conjunction() : cb.or(
+                cb.like(root.get(EMAIL), CollectionPredicates.pattern(phrase), '!'),
+                cb.like(cb.concat(cb.concat(cb.coalesce(root.get("firstNames"), ""), " "), cb.coalesce(root.get("lastNames"), "")),
+                        CollectionPredicates.pattern(phrase), '!'));
+    }
+}

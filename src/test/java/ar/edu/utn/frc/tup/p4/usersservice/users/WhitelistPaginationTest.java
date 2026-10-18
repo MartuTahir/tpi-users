@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.ReviewerAuthorization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistRequestExpirationService;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -70,6 +73,7 @@ class WhitelistPaginationTest {
             new StaffInvitationPolicy(), new StaffInvitationProperties(),
             new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
                     new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)))),
+            new ReviewerAuthorization(users),
             "https://app.example");
     private MockMvc mvc;
 
@@ -114,6 +118,7 @@ class WhitelistPaginationTest {
         assertThat(bounds.getValue().getPageNumber()).isZero();
         assertThat(bounds.getValue().getPageSize()).isEqualTo(10);
         assertThat(bounds.getValue().getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        verify(users).findByIdAndDeletedAtIsNull(actor.getId());
     }
 
     @ParameterizedTest
@@ -180,6 +185,28 @@ class WhitelistPaginationTest {
         assertThatThrownBy(() -> service.list(unauthorized.getId(), 0, 10))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getStatus().value()).isEqualTo(403));
+        assertThatThrownBy(() -> service.list(unauthorized.getId(), new LinkedMultiValueMap<>()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        failure -> assertThat(failure.getStatus().value()).isEqualTo(403));
+        verifyNoInteractions(entries);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"ADMIN", "GESTOR"})
+    void filtered_listing_loads_the_authorized_actor_once(Role role) {
+        User reviewer = User.create("Test", "Reviewer", "reviewer@example.com", "hash", role, "v1");
+        when(users.findByIdAndDeletedAtIsNull(reviewer.getId())).thenReturn(Optional.of(reviewer));
+        when(entries.findAll(org.mockito.ArgumentMatchers.<Specification<EmailWhitelist>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
+        service.list(reviewer.getId(), new LinkedMultiValueMap<>());
+        verify(users).findByIdAndDeletedAtIsNull(reviewer.getId());
+    }
+
+    @Test
+    void missing_or_soft_deleted_actors_are_rejected_by_both_listing_paths() {
+        when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.list(actor.getId(), 0, 10)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.list(actor.getId(), new LinkedMultiValueMap<>())).isInstanceOf(ApiException.class);
         verifyNoInteractions(entries);
     }
 }

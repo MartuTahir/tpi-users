@@ -173,14 +173,17 @@ public class AuthController {
                        the one the authenticator app shows), or, for a user with an app only, a recovery
                        code as `XXXXX-XXXXX`. The hyphen is optional and spaces, case and a trailing
                        line break are ignored. A recovery code works once. The email code does not
-                       accept a recovery code.""")
+                       accept an ordinary recovery code. An eligible existing ACTIVE administrator can
+                       instead use an operator-issued `EM-XXXXX-XXXXX-XXXXX-XXXXX` emergency code with
+                       the same password challenge. It expires 15 minutes after issuance, works once,
+                       and is accepted only here; it does not disable the authenticator app.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
              The same error is returned for an incorrect code, an expired code, a used recovery
              code and an unknown email; different errors would create an enumeration oracle
-             (non-negotiable 5). The challenge and code have the same lifetime, so an expired
-             challenge also produces this response.""")
+             (non-negotiable 5). An expired challenge also produces this response. An emergency
+             code has its own 15-minute lifetime and still requires a live password challenge.""")
     @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. For an email code the attempts of the challenge are
              counted. With an authenticator app the failures are counted per user, in a counter
@@ -267,7 +270,7 @@ public class AuthController {
             throw ApiException.sessionClosed();
         }
         if (!JTI_PATTERN.matcher(refreshJti).matches()) {
-            throw ApiException.validation("refreshToken must be a UUID");
+            throw ApiException.invalidFormat("refreshToken must be a UUID");
         }
         TokenResponse tokens = auth.refresh(refreshJti);
         cookies.writeTo(response, tokens);
@@ -288,7 +291,9 @@ public class AuthController {
                         **Returns the SAME response whether or not the account exists**
                         (non-negotiable 5). Different responses would create an oracle for
                         discovering which addresses are registered.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Constant response. Does not reveal whether the email exists.")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+            Constant response. Does not reveal whether the email exists. The `message` field is
+            deprecated: the front builds the text itself and the field will be removed.""")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`. Request limit per email.")
     @PostMapping("/password/reset")
     public Map<String, String> requestReset(@Valid @RequestBody ResetRequest req) {

@@ -162,6 +162,22 @@ public enum UsersErrorCode {
     USERS_TOTP_SETUP_CONFLICT(ErrorTypes.TOTP_SETUP_CONFLICT, HttpStatus.CONFLICT),
     /** The password confirming a sensitive action is wrong. */
     USERS_INVALID_PASSWORD(ErrorTypes.INVALID_PASSWORD, HttpStatus.BAD_REQUEST),
+    /** The accepted terms are not the current ones; {@code currentVersion}. */
+    USERS_TERMS_VERSION_OUTDATED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A GESTOR or ADMIN tried to deactivate their own account; {@code role}. */
+    USERS_CANNOT_DEACTIVATE_SELF(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A GESTOR tried to change their own role; {@code role}. */
+    USERS_CANNOT_CHANGE_OWN_ROLE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The caller tried to close the session they are using. */
+    USERS_CANNOT_CLOSE_CURRENT_SESSION(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The onboarding cannot close before the guided tour is completed. */
+    USERS_ONBOARDING_TOUR_INCOMPLETE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A concurrent approval whitelisted the e-mail while this request was being approved. */
+    USERS_EMAIL_ALREADY_WHITELISTED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The e-mail of the request is already whitelisted under another role. */
+    USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The whitelist request was already approved or rejected. */
+    USERS_WHITELIST_REQUEST_ALREADY_RESOLVED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
 
     /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
     USERS_TERMS_COOLDOWN_NOT_ELAPSED(ErrorTypes.TERMS_COOLDOWN_NOT_ELAPSED, HttpStatus.CONFLICT),
@@ -195,7 +211,13 @@ public enum UsersErrorCode {
     /** Field code: the format is wrong. */
     VALIDATION_INVALID_FORMAT(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: the value is not acceptable for another reason. */
-    VALIDATION_INVALID_VALUE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
+    VALIDATION_INVALID_VALUE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the password is on the list of common passwords. */
+    USERS_PASSWORD_TOO_COMMON(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the password confirmation differs from the password. */
+    USERS_PASSWORD_MISMATCH(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the text contains HTML, which is never accepted. */
+    USERS_CONTAINS_HTML(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
 
     /** The public {@code type} URI that goes with this code by default. */
     private final URI problemType;

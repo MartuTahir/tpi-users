@@ -393,7 +393,7 @@ public class SecondaryEmailService {
 
     private static String normalize(String rawEmail) {
         if (rawEmail == null || rawEmail.isBlank()) {
-            throw ApiException.validation("email is required");
+            throw ApiException.required("email is required", "email");
         }
         return rawEmail.trim().toLowerCase(Locale.ROOT);
     }

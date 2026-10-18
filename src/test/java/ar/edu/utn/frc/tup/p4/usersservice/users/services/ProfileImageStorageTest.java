@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -42,8 +43,8 @@ class ProfileImageStorageTest {
     private final ProfileImageStorage storage = new ProfileImageStorage(configured(), s3, presigner);
     private final ProfileImageStorage.Errors errors = new ProfileImageStorage.Errors() {
         @Override
-        public ApiException invalid(String detail) {
-            return ApiException.invalidBanner(detail);
+        public ApiException invalid(String detail, MediaRejection rejection) {
+            return ApiException.invalidBanner(detail, rejection);
         }
 
         @Override

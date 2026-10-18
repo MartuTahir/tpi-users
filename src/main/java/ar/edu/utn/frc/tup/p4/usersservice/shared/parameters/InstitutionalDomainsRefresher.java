@@ -6,6 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -29,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 @SuppressWarnings("PMD.CommentSize") // The concurrency contract needs the lines.
 @Component
+@ConditionalOnProperty(name = "users.admin-emergency-recovery.run", havingValue = "false", matchIfMissing = true)
 public class InstitutionalDomainsRefresher {
 
     /** Logs a refused read; never the value or the token. */

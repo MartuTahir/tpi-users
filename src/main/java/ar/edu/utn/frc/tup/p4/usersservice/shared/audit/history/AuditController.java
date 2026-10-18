@@ -107,8 +107,8 @@ public class AuditController {
         try {
             return UUID.fromString(rawEntityId);
         } catch (IllegalArgumentException ex) {
-            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.validation(
-                    "Parameter '" + parameterName + "' does not have the expected format.");
+            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.invalidFormat(
+                    "Parameter '" + parameterName + "' does not have the expected format.", parameterName);
         }
     }
 }

@@ -89,8 +89,8 @@ public class NotificationPreferenceController {
         try {
             return notificationPreferenceService.parseKey(key);
         } catch (IllegalArgumentException exception) {
-            ApiException failure = ApiException.validation(
-                    "The notification preference key is invalid.");
+            ApiException failure = ApiException.invalidValue(
+                    "The notification preference key is invalid.", "key");
             failure.initCause(exception);
             throw failure;
         }

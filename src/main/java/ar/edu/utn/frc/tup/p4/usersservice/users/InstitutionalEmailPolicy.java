@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomains
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -33,9 +34,11 @@ public class InstitutionalEmailPolicy {
      */
     public void validate(String email) {
         if (!isAllowed(email)) {
+            // Read once: detail and params must show the same list.
+            List<String> current = domains.domains();
             throw ApiException.emailNotWhitelisted(
                     "Registration accepts only institutional e-mails ("
-                    + String.join(", ", domains.domains()) + ").");
+                    + String.join(", ", current) + ").", current);
         }
     }
 

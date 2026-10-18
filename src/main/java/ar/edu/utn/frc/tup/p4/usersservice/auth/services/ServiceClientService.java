@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -18,6 +19,12 @@ public class ServiceClientService {
 
     /** A service token may target only one destination audience. */
     private static final int SINGLE_AUDIENCE = 1;
+
+    /** Wire name of the requested scopes in an error item. */
+    private static final String FIELD_SCOPE = "scope";
+
+    /** Wire name of the destination service in an error item. */
+    private static final String FIELD_AUDIENCE = "audience";
 
     /** Repository of registered service clients. */
     private final ServiceClientRepository repository;
@@ -73,12 +80,13 @@ public class ServiceClientService {
                 .filter(candidate -> !candidate.isBlank())
                 .collect(Collectors.toSet());
         if (requestedScopes.isEmpty()) {
-            throw ApiException.validation("Missing 'scope'.");
+            throw ApiException.required("Missing 'scope'.", FIELD_SCOPE);
         }
 
         if (audience == null || audience.isBlank()) {
-            throw ApiException.validation(
-                    "Missing 'audience'. It must identify the destination service; there is no default.");
+            throw ApiException.required(
+                    "Missing 'audience'. It must identify the destination service; there is no default.",
+                    FIELD_AUDIENCE);
         }
 
         for (String requestedScope : requestedScopes) {
@@ -89,16 +97,17 @@ public class ServiceClientService {
                 .map(scopeCatalog::audienceFor)
                 .collect(Collectors.toSet());
         if (destinations.size() > SINGLE_AUDIENCE) {
-            throw ApiException.validation(
+            throw ApiException.invalidValue(
                     "Requested scopes target more than one service " + destinations
-                            + ". Request one token for each audience.");
+                            + ". Request one token for each audience.", FIELD_SCOPE);
         }
 
         String derivedAudience = destinations.iterator().next();
         if (!derivedAudience.equals(audience)) {
-            throw ApiException.validation(
-                    "Declared audience '" + audience + "' does not match scope destination '"
-                            + derivedAudience + "'.");
+            throw ApiException.invalidValue(
+                    "Declared audience '" + ApiException.reflected(audience)
+                            + "' does not match scope destination '"
+                            + derivedAudience + "'.", FIELD_AUDIENCE, List.of(derivedAudience));
         }
 
         return tokens.signServiceToken(
@@ -108,13 +117,14 @@ public class ServiceClientService {
     private void validateRequestedScope(Set<String> allowedScopes, String requestedScope) {
         if (AssessmentTokenService.ASSESSMENT_SCOPES.contains(requestedScope)
                 || !allowedScopes.contains(requestedScope)) {
-            throw ApiException.validation(
-                    "Scope '" + requestedScope + "' is not allowed for this client.");
+            throw ApiException.invalidValue(
+                    "Scope '" + ApiException.reflected(requestedScope) + "' is not allowed for this client.", FIELD_SCOPE);
         }
         if (!scopeCatalog.isIssuable(requestedScope)) {
-            throw ApiException.validation(
-                    "Scope '" + requestedScope + "' cannot be issued with client_credentials. Issuable scopes: "
-                            + scopeCatalog.issuableScopes());
+            throw ApiException.invalidValue(
+                    "Scope '" + ApiException.reflected(requestedScope)
+                            + "' cannot be issued with client_credentials. Issuable scopes: "
+                            + scopeCatalog.issuableScopes(), FIELD_SCOPE, scopeCatalog.issuableScopes());
         }
     }
 }

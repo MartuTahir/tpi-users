@@ -21,6 +21,9 @@ public final class PasswordPolicy {
     /** BCrypt truncates at 72 BYTES. This is not a cosmetic limit. */
     public static final int MAX_BYTES = 72;
 
+    /** Wire name of the field the policy judges. */
+    private static final String FIELD = "password";
+
     /** Unmodifiable set of blacklisted common passwords. */
     private static final Set<String> COMMON = loadCommonPasswords();
 
@@ -35,17 +38,20 @@ public final class PasswordPolicy {
      * @param plain plaintext password to validate
      */
     public static void validate(String plain) {
-        if (plain == null || plain.length() < MIN_CHARACTERS) {
-            throw ApiException.validation(
-                    "The password must be at least " + MIN_CHARACTERS + " characters long.");
+        if (plain == null) {
+            throw ApiException.required("The password is required.", FIELD);
+        }
+        if (plain.length() < MIN_CHARACTERS) {
+            throw ApiException.tooShort("The password must be at least " + MIN_CHARACTERS + " characters long.",
+                    FIELD, MIN_CHARACTERS, ApiException.UNIT_CHARACTERS);
         }
         if (plain.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
-            throw ApiException.validation(
+            throw ApiException.tooLong(
                     "The password cannot exceed " + MAX_BYTES + " bytes. "
-                    + "Accented characters take more than one byte.");
+                    + "Accented characters take more than one byte.", FIELD, MAX_BYTES, ApiException.UNIT_BYTES);
         }
         if (COMMON.contains(plain.toLowerCase(Locale.ROOT))) {
-            throw ApiException.validation("That password is too common. Choose another one.");
+            throw ApiException.passwordTooCommon("That password is too common. Choose another one.");
         }
     }
 

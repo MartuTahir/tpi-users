@@ -22,6 +22,9 @@ final class ValidationErrors {
     /** Name of the {@code params} entry holding an upper bound. */
     private static final String MAX = "max";
 
+    /** Name of the {@code params} entry telling what a length is counted in. */
+    private static final String UNIT = "unit";
+
     /** Constraints meaning "a value must be present". */
     private static final Set<String> REQUIRED_CONSTRAINTS = Set.of("NotBlank", "NotNull", "NotEmpty");
 
@@ -99,12 +102,16 @@ final class ValidationErrors {
         if (length == null) {
             return item(field, UsersErrorCode.VALIDATION_INVALID_VALUE, Map.of());
         }
+        String unit = invalidValue instanceof CharSequence ? ApiException.UNIT_CHARACTERS : ApiException.UNIT_ITEMS;
+        Map<String, Object> params = new LinkedHashMap<>();
         boolean tooShort = min instanceof Number lower && length < lower.longValue();
         if (tooShort) {
-            return item(field, UsersErrorCode.VALIDATION_TOO_SHORT, Map.of(MIN, min));
+            params.put(MIN, min);
+            params.put(UNIT, unit);
+            return item(field, UsersErrorCode.VALIDATION_TOO_SHORT, params);
         }
-        Map<String, Object> params = new LinkedHashMap<>();
         putIfPresent(params, MAX, max);
+        params.put(UNIT, unit);
         return item(field, UsersErrorCode.VALIDATION_TOO_LONG, params);
     }
 

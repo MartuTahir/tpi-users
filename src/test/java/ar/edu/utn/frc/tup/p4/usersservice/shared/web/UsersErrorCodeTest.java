@@ -82,6 +82,16 @@ class UsersErrorCodeTest {
     }
 
     @Test
+    void the_whitelist_state_conflicts_keep_the_validation_type_and_status() {
+        for (UsersErrorCode code : List.of(UsersErrorCode.USERS_EMAIL_ALREADY_WHITELISTED,
+                UsersErrorCode.USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE,
+                UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED)) {
+            assertThat(code.type()).as("type of %s", code).isEqualTo(ErrorTypes.VALIDATION);
+            assertThat(code.defaultStatus().value()).as("status of %s", code).isEqualTo(400);
+        }
+    }
+
+    @Test
     void oversized_bodies_and_methods_keep_the_type_they_had_before_the_contract() {
         assertThat(UsersErrorCode.PAYLOAD_TOO_LARGE.type()).isEqualTo(ErrorTypes.VALIDATION);
         assertThat(UsersErrorCode.METHOD_NOT_ALLOWED.type()).isEqualTo(ErrorTypes.ROUTE_NOT_FOUND);

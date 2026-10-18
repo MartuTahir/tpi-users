@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 
 import java.util.Locale;
 import java.util.UUID;
@@ -32,7 +33,8 @@ public final class BannerRules {
         String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
         String extension = AvatarRules.extensionOfType(type);
         if (extension == null) {
-            throw ApiException.invalidBanner("Allowed content types: image/jpeg, image/png, image/webp.");
+            throw ApiException.invalidBanner("Allowed content types: image/jpeg, image/png, image/webp.",
+                    MediaRejection.contentTypeNotAllowed(AvatarRules.allowedTypes()));
         }
         return extension;
     }
@@ -42,7 +44,8 @@ public final class BannerRules {
      */
     public static void requireAllowedSize(long size) {
         if (size < 1 || size > AvatarRules.MAX_BYTES) {
-            throw ApiException.invalidBanner("The banner must be between 1 byte and 5 MB.");
+            throw ApiException.invalidBanner("The banner must be between 1 byte and 5 MB.",
+                    MediaRejection.sizeOutOfRange(AvatarRules.MAX_BYTES));
         }
     }
 

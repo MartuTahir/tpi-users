@@ -268,9 +268,9 @@ public class RegistrationService {
         String currentTermsVersion = termsVersions.getActiveVersion()
                 .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
         PasswordPolicy.validate(password);
 
