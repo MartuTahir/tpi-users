@@ -566,6 +566,28 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void scenario_24b_dismissing_a_cancelled_notice_rejects_malformed_bodies() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v24b-act"), null);
+        User user = activeUser(email("s24b"), active.getVersionCode());
+
+        for (String body : new String[] {
+                "{}", "{\"version_code\":null}", "{\"version_code\":\"\"}", "{\"version_code\":\"   \"}",
+                "{\"version_code\":\"" + "v".repeat(51) + "\"}", "null"}) {
+            mvc.perform(post("/api/users/me/terms/dismiss-cancelled-notice")
+                            .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                            .header("X-User-Roles", "STUDENT")
+                            .contentType("application/json")
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+        }
+
+        mvc.perform(post("/api/users/me/terms/dismiss-cancelled-notice")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void scenario_8_the_seed_version_is_live_and_assigns_no_acceptance() {
         // V115 seeded "v1"; V118 later normalized it to the vX.Y.Z format ("v1.0.0").
         Optional<TermsVersion> seed = termsRepo.findByVersionCodeAndDeletedAtIsNull("v1.0.0");

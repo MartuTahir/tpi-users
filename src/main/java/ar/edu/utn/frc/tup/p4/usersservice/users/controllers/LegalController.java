@@ -215,7 +215,7 @@ public class LegalController {
      */
     @Operation(summary = "Dismisses the cancelled-launch notice")
     @ApiResponse(responseCode = NO_CONTENT, description = "Recorded.")
-    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `validation`. `versionCode` is missing.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `validation`. `version_code` is blank or too long; or no body.")
     @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
@@ -223,7 +223,7 @@ public class LegalController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PostMapping("${app.api.private-path}/me/terms/dismiss-cancelled-notice")
     public void dismissCancelledNotice(@AuthenticationPrincipal GatewayPrincipal p,
-                                       @RequestBody DismissCancelledTermsNoticeRequest r) {
+                                       @Valid @RequestBody DismissCancelledTermsNoticeRequest r) {
         users.dismissCancelledNotice(p.id(), r.versionCode());
     }
 
