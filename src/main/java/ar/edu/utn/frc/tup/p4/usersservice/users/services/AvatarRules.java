@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -50,9 +52,15 @@ public final class AvatarRules {
         String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
         String extension = EXT_BY_TYPE.get(type);
         if (extension == null) {
-            throw ApiException.invalidAvatar("Allowed content types: image/jpeg, image/png, image/webp.");
+            throw ApiException.invalidAvatar("Allowed content types: image/jpeg, image/png, image/webp.",
+                    MediaRejection.contentTypeNotAllowed(allowedTypes()));
         }
         return extension;
+    }
+
+    /** @return the content types an avatar or banner may have */
+    public static Collection<String> allowedTypes() {
+        return EXT_BY_TYPE.keySet();
     }
 
     /**
@@ -69,7 +77,8 @@ public final class AvatarRules {
      */
     public static void requireAllowedSize(long size) {
         if (size < 1 || size > MAX_BYTES) {
-            throw ApiException.invalidAvatar("The avatar must be between 1 byte and 5 MB.");
+            throw ApiException.invalidAvatar("The avatar must be between 1 byte and 5 MB.",
+                    MediaRejection.sizeOutOfRange(MAX_BYTES));
         }
     }
 

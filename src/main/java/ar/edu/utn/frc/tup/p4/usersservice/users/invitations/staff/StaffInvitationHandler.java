@@ -124,10 +124,10 @@ public class StaffInvitationHandler {
             emailPolicy.validate(invitation.getEmail());
         }
         if (!termsVersion.equals(request.termsVersion())) {
-            throw ApiException.validation("La versión de los términos ya no está vigente.");
+            throw ApiException.termsVersionOutdated("La versión de los términos ya no está vigente.", termsVersion);
         }
         if (!request.password().equals(request.passwordConfirmation())) {
-            throw ApiException.validation("The password confirmation does not match.");
+            throw ApiException.passwordMismatch("The password confirmation does not match.");
         }
         PasswordPolicy.validate(request.password());
         String passwordHash = encoder.encode(request.password());

@@ -57,6 +57,15 @@ public class WhitelistService {
     /** Maximum whitelist page size accepted from any caller. */
     private static final int MAX_PAGE_SIZE = QueryPaging.LEGACY_SIZES.maximumSize();
 
+    /** Wire name of the role field in an error item. */
+    private static final String FIELD_ROLE = "role";
+
+    /** Wire name of the page index in an error item. */
+    private static final String FIELD_PAGE = "page";
+
+    /** Developer-facing text for a page index beyond the last page. */
+    private static final String DETAIL_PAGE_OUT_OF_RANGE = "Requested page is out of range.";
+
     /** Aggregate type used by invitation mail requests before a user exists. */
     private static final String WHITELIST_AGGREGATE = "whitelist";
 
@@ -173,11 +182,13 @@ public class WhitelistService {
             try {
                 effectiveRole = Role.valueOf(rawRole);
             } catch (IllegalArgumentException ignored) {
-                throw ApiException.validation("Invalid staff role: '" + rawRole + "'.");
+                throw ApiException.invalidValue("Invalid staff role: '" + ApiException.reflected(rawRole) + "'.", FIELD_ROLE,
+                        allowedRoles());
             }
         }
         if (!WHITELISTABLE_ROLES.contains(effectiveRole)) {
-            throw ApiException.validation("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.");
+            throw ApiException.invalidValue("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.", FIELD_ROLE,
+                    allowedRoles());
         }
         if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
                 staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {
@@ -241,21 +252,22 @@ public class WhitelistService {
     public WhitelistPageResponse list(UUID actor, int page, int size) {
         User actorUser = requireAdminOrManager(actor);
         if (page < 0) {
-            throw ApiException.validation("Page must be zero or greater.");
+            throw ApiException.belowMinimum("Page must be zero or greater.", FIELD_PAGE, 0);
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw ApiException.validation("Page size must be between 1 and 100.");
+            throw ApiException.outOfRange("Page size must be between 1 and 100.", "size", 1, MAX_PAGE_SIZE);
         }
         // JPA offsets are integers; reject oversized offsets with the normal validation contract.
         if ((long) page * size > Integer.MAX_VALUE) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0, Integer.MAX_VALUE / size);
         }
         PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
         Page<EmailWhitelist> result = actorUser.getRole() == Role.ADMIN
                 ? whitelist.findAllByDeletedAtIsNull(pageRequest)
                 : whitelist.findAllByRoleInAndDeletedAtIsNull(List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
         if (page > 0 && page >= result.getTotalPages()) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0,
+                    Math.max(result.getTotalPages() - 1, 0));
         }
         return whitelistPage(result);
     }
@@ -380,10 +392,10 @@ public class WhitelistService {
             throw ApiException.whitelistRequestExpired();
         }
         if (r.getStatus() != RequestStatus.PENDING) {
-            throw ApiException.validation("The request has already been resolved.");
+            throw ApiException.whitelistRequestAlreadyResolved("The request has already been resolved.");
         }
         if (!approve && (rejectionReason == null || rejectionReason.isBlank())) {
-            throw ApiException.validation("A rejection reason is required.");
+            throw ApiException.required("A rejection reason is required.", "rejection_reason");
         }
     }
 
@@ -507,14 +519,19 @@ public class WhitelistService {
     }
 
     private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
-        ApiException failure = ApiException.validation("The email was authorized in the meantime. Reload and try again.");
+        ApiException failure = ApiException.emailAlreadyWhitelisted(
+                "The email was authorized in the meantime. Reload and try again.");
         failure.initCause(cause);
         return failure;
     }
 
     private static ApiException alreadyAuthorizedUnderAnotherRole() {
-        return ApiException.validation(
+        return ApiException.emailWhitelistedUnderOtherRole(
                 "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
+    }
+
+    private static List<String> allowedRoles() {
+        return WHITELISTABLE_ROLES.stream().map(Role::name).toList();
     }
 
     /**

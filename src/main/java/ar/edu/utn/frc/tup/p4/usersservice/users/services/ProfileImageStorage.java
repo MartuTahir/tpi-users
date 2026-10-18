@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,9 +59,10 @@ public class ProfileImageStorage {
 
         /**
          * @param detail why the object is rejected
+         * @param rejection the reason, with the limits that apply
          * @return the error for an object that is not an allowed image
          */
-        ApiException invalid(String detail);
+        ApiException invalid(String detail, MediaRejection rejection);
 
         /** @return the error for an object that is not in the storage */
         ApiException notUploaded();
@@ -130,7 +132,10 @@ public class ProfileImageStorage {
         String type = head.contentType() == null ? "" : head.contentType();
         if (length < 1 || length > AvatarRules.MAX_BYTES || !ext.equals(AvatarRules.extensionOfType(type))) {
             deleteQuietly(pendingKey);
-            throw errors.invalid("The uploaded object is too large or not an allowed image type.");
+            boolean sizeOk = length >= 1 && length <= AvatarRules.MAX_BYTES;
+            throw errors.invalid("The uploaded object is too large or not an allowed image type.",
+                    sizeOk ? MediaRejection.contentTypeNotAllowed(AvatarRules.allowedTypes())
+                            : MediaRejection.sizeOutOfRange(AvatarRules.MAX_BYTES));
         }
         return new Verified(ext, length);
     }
@@ -180,7 +185,8 @@ public class ProfileImageStorage {
         if (sniffed == null || !ext.equals(AvatarRules.extensionOfType(sniffed))) {
             deleteQuietly(key);
             deleteQuietly(pendingKey);
-            throw errors.invalid("The uploaded file is not an allowed image type.");
+            throw errors.invalid("The uploaded file is not an allowed image type.",
+                    MediaRejection.contentMismatch(AvatarRules.allowedTypes()));
         }
     }
 

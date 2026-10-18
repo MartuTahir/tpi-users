@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
@@ -104,8 +105,12 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
         List<Throwable> failures = resolveConcurrently(requestId, List.of(true, true, true, true));
 
         assertThat(failures).hasSize(3).allSatisfy(failure -> assertThat(failure)
-                .isInstanceOfSatisfying(ApiException.class,
-                        api -> assertThat(api.getType()).isEqualTo(ErrorTypes.VALIDATION)));
+                .isInstanceOfSatisfying(ApiException.class, api -> {
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.VALIDATION);
+                    assertThat(api.getCode()).isIn(UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED,
+                            UsersErrorCode.USERS_EMAIL_ALREADY_WHITELISTED);
+                    assertThat(api.getErrors()).isEmpty();
+                }));
         assertThat(activeEntriesFor(email)).isEqualTo(1);
         assertThat(requests.findById(requestId)).get()
                 .extracting(r -> r.getStatus()).isEqualTo(RequestStatus.APPROVED);
@@ -131,8 +136,13 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
         whitelist.resolve(adminId(), requestId, true, null);
 
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, true, null))
-                .isInstanceOfSatisfying(ApiException.class,
-                        api -> assertThat(api.getType()).isEqualTo(ErrorTypes.VALIDATION));
+                .isInstanceOfSatisfying(ApiException.class, api -> {
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.VALIDATION);
+                    assertThat(api.getStatus().value()).isEqualTo(400);
+                    assertThat(api.getCode()).isEqualTo(UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED);
+                    assertThat(api.getMessage()).isEqualTo("The request has already been resolved.");
+                    assertThat(api.getErrors()).isEmpty();
+                });
     }
 
     @Test

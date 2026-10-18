@@ -284,18 +284,21 @@ public class UserService {
         }
 
         if (find(actorId).getRole() == Role.GESTOR && actorId.equals(targetId)) {
-            throw ApiException.validation("A GESTOR cannot deactivate their own account.");
+            throw ApiException.cannotDeactivateSelf("A GESTOR cannot deactivate their own account.",
+                    Role.GESTOR.name());
         }
 
         if (target.getRole() == Role.ADMIN && actorId.equals(targetId)) {
-            throw ApiException.validation("An ADMIN cannot deactivate their own account.");
+            throw ApiException.cannotDeactivateSelf("An ADMIN cannot deactivate their own account.",
+                    Role.ADMIN.name());
         }
 
         // ---- RF-ROL-06 step 1: reinforced identity. EVERY target. ----------
         // RF-ROL-06 / DEC-11: written confirmation, not just a button.
         if (!target.getEmail().equalsIgnoreCase(req.usernameConfirmation())) {
-            throw ApiException.validation(
-                    "Enter the exact username of the account you are deactivating to confirm.");
+            throw ApiException.invalidValue(
+                    "Enter the exact username of the account you are deactivating to confirm.",
+                    "username_confirmation");
         }
         if (!credentials.verifyPasswordOf(actorId, req.password())) {
             throw ApiException.invalidCredentials();
@@ -376,7 +379,7 @@ public class UserService {
         }
 
         if (find(actorId).getRole() == Role.GESTOR && actorId.equals(targetId)) {
-            throw ApiException.validation("A GESTOR cannot change their own role.");
+            throw ApiException.cannotChangeOwnRole("A GESTOR cannot change their own role.", Role.GESTOR.name());
         }
 
         if (target.getRole() == Role.ADMIN && newRole != Role.ADMIN
