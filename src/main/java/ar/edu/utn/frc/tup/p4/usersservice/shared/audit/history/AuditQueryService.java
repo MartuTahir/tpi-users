@@ -126,7 +126,8 @@ public class AuditQueryService {
                                                  AuditRecordRepository<T> repository,
                                                  PageRequest window, List<AuditEntryResponse> into,
                                                  Function<T, Map<String, Object>> snapshot) {
-        if (filter.entityType() != null && filter.entityType() != type) {
+        if (filter.entityTypes() != null && !filter.entityTypes().isEmpty()
+                && !filter.entityTypes().contains(type)) {
             return 0;
         }
         Specification<T> spec = matching(filter);

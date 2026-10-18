@@ -1,13 +1,14 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Filters of an audit search. Every field is optional; a {@code null} one does
  * not restrict the result.
  *
- * @param entityType only entries of this kind of entity
+ * @param entityTypes only entries of these kinds of entity; {@code null} or empty means all
  * @param entityId   only entries about this audited row (the affected user, for
  *                   {@link AuditEntityType#USER})
  * @param actor      only entries produced by this user
@@ -15,5 +16,5 @@ import java.util.UUID;
  * @param to         only entries before this instant
  */
 @SuppressWarnings("PMD.CommentSize")
-public record AuditFilter(AuditEntityType entityType, UUID entityId, UUID actor,
+public record AuditFilter(Set<AuditEntityType> entityTypes, UUID entityId, UUID actor,
                           Instant from, Instant to) { }
