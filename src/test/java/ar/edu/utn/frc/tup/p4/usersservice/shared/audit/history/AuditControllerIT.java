@@ -181,6 +181,38 @@ class AuditControllerIT extends AbstractIntegrationTest {
         HttpResponse<String> response = get("?entity=USER&entity=NOPE", admin, "ADMIN");
 
         assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(json.readTree(response.body()).get("type").asText()).contains("validation");
+    }
+
+    @Test
+    void an_empty_element_in_the_entity_list_is_a_validation_error_not_a_500() throws Exception {
+        for (String query : new String[] {"?entity=USER,", "?entity=,USER", "?entity=USER&entity="}) {
+            HttpResponse<String> response = get(query, admin, "ADMIN");
+
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+            assertThat(json.readTree(response.body()).get("type").asText())
+                    .as(query).contains("validation");
+        }
+    }
+
+    @Test
+    void a_blank_entity_parameter_means_every_kind() throws Exception {
+        JsonNode body = json.readTree(get("?entityId=" + target + "&entity=", admin, "ADMIN").body());
+
+        assertThat(body.get("total").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    void a_duplicated_entity_kind_does_not_double_count() throws Exception {
+        JsonNode repeated = json.readTree(get("?entityId=" + target
+                + "&entity=USER&entity=USER", admin, "ADMIN").body());
+        JsonNode commaSeparated = json.readTree(get("?entityId=" + target
+                + "&entity=USER,USER", admin, "ADMIN").body());
+
+        assertThat(repeated.get("total").asLong()).isEqualTo(2);
+        assertThat(repeated.get("items")).hasSize(2);
+        assertThat(commaSeparated.get("total").asLong()).isEqualTo(2);
+        assertThat(commaSeparated.get("items")).hasSize(2);
     }
 
     @Test

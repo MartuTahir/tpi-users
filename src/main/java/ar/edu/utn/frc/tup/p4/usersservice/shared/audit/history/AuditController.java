@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import java.time.Instant;
-import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -90,6 +90,10 @@ public class AuditController {
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public AuditPageResponse list(
+            @Parameter(description = "Kinds of entity to include. Repeat the parameter "
+                    + "(entity=USER&entity=SERVICE_CLIENT) or comma-separate the values "
+                    + "(entity=USER,SERVICE_CLIENT); an entry matches any of them. "
+                    + "Omit it for every kind.")
             @RequestParam(required = false) List<AuditEntityType> entity,
             @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> queryParameters,
             @RequestParam(required = false) UUID actor,
@@ -105,8 +109,16 @@ public class AuditController {
     }
 
     private static Set<AuditEntityType> entityTypes(List<AuditEntityType> requested) {
-        return requested == null || requested.isEmpty()
-                ? Set.of() : EnumSet.copyOf(requested);
+        if (requested == null) {
+            return Set.of();
+        }
+        if (requested.contains(null)) {
+            // An empty token ("USER," or "entity=USER&entity=") binds to null.
+            throw ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException.invalidValue(
+                    "Parameter 'entity' contains an empty value.", "entity",
+                    List.of(AuditEntityType.values()));
+        }
+        return new HashSet<>(requested);
     }
 
     @SuppressWarnings("PMD.PreserveStackTrace")
