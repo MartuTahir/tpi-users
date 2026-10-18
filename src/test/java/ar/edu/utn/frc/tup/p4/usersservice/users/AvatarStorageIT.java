@@ -57,7 +57,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
             """;
     /** Throwaway test secrets; the container lives for this JVM only. */
     private static final GenericContainer<?> GARAGE = new GenericContainer<>("dxflrs/garage:v2.3.0")
-            .withExposedPorts(3900)
+            .withExposedPorts(3900, 3901)
             .withEnv("GARAGE_RPC_SECRET", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
             .withEnv("GARAGE_ADMIN_TOKEN", "test-admin-token")
             .withEnv("GARAGE_METRICS_TOKEN", "test-metrics-token")
@@ -81,6 +81,7 @@ class AvatarStorageIT extends AbstractIntegrationTest {
             if (nodeId == null) {
                 throw new IllegalStateException("Garage did not report its node id");
             }
+            awaitRpcReady();
             garage("layout", "assign", "-z", "tpi", "-c", "1G", nodeId);
             garage("layout", "apply", "--version", "1");
             garage("bucket", "create", BUCKET);
@@ -294,6 +295,19 @@ class AvatarStorageIT extends AbstractIntegrationTest {
             throw new IllegalStateException("garage " + String.join(" ", args) + " failed: " + out.getStderr());
         }
         return out.getStdout();
+    }
+
+    private static void awaitRpcReady() throws IOException, InterruptedException {
+        String lastError = "Garage RPC did not become ready";
+        for (int attempt = 0; attempt < 30; attempt++) {
+            var out = GARAGE.execInContainer("/garage", "status");
+            if (out.getExitCode() == 0) {
+                return;
+            }
+            lastError = out.getStderr();
+            Thread.sleep(1000);
+        }
+        throw new IllegalStateException(lastError);
     }
 
     private static String field(String output, String label) {
