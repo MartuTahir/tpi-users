@@ -273,6 +273,13 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     List<User> findNotifiedOfScheduledTermsVersion(@Param("versionCode") String versionCode);
 
     /**
+     * Accounts that dismissed the non-blocking notice of the given version.
+     * @param versionCode the version code whose dismissal is looked up
+     * @return the matching non-deleted accounts
+     */
+    List<User> findByTermsLastSeenVersionAndDeletedAtIsNull(String versionCode);
+
+    /**
      * Accounts with a pending cancellation notice for the given version (DEC-T24).
      * @param versionCode the version code the notice is about
      * @return the matching non-deleted accounts

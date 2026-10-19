@@ -175,10 +175,22 @@ public class UserService {
                 || (active.getEnforcementDate() != null
                         && !active.getEnforcementDate().isAfter(clock.instant())
                         && !active.getVersionCode().equals(u.getAcceptedTermsVersion())));
-        boolean newerTermsAvailable = active != null
+        boolean newerActiveAvailable = active != null
                 && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
                 && !active.getVersionCode().equals(u.getTermsLastSeenVersion())
                 && !reacceptanceRequired;
+        // An announced (SCHEDULED) version is news too, until the account dismisses or
+        // pre-accepts it; the profile's dismiss and early-accept buttons clear it.
+        TermsVersion scheduled = termsVersions.getScheduledVersion().orElse(null);
+        String scheduledCode = scheduled == null ? null : scheduled.getVersionCode();
+        boolean scheduledNewsAvailable = !reacceptanceRequired && scheduledCode != null
+                && !scheduledCode.equals(u.getAcceptedTermsVersion())
+                && !scheduledCode.equals(u.getTermsLastSeenVersion())
+                && !scheduledCode.equals(u.getPreAcceptedTermsVersion());
+        // A launch the account was told about and that got cancelled (DEC-T24) is news until the
+        // account acknowledges it.
+        boolean cancelledNewsAvailable = !reacceptanceRequired && u.getCancelledTermsNoticeVersion() != null;
+        boolean newerTermsAvailable = newerActiveAvailable || scheduledNewsAvailable || cancelledNewsAvailable;
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -193,6 +205,12 @@ public class UserService {
                 reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
                 // DEC-T24: flagged at cancel time for the accounts that were told about the launch.
                 u.getCancelledTermsNoticeVersion(),
+                // The dismissed notice survives a reload: the profile hides "Ignorar" for it.
+                u.getTermsLastSeenVersion(),
+                // Lets a client tell that the announced launch changed even when the flag did not.
+                scheduledCode,
+                // Moves on every (re)schedule of that code, so an edited relaunch is noticed too.
+                scheduled == null ? null : scheduled.getUpdatedAt().toString(),
                 u.getRole() == Role.STUDENT && linkRequired.get());
     }
 

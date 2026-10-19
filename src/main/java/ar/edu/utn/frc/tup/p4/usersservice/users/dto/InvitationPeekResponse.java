@@ -4,16 +4,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.UUID;
 
-/**
- * What the invitation page shows before any form is submitted.
- *
- * @param kind NEW, EXISTING or RESUME, re-classified when the link is opened
- * @param email the invited address, so the page can show it
- * @param courseName name of the course the invitation belongs to
- * @param courseCohortId id of the cohort the invitation belongs to
- * @param nextStep REGISTER, OTP or REDEEM: the screen the front should open
- */
-@SuppressWarnings("PMD.CommentSize")
+// What the invitation page shows before any form is submitted:
+// the invited address, the course and cohort it belongs to,
+// the kind (NEW, EXISTING or RESUME) and the next screen
+// to open (REGISTER, OTP or REDEEM).
 public record InvitationPeekResponse(
         String kind,
         String email,

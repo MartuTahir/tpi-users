@@ -849,6 +849,25 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Forgets that the non-blocking notice for {@code versionCode} was dismissed, but only if it
+     * is the one on record: a relaunch of that code is news again, while a newer dismissal of a
+     * different version must stay untouched.
+     *
+     * @param versionCode the version whose dismissal is being forgotten
+     * @return {@code true} if that dismissal was on record and is now cleared
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public boolean clearTermsNoticeSeenIfMatches(String versionCode) {
+        if (termsLastSeenVersion == null || !termsLastSeenVersion.equals(versionCode)) {
+            return false;
+        }
+        // PMD NullAssignment: intentional - nothing counts as seen once the version is relaunched.
+        this.termsLastSeenVersion = null;
+        setUpdatedAt(Instant.now());
+        return true;
+    }
+
+    /**
      * Clears the pending cancellation notice, but only if it is the one for
      * {@code versionCode}: a stale acknowledgement of an older cancellation
      * must not swallow a newer one (DEC-T24).
