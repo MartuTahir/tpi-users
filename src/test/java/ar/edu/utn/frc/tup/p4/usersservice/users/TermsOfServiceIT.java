@@ -657,13 +657,32 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
         // The admin pulls it back, edits it and schedules it again under the very same code.
         termsVersions.cancelSchedule(run);
-        assertNewerTermsAvailable(user, false);
+        // Having heard of the launch, the account now has its cancellation to acknowledge.
+        assertNewerTermsAvailable(user, true);
         termsVersions.editDraft(run, sectionsFor("v25b"), summaryFor("v25b"));
         termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
         assertNewerTermsAvailable(user, true);
         assertThat(users.findById(user.getId()).orElseThrow().getTermsLastSeenVersion()).isNull();
 
         termsVersions.cancelSchedule(run);
+    }
+
+    @Test
+    void scenario_25d_a_cancelled_launch_is_news_until_the_cancellation_is_acknowledged() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25d-act"), null);
+        User user = activeUser(email("s25d"), active.getVersionCode());
+        String code = uniqueCode("v25d-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25d"), summaryFor("v25d"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, code);
+        assertNewerTermsAvailable(user, false);
+
+        termsVersions.cancelSchedule(run);
+        assertCancelledNotice(user, code);
+        assertNewerTermsAvailable(user, true);
+
+        dismissCancelledNotice(user, code, status().isNoContent());
+        assertNewerTermsAvailable(user, false);
     }
 
     @Test

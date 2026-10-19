@@ -187,7 +187,10 @@ public class UserService {
                         && !code.equals(u.getTermsLastSeenVersion())
                         && !code.equals(u.getPreAcceptedTermsVersion()))
                 .isPresent();
-        boolean newerTermsAvailable = newerActiveAvailable || scheduledNewsAvailable;
+        // A launch the account was told about and that got cancelled (DEC-T24) is news until the
+        // account acknowledges it.
+        boolean cancelledNewsAvailable = !reacceptanceRequired && u.getCancelledTermsNoticeVersion() != null;
+        boolean newerTermsAvailable = newerActiveAvailable || scheduledNewsAvailable || cancelledNewsAvailable;
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
