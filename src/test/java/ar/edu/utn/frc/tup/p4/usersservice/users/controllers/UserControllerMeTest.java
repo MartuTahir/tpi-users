@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.TransactionSystemException;
 
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -52,7 +53,14 @@ class UserControllerMeTest {
     }
 
     @Test
-    void a_failure_that_is_not_a_data_access_one_is_not_swallowed() {
+    void me_still_answers_when_the_release_fails_at_commit_with_a_transaction_exception() {
+        releaseFails(new TransactionSystemException("commit failed"));
+
+        assertThat(controller.me(principal)).isSameAs(fresh);
+    }
+
+    @Test
+    void a_failure_that_is_neither_data_access_nor_transaction_is_not_swallowed() {
         releaseFails(new IllegalStateException("bug"));
 
         assertThatThrownBy(() -> controller.me(principal)).isInstanceOf(IllegalStateException.class);

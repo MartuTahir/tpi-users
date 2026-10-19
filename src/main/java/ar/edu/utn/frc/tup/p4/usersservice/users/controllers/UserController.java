@@ -24,6 +24,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -108,7 +109,7 @@ public class UserController {
         } catch (ObjectOptimisticLockingFailureException e) {
             // Another request changed the row first, most likely the same release.
             LOG.debug("ONBOARDING_RELEASE_LOST_RACE userId={}", p.id());
-        } catch (DataAccessException e) {
+        } catch (DataAccessException | TransactionException e) {
             // Best effort: the read below must not depend on the release having worked.
             LOG.warn("ONBOARDING_RELEASE_FAILED userId={} cause={}", p.id(), e.getClass().getSimpleName());
         }
