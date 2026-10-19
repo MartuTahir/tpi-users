@@ -636,6 +636,172 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void scenario_25_a_scheduled_version_is_news_until_dismissed_and_again_after_a_relaunch() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25-act"), null);
+        User user = activeUser(email("s25"), active.getVersionCode());
+        assertNewerTermsAvailable(user, false);
+
+        String code = uniqueCode("v25-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25a"), summaryFor("v25a"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        assertNewerTermsAvailable(user, true);
+
+        dismissScheduledNotice(user, code);
+        assertNewerTermsAvailable(user, false);
+        // The dismissal is reported back so the profile can keep "Ignorar" hidden after a reload.
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_last_seen_version").value(code));
+
+        // The admin pulls it back, edits it and schedules it again under the very same code.
+        termsVersions.cancelSchedule(run);
+        // Having heard of the launch, the account now has its cancellation to acknowledge.
+        assertNewerTermsAvailable(user, true);
+        termsVersions.editDraft(run, sectionsFor("v25b"), summaryFor("v25b"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
+        assertNewerTermsAvailable(user, true);
+        assertThat(users.findById(user.getId()).orElseThrow().getTermsLastSeenVersion()).isNull();
+
+        termsVersions.cancelSchedule(run);
+    }
+
+    @Test
+    void scenario_25d_a_cancelled_launch_is_news_until_the_cancellation_is_acknowledged() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25d-act"), null);
+        User user = activeUser(email("s25d"), active.getVersionCode());
+        String code = uniqueCode("v25d-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25d"), summaryFor("v25d"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, code);
+        assertNewerTermsAvailable(user, false);
+
+        termsVersions.cancelSchedule(run);
+        assertCancelledNotice(user, code);
+        assertNewerTermsAvailable(user, true);
+
+        dismissCancelledNotice(user, code, status().isNoContent());
+        assertNewerTermsAvailable(user, false);
+    }
+
+    @Test
+    void scenario_25e_me_names_the_scheduled_version_so_a_relaunch_is_visible_with_the_flag_unchanged()
+            throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25e-act"), null);
+        User user = activeUser(email("s25e"), active.getVersionCode());
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduled_terms_version").value(nullValue()));
+
+        String code = uniqueCode("v25e-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25e"), summaryFor("v25e"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduled_terms_version").value(code))
+                .andExpect(jsonPath("$.newer_terms_available").value(true));
+
+        // Pulled back and replaced by another code, the flag never leaves `true` for this account
+        // (it never dismissed anything), but the announced version is a different one.
+        termsVersions.cancelSchedule(run);
+        String other = uniqueCode("v25e-other");
+        UUID second = termsVersions.createDraft(other, sectionsFor("v25e2"), summaryFor("v25e2"));
+        termsVersions.schedule(second, Instant.now().plus(Duration.ofDays(6)), null);
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduled_terms_version").value(other))
+                .andExpect(jsonPath("$.newer_terms_available").value(true));
+        termsVersions.cancelSchedule(second);
+    }
+
+    @Test
+    void scenario_25f_a_relaunch_under_the_same_code_changes_the_revision_even_if_nobody_dismissed()
+            throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25f-act"), null);
+        User user = activeUser(email("s25f"), active.getVersionCode());
+        String code = uniqueCode("v25f-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25f"), summaryFor("v25f"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        String first = scheduledRevision(user);
+        assertThat(first).isNotBlank();
+        assertThat(scheduledRevision(user)).isEqualTo(first);
+
+        // Cancelled, edited and scheduled again under the same code: this account never
+        // dismissed anything, so no other field of /me moves.
+        Thread.sleep(20);
+        termsVersions.cancelSchedule(run);
+        termsVersions.editDraft(run, sectionsFor("v25f2"), summaryFor("v25f2"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
+
+        assertNewerTermsAvailable(user, true);
+        assertThat(scheduledRevision(user)).isNotEqualTo(first);
+        termsVersions.cancelSchedule(run);
+    }
+
+    /** The `scheduled_terms_revision` that `GET /me` reports for the account. */
+    private String scheduledRevision(User user) throws Exception {
+        String body = mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return mapper.readTree(body).path("scheduled_terms_revision").asText("");
+    }
+
+    @Test
+    void scenario_25b_a_relaunch_keeps_the_dismissal_of_a_different_version() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25b-act"), null);
+        User user = activeUser(email("s25b"), active.getVersionCode());
+        String otherCode = uniqueCode("v25b-other");
+        UUID other = termsVersions.createDraft(otherCode, sectionsFor("v25bo"), summaryFor("v25bo"));
+        termsVersions.schedule(other, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, otherCode);
+        termsVersions.cancelSchedule(other);
+
+        UUID run = termsVersions.createDraft(uniqueCode("v25b-up"), sectionsFor("v25br"), summaryFor("v25br"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+
+        assertThat(users.findById(user.getId()).orElseThrow().getTermsLastSeenVersion()).isEqualTo(otherCode);
+        termsVersions.cancelSchedule(run);
+    }
+
+    @Test
+    void scenario_25c_a_pre_accepted_scheduled_version_is_not_news_any_more() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25c-act"), null);
+        User user = activeUser(email("s25c"), active.getVersionCode());
+        String code = uniqueCode("v25c-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25c"), summaryFor("v25c"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        assertNewerTermsAvailable(user, true);
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content(mapper.writeValueAsString(Map.of("terms_version", code))))
+                .andExpect(status().isNoContent());
+
+        assertNewerTermsAvailable(user, false);
+        termsVersions.cancelSchedule(run);
+    }
+
+    /** Asserts the {@code newer_terms_available} claim {@code GET /me} reports for the account. */
+    private void assertNewerTermsAvailable(User user, boolean expected) throws Exception {
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.newer_terms_available").value(expected));
+    }
+
+    @Test
     void scenario_24e_a_newer_cancellation_replaces_an_older_one_that_was_never_dismissed() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v24e-act"), null);
         User user = activeUser(email("s24e"), active.getVersionCode());
