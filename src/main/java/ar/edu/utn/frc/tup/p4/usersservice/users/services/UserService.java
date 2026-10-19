@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
@@ -35,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Business rules of the users module: profiles, onboarding, deactivation,
@@ -149,6 +151,20 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
+        return me(id, gitLinks::isLinkRequired);
+    }
+
+    /**
+     * Returns the full profile of the current user, taking the git-link rule from
+     * the caller so a request that also released onboarding reads it only once.
+     * Only a STUDENT is ever asked to link, so the supplier is not used for other roles.
+     *
+     * @param id the user id
+     * @param linkRequired whether a link is currently required, evaluated lazily
+     * @return the current user data
+     */
+    @Transactional(readOnly = true)
+    public UserMeResponse me(UUID id, BooleanSupplier linkRequired) {
         User u = find(id);
         TermsVersion active = termsVersions.getActiveVersion().orElse(null);
         // DEC-T01: an account that never accepted ANYTHING is always blocking,
@@ -176,7 +192,8 @@ public class UserService {
                 active == null ? null : active.getEnforcementDate(),
                 reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
                 // DEC-T24: flagged at cancel time for the accounts that were told about the launch.
-                u.getCancelledTermsNoticeVersion(), gitLinks.isLinkRequired());
+                u.getCancelledTermsNoticeVersion(),
+                u.getRole() == Role.STUDENT && linkRequired.getAsBoolean());
     }
 
     /**
@@ -185,11 +202,27 @@ public class UserService {
      * because it writes, and a concurrent call losing the optimistic lock fails
      * at commit, where only the caller can catch it.
      *
+     * <p>Only an ACTIVE STUDENT still in onboarding is looked at, and everybody else
+     * returns before the setting is read.
+     *
      * @param id the user id
+     * @param linkRequired whether a link is currently required, evaluated lazily
      */
     @Transactional
-    public void releaseOnboardingIfReady(UUID id) {
-        gitLinks.closeOnboardingIfReady(find(id));
+    public void releaseOnboardingIfReady(UUID id, BooleanSupplier linkRequired) {
+        User u = find(id);
+        if (u.isFirstLogin() && u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.ACTIVE) {
+            gitLinks.closeOnboardingIfReady(u, linkRequired);
+        }
+    }
+
+    /**
+     * Whether a student must currently link a Git provider to finish onboarding.
+     *
+     * @return the effective rule: the ADMIN's switch and an available provider
+     */
+    public boolean gitLinkRequired() {
+        return gitLinks.isLinkRequired();
     }
 
     /**

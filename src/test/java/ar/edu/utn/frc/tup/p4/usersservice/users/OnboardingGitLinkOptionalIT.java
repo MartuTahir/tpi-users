@@ -101,9 +101,9 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
         settings.changeGitLinkRequired(false);
 
-        users.releaseOnboardingIfReady(u.getId());
+        users.releaseOnboardingIfReady(u.getId(), settings::gitLinkRequired);
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
-        users.releaseOnboardingIfReady(u.getId());
+        users.releaseOnboardingIfReady(u.getId(), settings::gitLinkRequired);
         users.completeOnboarding(u.getId(), true);
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }
@@ -113,7 +113,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
         User u = activeStudent();
 
         settings.changeGitLinkRequired(false);
-        users.releaseOnboardingIfReady(u.getId());
+        users.releaseOnboardingIfReady(u.getId(), settings::gitLinkRequired);
 
         assertThat(users.me(u.getId()).firstLogin()).isTrue();
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isZero();
@@ -165,5 +165,16 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
         JsonNode body = json.readTree(response.body());
         assertThat(body.get("first_login").asBoolean()).isFalse();
         assertThat(body.get("git_link_required").asBoolean()).isFalse();
+    }
+
+    @Test
+    void git_link_required_on_me_is_only_for_students() {
+        User professor = User.create("Pablo", "P", "onb-prof-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.PROFESSOR, "v1");
+        professor.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(professor);
+
+        assertThat(users.me(professor.getId()).gitLinkRequired()).isFalse();
+        assertThat(users.me(activeStudent().getId()).gitLinkRequired()).isTrue();
     }
 }

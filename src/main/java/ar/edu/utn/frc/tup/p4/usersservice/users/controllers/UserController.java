@@ -12,13 +12,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -28,13 +30,13 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** REST endpoints for the caller's own account and for user administration. */
 @Tag(name = "Users",
@@ -88,7 +90,8 @@ public class UserController {
                         the address Google reported. While linked, that address is also the backup
                         address. Google's own account id is never returned.
 
-                        `git_link_required` is the effective rule: true only while an ADMIN requires
+                        `git_link_required` is the effective rule and only means something for a
+                        STUDENT (always false for other roles): true only while an ADMIN requires
                         the link AND some Git provider is configured. When it is false the tour alone
                         finishes onboarding, and a student left pending by an earlier requirement is
                         released by this very call.""")
@@ -99,13 +102,27 @@ public class UserController {
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
+        BooleanSupplier linkRequired = memoized(users::gitLinkRequired);
         try {
-            users.releaseOnboardingIfReady(p.id());
+            users.releaseOnboardingIfReady(p.id(), linkRequired);
         } catch (ObjectOptimisticLockingFailureException e) {
             // Another request changed the row first, most likely the same release.
             LOG.debug("ONBOARDING_RELEASE_LOST_RACE userId={}", p.id());
+        } catch (DataAccessException e) {
+            // Best effort: the read below must not depend on the release having worked.
+            LOG.warn("ONBOARDING_RELEASE_FAILED userId={} cause={}", p.id(), e.getClass().getSimpleName());
         }
-        return users.me(p.id());
+        return users.me(p.id(), linkRequired);
+    }
+
+    private static BooleanSupplier memoized(BooleanSupplier source) {
+        Boolean[] cached = new Boolean[1];
+        return () -> {
+            if (cached[0] == null) {
+                cached[0] = source.getAsBoolean();
+            }
+            return cached[0];
+        };
     }
 
     /**
