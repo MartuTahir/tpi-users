@@ -5,8 +5,11 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
@@ -85,4 +88,25 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
             where e.outboxId = :id and e.leaseToken = :token and e.status = IN_PROGRESS
             """)
     Optional<OutboxEvent> lockClaim(UUID id, UUID token);
+
+    // #9813 - a physical delete, the exception to "nothing is ever deleted":
+    // a published row is delivery bookkeeping already on Kafka, and a soft
+    // delete would keep the table growing and defeat the retention.
+    // The LIMIT keeps each statement's locks short, oldest rows first.
+    /**
+     * Deletes published rows only; other statuses are never removed.
+     *
+     * @param cutoff rows published strictly before this instant are deleted
+     * @param limit most rows deleted by this call
+     * @return how many rows were deleted
+     */
+    @Transactional
+    @Modifying
+    @Query(value = """
+            DELETE FROM outbox_events
+            WHERE status = 'PUBLISHED' AND published_at < :cutoff
+            ORDER BY published_at
+            LIMIT :limit
+            """, nativeQuery = true)
+    int deletePublishedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }
