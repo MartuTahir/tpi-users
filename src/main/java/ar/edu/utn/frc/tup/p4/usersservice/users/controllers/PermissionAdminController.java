@@ -176,9 +176,9 @@ public class PermissionAdminController {
      */
     @Operation(summary = "Selects the organization role default for a custom pack")
     @PutMapping("/packs/{id}/default")
-    public PackResponse setDefault(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
+    public PackResponse selectDefault(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                                    @RequestBody PackWriteRequests.DefaultRole request) {
-        return call(() -> pack(administration.setOrganizationPackDefault(p.id(), id, request.defaultForRole())));
+        return call(() -> pack(administration.selectOrganizationPackDefault(p.id(), id, request.defaultForRole())));
     }
 
     /**

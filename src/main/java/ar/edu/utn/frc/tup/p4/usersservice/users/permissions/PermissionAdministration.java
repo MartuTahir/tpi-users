@@ -151,7 +151,7 @@ public class PermissionAdministration {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PermissionPack updatePlatformPack(UUID actorId, UUID packId, String name, String description) {
-        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
         PermissionPack pack = ownPlatformCustomPack(packId, true);
         pack.describe(name, description, clock.instant());
         PermissionPack saved = packs.save(pack);
@@ -191,7 +191,7 @@ public class PermissionAdministration {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deletePlatformPack(UUID actorId, UUID packId) {
-        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
         PermissionPack pack = ownPlatformCustomPack(packId, true);
         if (assignments.countByPackId(packId) > 0) {
             throw new PermissionRuleException(Rule.CONFLICT, Set.of(), "the pack is still assigned");
@@ -211,7 +211,7 @@ public class PermissionAdministration {
      * @return the updated pack
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PermissionPack setOrganizationPackDefault(UUID actorId, UUID packId, String role) {
+    public PermissionPack selectOrganizationPackDefault(UUID actorId, UUID packId, String role) {
         Actor actor = organizationActor(actorId, UsersPermissions.PACK_WRITE);
         PermissionPack pack = ownCustomPack(packId, actor.organizationId(), true);
         validateDefaultRole(AccountKind.ORGANIZATION, role);
@@ -227,7 +227,7 @@ public class PermissionAdministration {
      * @return the updated pack
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PermissionPack setPlatformPackDefault(UUID actorId, UUID packId, String role) {
+    public PermissionPack selectPlatformPackDefault(UUID actorId, UUID packId, String role) {
         Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
         PermissionPack pack = ownPlatformCustomPack(packId, true);
         validateDefaultRole(AccountKind.PLATFORM, role);

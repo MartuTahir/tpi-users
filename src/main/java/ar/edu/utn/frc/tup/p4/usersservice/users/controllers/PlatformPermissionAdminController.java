@@ -154,9 +154,9 @@ public class PlatformPermissionAdminController {
      */
     @PutMapping("/platform/packs/{id}/default")
     @Operation(summary = "Selects the platform role default for a custom pack")
-    public PackResponse setDefault(@AuthenticationPrincipal GatewayPrincipal principal, @PathVariable UUID id,
+    public PackResponse selectDefault(@AuthenticationPrincipal GatewayPrincipal principal, @PathVariable UUID id,
                                    @RequestBody PackWriteRequests.DefaultRole request) {
-        return call(() -> PermissionAdminController.pack(administration.setPlatformPackDefault(principal.id(), id,
+        return call(() -> PermissionAdminController.pack(administration.selectPlatformPackDefault(principal.id(), id,
                 request.defaultForRole())));
     }
 
