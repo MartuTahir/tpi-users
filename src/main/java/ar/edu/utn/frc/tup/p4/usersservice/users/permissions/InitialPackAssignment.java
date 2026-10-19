@@ -70,8 +70,9 @@ public class InitialPackAssignment {
     }
 
     /**
-     * Gives a newly created account the pack of its role. A platform account (no
-     * organization) gets nothing: platform bootstrap is explicit and separate.
+     * Gives a newly created organization account the pack of its role and any
+     * configured organization default. A platform account gets only its
+     * configured platform default; its factory pack remains explicit.
      *
      * @param userId the new account
      * @param organizationId its organization, null for a platform account
@@ -82,6 +83,16 @@ public class InitialPackAssignment {
         if (organizationId != null) {
             forRole(userId, role);
         }
+        AccountKind kind = organizationId == null ? AccountKind.PLATFORM : AccountKind.ORGANIZATION;
+        String defaultRole = organizationId == null ? FactoryPack.PLATFORM_SUPER_ADMIN.name() : role.name();
+        packs.findByOrganizationIdAndHolderKindAndDefaultForRoleAndDeletedAtIsNull(
+                organizationId, kind, defaultRole).ifPresent(pack -> {
+                    UserPackAssignment.Key key = new UserPackAssignment.Key(userId, pack.getId());
+                    if (!assignments.existsById(key)) {
+                        assignments.save(UserPackAssignment.of(userId, pack.getId(), null, clock.instant()));
+                        versions.advance(List.of(userId));
+                    }
+                });
     }
 
     /**
