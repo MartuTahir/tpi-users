@@ -35,4 +35,5 @@ public record UserMeResponse(String id,
                              @JsonProperty("pre_accepted_terms_version") String preAcceptedTermsVersion,
                              @JsonProperty("cancelled_terms_version") String cancelledTermsVersion,
                              @JsonProperty("terms_last_seen_version") String termsLastSeenVersion,
+                             @JsonProperty("scheduled_terms_version") String scheduledTermsVersion,
                              @JsonProperty("git_link_required") boolean gitLinkRequired) { }

@@ -686,6 +686,42 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void scenario_25e_me_names_the_scheduled_version_so_a_relaunch_is_visible_with_the_flag_unchanged()
+            throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25e-act"), null);
+        User user = activeUser(email("s25e"), active.getVersionCode());
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduled_terms_version").value(nullValue()));
+
+        String code = uniqueCode("v25e-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25e"), summaryFor("v25e"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduled_terms_version").value(code))
+                .andExpect(jsonPath("$.newer_terms_available").value(true));
+
+        // Pulled back and replaced by another code, the flag never leaves `true` for this account
+        // (it never dismissed anything), but the announced version is a different one.
+        termsVersions.cancelSchedule(run);
+        String other = uniqueCode("v25e-other");
+        UUID second = termsVersions.createDraft(other, sectionsFor("v25e2"), summaryFor("v25e2"));
+        termsVersions.schedule(second, Instant.now().plus(Duration.ofDays(6)), null);
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scheduled_terms_version").value(other))
+                .andExpect(jsonPath("$.newer_terms_available").value(true));
+        termsVersions.cancelSchedule(second);
+    }
+
+    @Test
     void scenario_25b_a_relaunch_keeps_the_dismissal_of_a_different_version() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v25b-act"), null);
         User user = activeUser(email("s25b"), active.getVersionCode());
