@@ -10,13 +10,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,10 +43,15 @@ class OutboxPurgeIT extends AbstractIntegrationTest {
 
     /** Seeds a row in the given status, created and (whatever the status) published that long ago. */
     private OutboxEvent saved(OutboxStatus status, Duration ago) {
+        return savedAt(status, now.minus(ago));
+    }
+
+    /** Seeds a row in the given status, created and published at exactly that instant. */
+    private OutboxEvent savedAt(OutboxStatus status, Instant instant) {
         OutboxEvent event = OutboxEvent.pending(UUID.randomUUID(), "TEST_OUTBOX_PURGE", "user", UUID.randomUUID(),
                 "users.events", "purge-" + UUID.randomUUID(), "{}");
         outbox.saveAndFlush(event);
-        Timestamp at = Timestamp.from(now.minus(ago));
+        Timestamp at = Timestamp.from(instant);
         // published_at is set even on non-published rows, so only the status predicate can protect them.
         jdbc.update("UPDATE outbox_events SET status = ?, created_at = ?, published_at = ? WHERE outbox_id = ?",
                 status.name(), at, at, event.getOutboxId().toString());
@@ -139,6 +148,38 @@ class OutboxPurgeIT extends AbstractIntegrationTest {
         assertThat(afterFirstRun).isGreaterThanOrEqualTo(2.0);
         // The clock is fixed, so the second run has the same cutoff and nothing left to delete.
         assertThat(purgedCount()).isEqualTo(afterFirstRun);
+    }
+
+    @Test
+    void rowsSharingOnePublishedAtAreAllDeletedAcrossBatches() {
+        // A unique instant far older than anything other ITs seed, so the count is exact.
+        Instant shared = Instant.parse("2001-01-01T00:00:00Z").plusMillis(Math.floorMod(now.toEpochMilli(), 86_400_000L));
+        List<OutboxEvent> expired = IntStream.range(0, 7)
+                .mapToObj(i -> savedAt(OutboxStatus.PUBLISHED, shared))
+                .toList();
+        OutboxEvent parked = savedAt(OutboxStatus.PARKED, shared);
+        OutboxEvent recent = saved(OutboxStatus.PUBLISHED, Duration.ofHours(1));
+        Clock justAfter = Clock.fixed(shared.plus(properties.retention()).plusSeconds(1), ZoneOffset.UTC);
+
+        new OutboxPurgeJob(outbox, lock, withBatchSize(3), justAfter, registry).purge();
+
+        assertThat(expired).noneMatch(this::exists);
+        assertThat(exists(parked)).isTrue();
+        assertThat(exists(recent)).isTrue();
+        // Batches of 3, 3 and 1: the tie on published_at is broken by outbox_id.
+        assertThat(purgedCount()).isEqualTo(7.0);
+    }
+
+    @Test
+    void thePurgeDeleteWalksTheStatusPublishedIndexWithoutAFilesort() {
+        // EXPLAIN the exact statement the repository runs, hint included.
+        List<Map<String, Object>> plan = new NamedParameterJdbcTemplate(jdbc).queryForList(
+                "EXPLAIN " + OutboxRepository.PURGE_PUBLISHED_SQL,
+                Map.of("cutoff", Timestamp.from(now), "limit", 10));
+
+        assertThat(plan).hasSize(1);
+        assertThat(plan.get(0).get("key")).isEqualTo("idx_outbox_status_published");
+        assertThat(String.valueOf(plan.get(0).get("Extra"))).doesNotContain("filesort");
     }
 
     @Test

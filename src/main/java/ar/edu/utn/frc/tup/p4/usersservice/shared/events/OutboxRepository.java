@@ -22,6 +22,18 @@ import java.util.UUID;
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
 
     /**
+     * #9813 - the purge DELETE. The hint pins (status, published_at): InnoDB
+     * appends outbox_id to it, so the ORDER BY needs no filesort. Without it a
+     * small table can make MySQL pick (status, created_at) and sort.
+     */
+    String PURGE_PUBLISHED_SQL = """
+            DELETE /*+ INDEX(outbox_events idx_outbox_status_published) */ FROM outbox_events
+            WHERE status = 'PUBLISHED' AND published_at < :cutoff
+            ORDER BY published_at, outbox_id
+            LIMIT :limit
+            """;
+
+    /**
      * Claims the oldest due row of each key (ties on created_at broken by outbox_id).
      *
      * @param now instant used to decide which rows are due
@@ -89,24 +101,16 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
             """)
     Optional<OutboxEvent> lockClaim(UUID id, UUID token);
 
-    // #9813 - a physical delete, the exception to "nothing is ever deleted":
-    // a published row is delivery bookkeeping already on Kafka, and a soft
-    // delete would keep the table growing and defeat the retention.
-    // The LIMIT keeps each statement's locks short, oldest rows first.
     /**
-     * Deletes published rows only; other statuses are never removed.
-     *
+     * #9813 - physical delete of PUBLISHED rows, the exception to "nothing is
+     * ever deleted": they are bookkeeping already on Kafka (a soft delete defeats
+     * the retention). Oldest first by (published_at, outbox_id), deterministic.
      * @param cutoff rows published strictly before this instant are deleted
-     * @param limit most rows deleted by this call
+     * @param limit most rows deleted by this call, keeping its locks short
      * @return how many rows were deleted
      */
     @Transactional
     @Modifying
-    @Query(value = """
-            DELETE FROM outbox_events
-            WHERE status = 'PUBLISHED' AND published_at < :cutoff
-            ORDER BY published_at
-            LIMIT :limit
-            """, nativeQuery = true)
+    @Query(value = PURGE_PUBLISHED_SQL, nativeQuery = true)
     int deletePublishedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }
