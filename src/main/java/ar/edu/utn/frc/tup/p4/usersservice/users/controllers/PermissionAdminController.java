@@ -168,6 +168,19 @@ public class PermissionAdminController {
         });
     }
 
+    /** Selects or clears the organization role default for a custom pack.
+     * @param p organization administrator
+     * @param id pack identifier
+     * @param request role selection
+     * @return the updated pack
+     */
+    @Operation(summary = "Selects the organization role default for a custom pack")
+    @PutMapping("/packs/{id}/default")
+    public PackResponse setDefault(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
+                                   @RequestBody PackWriteRequests.DefaultRole request) {
+        return call(() -> pack(administration.setOrganizationPackDefault(p.id(), id, request.defaultForRole())));
+    }
+
     /**
      * Deletes a custom pack nobody holds.
      *
@@ -341,7 +354,8 @@ public class PermissionAdminController {
                 pack.getCopiedFromPackId() == null ? null : pack.getCopiedFromPackId().toString(),
                 pack.getPermissions().stream().sorted().toList(),
                 factory == null ? null : factory.nameEs(), factory == null ? null : factory.nameEn(),
-                factory == null ? null : factory.descriptionEs(), factory == null ? null : factory.descriptionEn());
+                factory == null ? null : factory.descriptionEs(), factory == null ? null : factory.descriptionEn(),
+                pack.getDefaultForRole());
     }
 
     private static FactoryPack factoryPack(PermissionPack pack) {

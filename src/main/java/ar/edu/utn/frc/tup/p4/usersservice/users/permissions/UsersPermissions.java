@@ -69,6 +69,9 @@ public final class UsersPermissions {
     /** Assign packs and add or remove permissions of a platform account (platform). */
     public static final String PLATFORM_ACCESS_WRITE = "platform.access.write";
 
+    /** Build and edit custom permission packs for the platform. */
+    public static final String PLATFORM_PACK_WRITE = "platform.pack.write";
+
     /** List platform accounts. */
     public static final String PLATFORM_ACCOUNT_READ = "platform.account.read";
 

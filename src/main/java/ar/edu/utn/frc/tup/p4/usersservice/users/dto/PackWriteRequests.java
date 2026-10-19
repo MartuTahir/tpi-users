@@ -36,6 +36,23 @@ public final class PackWriteRequests {
             @JsonProperty("permissions") @NotNull Set<String> permissions) { }
 
     /**
+     * Updates the editable metadata of a custom pack.
+     *
+     * @param name display name
+     * @param description description, or null
+     */
+    public record Update(
+            @JsonProperty("name") @NotBlank @Size(max = NAME_MAX) String name,
+            @JsonProperty("description") @Size(max = DESCRIPTION_MAX) String description) { }
+
+    /**
+     * Selects the role for which a pack is the default; null clears the selection.
+     *
+     * @param defaultForRole role label, or null to clear
+     */
+    public record DefaultRole(@JsonProperty("default_for_role") String defaultForRole) { }
+
+    /**
      * Copies a pack.
      *
      * @param key key of the copy

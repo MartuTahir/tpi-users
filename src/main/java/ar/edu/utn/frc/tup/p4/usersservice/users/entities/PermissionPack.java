@@ -22,7 +22,7 @@ import java.util.UUID;
 
 /**
  * A named set of permissions. A SYSTEM pack is one row shared by every
- * organization; a CUSTOM pack belongs to one organization and may be a copy.
+ * organization; a CUSTOM pack belongs to an organization or the platform.
  */
 // Field documentation is one line each; PMD's cap counts the whole class.
 @SuppressWarnings("PMD.CommentSize")
@@ -51,13 +51,16 @@ public class PermissionPack {
     /** Longest pack description. */
     private static final int DESCRIPTION_LENGTH = 500;
 
+    /** Longest role label stored as a default. */
+    private static final int DEFAULT_ROLE_LENGTH = 32;
+
     /** Whether a pack is shared by all organizations or belongs to one. */
     public enum Kind {
 
         /** One row for the whole platform, managed by the platform. */
         SYSTEM,
 
-        /** Built by an organization, only valid inside it. */
+        /** Built by an organization or platform, only valid in its holder scope. */
         CUSTOM
     }
 
@@ -67,7 +70,7 @@ public class PermissionPack {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID id;
 
-    /** Owning organization; null for a SYSTEM pack. */
+    /** Owning organization; null for shared system and platform packs. */
     @Column(name = "organization_id", updatable = false, columnDefinition = UUID_COLUMN)
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID organizationId;
@@ -93,6 +96,10 @@ public class PermissionPack {
     @Enumerated(EnumType.STRING)
     @Column(name = "holder_kind", nullable = false, updatable = false, length = HOLDER_LENGTH)
     private AccountKind holderKind;
+
+    /** Role that receives this pack for new accounts, or null when it is not a default. */
+    @Column(name = "default_for_role", length = DEFAULT_ROLE_LENGTH)
+    private String defaultForRole;
 
     /** Pack this one was copied from, if any. */
     @Column(name = "copied_from_pack_id", updatable = false, columnDefinition = UUID_COLUMN)
@@ -166,6 +173,24 @@ public class PermissionPack {
         return pack;
     }
 
+    /**
+     * Creates a custom platform pack.
+     *
+     * @param key unique platform key
+     * @param name display name
+     * @param permissions its permission codes
+     * @param createdByUserId account that created it
+     * @param now creation instant
+     * @return a new, unpersisted pack
+     */
+    public static PermissionPack customPlatform(String key, String name, Set<String> permissions,
+                                                 UUID createdByUserId, Instant now) {
+        PermissionPack pack = base(key, name, AccountKind.PLATFORM, permissions, now);
+        pack.kind = Kind.CUSTOM;
+        pack.createdByUserId = createdByUserId;
+        return pack;
+    }
+
     private static PermissionPack base(String key, String name, AccountKind holderKind, Set<String> permissions,
                                        Instant now) {
         PermissionPack pack = new PermissionPack();
@@ -202,6 +227,18 @@ public class PermissionPack {
     }
 
     /**
+     * Sets or clears the role for which this pack is the default.
+     *
+     * @param role role label, or null to clear the default
+     * @param now change instant
+     */
+    @SuppressWarnings("PMD.NullAssignment")
+    public void setDefaultForRole(String role, Instant now) {
+        this.defaultForRole = role;
+        this.updatedAt = now;
+    }
+
+    /**
      * Replaces the permissions of the pack.
      *
      * @param codes the new permission codes
@@ -218,7 +255,9 @@ public class PermissionPack {
      *
      * @param now deletion instant
      */
+    @SuppressWarnings("PMD.NullAssignment")
     public void delete(Instant now) {
+        this.defaultForRole = null;
         this.deletedAt = now;
         this.updatedAt = now;
     }
@@ -235,7 +274,7 @@ public class PermissionPack {
     /**
      * Returns the owning organization.
      *
-     * @return the organization id, null for a system pack
+     * @return the organization id, null for a system or platform pack
      */
     public UUID getOrganizationId() {
         return organizationId;
@@ -284,6 +323,15 @@ public class PermissionPack {
      */
     public AccountKind getHolderKind() {
         return holderKind;
+    }
+
+    /**
+     * Returns the role for which the pack is the default.
+     *
+     * @return role label, or null when the pack is not a default
+     */
+    public String getDefaultForRole() {
+        return defaultForRole;
     }
 
     /**
