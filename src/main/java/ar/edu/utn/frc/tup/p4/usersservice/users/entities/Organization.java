@@ -62,6 +62,10 @@ public class Organization {
     @Column(name = "status", nullable = false, length = MAX_STATUS_LENGTH)
     private Status status;
 
+    /** Optional login/sidebar/topbar name; the organization name applies when absent. */
+    @Column(name = "display_name", length = MAX_NAME_LENGTH)
+    private String displayName;
+
     /** Optional logo URL used by the public organization context. */
     @Column(name = "logo_url", length = MAX_LOGO_URL_LENGTH)
     private String logoUrl;
@@ -140,6 +144,19 @@ public class Organization {
         this.updatedAt = Instant.now();
     }
 
+    /** Replaces the branding shown on the public entry page and in the app shell.
+     *
+     * @param newDisplayName optional display name, or null to fall back to the name
+     * @param newLogoUrl optional https logo URL
+     * @param newPrimaryColor optional hex brand color
+     */
+    public void updateBranding(String newDisplayName, String newLogoUrl, String newPrimaryColor) {
+        this.displayName = newDisplayName;
+        this.logoUrl = newLogoUrl;
+        this.primaryColor = newPrimaryColor;
+        this.updatedAt = Instant.now();
+    }
+
     /** Suspends the organization without deleting its data. */
     public void suspend() {
         this.status = Status.SUSPENDED;
@@ -192,6 +209,16 @@ public class Organization {
      */
     public String getName() {
         return name;
+    }
+
+    /** @return the name shown to users, falling back to the organization name */
+    public String getDisplayName() {
+        return displayName == null || displayName.isBlank() ? name : displayName;
+    }
+
+    /** @return the stored display name, or {@code null} when none was set */
+    public String getStoredDisplayName() {
+        return displayName;
     }
 
     /** @return the organization status
