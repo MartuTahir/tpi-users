@@ -5,8 +5,11 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +20,18 @@ import java.util.UUID;
  * Provides persistence and locked batch retrieval for transactional outbox events.
  */
 public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
+
+    /**
+     * #9813 - the purge DELETE. The hint pins (status, published_at): InnoDB
+     * appends outbox_id to it, so the ORDER BY needs no filesort. Without it a
+     * small table can make MySQL pick (status, created_at) and sort.
+     */
+    String PURGE_PUBLISHED_SQL = """
+            DELETE /*+ INDEX(outbox_events idx_outbox_status_published) */ FROM outbox_events
+            WHERE status = 'PUBLISHED' AND published_at < :cutoff
+            ORDER BY published_at, outbox_id
+            LIMIT :limit
+            """;
 
     /**
      * Claims the oldest due row of each key (ties on created_at broken by outbox_id).
@@ -85,4 +100,17 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
             where e.outboxId = :id and e.leaseToken = :token and e.status = IN_PROGRESS
             """)
     Optional<OutboxEvent> lockClaim(UUID id, UUID token);
+
+    /**
+     * #9813 - physical delete of PUBLISHED rows, the exception to "nothing is
+     * ever deleted": they are bookkeeping already on Kafka (a soft delete defeats
+     * the retention). Oldest first by (published_at, outbox_id), deterministic.
+     * @param cutoff rows published strictly before this instant are deleted
+     * @param limit most rows deleted by this call, keeping its locks short
+     * @return how many rows were deleted
+     */
+    @Transactional
+    @Modifying
+    @Query(value = PURGE_PUBLISHED_SQL, nativeQuery = true)
+    int deletePublishedBefore(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }
