@@ -7,7 +7,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.annotation.SchedulingConfigurer;
+import org.springframework.scheduling.config.ScheduledTaskRegistrar;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -25,7 +26,7 @@ import java.util.UUID;
 @Component
 @ConditionalOnProperty(prefix = "users.outbox.purge", name = "enabled",
         havingValue = "true", matchIfMissing = true)
-public class OutboxPurgeJob {
+public class OutboxPurgeJob implements SchedulingConfigurer {
 
     /** Logs counts and the cutoff only, never a payload or a lock token. */
     private static final Logger LOG = LoggerFactory.getLogger(OutboxPurgeJob.class);
@@ -63,8 +64,16 @@ public class OutboxPurgeJob {
                 .register(registry);
     }
 
+    /**
+     * Schedules the purge with the bound interval, the single source of truth.
+     * @param registrar Spring's scheduled task registrar
+     */
+    @Override
+    public void configureTasks(ScheduledTaskRegistrar registrar) {
+        registrar.addFixedDelayTask(this::purge, properties.interval());
+    }
+
     /** Deletes published rows older than the retention, holding the lease. */
-    @Scheduled(fixedDelayString = "${users.outbox.purge.interval:PT1H}")
     public void purge() {
         String owner = UUID.randomUUID().toString();
         try {
