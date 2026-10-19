@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrant
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +49,15 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
     private UUID organization;
     private UUID organizationAdmin;
     private UUID platformAdmin;
+
+    /** Role defaults are global per scope: retire them so later tests start from the factory state. */
+    @AfterEach
+    void clearRoleDefaults() {
+        packs.findAll().stream().filter(pack -> pack.getDefaultForRole() != null).forEach(pack -> {
+            pack.delete(Instant.now());
+            packs.save(pack);
+        });
+    }
 
     @BeforeEach
     void setUp() {
