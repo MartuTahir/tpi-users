@@ -5,9 +5,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher.EventSource;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OrganizationEventType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationBrandingAuditEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationEmailDomainAuditEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationManagementAuditEntry;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationBrandingAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationEmailDomainAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationManagementAuditRepository;
 import org.springframework.stereotype.Component;
@@ -29,6 +32,8 @@ public class OrganizationAuditRecorder {
     private final AccountEventPublisher events;
     /** Kafka destination names. */
     private final KafkaTopicsProperties topics;
+    /** Append-only detail audit for branding changes. */
+    private final OrganizationBrandingAuditRepository brandingAudit;
     /** Operation time source. */
     private final Clock clock;
 
@@ -36,17 +41,20 @@ public class OrganizationAuditRecorder {
      *
      * @param auditRepository append-only organization audit
      * @param domainAuditRepository append-only email-domain audit
+     * @param brandingAuditRepository append-only branding audit
      * @param eventPublisher transactional outbox writer
      * @param topicProperties Kafka destinations
      * @param timeSource operation clock
      */
     public OrganizationAuditRecorder(OrganizationManagementAuditRepository auditRepository,
                                      OrganizationEmailDomainAuditRepository domainAuditRepository,
+                                     OrganizationBrandingAuditRepository brandingAuditRepository,
                                      AccountEventPublisher eventPublisher,
                                      KafkaTopicsProperties topicProperties,
                                      Clock timeSource) {
         this.audit = auditRepository;
         this.domainAudit = domainAuditRepository;
+        this.brandingAudit = brandingAuditRepository;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.clock = timeSource;
@@ -64,6 +72,20 @@ public class OrganizationAuditRecorder {
         String traceId = traceparent == null ? null : traceparent.split("-", -1)[1];
         domainAudit.save(OrganizationEmailDomainAuditEntry.of(organizationId, actorUserId, previousDomains,
                 nextDomains, traceId, MDCTraceContext.requestId(), clock.instant()));
+    }
+
+    /** Records a complete before/after branding change in the caller's transaction.
+     * @param organizationId organization changed
+     * @param actorUserId platform account that made the change
+     * @param previous branding before the update
+     * @param next branding after the update
+     */
+    public void recordBranding(UUID organizationId, UUID actorUserId, OrganizationBranding previous,
+                               OrganizationBranding next) {
+        String traceparent = MDCTraceContext.traceparent();
+        String traceId = traceparent == null ? null : traceparent.split("-", -1)[1];
+        brandingAudit.save(OrganizationBrandingAuditEntry.of(organizationId, actorUserId, previous, next,
+                traceId, MDCTraceContext.requestId(), clock.instant()));
     }
 
     /** Records a platform operation with request correlation context.

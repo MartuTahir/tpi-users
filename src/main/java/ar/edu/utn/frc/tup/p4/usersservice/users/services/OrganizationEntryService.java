@@ -53,7 +53,7 @@ public class OrganizationEntryService {
     public OrganizationPublicResponse publicContext(String slug) {
         Organization organization = requireActive(slug);
         return new OrganizationPublicResponse(
-                organization.getSlug(), organization.getName(), organization.getLogoUrl(),
+                organization.getSlug(), organization.getName(), organization.getDisplayName(), organization.getLogoUrl(),
                 organization.getPrimaryColor(), accessMethods(), false);
     }
 
@@ -64,13 +64,15 @@ public class OrganizationEntryService {
     /** Public branding and available entry options returned to a browser.
      *
      * @param slug public organization slug
-     * @param name organization display name
+     * @param name organization name
+     * @param displayName name shown on login, sidebar and topbar; equals name when none was set
      * @param logoUrl optional organization logo URL
      * @param primaryColor optional organization brand color
      * @param accessMethods authentication methods enabled for this entry page
      * @param selfRegistration whether public self-registration is enabled
      */
     public record OrganizationPublicResponse(String slug, String name,
+                                             @com.fasterxml.jackson.annotation.JsonProperty("display_name") String displayName,
                                              @com.fasterxml.jackson.annotation.JsonProperty("logo_url") String logoUrl,
                                              @com.fasterxml.jackson.annotation.JsonProperty("primary_color") String primaryColor,
                                              @com.fasterxml.jackson.annotation.JsonProperty("access_methods") List<String> accessMethods,

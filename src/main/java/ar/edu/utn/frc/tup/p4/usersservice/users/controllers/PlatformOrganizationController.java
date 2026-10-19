@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AllowedEmailDomainsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationPageResponse;
@@ -98,6 +99,20 @@ public class PlatformOrganizationController {
                                            @PathVariable UUID id,
                                            @Valid @RequestBody AllowedEmailDomainsRequest request) {
         organizations.replaceAllowedEmailDomains(requirePerson(principal), id, request);
+    }
+
+    /** Replaces the branding shown on the organization's login, sidebar and topbar.
+     * @param principal authenticated platform actor
+     * @param id organization identifier
+     * @param request complete replacement branding; absent fields are cleared
+     * @return the organization with its new branding
+     */
+    @PutMapping("/{id}/branding")
+    @Operation(summary = "Replaces display name, logo and color of an organization")
+    public PlatformOrganizationResponse replaceBranding(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                        @PathVariable UUID id,
+                                                        @Valid @RequestBody OrganizationBrandingRequest request) {
+        return organizations.replaceBranding(requirePerson(principal), id, request);
     }
 
     /** Suspends an organization and revokes its sessions.

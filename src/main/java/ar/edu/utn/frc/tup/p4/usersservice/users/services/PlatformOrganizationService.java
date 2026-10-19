@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OrganizationEventType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AllowedEmailDomainsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationPageResponse;
@@ -95,9 +97,12 @@ public class PlatformOrganizationService {
         if (created) {
             organization = lifecycle.create(slug, request.name());
             organization.replaceAllowedEmailDomains(new LinkedHashSet<>(requestedDomains));
+            organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
             organizations.saveAndFlush(organization);
         } else if (!organization.getName().equals(request.name())) {
             throw ApiException.conflict("The organization slug is already assigned to another name.");
+        } else if (!brandingMatches(organization, request)) {
+            throw ApiException.conflict("The requested branding differs from the existing organization.");
         } else if (!organization.getAllowedEmailDomains().equals(requestedDomains)) {
             throw ApiException.conflict("The requested email-domain policy differs from the existing organization.");
         }
@@ -196,6 +201,38 @@ public class PlatformOrganizationService {
         organization.replaceAllowedEmailDomains(new LinkedHashSet<>(nextDomains));
         organizations.save(organization);
         audit.recordEmailDomains(organizationId, actorId, previousDomains, nextDomains);
+    }
+
+    /** Replaces the organization branding; absent fields are cleared and an unchanged request is a no-op.
+     * @param actorId authenticated platform actor
+     * @param organizationId organization being changed
+     * @param request complete replacement branding
+     * @return the organization with its new branding
+     */
+    @Transactional
+    public PlatformOrganizationResponse replaceBranding(UUID actorId, UUID organizationId,
+                                                        OrganizationBrandingRequest request) {
+        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
+        Organization organization = organizations.findByIdForUpdate(organizationId)
+                .orElseThrow(ApiException::routeNotFound);
+        OrganizationBranding previous = new OrganizationBranding(organization.getStoredDisplayName(),
+                organization.getLogoUrl(), organization.getPrimaryColor());
+        OrganizationBranding next = new OrganizationBranding(request.displayName(), request.logoUrl(),
+                request.primaryColor());
+        if (!previous.equals(next)) {
+            organization.updateBranding(next.displayName(), next.logoUrl(), next.primaryColor());
+            organizations.save(organization);
+            audit.recordBranding(organizationId, actorId, previous, next);
+        }
+        StaffInvitation invitation = organization.getInitialAdminInvitationId() == null ? null
+                : invitationTokens.findById(organization.getInitialAdminInvitationId()).orElse(null);
+        return PlatformOrganizationResponse.from(organization, invitation);
+    }
+
+    private static boolean brandingMatches(Organization organization, PlatformOrganizationCreateRequest request) {
+        return java.util.Objects.equals(request.displayName(), organization.getStoredDisplayName())
+                && java.util.Objects.equals(request.logoUrl(), organization.getLogoUrl())
+                && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor());
     }
 
     /** Suspends one organization when the actor has the dedicated lifecycle permission.
