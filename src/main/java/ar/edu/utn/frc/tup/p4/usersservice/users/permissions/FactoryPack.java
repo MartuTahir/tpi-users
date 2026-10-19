@@ -42,27 +42,37 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissi
 public enum FactoryPack {
 
     /** Students: nothing in this service. */
-    STUDENT(AccountKind.ORGANIZATION, Set.of()),
+    STUDENT(AccountKind.ORGANIZATION, Set.of(), "Estudiante", "Student",
+            "Sin permisos adicionales.", "No additional permissions."),
 
     /** Professors. */
-    PROFESSOR(AccountKind.ORGANIZATION, Set.of(USERS_READ, WHITELIST_REQUESTS_WRITE)),
+    PROFESSOR(AccountKind.ORGANIZATION, Set.of(USERS_READ, WHITELIST_REQUESTS_WRITE), "Profesor", "Professor",
+            "Consulta usuarios y crea solicitudes de inclusión.", "Can read users and create whitelist requests."),
 
     /** Managers. */
     GESTOR(AccountKind.ORGANIZATION, Set.of(USERS_READ, USERS_WRITE, ROLES_WRITE, WHITELIST_READ,
-            WHITELIST_WRITE, WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE)),
+            WHITELIST_WRITE, WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE),
+            "Gestor", "Manager", "Gestiona usuarios docentes, roles e inclusiones.",
+            "Manages staff accounts, roles, and whitelist entries."),
 
     /** Administrators, as the role was. */
-    ADMIN(AccountKind.ORGANIZATION, adminPermissions()),
+    ADMIN(AccountKind.ORGANIZATION, adminPermissions(), "Administrador", "Administrator",
+            "Administra las cuentas y la configuración de la organización.",
+            "Manages organization accounts and settings."),
 
     /** Administers an organization: all of ADMIN plus packs and access. */
     ORG_ADMIN(AccountKind.ORGANIZATION, union(adminPermissions(), Set.of(ORGANIZATION_READ, ORGANIZATION_WRITE,
-            PACK_READ, PACK_WRITE, ACCESS_READ, ACCESS_WRITE))),
+            PACK_READ, PACK_WRITE, ACCESS_READ, ACCESS_WRITE)), "Administrador de organización", "Organization admin",
+            "Administra la organización y sus permisos de acceso.",
+            "Manages the organization and its access permissions."),
 
     /** Operates the platform; held by platform accounts only. */
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_READ, PLATFORM_ORGANIZATION_WRITE,
             PLATFORM_ORGANIZATION_SUSPEND, PLATFORM_SUPPORT_ACCESS,
             PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE,
-            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE));
+            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE), "Superadministrador de plataforma", "Platform super admin",
+            "Administra organizaciones y cuentas de la plataforma.",
+            "Manages platform organizations and accounts.");
 
     /** The kind of account that may hold this pack. */
     private final AccountKind holder;
@@ -70,9 +80,46 @@ public enum FactoryPack {
     /** The permissions of the pack. */
     private final Set<String> codes;
 
-    FactoryPack(AccountKind accountKind, Set<String> permissionCodes) {
+    /** Spanish display name. */
+    private final String spanishName;
+
+    /** English display name. */
+    private final String englishName;
+
+    /** Spanish explanation. */
+    private final String spanishDescription;
+
+    /** English explanation. */
+    private final String englishDescription;
+
+    FactoryPack(AccountKind accountKind, Set<String> permissionCodes, String nameEs, String nameEn,
+                String descriptionEs, String descriptionEn) {
         this.holder = accountKind;
         this.codes = Set.copyOf(permissionCodes);
+        this.spanishName = nameEs;
+        this.englishName = nameEn;
+        this.spanishDescription = descriptionEs;
+        this.englishDescription = descriptionEn;
+    }
+
+    /** @return the Spanish display name */
+    public String nameEs() {
+        return spanishName;
+    }
+
+    /** @return the English display name */
+    public String nameEn() {
+        return englishName;
+    }
+
+    /** @return the Spanish description */
+    public String descriptionEs() {
+        return spanishDescription;
+    }
+
+    /** @return the English description */
+    public String descriptionEn() {
+        return englishDescription;
     }
 
     private static Set<String> adminPermissions() {

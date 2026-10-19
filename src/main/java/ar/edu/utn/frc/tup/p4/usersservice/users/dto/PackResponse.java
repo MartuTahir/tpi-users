@@ -17,6 +17,10 @@ import java.util.List;
  * @param organizationId owning organization, null for a system pack
  * @param copiedFromPackId pack it was copied from, possibly null
  * @param permissions its permission codes, sorted
+ * @param nameEs factory pack name in Spanish
+ * @param nameEn factory pack name in English
+ * @param descriptionEs factory pack description in Spanish
+ * @param descriptionEn factory pack description in English
  */
 // Javadoc kept whole: each @param needs its own line.
 @SuppressWarnings("PMD.CommentSize")
@@ -30,4 +34,8 @@ public record PackResponse(
         @JsonProperty("holder_kind") String holderKind,
         @JsonProperty("organization_id") String organizationId,
         @JsonProperty("copied_from_pack_id") String copiedFromPackId,
-        @JsonProperty("permissions") List<String> permissions) { }
+        @JsonProperty("permissions") List<String> permissions,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("name_es") String nameEs,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("name_en") String nameEn,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("description_es") String descriptionEs,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("description_en") String descriptionEn) { }

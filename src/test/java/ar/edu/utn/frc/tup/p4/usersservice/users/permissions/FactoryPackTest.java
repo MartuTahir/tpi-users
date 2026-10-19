@@ -19,6 +19,16 @@ class FactoryPackTest {
                 "STUDENT", "PROFESSOR", "GESTOR", "ADMIN", "ORG_ADMIN", "PLATFORM_SUPER_ADMIN");
     }
 
+    @Test
+    void factoryPacksHaveBilingualNamesAndDescriptions() {
+        assertThat(FactoryPack.values()).allSatisfy(pack -> {
+            assertThat(pack.nameEs()).isNotBlank();
+            assertThat(pack.nameEn()).isNotBlank();
+            assertThat(pack.descriptionEs()).isNotBlank();
+            assertThat(pack.descriptionEn()).isNotBlank();
+        });
+    }
+
     @ParameterizedTest
     @EnumSource(FactoryPack.class)
     void everyPermissionIsAWellFormedCode(FactoryPack pack) {

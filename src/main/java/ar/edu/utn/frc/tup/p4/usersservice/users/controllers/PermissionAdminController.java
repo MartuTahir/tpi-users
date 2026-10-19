@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RolePackResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionQueries;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -309,8 +310,8 @@ public class PermissionAdminController {
     }
 
     static CatalogueEntryResponse entry(PermissionCatalog.Entry entry) {
-        return new CatalogueEntryResponse(entry.code(), entry.label(), entry.description(), entry.scope(),
-                entry.service());
+        return new CatalogueEntryResponse(entry.code(), entry.label(), entry.description(), entry.labelEn(),
+                entry.descriptionEn(), entry.scope(), entry.service());
     }
 
     private static EffectivePermissionsResponse effectiveResponse(
@@ -321,10 +322,24 @@ public class PermissionAdminController {
     }
 
     static PackResponse pack(PermissionPack pack) {
+        FactoryPack factory = factoryPack(pack);
         return new PackResponse(pack.getId().toString(), pack.getKey(), pack.getName(), pack.getDescription(),
                 pack.getKind().name(), pack.getHolderKind().name(),
                 pack.getOrganizationId() == null ? null : pack.getOrganizationId().toString(),
                 pack.getCopiedFromPackId() == null ? null : pack.getCopiedFromPackId().toString(),
-                pack.getPermissions().stream().sorted().toList());
+                pack.getPermissions().stream().sorted().toList(),
+                factory == null ? null : factory.nameEs(), factory == null ? null : factory.nameEn(),
+                factory == null ? null : factory.descriptionEs(), factory == null ? null : factory.descriptionEn());
+    }
+
+    private static FactoryPack factoryPack(PermissionPack pack) {
+        if (pack.getOrganizationId() != null || pack.getKind() != PermissionPack.Kind.SYSTEM) {
+            return null;
+        }
+        try {
+            return FactoryPack.valueOf(pack.getKey());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

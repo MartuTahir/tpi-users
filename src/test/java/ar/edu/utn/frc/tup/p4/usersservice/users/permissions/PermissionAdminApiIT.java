@@ -80,6 +80,15 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         return objectMapper.readTree(response.body()).path("type").asText();
     }
 
+    private JsonNode item(JsonNode items, String field, String value) {
+        for (JsonNode item : items) {
+            if (value.equals(item.path(field).asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("missing " + field + "=" + value);
+    }
+
     @Test
     void anAdministratorBuildsAPackAssignsItAndTheCapabilitiesFollow() throws Exception {
         HttpResponse<String> created = call(admin, "POST", "/api/users/packs", """
@@ -96,8 +105,20 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         JsonNode access = objectMapper.readTree(call(admin, "GET", "/api/users/access/" + student, null).body());
         assertThat(access.get("packs")).hasSize(1);
         assertThat(call(admin, "GET", "/api/users/packs", null).body()).contains("readers", "ORG_ADMIN", "STUDENT");
-        assertThat(call(admin, "GET", "/api/users/permissions/catalogue", null).body())
-                .contains("users.pack.write", "Packs: crear y editar").doesNotContain("platform.organization.write");
+        JsonNode catalogue = objectMapper.readTree(call(admin, "GET", "/api/users/permissions/catalogue", null)
+                .body());
+        JsonNode packWrite = item(catalogue, "code", "users.pack.write");
+        assertThat(packWrite.path("label").asText()).isEqualTo("Packs: crear y editar");
+        assertThat(packWrite.path("label_en").asText()).isEqualTo(packWrite.path("label").asText());
+        assertThat(packWrite.path("description_en").asText()).isEqualTo(packWrite.path("description").asText());
+        assertThat(catalogue.findValuesAsText("code")).doesNotContain("platform.organization.write");
+        JsonNode factoryPacks = objectMapper.readTree(call(admin, "GET", "/api/users/packs", null).body());
+        JsonNode studentPack = item(factoryPacks, "key", "STUDENT");
+        assertThat(studentPack.path("name_es").asText()).isEqualTo("Estudiante");
+        assertThat(studentPack.path("name_en").asText()).isEqualTo("Student");
+        assertThat(studentPack.path("description_es").asText()).isNotBlank();
+        assertThat(studentPack.path("description_en").asText()).isNotBlank();
+        assertThat(item(factoryPacks, "key", "readers").has("name_en")).isFalse();
     }
 
     @Test
