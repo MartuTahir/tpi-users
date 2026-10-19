@@ -148,7 +148,7 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_device_ranked_beyond_a_lowered_limit_is_dropped_when_it_comes_back() {
+    void a_device_ranked_beyond_a_lowered_limit_is_honoured_and_the_others_are_trimmed() {
         UUID user = UUID.randomUUID();
         long now = System.currentTimeMillis();
         TrustedDeviceData stale = device(hash(), now - 3000);
@@ -157,9 +157,11 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
         store.register(user, device(hash(), now - 1000), 5);
 
         Rotation result = store.rotate(user, stale.tokenHash(), hash(), "Windows", 2);
+        List<String> trimmed = store.trim(user, 2);
 
-        assertThat(result).isEqualTo(new Rotation.Dropped(stale.id()));
-        assertThat(store.find(user, stale.id())).isEmpty();
+        assertThat(result).isInstanceOf(Rotation.Rotated.class);
+        assertThat(trimmed).hasSize(1);
+        assertThat(store.find(user, stale.id())).isPresent();
         assertThat(store.list(user)).hasSize(2);
     }
 

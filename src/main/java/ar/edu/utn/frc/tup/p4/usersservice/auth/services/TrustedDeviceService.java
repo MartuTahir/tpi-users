@@ -147,9 +147,12 @@ public class TrustedDeviceService {
         }
         try {
             String presented = transport.read(userId);
-            if (TrustedDeviceCookieService.wellFormed(presented)
-                    && rotate(userId, presented, transport, client, max) == Outcome.ROTATED) {
-                return true;
+            if (TrustedDeviceCookieService.wellFormed(presented)) {
+                Outcome outcome = rotate(userId, presented, transport, client, max);
+                if (outcome != Outcome.REJECTED) {
+                    // ROTATED: renewed in place. GRACE: a sibling request just did it; do not duplicate.
+                    return outcome == Outcome.ROTATED;
+                }
             }
             register(userId, transport, client, max);
             return true;

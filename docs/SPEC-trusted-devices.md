@@ -53,7 +53,7 @@ El token son 32 bytes aleatorios en Base64url (43 caracteres); en Redis solo viv
 | SO distinto al registrado | 2FA, sin revocar ni rotar |
 | Token ya rotado, fuera de la gracia (10 s) | Robo: revoca todos + evento + borra cookie + 2FA |
 | Token ya rotado, dentro de la gracia | 2FA, sin revocar (carrera entre dos logins) |
-| Fuera del ranking del tope | Se descarta y se pide 2FA |
+| Fuera del ranking tras bajar el tope | Se honra igual (acaba de probar contraseña): al rotar pasa a ser el más reciente y se descartan los demás hasta el tope |
 | Contraseña incorrecta con cookie válida | 401; el token no se consulta ni rota |
 | `force_challenge` | Ignora la cookie; no rota ni borra |
 | Tope 0 | No se honra ni se registra; lo existente se purga (no revive si luego se sube) |
@@ -87,3 +87,11 @@ Eventos en `identity.audit.events` (outbox, misma transacción): `TRUSTED_DEVICE
 ## Pendiente fuera de este repo
 
 Backoffice debe registrar el parámetro (`INTEGER`, 0–10, default 5, owner `T01_USERS`, evento `GLOBAL_CONFIGURATION_CHANGED`); mientras tanto rige 5. `SPEC-api-gateway.md:1744` («sin dispositivos de confianza») se actualiza en el repo del gateway.
+
+## Limitaciones conocidas (review)
+
+- La auditoría de robo/baja se escribe en la transacción de `login`; si esa misma transacción hace rollback después (p. ej. por el cupo `2fa`), la revocación en Redis queda aplicada pero el evento se pierde.
+- Un fallo del outbox dentro de `tryConsume`/`remember` marca la transacción como rollback-only; el login puede terminar en 500 aunque la función sea best-effort.
+- Alta, baja o reset de TOTP y el cambio del buzón de respaldo no revocan los dispositivos de confianza (solo lo hacen las cinco rutas que llaman a `deleteSession`). Evaluar sumarlo.
+- `revoked_at` y `tokenIssuedAt` usan el reloj de la JVM; con desfase entre instancias o el mismo milisegundo, un dispositivo recién registrado puede nacer inválido (queda un 2FA extra, no un acceso de más).
+- Un marcador `rotado:*` sobrevive 48 h a la revocación: presentar un token viejo ya rotado vuelve a contar como robo.

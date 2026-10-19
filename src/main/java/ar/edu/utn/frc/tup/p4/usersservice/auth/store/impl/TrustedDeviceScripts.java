@@ -132,7 +132,7 @@ final class TrustedDeviceScripts {
               return 'U'
             end
             local rank = redis.call('ZREVRANK', KEYS[3], did)
-            if tonumber(ARGV[7]) <= 0 or not rank or rank >= tonumber(ARGV[7]) then
+            if tonumber(ARGV[7]) <= 0 or not rank then
               remove(uid, did, KEYS[3], ARGV[9], ARGV[10])
               return 'D' .. did
             end
