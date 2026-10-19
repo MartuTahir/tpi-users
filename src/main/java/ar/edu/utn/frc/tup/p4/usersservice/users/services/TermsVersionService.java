@@ -197,6 +197,12 @@ public class TermsVersionService {
         List<User> staleNotices = users.findByCancelledTermsNoticeVersionAndDeletedAtIsNull(draft.getVersionCode());
         staleNotices.forEach(u -> u.clearCancelledTermsNoticeIfMatches(draft.getVersionCode()));
         users.saveAll(staleNotices);
+        // A relaunch under the same code is news again for whoever dismissed the earlier run:
+        // cancelSchedule keeps the dismissal on purpose (it tells who to notify), so it is
+        // forgotten here, once the version is scheduled again.
+        List<User> dismissedEarlierRun = users.findByTermsLastSeenVersionAndDeletedAtIsNull(draft.getVersionCode());
+        dismissedEarlierRun.forEach(u -> u.clearTermsNoticeSeenIfMatches(draft.getVersionCode()));
+        users.saveAll(dismissedEarlierRun);
         events.publishScheduled(draft, effectiveFrom, enforcementDate);
     }
 
