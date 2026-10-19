@@ -80,3 +80,47 @@ failure parks a terminal event again at once, and a retryable one at the old
 window. Verify the update affected the expected number of rows and monitor the
 `OUTBOX_EVENT_PARKED` and `OUTBOX_PUBLISH_FAILED` logs and the
 `users_outbox_events_parked_total` counter after the redrive.
+
+## Retention and purge
+
+`OutboxPurgeJob` deletes `PUBLISHED` rows whose `published_at` is older than
+`users.outbox.purge.retention` (default 7 days). A published row is delivery
+bookkeeping whose event already lives on Kafka, so this is a physical delete, the
+deliberate exception to "nothing is ever deleted". Rows go in batches, oldest
+first, on one instance at a time: the run holds the `users:outbox:purge:lock`
+Redis lease and revalidates it before every batch.
+
+`PENDING`, `IN_PROGRESS`, `FAILED` and `PARKED` rows are **never** purged,
+whatever their age. A parked row stays until an operator redrives or resolves it
+with the queries above.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `users.outbox.purge.enabled` | `true` | Schedule the purge at all |
+| `users.outbox.purge.retention` | `P7D` | Age after publication before a row is deleted; at least `PT1H` |
+| `users.outbox.purge.interval` | `PT1H` | Delay between runs |
+| `users.outbox.purge.batch-size` | `500` | Rows per `DELETE`, from 1 to 5000 |
+| `users.outbox.purge.lock-ttl` | `PT5M` | Crash-recovery lease of the Redis lock; at least `PT1S` |
+
+The keys are not in `application.properties` yet, so only the defaults apply.
+Any of them can be overridden by environment variable through Spring's relaxed
+binding (`USERS_OUTBOX_PURGE_RETENTION=P14D`). When the keys are added, the
+suggested block is:
+
+```properties
+users.outbox.purge.enabled=${OUTBOX_PURGE_ENABLED:true}
+users.outbox.purge.retention=${OUTBOX_PURGE_RETENTION:P7D}
+users.outbox.purge.interval=${OUTBOX_PURGE_INTERVAL:PT1H}
+users.outbox.purge.batch-size=${OUTBOX_PURGE_BATCH_SIZE:500}
+users.outbox.purge.lock-ttl=${OUTBOX_PURGE_LOCK_TTL:PT5M}
+```
+
+Observability: `OUTBOX_PURGED rows={} cutoff={}` (INFO, only when rows were
+deleted), `OUTBOX_PURGE_LOCK_UNAVAILABLE` (another instance holds the lease, or
+Redis is unreachable), `OUTBOX_PURGE_LOCK_LOST rows={}` (the lease expired
+mid-run; the next run continues), `OUTBOX_PURGE_FAILED cutoff={}` (the next run
+retries), and the `users_outbox_events_purged_total` Prometheus counter.
+
+Developers who read OTPs and activation links from `outbox_events` locally keep
+them for the same 7 days once delivered; set `users.outbox.purge.enabled=false`
+to keep everything.
