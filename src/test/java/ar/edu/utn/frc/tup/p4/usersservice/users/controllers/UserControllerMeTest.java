@@ -10,7 +10,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.transaction.TransactionSystemException;
 
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -80,10 +80,10 @@ class UserControllerMeTest {
     @Test
     void the_setting_is_read_once_per_request_and_shared_by_the_release_and_the_answer() {
         when(users.gitLinkRequired()).thenReturn(true);
-        doAnswer(call -> ((BooleanSupplier) call.getArgument(1)).getAsBoolean())
+        doAnswer(call -> ((Supplier<Boolean>) call.getArgument(1)).get())
                 .when(users).releaseOnboardingIfReady(eq(id), any());
         when(users.me(eq(id), any())).thenAnswer(call -> {
-            ((BooleanSupplier) call.getArgument(1)).getAsBoolean();
+            ((Supplier<Boolean>) call.getArgument(1)).get();
             return fresh;
         });
 

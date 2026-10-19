@@ -36,7 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Business rules of the users module: profiles, onboarding, deactivation,
@@ -164,7 +164,7 @@ public class UserService {
      * @return the current user data
      */
     @Transactional(readOnly = true)
-    public UserMeResponse me(UUID id, BooleanSupplier linkRequired) {
+    public UserMeResponse me(UUID id, Supplier<Boolean> linkRequired) {
         User u = find(id);
         TermsVersion active = termsVersions.getActiveVersion().orElse(null);
         // DEC-T01: an account that never accepted ANYTHING is always blocking,
@@ -193,7 +193,7 @@ public class UserService {
                 reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
                 // DEC-T24: flagged at cancel time for the accounts that were told about the launch.
                 u.getCancelledTermsNoticeVersion(),
-                u.getRole() == Role.STUDENT && linkRequired.getAsBoolean());
+                u.getRole() == Role.STUDENT && linkRequired.get());
     }
 
     /**
@@ -209,7 +209,7 @@ public class UserService {
      * @param linkRequired whether a link is currently required, evaluated lazily
      */
     @Transactional
-    public void releaseOnboardingIfReady(UUID id, BooleanSupplier linkRequired) {
+    public void releaseOnboardingIfReady(UUID id, Supplier<Boolean> linkRequired) {
         User u = find(id);
         if (u.isFirstLogin() && u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.ACTIVE) {
             gitLinks.closeOnboardingIfReady(u, linkRequired);

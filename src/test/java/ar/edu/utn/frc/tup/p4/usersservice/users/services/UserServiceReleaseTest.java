@@ -12,7 +12,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,7 +30,7 @@ class UserServiceReleaseTest {
     @InjectMocks UserService service;
 
     private final AtomicInteger settingReads = new AtomicInteger();
-    private final BooleanSupplier setting = () -> {
+    private final Supplier<Boolean> setting = () -> {
         settingReads.incrementAndGet();
         return false;
     };

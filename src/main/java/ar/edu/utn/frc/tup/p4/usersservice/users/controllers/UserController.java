@@ -25,6 +25,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.transaction.TransactionException;
+import org.springframework.util.function.SingletonSupplier;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -37,7 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /** REST endpoints for the caller's own account and for user administration. */
 @Tag(name = "Users",
@@ -103,7 +104,8 @@ public class UserController {
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
-        BooleanSupplier linkRequired = memoized(users::gitLinkRequired);
+        // Read at most once per request, and only if the release or the answer needs it.
+        Supplier<Boolean> linkRequired = SingletonSupplier.of(users::gitLinkRequired);
         try {
             users.releaseOnboardingIfReady(p.id(), linkRequired);
         } catch (ObjectOptimisticLockingFailureException e) {
@@ -114,16 +116,6 @@ public class UserController {
             LOG.warn("ONBOARDING_RELEASE_FAILED userId={} cause={}", p.id(), e.getClass().getSimpleName());
         }
         return users.me(p.id(), linkRequired);
-    }
-
-    private static BooleanSupplier memoized(BooleanSupplier source) {
-        Boolean[] cached = new Boolean[1];
-        return () -> {
-            if (cached[0] == null) {
-                cached[0] = source.getAsBoolean();
-            }
-            return cached[0];
-        };
     }
 
     /**

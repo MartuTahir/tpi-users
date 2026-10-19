@@ -22,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * Manages provider-link lifecycle, uniqueness, and onboarding side effects.
@@ -252,13 +252,13 @@ public class GitProviderLinkService {
      * @param user account whose onboarding state may be closed
      * @param linkRequired whether a link is currently required, evaluated lazily
      */
-    void closeOnboardingIfReady(User user, BooleanSupplier linkRequired) {
+    void closeOnboardingIfReady(User user, Supplier<Boolean> linkRequired) {
         // Already closed: unlink never reopens onboarding, so a re-link or a
         // repeated tour confirmation is not news.
         if (!user.isFirstLogin() || !user.isGuidedTourCompleted()) {
             return;
         }
-        if (linkRequired.getAsBoolean() && !hasActiveLink(user.getId())) {
+        if (linkRequired.get() && !hasActiveLink(user.getId())) {
             return;
         }
         user.clearFirstLogin();
