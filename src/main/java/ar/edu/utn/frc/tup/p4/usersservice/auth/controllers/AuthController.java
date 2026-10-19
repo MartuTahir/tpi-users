@@ -206,7 +206,7 @@ public class AuthController {
                        the same password challenge. It expires 15 minutes after issuance, works once,
                        and is accepted only here; it does not disable the authenticator app.
 
-                       **Remember this device (DEC-56).** With `remember: true`, and when the limit is
+                       **Remember this device (DEC-56).** With `remember_device: true`, and when the limit is
                        above 0, the browser becomes a trusted device (`fu_td_<id>` cookie) and the
                        answer carries `trusted_device: true`. It is best-effort and never fails the
                        login: if it could not be done, or an emergency code was used, the answer is

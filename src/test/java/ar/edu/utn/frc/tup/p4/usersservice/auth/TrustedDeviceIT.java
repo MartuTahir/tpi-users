@@ -141,7 +141,7 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
             assertThat(challenge.statusCode()).isEqualTo(200);
             String id = JSON.readTree(challenge.body()).get("challenge_id").asText();
             HttpResponse<String> verified = send("POST", VERIFY, "{\"challenge_id\":\"" + id + "\",\"code\":\""
-                    + otpSpy.lastCode() + "\",\"remember\":true}");
+                    + otpSpy.lastCode() + "\",\"remember_device\":true}");
             assertThat(verified.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(verified.body()).get("trusted_device").asBoolean()).isTrue();
         }
@@ -195,7 +195,7 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(body(challenge).get("remember_device_allowed").asBoolean()).isTrue();
         String id = body(challenge).get("challenge_id").asText();
         HttpResponse<String> verified = browser.send("POST", VERIFY, "{\"challenge_id\":\"" + id
-                + "\",\"code\":\"" + otpSpy.lastCode() + "\",\"remember\":true}");
+                + "\",\"code\":\"" + otpSpy.lastCode() + "\",\"remember_device\":true}");
 
         assertThat(body(verified).get("trusted_device").asBoolean()).isTrue();
         String cookie = setCookie(verified, TrustedDeviceCookieService.nameFor(user.getId()));
@@ -379,7 +379,7 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(body(challenge).get("remember_device_allowed").asBoolean()).isFalse();
         String id = body(challenge).get("challenge_id").asText();
         HttpResponse<String> verified = browser.send("POST", VERIFY, "{\"challenge_id\":\"" + id
-                + "\",\"code\":\"" + otpSpy.lastCode() + "\",\"remember\":true}");
+                + "\",\"code\":\"" + otpSpy.lastCode() + "\",\"remember_device\":true}");
         assertThat(body(verified).get("trusted_device").asBoolean()).isFalse();
         assertThat(browser.token(user)).isNull();
 

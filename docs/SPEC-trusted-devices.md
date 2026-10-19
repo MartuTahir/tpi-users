@@ -36,7 +36,7 @@ El token son 32 bytes aleatorios en Base64url (43 caracteres); en Redis solo viv
 ## Contrato HTTP
 
 - `POST /api/users/public/auth/login`: acepta `force_challenge` (opcional). Con cookie válida responde la **sesión** (`{expires_in, trusted_device:true}` + cookies `fu_at`, `fu_rt`, `fu_did` y la `fu_td_<id>` rotada). Si no, el desafío de siempre, que suma `remember_device_allowed` (= tope > 0).
-- `POST /api/users/public/auth/2fa/verify`: acepta `remember` (opcional, default `false`). La respuesta suma `trusted_device` (`true` solo si se registró). Es **best-effort**: nunca rompe el login. Con código `EM-…` o tope 0, `remember` se ignora.
+- `POST /api/users/public/auth/2fa/verify`: acepta `remember_device` (opcional, default `false`). La respuesta suma `trusted_device` (`true` solo si se registró). Es **best-effort**: nunca rompe el login. Con código `EM-…` o tope 0, `remember_device` se ignora.
 - `GET /api/users/auth/trusted-devices` → `{max_devices, trimmed, items:[{id, device, browser, ip_address, country, city, created_at, last_used_at, current}]}`. Recorta antes lo que exceda el tope; `Cache-Control: no-store`.
 - `DELETE /api/users/auth/trusted-devices/{id}` → 204. Inexistente, ajeno, vencido o mal formado ⇒ 404 `trusted-device-not-found`, uniforme.
 - `DELETE /api/users/auth/trusted-devices` → 204. Revoca **todos** (incluido el actual). Idempotente.

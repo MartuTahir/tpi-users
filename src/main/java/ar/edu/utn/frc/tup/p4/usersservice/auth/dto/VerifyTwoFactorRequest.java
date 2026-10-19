@@ -17,7 +17,7 @@ import jakarta.validation.constraints.Pattern;
 @SuppressWarnings("PMD.CommentSize")
 public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") String challengeId,
                                     @NotBlank @Pattern(regexp = VerifyTwoFactorRequest.CODE_FORMAT) String code,
-                                    Boolean remember) {
+                                    @JsonProperty("remember_device") Boolean remember) {
 
     /**
      * What is left of a code once {@link #tidy} has run: six digits, or ten
