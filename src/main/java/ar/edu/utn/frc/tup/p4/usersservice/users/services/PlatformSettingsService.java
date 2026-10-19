@@ -13,6 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PlatformSettingsService {
 
+    /** What a read answers if the row is missing: today's behavior, a link is required. */
+    private static final boolean DEFAULT_REQUIRED = true;
+
     /** Stores the single settings row. */
     private final PlatformSettingsRepository repo;
 
@@ -32,7 +35,7 @@ public class PlatformSettingsService {
      */
     @Transactional(readOnly = true)
     public boolean gitLinkRequired() {
-        return row().isGitLinkRequired();
+        return repo.findById(PlatformSettings.ID).map(PlatformSettings::isGitLinkRequired).orElse(DEFAULT_REQUIRED);
     }
 
     /**
@@ -42,7 +45,8 @@ public class PlatformSettingsService {
      */
     @Transactional(readOnly = true)
     public GitLinkSettingResponse gitLink() {
-        return view(row());
+        return repo.findById(PlatformSettings.ID).map(PlatformSettingsService::view)
+                .orElseGet(() -> new GitLinkSettingResponse(DEFAULT_REQUIRED, null, null));
     }
 
     /**

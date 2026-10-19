@@ -5,21 +5,28 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditEntityType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditFilter;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditQueryService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSettingResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PlatformSettings;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformSettingsService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The git-link requirement is a persisted setting and every change to it is audited. */
 class PlatformSettingsIT extends AbstractIntegrationTest {
 
     @Autowired PlatformSettingsService settings;
     @Autowired AuditQueryService audit;
+    @Autowired JdbcTemplate jdbc;
 
     @AfterEach
     void restoreDefault() {
@@ -61,5 +68,26 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
         settings.changeGitLinkRequired(true);
 
         assertThat(history()).hasSize(before);
+    }
+
+    @Test
+    void the_database_refuses_a_second_row() {
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO platform_settings "
+                + "(id, git_link_required, created_at, updated_at, lock_version) "
+                + "VALUES (?, TRUE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), 0)", UUID.randomUUID().toString()))
+                .isInstanceOf(UncategorizedSQLException.class)
+                .hasMessageContaining("ck_platform_settings_single_row");
+    }
+
+    @Test
+    void a_missing_row_reads_as_the_default_instead_of_failing() {
+        jdbc.update("DELETE FROM platform_settings");
+        try {
+            assertThat(settings.gitLinkRequired()).isTrue();
+            assertThat(settings.gitLink()).isEqualTo(new GitLinkSettingResponse(true, null, null));
+        } finally {
+            jdbc.update("INSERT INTO platform_settings (id, git_link_required, created_at, updated_at, lock_version) "
+                    + "VALUES (?, TRUE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), 0)", PlatformSettings.ID.toString());
+        }
     }
 }
