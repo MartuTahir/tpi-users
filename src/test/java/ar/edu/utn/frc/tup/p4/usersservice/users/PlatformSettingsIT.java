@@ -5,14 +5,20 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditEntityType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditFilter;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history.AuditQueryService;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSettingResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PlatformSettings;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformSettingsService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 import java.util.UUID;
@@ -27,10 +33,12 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
     @Autowired PlatformSettingsService settings;
     @Autowired AuditQueryService audit;
     @Autowired JdbcTemplate jdbc;
+    @Autowired UserRepository users;
 
     @AfterEach
     void restoreDefault() {
         settings.changeGitLinkRequired(true);
+        SecurityContextHolder.clearContext();
     }
 
     private List<AuditEntryResponse> history() {
@@ -84,7 +92,7 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
         jdbc.update("DELETE FROM platform_settings");
         try {
             assertThat(settings.gitLinkRequired()).isTrue();
-            assertThat(settings.gitLink()).isEqualTo(new GitLinkSettingResponse(true, null, null));
+            assertThat(settings.gitLink()).isEqualTo(new GitLinkSettingResponse(true, null, null, null));
         } finally {
             jdbc.update("INSERT INTO platform_settings (id, git_link_required, created_at, updated_at, lock_version) "
                     + "VALUES (?, TRUE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), 0)", PlatformSettings.ID.toString());
@@ -101,5 +109,30 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
         assertThat(settings.gitLink().gitLinkRequired()).isFalse();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM platform_settings", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT created_at IS NOT NULL FROM platform_settings", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void a_change_shows_the_name_of_the_admin_who_made_it() {
+        User admin = users.saveAndFlush(User.create("Ada", "Lovelace",
+                "settings-" + UUID.randomUUID() + "@utn.edu.ar", "hash", Role.ADMIN, "v1"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new GatewayPrincipal("user", admin.getId(), null), null, List.of()));
+
+        GitLinkSettingResponse stored = settings.changeGitLinkRequired(false);
+
+        assertThat(stored.updatedBy()).isEqualTo(admin.getId());
+        assertThat(stored.updatedByName()).isEqualTo("Ada Lovelace");
+        assertThat(settings.gitLink().updatedByName()).isEqualTo("Ada Lovelace");
+    }
+
+    @Test
+    void an_author_without_an_account_has_no_name() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new GatewayPrincipal("user", UUID.randomUUID(), null), null, List.of()));
+
+        GitLinkSettingResponse stored = settings.changeGitLinkRequired(false);
+
+        assertThat(stored.updatedBy()).isNotNull();
+        assertThat(stored.updatedByName()).isNull();
     }
 }
