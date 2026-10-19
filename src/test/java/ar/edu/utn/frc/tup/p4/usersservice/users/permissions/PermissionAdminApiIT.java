@@ -5,12 +5,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
+    @Autowired UserPermissionGrantRepository grants;
     @Autowired PermissionPackRepository packs;
     @Autowired UserPermissionGrantRepository grants;
     @Autowired FactoryPackSeeder seeder;
@@ -84,6 +87,15 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         return objectMapper.readTree(response.body()).path("type").asText();
     }
 
+    private JsonNode item(JsonNode items, String field, String value) {
+        for (JsonNode item : items) {
+            if (value.equals(item.path(field).asText())) {
+                return item;
+            }
+        }
+        throw new AssertionError("missing " + field + "=" + value);
+    }
+
     @Test
     void anAdministratorBuildsAPackAssignsItAndTheCapabilitiesFollow() throws Exception {
         HttpResponse<String> created = call(admin, "POST", "/api/users/packs", """
@@ -100,8 +112,20 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         JsonNode access = objectMapper.readTree(call(admin, "GET", "/api/users/access/" + student, null).body());
         assertThat(access.get("packs")).hasSize(1);
         assertThat(call(admin, "GET", "/api/users/packs", null).body()).contains("readers", "ORG_ADMIN", "STUDENT");
-        assertThat(call(admin, "GET", "/api/users/permissions/catalogue", null).body())
-                .contains("users.pack.write", "Packs: crear y editar").doesNotContain("platform.organization.write");
+        JsonNode catalogue = objectMapper.readTree(call(admin, "GET", "/api/users/permissions/catalogue", null)
+                .body());
+        JsonNode packWrite = item(catalogue, "code", "users.pack.write");
+        assertThat(packWrite.path("label").asText()).isEqualTo("Packs: crear y editar");
+        assertThat(packWrite.path("label_en").asText()).isEqualTo(packWrite.path("label").asText());
+        assertThat(packWrite.path("description_en").asText()).isEqualTo(packWrite.path("description").asText());
+        assertThat(catalogue.findValuesAsText("code")).doesNotContain("platform.organization.write");
+        JsonNode factoryPacks = objectMapper.readTree(call(admin, "GET", "/api/users/packs", null).body());
+        JsonNode studentPack = item(factoryPacks, "key", "STUDENT");
+        assertThat(studentPack.path("name_es").asText()).isEqualTo("Estudiante");
+        assertThat(studentPack.path("name_en").asText()).isEqualTo("Student");
+        assertThat(studentPack.path("description_es").asText()).isNotBlank();
+        assertThat(studentPack.path("description_en").asText()).isNotBlank();
+        assertThat(item(factoryPacks, "key", "readers").has("name_en")).isFalse();
     }
 
     @Test
@@ -243,6 +267,41 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertThat(foreignAccess.statusCode()).isEqualTo(404);
         assertThat(unknownAccess.statusCode()).isEqualTo(404);
         assertThat(type(foreignAccess)).isEqualTo(type(unknownAccess));
+    }
+
+    @Test
+    void accessIncludesSafeAccountSummaryAndPackAndDirectOrigins() throws Exception {
+        UUID professor = account(org, Role.PROFESSOR);
+        initial.forRole(professor, Role.PROFESSOR);
+        grants.saveAndFlush(UserPermissionGrant.of(professor, "users.users.read",
+                UserPermissionGrant.Effect.DENY, null, Instant.now()));
+
+        HttpResponse<String> response = call(admin, "GET", "/api/users/access/" + professor, null);
+        JsonNode body = objectMapper.readTree(response.body());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(body.path("account").path("display_name").asText()).isEqualTo("Test Account");
+        assertThat(body.path("account").path("email").asText()).startsWith("api-");
+        assertThat(body.path("account").path("role").asText()).isEqualTo("PROFESSOR");
+        assertThat(body.path("account").path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(body.path("sources").path("users.users.read").findValuesAsText("type"))
+                .contains("ROLE_PACK", "DIRECT");
+        assertThat(body.path("sources").path("users.users.read").findValuesAsText("effect"))
+                .contains("DENY");
+    }
+
+    @Test
+    void accessHidesEmailWithoutTheProfileEquivalentPermission() throws Exception {
+        UUID professor = account(org, Role.PROFESSOR);
+        UUID reader = account(org, Role.STUDENT);
+        grants.saveAndFlush(UserPermissionGrant.of(reader, "users.access.read",
+                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
+
+        HttpResponse<String> response = call(reader, "GET", "/api/users/access/" + professor, null);
+        JsonNode accountSummary = objectMapper.readTree(response.body()).path("account");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(accountSummary.has("email")).isFalse();
     }
 
     @Test

@@ -101,6 +101,24 @@ class PlatformAccountApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void platformAccessIncludesAccountSummaryAndPlatformRoleSources() throws Exception {
+        UUID actor = platformAccount(Set.of("platform.access.read", "platform.account.read"));
+        User target = platformAccountUser();
+        initialPacks.give(target.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
+
+        HttpResponse<String> response = call(actor, "GET", "/api/users/platform/accounts/"
+                + target.getId() + "/access", null);
+        JsonNode body = mapper.readTree(response.body());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(body.path("account").path("display_name").asText()).isEqualTo("Platform Operator");
+        assertThat(body.path("account").path("email").asText()).startsWith("platform-");
+        assertThat(body.path("account").path("role").asText()).isEqualTo("PLATFORM_SUPER_ADMIN");
+        assertThat(body.path("sources").path("platform.organization.read").findValuesAsText("type"))
+                .contains("ROLE_PACK");
+    }
+
+    @Test
     void theLastSuperAdminCannotRemoveItsPackOrSuspendItself() throws Exception {
         User actor = platformAccountUser();
         initialPacks.give(actor.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);

@@ -8,9 +8,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleExcept
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 
@@ -33,16 +38,31 @@ public class PermissionQueries {
     /** The closed list of permissions. */
     private final PermissionCatalog catalog;
 
-    /**
-     * What an account was given.
-     *
-     * @param userId the account
-     * @param packs the packs it holds
-     * @param extras permissions added to it
-     * @param denials permissions denied to it
-     */
-    public record AccessView(UUID userId, List<PermissionPack> packs, Set<String> extras, Set<String> denials) {
+    /** @param userId target account id
+     * @param packs assigned packs
+     * @param extras extra permissions
+     * @param denials denied permissions
+     * @param account safe account summary
+     * @param sources origins by permission code */
+    public record AccessView(UUID userId, List<PermissionPack> packs, Set<String> extras, Set<String> denials,
+                             AccountView account, Map<String, List<AccessSourceView>> sources) {
     }
+
+    /** Safe identity details shown above an access review.
+     * @param displayName account's first and last names
+     * @param email primary email when visible to the actor
+     * @param role role label
+     * @param status lifecycle status
+     */
+    public record AccountView(String displayName, String email, String role, String status) { }
+
+    /** A pack, role baseline, or direct grant that affects one permission.
+     * @param type origin kind
+     * @param packId source pack id, if applicable
+     * @param packName source pack name, if applicable
+     * @param effect direct grant effect, if applicable
+     */
+    public record AccessSourceView(String type, String packId, String packName, String effect) { }
 
     /**
      * Creates the service.
@@ -187,8 +207,64 @@ public class PermissionQueries {
         AccessGrants grants = effectivePermissions.grantsOf(targetId);
         List<UUID> packIds = store.assignments().findByUserId(targetId).stream()
                 .map(UserPackAssignment::getPackId).toList();
-        return new AccessView(targetId, store.packs().findByIdInAndDeletedAtIsNull(packIds),
-                new TreeSet<>(grants.extras()), new TreeSet<>(grants.denials()));
+        AccountKind targetKind = target.getOrganizationId() == null ? AccountKind.PLATFORM : AccountKind.ORGANIZATION;
+        List<PermissionPack> assignedPacks = store.packs().findByIdInAndDeletedAtIsNull(packIds).stream()
+                .filter(pack -> pack.getHolderKind() == targetKind)
+                .filter(pack -> pack.getOrganizationId() == null
+                        || Objects.equals(pack.getOrganizationId(), target.getOrganizationId()))
+                .sorted(Comparator.comparing(PermissionPack::getKey)).toList();
+        Set<String> extras = scopedCodes(grants.extras(), targetKind);
+        Set<String> denials = scopedCodes(grants.denials(), targetKind);
+        Map<String, List<AccessSourceView>> sources = accessSources(target, assignedPacks, extras, denials,
+                targetKind);
+        String displayName = java.util.stream.Stream.of(target.getFirstNames(), target.getLastNames())
+                .filter(Objects::nonNull).map(String::trim).filter(value -> !value.isEmpty())
+                .collect(java.util.stream.Collectors.joining(" "));
+        boolean canSeeEmail = target.getOrganizationId() == null
+                ? actor.permissions().contains(UsersPermissions.PLATFORM_ACCOUNT_READ)
+                : actor.permissions().contains(UsersPermissions.USERS_CREATE);
+        AccountView account = new AccountView(displayName, canSeeEmail ? target.getEmail() : null,
+                target.getOrganizationId() == null ? FactoryPack.PLATFORM_SUPER_ADMIN.name()
+                        : target.getRole().name(), target.getAccountStatus().name());
+        return new AccessView(targetId, assignedPacks, extras, denials, account, sources);
+    }
+
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
+    private Map<String, List<AccessSourceView>> accessSources(User target, List<PermissionPack> assignedPacks,
+                                                               Set<String> extras, Set<String> denials,
+                                                               AccountKind targetKind) {
+        Map<String, List<AccessSourceView>> sources = new TreeMap<>();
+        String rolePackKey = target.getOrganizationId() == null ? FactoryPack.PLATFORM_SUPER_ADMIN.name()
+                : target.getRole().name();
+        for (PermissionPack pack : assignedPacks) {
+            boolean rolePack = pack.getOrganizationId() == null && pack.getKind() == PermissionPack.Kind.SYSTEM
+                    && pack.getKey().equals(rolePackKey);
+            String type = rolePack ? "ROLE_PACK" : "PACK";
+            pack.getPermissions().stream().sorted().forEach(code -> addSource(sources, code,
+                    new AccessSourceView(type, pack.getId().toString(), pack.getName(), null), targetKind));
+        }
+        extras.forEach(code -> addSource(sources, code, new AccessSourceView("DIRECT", null, null, "ALLOW"),
+                targetKind));
+        denials.forEach(code -> addSource(sources, code, new AccessSourceView("DIRECT", null, null, "DENY"),
+                targetKind));
+        sources.replaceAll((code, values) -> List.copyOf(values));
+        return Collections.unmodifiableMap(sources);
+    }
+
+    private void addSource(Map<String, List<AccessSourceView>> sources, String code, AccessSourceView source,
+                           AccountKind targetKind) {
+        if (scopeAllowed(code, targetKind)) {
+            sources.computeIfAbsent(code, ignored -> new ArrayList<>()).add(source);
+        }
+    }
+
+    private Set<String> scopedCodes(Set<String> codes, AccountKind targetKind) {
+        return codes.stream().filter(code -> scopeAllowed(code, targetKind))
+                .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+    }
+
+    private boolean scopeAllowed(String code, AccountKind targetKind) {
+        return catalog.find(code).filter(entry -> entry.scope().equals(targetKind.scope())).isPresent();
     }
 
     private EffectivePermissionService.Snapshot snapshot(UUID actorId) {

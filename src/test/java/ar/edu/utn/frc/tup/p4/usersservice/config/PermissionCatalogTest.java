@@ -38,6 +38,34 @@ class PermissionCatalogTest {
     }
 
     @Test
+    void appliesEnglishSidecarAndFallsBackForMissingCodes() throws IOException {
+        PermissionCatalog catalog = PermissionCatalog.parse(resource("rendered-by-compose.json"));
+        String sidecar = "{\"revision\":\"3c7719e4493ee47e7b454443146e01f812bad89107732284e052f8413149b9f8\","
+                + "\"permissions\":[{\"code\":\"course.cohort.read\",\"label_en\":\"Read cohorts\","
+                + "\"description_en\":\"Read cohort details.\"}]}";
+
+        PermissionCatalog translated = catalog.withTranslations(sidecar);
+
+        assertThat(translated.find("course.cohort.read")).get()
+                .extracting(PermissionCatalog.Entry::labelEn, PermissionCatalog.Entry::descriptionEn)
+                .containsExactly("Read cohorts", "Read cohort details.");
+        assertThat(translated.find("course.cohort.write")).get()
+                .extracting(PermissionCatalog.Entry::labelEn, PermissionCatalog.Entry::descriptionEn)
+                .containsExactly("Curso: crear y editar", "Crear, editar, activar y archivar cursos y sus contenidos");
+        assertThat(catalog.find("course.cohort.read")).get().extracting(PermissionCatalog.Entry::labelEn)
+                .isEqualTo("Curso: ver");
+    }
+
+    @Test
+    void rejectsEnglishSidecarWithAnotherRevision() throws IOException {
+        PermissionCatalog catalog = PermissionCatalog.parse(resource("rendered-by-compose.json"));
+
+        assertThatThrownBy(() -> catalog.withTranslations("{\"revision\":\"stale\",\"permissions\":[]}"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("does not match permission catalogue revision");
+    }
+
+    @Test
     void aThirdActionCarriesItsReasonAndAPlainOneDoesNot() throws IOException {
         PermissionCatalog catalog = PermissionCatalog.parse(resource("rendered-by-compose.json"));
 

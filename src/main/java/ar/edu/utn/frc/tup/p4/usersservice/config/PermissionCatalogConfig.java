@@ -36,6 +36,17 @@ public class PermissionCatalogConfig {
         Path file = Path.of(properties.catalogPath());
         try {
             PermissionCatalog catalog = PermissionCatalog.parse(Files.readString(file, StandardCharsets.UTF_8));
+            if (properties.i18nConfigured()) {
+                Path translations = Path.of(properties.i18nPath());
+                if (Files.isRegularFile(translations)) {
+                    try {
+                        catalog = catalog.withTranslations(Files.readString(translations, StandardCharsets.UTF_8));
+                    } catch (IOException | IllegalArgumentException e) {
+                        LOG.warn("permission catalogue translations unavailable at {}: {}", translations,
+                                e.getMessage());
+                    }
+                }
+            }
             LOG.info("permission catalogue loaded: revision={} permissions={}", catalog.revision(), catalog.size());
             return catalog;
         } catch (IOException e) {

@@ -43,12 +43,32 @@ class PermissionCatalogConfigTest {
     void aValidFileIsLoadedAtStartup(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("permissions.json");
         Files.writeString(file, resource("rendered-by-compose.json"), StandardCharsets.UTF_8);
+        Path i18n = dir.resolve("permissions.i18n.json");
+        Files.writeString(i18n, "{\"revision\":\"3c7719e4493ee47e7b454443146e01f812bad89107732284e052f8413149b9f8\","
+                + "\"permissions\":[{\"code\":\"course.cohort.read\",\"label_en\":\"Read cohorts\","
+                + "\"description_en\":\"Read cohort details.\"}]}", StandardCharsets.UTF_8);
 
-        runner.withPropertyValues("users.permissions.catalog-path=" + file).run(context -> {
+        runner.withPropertyValues("users.permissions.catalog-path=" + file,
+                "users.permissions.i18n-path=" + i18n).run(context -> {
             assertThat(context.getStartupFailure()).isNull();
             PermissionCatalog catalog = context.getBean(PermissionCatalog.class);
             assertThat(catalog.size()).isEqualTo(4);
             assertThat(catalog.contains("course.cohort.write")).isTrue();
+            assertThat(catalog.find("course.cohort.read")).get()
+                    .extracting(PermissionCatalog.Entry::labelEn).isEqualTo("Read cohorts");
+        });
+    }
+
+    @Test
+    void aMissingTranslationFileKeepsSpanishLabels(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("permissions.json");
+        Files.writeString(file, resource("rendered-by-compose.json"), StandardCharsets.UTF_8);
+
+        runner.withPropertyValues("users.permissions.catalog-path=" + file,
+                "users.permissions.i18n-path=" + dir.resolve("absent-i18n.json")).run(context -> {
+            assertThat(context.getStartupFailure()).isNull();
+            assertThat(context.getBean(PermissionCatalog.class).find("course.cohort.read")).get()
+                    .extracting(PermissionCatalog.Entry::labelEn).isEqualTo("Curso: ver");
         });
     }
 

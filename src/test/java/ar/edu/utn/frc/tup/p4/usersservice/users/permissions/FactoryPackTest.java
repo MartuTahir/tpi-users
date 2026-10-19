@@ -19,6 +19,16 @@ class FactoryPackTest {
                 "STUDENT", "PROFESSOR", "GESTOR", "ADMIN", "ORG_ADMIN", "PLATFORM_SUPER_ADMIN");
     }
 
+    @Test
+    void factoryPacksHaveBilingualNamesAndDescriptions() {
+        assertThat(FactoryPack.values()).allSatisfy(pack -> {
+            assertThat(pack.nameEs()).isNotBlank();
+            assertThat(pack.nameEn()).isNotBlank();
+            assertThat(pack.descriptionEs()).isNotBlank();
+            assertThat(pack.descriptionEn()).isNotBlank();
+        });
+    }
+
     @ParameterizedTest
     @EnumSource(FactoryPack.class)
     void everyPermissionIsAWellFormedCode(FactoryPack pack) {
@@ -41,8 +51,10 @@ class FactoryPackTest {
     }
 
     @Test
-    void theAdminPackHoldsTwelvePermissionsAndNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(12).doesNotContain("users.whitelist-requests.write");
+    void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(14)
+                .contains("users.organization.read", "users.organization.write")
+                .doesNotContain("users.whitelist-requests.write");
     }
 
     @Test
