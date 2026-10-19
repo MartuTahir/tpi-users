@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSettingResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PlatformSettings;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PlatformSettingsRepository;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,12 +58,18 @@ public class PlatformSettingsService {
      * @param required whether students must link a Git provider to finish onboarding
      * @return the stored state after the write
      */
+    // The lock failure carries nothing the client needs; the 409 is the whole answer.
+    @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional
     public GitLinkSettingResponse changeGitLinkRequired(boolean required) {
         PlatformSettings row = row();
         row.setGitLinkRequired(required);
         // Flush: the audit listener stamps the actor and instant on flush.
-        return view(repo.saveAndFlush(row));
+        try {
+            return view(repo.saveAndFlush(row));
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw ApiException.settingChangeConflict();
+        }
     }
 
     private static GitLinkSettingResponse view(PlatformSettings row) {

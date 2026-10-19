@@ -79,6 +79,7 @@ public class PlatformSettingsController {
     @ApiResponse(responseCode = HTTP_OK, description = "Changed. Returns the stored `git_link_required`, `updated_at`, `updated_by`.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. `git_link_required` is missing or null.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
+    @ApiResponse(responseCode = "409", description = "`type`: `conflict`. Another change was saved first; reload and retry.")
     @PutMapping("/git-link")
     @PreAuthorize("hasRole('ADMIN')")
     public GitLinkSettingResponse changeGitLink(@Valid @RequestBody GitLinkSetting r) {
