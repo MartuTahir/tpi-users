@@ -11,7 +11,7 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * DEC-55: settings of the trusted devices that skip the second factor.
+ * DEC-56: settings of the trusted devices that skip the second factor.
  *
  * @param ttl sliding lifetime of a trusted device; every successful use renews it
  * @param defaultMaxDevices cold-start limit per user until Backoffice answers

@@ -61,9 +61,9 @@ public class AuthPrivateController {
     private final SessionCookieService cookies;
     /** Lists and remotely closes active sessions. */
     private final SessionManagementService sessionManagement;
-    /** DEC-55: the caller's trusted devices. */
+    /** DEC-56: the caller's trusted devices. */
     private final TrustedDeviceService trustedDevices;
-    /** DEC-55: the per-user trusted-device cookie. */
+    /** DEC-56: the per-user trusted-device cookie. */
     private final TrustedDeviceCookieService trustedCookies;
 
     /**
@@ -179,7 +179,7 @@ public class AuthPrivateController {
         // wiping cookies by hand.
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
-        // DEC-55: every trusted device of the user was revoked on the server (deleteSession);
+        // DEC-56: every trusted device of the user was revoked on the server (deleteSession);
         // drop the browser's own cookie too, best effort.
         trustedCookies.clear(response, p.id());
     }
@@ -235,7 +235,7 @@ public class AuthPrivateController {
      */
     @Operation(summary = "Lists trusted devices",
             description = """
-                    DEC-55. Before answering, devices beyond the current limit (the least recently
+                    DEC-56. Before answering, devices beyond the current limit (the least recently
                     used ones) are discarded, and `trimmed` says how many. `current` marks the
                     browser making the request. `max_devices` 0 means the administrator turned the
                     feature off.""")
@@ -259,7 +259,7 @@ public class AuthPrivateController {
      */
     @Operation(summary = "Revokes one trusted device",
             description = """
-                    DEC-55. An id that is malformed, unknown, expired or someone else's answers the
+                    DEC-56. An id that is malformed, unknown, expired or someone else's answers the
                     same `trusted-device-not-found`. Revoking the current device also deletes its
                     cookie.""")
     @ApiResponse(responseCode = NO_CONTENT, description = "Device revoked.")
@@ -280,7 +280,7 @@ public class AuthPrivateController {
      * @param response receives the cookie-clearing header
      */
     @Operation(summary = "Revokes all trusted devices",
-            description = "DEC-55. Idempotent: with no devices it also answers 204. The caller's own cookie is deleted.")
+            description = "DEC-56. Idempotent: with no devices it also answers 204. The caller's own cookie is deleted.")
     @ApiResponse(responseCode = NO_CONTENT, description = "Every trusted device of the caller is revoked.")
     @DeleteMapping("/trusted-devices")
     @ResponseStatus(HttpStatus.NO_CONTENT)

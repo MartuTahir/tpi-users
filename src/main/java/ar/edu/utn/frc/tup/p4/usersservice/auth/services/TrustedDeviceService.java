@@ -26,7 +26,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * DEC-55: the trusted devices that skip the second factor of {@code /login}. All the logic
+ * DEC-56: the trusted devices that skip the second factor of {@code /login}. All the logic
  * lives here; {@link AuthService} only delegates.
  *
  * <p>The cookie never replaces the password and never authorises anything else: it is read

@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * DEC-55: the session issued by a verified second factor and whether the browser was
+ * DEC-56: the session issued by a verified second factor and whether the browser was
  * remembered along the way.
  *
  * @param tokens the issued session, to be written as cookies

@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.web;
 import java.util.Locale;
 
 /**
- * DEC-55: turns a raw {@code User-Agent} into the short labels a person recognises
+ * DEC-56: turns a raw {@code User-Agent} into the short labels a person recognises
  * ("Windows", "Chrome"). One parser for the trusted devices: the label stored when a device
  * is trusted and the operating system compared on every later use come from here, so they
  * can never disagree. The raw header is never stored.

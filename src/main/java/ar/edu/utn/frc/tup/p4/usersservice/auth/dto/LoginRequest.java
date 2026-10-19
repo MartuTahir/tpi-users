@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotBlank;
  * @param email the account email
  * @param password the account password
  * @param forceChallenge when true the trusted-device cookie is ignored and the second factor
- *                       is asked in live (DEC-55); the admin-removal and emergency-code flows send it
+ *                       is asked in live (DEC-56); the admin-removal and emergency-code flows send it
  */
 @SuppressWarnings("PMD.CommentSize")
 public record LoginRequest(@NotBlank @Email String email, @NotBlank String password,

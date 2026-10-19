@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * DEC-55: the maximum number of trusted devices per user. The value belongs to Backoffice;
+ * DEC-56: the maximum number of trusted devices per user. The value belongs to Backoffice;
  * this class only holds the last good one. It starts at the launch default (5) and is
  * overlaid only with values read from the Backoffice parameter, never from an event.
  *

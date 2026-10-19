@@ -42,7 +42,7 @@ public class InstitutionalDomainsRefresher {
     /** Cache the fetched value reconciles. */
     private final InstitutionalDomainsProvider domains;
 
-    /** DEC-55: the trusted-device limit read in the same cycle. */
+    /** DEC-56: the trusted-device limit read in the same cycle. */
     private final TrustedDeviceLimitProvider limits;
 
     /** Backoffice key of the trusted-device limit; blank means it is not read. */
@@ -151,7 +151,7 @@ public class InstitutionalDomainsRefresher {
                 requestRead();
             }
         });
-        // DEC-55: the trusted-device limit rides the same cycle, so one hint or one tick
+        // DEC-56: the trusted-device limit rides the same cycle, so one hint or one tick
         // costs Backoffice at most one read per parameter.
         client.fetchIntegerParameter(limitKey).ifPresent(value -> {
             if (limits.reconcile(value)) {

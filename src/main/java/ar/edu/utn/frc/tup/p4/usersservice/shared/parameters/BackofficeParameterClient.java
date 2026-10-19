@@ -26,7 +26,7 @@ import java.util.UUID;
  * Fetches a Backoffice parameter through the gateway and with this service's own
  * token. Never throws: any answer other than a well-formed 200 is empty, so the
  * caller keeps its current value. The institutional domains and the trusted-device
- * limit (DEC-55) share the same call and differ only in how the value is read.
+ * limit (DEC-56) share the same call and differ only in how the value is read.
  */
 @SuppressWarnings("PMD.CommentSize")
 @Component

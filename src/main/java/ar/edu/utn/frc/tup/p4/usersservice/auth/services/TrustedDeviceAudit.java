@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * DEC-55: credential-free audit evidence of the trusted devices, written to the outbox in the
+ * DEC-56: credential-free audit evidence of the trusted devices, written to the outbox in the
  * caller's transaction. Nobody is told by mail or notification (product decision): these
  * events are the only trace, and any later alert can consume them without redesign.
  */

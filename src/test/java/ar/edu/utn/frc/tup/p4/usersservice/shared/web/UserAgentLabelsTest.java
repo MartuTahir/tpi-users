@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** DEC-55: the one parser the trusted devices use to label and to compare operating systems. */
+/** DEC-56: the one parser the trusted devices use to label and to compare operating systems. */
 class UserAgentLabelsTest {
 
     @Test

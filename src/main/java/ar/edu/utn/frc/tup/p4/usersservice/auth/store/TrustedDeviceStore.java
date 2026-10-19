@@ -5,7 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * DEC-55: Redis persistence of the trusted devices. Every state change is one atomic
+ * DEC-56: Redis persistence of the trusted devices. Every state change is one atomic
  * script, so two simultaneous logins with the same cookie cannot both win and a revocation
  * cannot interleave with a rotation. All keys are indexed by user: the same browser trusted
  * by two people is two independent entries.

@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
 /**
- * DEC-55: the trusted devices of the caller and the limit that applies to them.
+ * DEC-56: the trusted devices of the caller and the limit that applies to them.
  *
  * @param maxDevices the current limit; 0 means the administrator turned the feature off
  * @param trimmed how many devices this very call discarded because the limit went down

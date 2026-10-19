@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import java.util.UUID;
 
 /**
- * DEC-55: how the trusted-device cookie of one user reaches and leaves the browser, so the
+ * DEC-56: how the trusted-device cookie of one user reaches and leaves the browser, so the
  * services never see an HTTP type. The cookie of a user can only be named once the user is
  * known, which is after the password check, hence the user id on every call.
  */

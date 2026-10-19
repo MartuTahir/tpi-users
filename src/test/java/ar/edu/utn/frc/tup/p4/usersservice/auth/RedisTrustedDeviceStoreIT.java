@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * DEC-55: the atomic scripts of the trusted-device store against a real Redis: rotation, reuse
+ * DEC-56: the atomic scripts of the trusted-device store against a real Redis: rotation, reuse
  * and grace, the ranking by last use, the hard ceiling, mass revocation and its undo.
  */
 class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {

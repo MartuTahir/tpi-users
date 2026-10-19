@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 /**
- * DEC-55: the Lua scripts of the trusted-device store. Each one is a single atomic step, in
+ * DEC-56: the Lua scripts of the trusted-device store. Each one is a single atomic step, in
  * the model of the refresh-token scripts of {@link RedisTokenStore}.
  *
  * <p>The device and token keys are built inside the scripts from the prefixes passed as

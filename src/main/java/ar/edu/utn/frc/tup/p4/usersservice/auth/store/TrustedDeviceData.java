@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store;
 
 /**
- * DEC-55: one trusted device of one user, as kept in Redis. Times are epoch milliseconds so
+ * DEC-56: one trusted device of one user, as kept in Redis. Times are epoch milliseconds so
  * the Lua scripts can compare them without parsing dates. The raw user agent is not kept,
  * and neither is the token: only its SHA-256.
  *

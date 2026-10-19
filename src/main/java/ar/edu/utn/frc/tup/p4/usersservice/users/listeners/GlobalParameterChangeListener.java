@@ -43,7 +43,7 @@ public class GlobalParameterChangeListener {
     /** Holds the domain parameter key. */
     private final BackofficeClientProperties backoffice;
 
-    /** DEC-55: holds the trusted-device limit key, the second one tracked. */
+    /** DEC-56: holds the trusted-device limit key, the second one tracked. */
     private final TrustedDeviceProperties devices;
 
     /** Reads the parameter from Backoffice and reconciles the cache. */

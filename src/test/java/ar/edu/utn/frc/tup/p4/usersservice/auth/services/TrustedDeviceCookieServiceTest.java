@@ -12,7 +12,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** DEC-55: one cookie per user, with the attributes the browser needs to send and clear it. */
+/** DEC-56: one cookie per user, with the attributes the browser needs to send and clear it. */
 class TrustedDeviceCookieServiceTest {
 
     private final TrustedDeviceCookieService cookies = new TrustedDeviceCookieService(

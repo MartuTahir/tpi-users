@@ -12,7 +12,7 @@ import jakarta.validation.constraints.Pattern;
  *
  * @param challengeId the open challenge
  * @param code six digits, or a recovery code, or an emergency code
- * @param remember DEC-55: whether to remember this device; absent means no
+ * @param remember DEC-56: whether to remember this device; absent means no
  */
 @SuppressWarnings("PMD.CommentSize")
 public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") String challengeId,
@@ -34,7 +34,7 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
      *
      * @param challengeId the open challenge
      * @param code six digits, or a recovery code
-     * @param remember whether to remember this device (DEC-55); absent means no
+     * @param remember whether to remember this device (DEC-56); absent means no
      */
     public VerifyTwoFactorRequest {
         code = tidy(code);
@@ -51,7 +51,7 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
     }
 
     /**
-     * @return whether the caller asked to remember this device (DEC-55); absent means no
+     * @return whether the caller asked to remember this device (DEC-56); absent means no
      */
     @JsonIgnore
     public boolean rememberDevice() {

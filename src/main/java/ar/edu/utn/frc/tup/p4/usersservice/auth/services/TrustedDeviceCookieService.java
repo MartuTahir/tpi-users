@@ -18,7 +18,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * DEC-55: builds and reads the trusted-device cookie, one per user. The name is
+ * DEC-56: builds and reads the trusted-device cookie, one per user. The name is
  * {@code fu_td_<id>} with {@code <id>} the first 12 hex digits of the SHA-256 of the user id,
  * so two people sharing a browser each keep their own and a cookie never names a user.
  *

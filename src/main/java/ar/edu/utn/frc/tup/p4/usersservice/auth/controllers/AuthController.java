@@ -75,7 +75,7 @@ public class AuthController {
     private final ClientContextResolver clientContext;
     /** Hands the browser its device id on every login. */
     private final DeviceCookieService deviceCookies;
-    /** DEC-55: reads and writes the per-user trusted-device cookie. */
+    /** DEC-56: reads and writes the per-user trusted-device cookie. */
     private final TrustedDeviceCookieService trustedCookies;
 
     /**
@@ -126,7 +126,7 @@ public class AuthController {
                         The stack has no mail server: an email code is queued in `outbox_events` and
                         can be read from the development inbox (`/dev/`).
 
-                        **Trusted device (DEC-55).** The password is always checked first. If the
+                        **Trusted device (DEC-56).** The password is always checked first. If the
                         browser then presents the `fu_td_<id>` cookie of THAT user and it is valid, the
                         second factor is skipped: the answer is a session (`expires_in`,
                         `trusted_device: true`, tokens as cookies) instead of a challenge. Send
@@ -206,7 +206,7 @@ public class AuthController {
                        the same password challenge. It expires 15 minutes after issuance, works once,
                        and is accepted only here; it does not disable the authenticator app.
 
-                       **Remember this device (DEC-55).** With `remember: true`, and when the limit is
+                       **Remember this device (DEC-56).** With `remember: true`, and when the limit is
                        above 0, the browser becomes a trusted device (`fu_td_<id>` cookie) and the
                        answer carries `trusted_device: true`. It is best-effort and never fails the
                        login: if it could not be done, or an emergency code was used, the answer is

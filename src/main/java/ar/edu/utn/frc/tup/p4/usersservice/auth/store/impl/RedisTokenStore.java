@@ -182,7 +182,7 @@ public class RedisTokenStore implements TokenStore {
     /** Progressive lockout durations shared by every rate-limit budget. */
     private final LockoutProperties lockout;
 
-    /** DEC-55: trusted devices, revoked together with every session of the user. */
+    /** DEC-56: trusted devices, revoked together with every session of the user. */
     private final TrustedDeviceStore trustedDevices;
 
     /**
@@ -341,7 +341,7 @@ public class RedisTokenStore implements TokenStore {
         keys.add(sessionIndexKey(userId));
         keys.add(legacySessionKey(userId));
         redis.delete(keys);
-        // DEC-55: the one chokepoint of password change/reset, deactivate, changeRole and
+        // DEC-56: the one chokepoint of password change/reset, deactivate, changeRole and
         // revokeTerms. Whatever ends every session also ends every trusted device.
         trustedDevices.revokeAll(userId);
     }

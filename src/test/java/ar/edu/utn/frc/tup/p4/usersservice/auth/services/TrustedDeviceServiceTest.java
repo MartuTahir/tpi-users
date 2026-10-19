@@ -37,7 +37,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * DEC-55: every branch of the login decision, the registration and the management of trusted
+ * DEC-56: every branch of the login decision, the registration and the management of trusted
  * devices, against a mocked store. The atomic parts live in {@code RedisTrustedDeviceStoreIT}.
  */
 class TrustedDeviceServiceTest {

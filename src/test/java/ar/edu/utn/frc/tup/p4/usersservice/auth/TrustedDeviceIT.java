@@ -40,7 +40,7 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * DEC-55: trusted devices over real HTTP. A {@link Browser} keeps its own cookie jar, so the
+ * DEC-56: trusted devices over real HTTP. A {@link Browser} keeps its own cookie jar, so the
  * tests read what the browser would receive (attributes included) and send back only what it
  * would send. The grace window is set to zero so a replay is a theft, not a lost race (the
  * race itself is covered by {@code RedisTrustedDeviceStoreIT}).

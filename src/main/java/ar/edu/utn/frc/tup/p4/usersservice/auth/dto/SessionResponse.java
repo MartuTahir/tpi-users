@@ -10,7 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * still needs for the proactive refresh timer.
  *
  * @param expiresIn access token lifetime in seconds, used by the frontend timer
- * @param trustedDevice DEC-55: on a login, whether this browser is now (or already was) a
+ * @param trustedDevice DEC-56: on a login, whether this browser is now (or already was) a
  *                      trusted device; absent on refresh and Google sign-in
  */
 @SuppressWarnings("PMD.CommentSize")

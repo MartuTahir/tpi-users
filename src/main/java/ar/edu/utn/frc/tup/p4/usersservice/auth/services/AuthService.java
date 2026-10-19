@@ -92,7 +92,7 @@ public class AuthService {
     private final AdminEmergencyRecoveryService emergencyRecovery;
     /** Ordinary verification and post-emergency login completion, without a suspended outer transaction. */
     private final TransactionTemplate verificationTransaction;
-    /** DEC-55: trusted devices that skip the second factor; it holds all of that logic. */
+    /** DEC-56: trusted devices that skip the second factor; it holds all of that logic. */
     private final TrustedDeviceService trustedDevices;
 
     /**
@@ -153,7 +153,7 @@ public class AuthService {
     }
 
     /**
-     * Phase 1 with the trusted-device cookie (DEC-55): the same credential checks, then either
+     * Phase 1 with the trusted-device cookie (DEC-56): the same credential checks, then either
      * a second-factor challenge or, when this browser presented a valid cookie of the user, a
      * session. The cookie is read only after the password was verified; the password is never
      * skipped.
@@ -201,7 +201,7 @@ public class AuthService {
         // offenses: strikes and any running lock are cleared too.
         store.clearRateLimit("login", key);
 
-        // DEC-55: the password is right and the account may log in; only now may the cookie
+        // DEC-56: the password is right and the account may log in; only now may the cookie
         // of THIS user decide whether a code is asked. force_challenge never reads it.
         if (!forceChallenge && trustedDevices.tryConsume(verifiedCredentials.userId(), transport, client)) {
             return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client));
@@ -310,7 +310,7 @@ public class AuthService {
     }
 
     /**
-     * Phase 2 that can also remember the browser (DEC-55). The device is remembered in the
+     * Phase 2 that can also remember the browser (DEC-56). The device is remembered in the
      * transaction of the verification, best-effort: it never fails the login. An emergency code
      * never remembers a device.
      *

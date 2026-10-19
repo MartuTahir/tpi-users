@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
 /**
- * DEC-55: what phase one of the login produced. Normally a second-factor challenge; when the
+ * DEC-56: what phase one of the login produced. Normally a second-factor challenge; when the
  * browser presented a valid trusted-device cookie, an already issued session.
  */
 @SuppressWarnings("PMD.CommentSize")

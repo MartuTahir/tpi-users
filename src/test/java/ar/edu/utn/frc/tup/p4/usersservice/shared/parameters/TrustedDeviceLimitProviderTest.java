@@ -7,7 +7,7 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** DEC-55: the limit starts at 5, accepts only 0-10 and keeps the last good value. */
+/** DEC-56: the limit starts at 5, accepts only 0-10 and keeps the last good value. */
 class TrustedDeviceLimitProviderTest {
 
     private final TrustedDeviceLimitProvider limit = new TrustedDeviceLimitProvider(

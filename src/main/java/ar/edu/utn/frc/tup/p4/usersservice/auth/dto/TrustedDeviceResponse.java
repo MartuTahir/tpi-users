@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 
 /**
- * DEC-55: one trusted device, as its owner sees it. Never the token, its hash or the raw
+ * DEC-56: one trusted device, as its owner sees it. Never the token, its hash or the raw
  * user agent.
  *
  * @param id identifier to revoke it with
