@@ -372,7 +372,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     private InvitationPeekResponse peek(InvitationTokenState state, InvitationKind kind, String nextStep) {
-        return new InvitationPeekResponse(kind.name(), state.email(), state.courseName(), nextStep);
+        return new InvitationPeekResponse(kind.name(), state.email(), state.courseName(),
+                state.courseCohortId(), nextStep);
     }
 
     /**
