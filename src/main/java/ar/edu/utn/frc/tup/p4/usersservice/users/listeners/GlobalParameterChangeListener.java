@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.BackofficeClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GlobalParameterContractProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEventMapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsRefresher;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,6 +43,9 @@ public class GlobalParameterChangeListener {
     /** Holds the domain parameter key. */
     private final BackofficeClientProperties backoffice;
 
+    /** DEC-55: holds the trusted-device limit key, the second one tracked. */
+    private final TrustedDeviceProperties devices;
+
     /** Reads the parameter from Backoffice and reconciles the cache. */
     private final InstitutionalDomainsRefresher refresher;
 
@@ -49,15 +53,18 @@ public class GlobalParameterChangeListener {
      * @param objectMapper deserializes the raw Kafka record
      * @param contractProperties expected event contract
      * @param backofficeProperties holds the domain parameter key
-     * @param domainsRefresher reads the parameter and reconciles the cache
+     * @param deviceProperties holds the trusted-device limit key
+     * @param domainsRefresher reads the parameters and reconciles the caches
      */
     public GlobalParameterChangeListener(ObjectMapper objectMapper,
                                          GlobalParameterContractProperties contractProperties,
                                          BackofficeClientProperties backofficeProperties,
+                                         TrustedDeviceProperties deviceProperties,
                                          InstitutionalDomainsRefresher domainsRefresher) {
         this.mapper = KafkaEventMapper.snakeCase(objectMapper);
         this.contract = contractProperties;
         this.backoffice = backofficeProperties;
+        this.devices = deviceProperties;
         this.refresher = domainsRefresher;
     }
 
@@ -80,11 +87,16 @@ public class GlobalParameterChangeListener {
             return;
         }
         String paramKey = text(root.path("payload").get("param_key"));
-        if (!backoffice.domainKey().equals(paramKey)) {
+        if (!backoffice.domainKey().equals(paramKey) && !isDeviceLimitKey(paramKey)) {
             LOG.info("KAFKA_EVENT_PARAMETER_NOT_TRACKED paramKey={}", paramKey);
             return;
         }
         refresher.requestRead();
+    }
+
+    private boolean isDeviceLimitKey(String paramKey) {
+        String key = devices.backofficeKey();
+        return key != null && !key.isBlank() && key.equals(paramKey);
     }
 
     /**

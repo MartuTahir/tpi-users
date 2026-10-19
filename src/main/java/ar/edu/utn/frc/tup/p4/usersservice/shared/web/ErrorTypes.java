@@ -144,6 +144,8 @@ public final class ErrorTypes {
     public static final URI SECONDARY_NOT_FOUND      = URI.create(BASE + "secondary-not-found");
     /** The confirm address is not the one waiting for the code. */
     public static final URI PENDING_MISMATCH         = URI.create(BASE + "pending-mismatch");
+    /** The trusted device does not exist, is not the caller's or has expired. */
+    public static final URI TRUSTED_DEVICE_NOT_FOUND = URI.create(BASE + "trusted-device-not-found");
     /** A login code was asked for on a backup address that is not verified. */
     public static final URI SECONDARY_NOT_VERIFIED   = URI.create(BASE + "secondary-not-verified");
 

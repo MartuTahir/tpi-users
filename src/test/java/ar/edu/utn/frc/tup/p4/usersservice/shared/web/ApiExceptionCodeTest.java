@@ -72,6 +72,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_PROVIDER_ACCOUNT_TAKEN, 409),
                 new Case(ApiException.emailMismatch(GitProvider.GITHUB, "u", "a@b.c", "d@e.f"),
                         "github-email-mismatch", UsersErrorCode.USERS_GITHUB_EMAIL_MISMATCH, 409),
+                new Case(ApiException.trustedDeviceNotFound(), "trusted-device-not-found",
+                        UsersErrorCode.USERS_TRUSTED_DEVICE_NOT_FOUND, 404),
                 new Case(ApiException.providerNotLinked(), "provider-not-linked",
                         UsersErrorCode.USERS_PROVIDER_NOT_LINKED, 404),
                 new Case(ApiException.providerUnavailable(GitProvider.GITHUB), "provider-unavailable",
