@@ -777,6 +777,12 @@ public final class ApiException extends RuntimeException {
                 "Avatar conflict", "Another avatar change was saved first. Reload and try again.");
     }
 
+    /** @return a 409 for a platform-setting change that lost to a concurrent one */
+    public static ApiException settingChangeConflict() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.CONFLICT,
+                "Setting conflict", "Another change to this setting was saved first. Reload and try again.");
+    }
+
     /**
      * @param detail why the banner is rejected
      * @return a 400 for a banner with a disallowed content type, size or content

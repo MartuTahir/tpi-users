@@ -87,6 +87,7 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.avatarNotUploaded(), "avatar-not-uploaded",
                         UsersErrorCode.USERS_AVATAR_NOT_UPLOADED, 400),
                 new Case(ApiException.avatarConflict(), "avatar-conflict", UsersErrorCode.USERS_AVATAR_CONFLICT, 409),
+                new Case(ApiException.settingChangeConflict(), "conflict", UsersErrorCode.CONFLICT, 409),
                 new Case(ApiException.invalidBanner("x"), "invalid-banner",
                         UsersErrorCode.USERS_INVALID_BANNER, 400),
                 new Case(ApiException.bannerNotUploaded(), "banner-not-uploaded",

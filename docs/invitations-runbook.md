@@ -42,6 +42,26 @@ the legacy `FRONT_URL` and finally to `https://app.tpi.utn.frc`.
 `.env.example`), not `FRONT_URL`: a link that points at the wrong host means
 checking that variable in the deployment before touching any code.
 
+## Invitation peek response
+
+`POST /api/users/public/invitations/peek` reads a link without consuming it and
+re-classifies the account for the current screen. Its `200` response includes
+the cohort that owns the invitation as `course_cohort_id`, alongside the
+existing fields:
+
+```json
+{
+  "kind": "NEW",
+  "email": "ana@utn.edu.ar",
+  "course_name": "Programacion IV",
+  "course_cohort_id": "11111111-2222-3333-4444-555555555555",
+  "next_step": "REGISTER"
+}
+```
+
+`kind` and `next_step` reflect the account's current state; `course_cohort_id`
+continues to identify the cohort the invitation belongs to.
+
 ## Revoke a leaked or wrong link
 
 `DELETE /api/users/invitations` (ADMIN session required), idempotent, always 204:
