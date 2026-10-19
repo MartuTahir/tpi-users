@@ -519,6 +519,73 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(403);
     }
 
+    // ---- rename ----
+
+    private HttpResponse<String> rename(Browser browser, User user, String id, String json) throws Exception {
+        return browser.asUser("PATCH", DEVICES + "/" + id, user, json);
+    }
+
+    @Test
+    void renaming_returns_the_item_shows_up_in_the_list_and_can_be_cleared() throws Exception {
+        User user = newUser("td20");
+        Browser browser = windows();
+        browser.trust(user);
+        JsonNode before = body(browser.asUser("GET", DEVICES, user, null)).get("items").get(0);
+        assertThat(before.get("name").isNull()).isTrue();
+        String id = before.get("id").asText();
+
+        HttpResponse<String> renamed = rename(browser, user, id, "{\"name\":\"  Notebook de casa \"}");
+
+        assertThat(renamed.statusCode()).isEqualTo(200);
+        assertThat(renamed.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
+        assertThat(body(renamed).get("name").asText()).isEqualTo("Notebook de casa");
+        assertThat(body(renamed).get("current").asBoolean()).isTrue();
+        assertThat(body(renamed).get("created_at").asText()).isEqualTo(before.get("created_at").asText());
+        assertThat(body(renamed).get("last_used_at").asText()).isEqualTo(before.get("last_used_at").asText());
+        assertThat(body(browser.asUser("GET", DEVICES, user, null)).get("items").get(0).get("name").asText())
+                .isEqualTo("Notebook de casa");
+        // The trust still works, and a blank name clears the label.
+        assertThat(body(browser.login(user, PASSWORD, false)).has("expires_in")).isTrue();
+        assertThat(body(rename(browser, user, id, "{\"name\":\"   \"}")).get("name").isNull()).isTrue();
+        assertThat(body(rename(browser, user, id, "{\"name\":\"x\"}")).get("name").asText()).isEqualTo("x");
+        assertThat(body(rename(browser, user, id, "{\"name\":null}")).get("name").isNull()).isTrue();
+        assertThat(auditTypesOf(user)).doesNotContain("TRUSTED_DEVICE_RENAMED");
+    }
+
+    @Test
+    void a_label_over_forty_characters_or_with_control_characters_is_a_400_validation() throws Exception {
+        User user = newUser("td21");
+        Browser browser = windows();
+        browser.trust(user);
+        String id = body(browser.asUser("GET", DEVICES, user, null)).get("items").get(0).get("id").asText();
+
+        assertThat(rename(browser, user, id, "{\"name\":\"" + "a".repeat(40) + "\"}").statusCode()).isEqualTo(200);
+        for (String bad : new String[] {"a".repeat(41), "a\tb", "a\nb", "a\u0000b"}) {
+            HttpResponse<String> response = rename(browser, user, id, "{\"name\":\"" + bad + "\"}");
+            assertThat(response.statusCode()).as(bad).isEqualTo(400);
+            assertThat(response.body()).as(bad).contains("validation");
+        }
+    }
+
+    @Test
+    void renaming_a_foreign_unknown_or_malformed_id_is_the_same_404() throws Exception {
+        User ana = newUser("td22a");
+        User beto = newUser("td22b");
+        Browser anaBrowser = windows();
+        anaBrowser.trust(ana);
+        Browser betoBrowser = windows();
+        betoBrowser.trust(beto);
+        String anasId = body(anaBrowser.asUser("GET", DEVICES, ana, null)).get("items").get(0).get("id").asText();
+
+        for (String id : List.of(anasId, UUID.randomUUID().toString(), "not-a-uuid")) {
+            HttpResponse<String> response = rename(betoBrowser, beto, id, "{\"name\":\"x\"}");
+            assertThat(response.statusCode()).as(id).isEqualTo(404);
+            assertThat(response.body()).as(id).contains("trusted-device-not-found");
+        }
+        assertThat(body(anaBrowser.asUser("GET", DEVICES, ana, null)).get("items").get(0).get("name").isNull())
+                .isTrue();
+    }
+
     // ---- account changes and logs ----
 
     @Test

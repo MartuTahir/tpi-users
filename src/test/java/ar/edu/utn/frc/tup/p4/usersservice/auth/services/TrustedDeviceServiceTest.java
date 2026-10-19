@@ -68,7 +68,7 @@ class TrustedDeviceServiceTest {
     }
 
     private static TrustedDeviceData device(String id, String hash) {
-        return new TrustedDeviceData(id, hash, 1L, "Windows", "Chrome", "Windows", "10.0.0.1", "AR", "Cordoba", 1L, 1L);
+        return new TrustedDeviceData(id, hash, 1L, "Windows", "Chrome", "Windows", "10.0.0.1", "AR", "Cordoba", 1L, 1L, null);
     }
 
     private String presentValidCookie() {
@@ -327,6 +327,72 @@ class TrustedDeviceServiceTest {
         verify(audit).removed(user, "a", RemovalReason.USER);
         verify(audit).removed(user, "b", RemovalReason.USER);
         verify(audit).removed(user, "c", RemovalReason.USER);
+    }
+
+    // ---- rename ----
+
+    private String renameTo(String id, String name) {
+        var captor = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(store.rename(eq(user), eq(id), any())).thenReturn(true);
+        when(store.find(user, id)).thenReturn(java.util.Optional.of(device(id, "h")));
+        service.rename(user, id, name, transport);
+        verify(store).rename(eq(user), eq(id), captor.capture());
+        return captor.getValue();
+    }
+
+    @Test
+    void a_label_is_trimmed_and_a_blank_one_clears_it() {
+        String id = UUID.randomUUID().toString();
+        assertThat(renameTo(id, "  Notebook de casa  ")).isEqualTo("Notebook de casa");
+    }
+
+    @Test
+    void null_empty_or_blank_removes_the_label() {
+        String id = UUID.randomUUID().toString();
+        for (String blank : new String[] {null, "", "   "}) {
+            when(store.rename(eq(user), eq(id), any())).thenReturn(true);
+            when(store.find(user, id)).thenReturn(java.util.Optional.of(device(id, "h")));
+            service.rename(user, id, blank, transport);
+        }
+        verify(store, org.mockito.Mockito.times(3)).rename(user, id, null);
+    }
+
+    @Test
+    void forty_characters_are_fine_and_forty_one_are_a_validation_error() {
+        String id = UUID.randomUUID().toString();
+        assertThat(renameTo(id, "a".repeat(40))).hasSize(40);
+        assertThatThrownBy(() -> service.rename(user, id, "a".repeat(41), transport))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(UsersErrorCode.VALIDATION_ERROR));
+    }
+
+    @Test
+    void control_characters_are_a_validation_error() {
+        String id = UUID.randomUUID().toString();
+        for (String bad : new String[] {"a	b", "a
+b", "a0000b"}) {
+            assertThatThrownBy(() -> service.rename(user, id, bad, transport))
+                    .isInstanceOf(ApiException.class);
+        }
+        verify(store, never()).rename(any(), anyString(), any());
+    }
+
+    @Test
+    void renaming_a_malformed_missing_or_vanished_device_answers_the_same_404() {
+        String id = UUID.randomUUID().toString();
+        when(store.rename(user, id, "x")).thenReturn(false);
+
+        for (String target : new String[] {"nope", id}) {
+            assertThatThrownBy(() -> service.rename(user, target, "x", transport))
+                    .isInstanceOfSatisfying(ApiException.class,
+                            e -> assertThat(e.getCode()).isEqualTo(UsersErrorCode.USERS_TRUSTED_DEVICE_NOT_FOUND));
+        }
+    }
+
+    @Test
+    void a_rename_is_not_audited() {
+        renameTo(UUID.randomUUID().toString(), "x");
+        org.mockito.Mockito.verifyNoInteractions(audit);
     }
 
     /** The cookie of one exchange. */

@@ -1,3 +1,4 @@
+| `PATCH /api/users/auth/trusted-devices/{id}` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · pone o borra el nombre (≤ 40, sin control); 404 uniforme |
 # Especificación técnica de implementación — users-service
 
 **Proyecto:** Plataforma Gamificada TUP · TPI · Tema 01 (Identidad y Usuarios) · UTN FRC

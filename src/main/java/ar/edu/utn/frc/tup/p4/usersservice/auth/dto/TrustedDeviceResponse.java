@@ -9,6 +9,7 @@ import java.time.Instant;
  * user agent.
  *
  * @param id identifier to revoke it with
+ * @param name label the owner gave it, or {@code null}
  * @param device family of the machine
  * @param browser browser name
  * @param ipAddress address it was trusted from
@@ -21,6 +22,7 @@ import java.time.Instant;
 @SuppressWarnings("PMD.CommentSize")
 public record TrustedDeviceResponse(
         String id,
+        String name,
         String device,
         String browser,
         @JsonProperty("ip_address") String ipAddress,

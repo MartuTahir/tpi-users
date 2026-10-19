@@ -71,7 +71,7 @@ public class RedisTrustedDeviceStore implements TrustedDeviceStore {
                 TrustedDeviceData previous = read(rest);
                 yield new Rotation.Rotated(previous, new TrustedDeviceData(previous.id(), newTokenHash, now,
                         previous.device(), previous.browser(), previous.osFamily(), previous.ipAddress(),
-                        previous.country(), previous.city(), previous.createdAt(), now));
+                        previous.country(), previous.city(), previous.createdAt(), now, previous.name()));
             }
             case TrustedDeviceScripts.REUSED -> new Rotation.Reused(rest);
             case TrustedDeviceScripts.GRACE -> new Rotation.GraceReplay();
@@ -139,6 +139,14 @@ public class RedisTrustedDeviceStore implements TrustedDeviceStore {
     @Override
     public Optional<TrustedDeviceData> find(UUID userId, String deviceId) {
         return Optional.ofNullable(redis.opsForValue().get(deviceKey(userId, deviceId))).map(this::read);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean rename(UUID userId, String deviceId, String name) {
+        Long done = redis.execute(TrustedDeviceScripts.RENAME, List.of(deviceKey(userId, deviceId)),
+                name == null ? "" : name);
+        return done != null && done > 0;
     }
 
     /** {@inheritDoc} */

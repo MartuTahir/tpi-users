@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.PasswordChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ActiveSessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TrustedDeviceListResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TrustedDeviceRenameRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TrustedDeviceResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
@@ -29,6 +31,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -247,6 +250,36 @@ public class AuthPrivateController {
         requirePerson(p);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(trustedDevices.list(p.id(), trustedCookies.transport(request, response)));
+    }
+
+    /**
+     * Renames one trusted device of the caller.
+     *
+     * @param p authenticated gateway principal
+     * @param id the device to rename
+     * @param req the new label
+     * @param request the request, to mark the current device
+     * @param response unused; kept so the cookie transport has both halves
+     * @return the updated device
+     */
+    @Operation(summary = "Renames a trusted device",
+            description = """
+                    DEC-56. The label is trimmed; `null`, empty or blank removes it. At most 40
+                    characters and no control characters (`validation` otherwise). Renaming does not
+                    change the device's lifetime, ranking or token, and is not audited. An id that is
+                    malformed, unknown, expired or someone else's answers `trusted-device-not-found`.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "The updated device, in the shape of a list item.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`.")
+    @ApiResponse(responseCode = "404", description = "`type`: `trusted-device-not-found`.")
+    @PatchMapping("/trusted-devices/{id}")
+    public ResponseEntity<TrustedDeviceResponse> renameTrustedDevice(@AuthenticationPrincipal GatewayPrincipal p,
+                                                                    @PathVariable String id,
+                                                                    @RequestBody TrustedDeviceRenameRequest req,
+                                                                    HttpServletRequest request,
+                                                                    HttpServletResponse response) {
+        requirePerson(p);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(trustedDevices.rename(p.id(), id, req.name(), trustedCookies.transport(request, response)));
     }
 
     /**

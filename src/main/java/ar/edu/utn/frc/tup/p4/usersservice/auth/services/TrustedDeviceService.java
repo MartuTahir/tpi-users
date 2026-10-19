@@ -46,6 +46,9 @@ public class TrustedDeviceService {
     private static final Pattern DEVICE_ID = Pattern.compile(
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
+    /** Longest label an owner may give a device, in characters. */
+    private static final int MAX_NAME_LENGTH = 40;
+
     /** What happened to a cookie presented for rotation. */
     private enum Outcome { ROTATED, GRACE, REJECTED }
 
@@ -176,12 +179,33 @@ public class TrustedDeviceService {
         trimmed.forEach(id -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED));
         String current = currentHash(userId, transport);
         List<TrustedDeviceResponse> items = store.list(userId).stream()
-                .map(device -> new TrustedDeviceResponse(device.id(), device.device(), device.browser(),
-                        device.ipAddress(), device.country(), device.city(),
-                        Instant.ofEpochMilli(device.createdAt()), Instant.ofEpochMilli(device.lastUsedAt()),
-                        device.tokenHash().equals(current)))
+                .map(device -> toResponse(device, current))
                 .toList();
         return new TrustedDeviceListResponse(max, trimmed.size(), items);
+    }
+
+    /**
+     * Gives a device a label of the owner's choosing, or removes it. Trimmed; null, empty or blank
+     * removes it; at most 40 characters and no control characters. Lifetime, ranking and token
+     * are untouched, and nothing is audited (a rename is neither an addition nor a removal).
+     *
+     * @param userId the caller
+     * @param deviceId the device to rename
+     * @param name the new label
+     * @param transport the caller's cookie, to mark the current device
+     * @return the updated device
+     */
+    public TrustedDeviceResponse rename(UUID userId, String deviceId, String name,
+                                        TrustedDeviceTransport transport) {
+        if (deviceId == null || !DEVICE_ID.matcher(deviceId).matches()) {
+            throw ApiException.trustedDeviceNotFound();
+        }
+        String label = normalizeName(name);
+        if (!store.rename(userId, deviceId, label)) {
+            throw ApiException.trustedDeviceNotFound();
+        }
+        TrustedDeviceData device = store.find(userId, deviceId).orElseThrow(ApiException::trustedDeviceNotFound);
+        return toResponse(device, currentHash(userId, transport));
     }
 
     /**
@@ -252,12 +276,32 @@ public class TrustedDeviceService {
         GeoLocation place = client.ipAddress() == null ? new GeoLocation(null, null) : geo.locate(client.ipAddress());
         TrustedDeviceData device = new TrustedDeviceData(UUID.randomUUID().toString(), cookies.hash(token), now,
                 labels.device(), labels.browser(), labels.osFamily(), client.ipAddress(), place.country(),
-                place.city(), now, now);
+                place.city(), now, now, null);
         List<String> evicted = store.register(userId, device, max);
         OnRollback.run(() -> store.delete(userId, device.id()));
         transport.write(userId, token);
         audit.added(userId, device);
         evicted.forEach(id -> audit.removed(userId, id, RemovalReason.EVICTED));
+    }
+
+    private static String normalizeName(String name) {
+        String label = name == null ? "" : name.strip();
+        if (label.isEmpty()) {
+            return null;
+        }
+        if (label.codePointCount(0, label.length()) > MAX_NAME_LENGTH) {
+            throw ApiException.invalidFormat("name must have at most 40 characters", "name");
+        }
+        if (label.codePoints().anyMatch(Character::isISOControl)) {
+            throw ApiException.invalidFormat("name must not contain control characters", "name");
+        }
+        return label;
+    }
+
+    private static TrustedDeviceResponse toResponse(TrustedDeviceData device, String current) {
+        return new TrustedDeviceResponse(device.id(), device.name(), device.device(), device.browser(),
+                device.ipAddress(), device.country(), device.city(), Instant.ofEpochMilli(device.createdAt()),
+                Instant.ofEpochMilli(device.lastUsedAt()), device.tokenHash().equals(current));
     }
 
     private void purge(UUID userId) {

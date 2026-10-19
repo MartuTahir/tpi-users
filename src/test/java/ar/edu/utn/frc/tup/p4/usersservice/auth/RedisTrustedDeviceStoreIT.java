@@ -33,7 +33,7 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
 
     private static TrustedDeviceData device(String hash, long at) {
         return new TrustedDeviceData(UUID.randomUUID().toString(), hash, at, "Windows", "Chrome", "Windows",
-                "10.0.0.1", "AR", "Cordoba", at, at);
+                "10.0.0.1", "AR", "Cordoba", at, at, null);
     }
 
     private static String hash() {
@@ -255,6 +255,38 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
         assertThat(store.delete(user, device.id())).isTrue();
         assertThat(store.delete(user, device.id())).isFalse();
         assertThat(store.rotate(user, device.tokenHash(), hash(), "Windows", 5)).isInstanceOf(Rotation.Unknown.class);
+    }
+
+    @Test
+    void renaming_keeps_the_lifetime_the_ranking_and_the_token_working() {
+        UUID user = UUID.randomUUID();
+        long now = System.currentTimeMillis();
+        TrustedDeviceData older = device(hash(), now - 2000);
+        TrustedDeviceData newer = device(hash(), now - 1000);
+        store.register(user, older, 5);
+        store.register(user, newer, 5);
+        String key = "trusted_device:" + user + ":" + older.id();
+        redis.expire(key, 3, TimeUnit.DAYS);
+
+        assertThat(store.rename(user, older.id(), "Notebook")).isTrue();
+
+        assertThat(store.find(user, older.id()).orElseThrow().name()).isEqualTo("Notebook");
+        assertThat(redis.getExpire(key, TimeUnit.DAYS)).isBetween(2L, 3L);
+        assertThat(store.list(user)).extracting(TrustedDeviceData::id).containsExactly(newer.id(), older.id());
+        assertThat(store.rotate(user, older.tokenHash(), hash(), "Windows", 5)).isInstanceOf(Rotation.Rotated.class);
+        assertThat(store.find(user, older.id()).orElseThrow().name()).isEqualTo("Notebook");
+        assertThat(store.rename(user, older.id(), null)).isTrue();
+        assertThat(store.find(user, older.id()).orElseThrow().name()).isNull();
+    }
+
+    @Test
+    void renaming_a_missing_or_foreign_device_changes_nothing() {
+        UUID owner = UUID.randomUUID();
+        TrustedDeviceData device = register(owner, 5);
+
+        assertThat(store.rename(UUID.randomUUID(), device.id(), "x")).isFalse();
+        assertThat(store.rename(owner, UUID.randomUUID().toString(), "x")).isFalse();
+        assertThat(store.find(owner, device.id()).orElseThrow().name()).isNull();
     }
 
     @Test

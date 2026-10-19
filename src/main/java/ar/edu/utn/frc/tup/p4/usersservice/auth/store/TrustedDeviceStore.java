@@ -105,6 +105,16 @@ public interface TrustedDeviceStore {
     Optional<TrustedDeviceData> find(UUID userId, String deviceId);
 
     /**
+     * Sets or clears the label of a device. Its lifetime, ranking and token are untouched.
+     *
+     * @param userId the owner
+     * @param deviceId the device id
+     * @param name the label, or {@code null} to clear it
+     * @return whether the device existed
+     */
+    boolean rename(UUID userId, String deviceId, String name);
+
+    /**
      * Removes one device and its token.
      *
      * @param userId the owner

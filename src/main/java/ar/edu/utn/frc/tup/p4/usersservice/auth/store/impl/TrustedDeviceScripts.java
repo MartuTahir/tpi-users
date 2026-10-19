@@ -175,6 +175,25 @@ final class TrustedDeviceScripts {
             """, Long.class);
 
     /**
+     * Changes the label of a device without touching its lifetime, its score or its token.
+     * KEYS: 1=device. ARGV: 1=name (empty clears it). Replies 1 when the device existed, else 0.
+     */
+    static final DefaultRedisScript<Long> RENAME = new DefaultRedisScript<>("""
+            local raw = redis.call('GET', KEYS[1])
+            if not raw then
+              return 0
+            end
+            local d = cjson.decode(raw)
+            if ARGV[1] == '' then
+              d['name'] = cjson.null
+            else
+              d['name'] = ARGV[1]
+            end
+            redis.call('SET', KEYS[1], cjson.encode(d), 'KEEPTTL')
+            return 1
+            """, Long.class);
+
+    /**
      * Removes one device. KEYS: 1=ranking. ARGV: 1=userId 2=deviceId 3=device prefix 4=token prefix.
      */
     static final DefaultRedisScript<Long> DELETE = new DefaultRedisScript<>(REMOVE + """
