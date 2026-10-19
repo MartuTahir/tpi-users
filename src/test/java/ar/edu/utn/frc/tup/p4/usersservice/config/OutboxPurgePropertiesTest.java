@@ -30,6 +30,7 @@ class OutboxPurgePropertiesTest {
             assertThat(properties.retention()).isEqualTo(Duration.ofDays(7));
             assertThat(properties.interval()).isEqualTo(Duration.ofHours(1));
             assertThat(properties.batchSize()).isEqualTo(500);
+            assertThat(properties.maxBatchesPerRun()).isEqualTo(100);
             assertThat(properties.lockTtl()).isEqualTo(Duration.ofMinutes(5));
         });
     }
@@ -41,6 +42,7 @@ class OutboxPurgePropertiesTest {
                         "users.outbox.purge.retention=P2D",
                         "users.outbox.purge.interval=PT30M",
                         "users.outbox.purge.batch-size=5000",
+                        "users.outbox.purge.max-batches-per-run=7",
                         "users.outbox.purge.lock-ttl=PT1S")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
@@ -49,6 +51,7 @@ class OutboxPurgePropertiesTest {
                     assertThat(properties.retention()).isEqualTo(Duration.ofDays(2));
                     assertThat(properties.interval()).isEqualTo(Duration.ofMinutes(30));
                     assertThat(properties.batchSize()).isEqualTo(5000);
+                    assertThat(properties.maxBatchesPerRun()).isEqualTo(7);
                     assertThat(properties.lockTtl()).isEqualTo(Duration.ofSeconds(1));
                 });
     }
@@ -61,6 +64,8 @@ class OutboxPurgePropertiesTest {
         "users.outbox.purge.interval=PT0S",
         "users.outbox.purge.batch-size=0",
         "users.outbox.purge.batch-size=5001",
+        "users.outbox.purge.max-batches-per-run=0",
+        "users.outbox.purge.max-batches-per-run=-1",
         "users.outbox.purge.lock-ttl=PT0S",
         "users.outbox.purge.lock-ttl=PT0.5S"
     })

@@ -55,7 +55,7 @@ class OutboxPurgeLockIT extends AbstractIntegrationTest {
 
     @Test
     void configuredLeaseTtlIsAppliedOnAcquisitionAndOnRenewal() {
-        var properties = new OutboxPurgeProperties(false, Duration.ofDays(7), Duration.ofHours(1), 500,
+        var properties = new OutboxPurgeProperties(false, Duration.ofDays(7), Duration.ofHours(1), 500, 100,
                 Duration.ofSeconds(10));
         var configured = new OutboxPurgeLock(redis, properties);
         String owner = UUID.randomUUID().toString();

@@ -68,7 +68,7 @@ class OutboxPurgeIT extends AbstractIntegrationTest {
 
     private OutboxPurgeProperties withBatchSize(int batchSize) {
         return new OutboxPurgeProperties(true, properties.retention(), properties.interval(), batchSize,
-                properties.lockTtl());
+                properties.maxBatchesPerRun(), properties.lockTtl());
     }
 
     private double purgedCount() {

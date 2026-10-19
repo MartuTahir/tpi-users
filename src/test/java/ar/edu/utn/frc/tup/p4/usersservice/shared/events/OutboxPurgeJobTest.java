@@ -2,16 +2,15 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OutboxPurgeProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.locks.OutboxPurgeLock;
+import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -34,7 +33,7 @@ class OutboxPurgeJobTest {
 
     private final OutboxRepository outbox = mock(OutboxRepository.class);
     private final OutboxPurgeLock lock = mock(OutboxPurgeLock.class);
-    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final MutableClock clock = new MutableClock(NOW);
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
 
     @BeforeEach
@@ -44,8 +43,13 @@ class OutboxPurgeJobTest {
     }
 
     private OutboxPurgeJob job(Duration retention, int batchSize) {
+        return job(retention, batchSize, 100);
+    }
+
+    private OutboxPurgeJob job(Duration retention, int batchSize, int maxBatchesPerRun) {
         return new OutboxPurgeJob(outbox, lock,
-                new OutboxPurgeProperties(true, retention, Duration.ofHours(1), batchSize, Duration.ofMinutes(5)),
+                new OutboxPurgeProperties(true, retention, Duration.ofHours(1), batchSize, maxBatchesPerRun,
+                        Duration.ofMinutes(5)),
                 clock, registry);
     }
 
@@ -149,6 +153,45 @@ class OutboxPurgeJobTest {
         doThrow(new IllegalStateException("redis down")).when(lock).release(anyString());
 
         assertThatCode(() -> job(Duration.ofDays(7), 2).purge()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aRunStopsAfterMaxBatchesPerRunEvenIfTheLastBatchWasFull() {
+        when(outbox.deletePublishedBefore(any(), anyInt())).thenReturn(4);
+
+        job(Duration.ofDays(7), 4, 3).purge();
+
+        verify(outbox, times(3)).deletePublishedBefore(any(), anyInt());
+        verify(lock).release(anyString());
+        assertThat(purgedCount()).isEqualTo(12.0);
+    }
+
+    @Test
+    void aBatchTakingHalfTheLeaseStopsTheRun() {
+        // The lease is PT5M, so a batch of 2m30s already risks outliving it.
+        when(outbox.deletePublishedBefore(any(), anyInt())).thenAnswer(call -> {
+            clock.advance(Duration.ofSeconds(150));
+            return 2;
+        });
+
+        job(Duration.ofDays(7), 2).purge();
+
+        verify(outbox, times(1)).deletePublishedBefore(any(), anyInt());
+        verify(lock).release(anyString());
+        assertThat(purgedCount()).isEqualTo(2.0);
+    }
+
+    @Test
+    void aBatchJustUnderHalfTheLeaseKeepsGoing() {
+        when(outbox.deletePublishedBefore(any(), anyInt())).thenAnswer(call -> {
+            clock.advance(Duration.ofSeconds(149));
+            return 2;
+        }).thenReturn(1);
+
+        job(Duration.ofDays(7), 2).purge();
+
+        verify(outbox, times(2)).deletePublishedBefore(any(), anyInt());
+        assertThat(purgedCount()).isEqualTo(3.0);
     }
 
     @Test

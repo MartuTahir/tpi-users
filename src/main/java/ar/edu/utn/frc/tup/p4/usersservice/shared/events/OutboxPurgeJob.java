@@ -11,14 +11,16 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Deletes outbox rows published longer ago than the configured retention.
- * Only PUBLISHED rows are removed, so pending, claimed, failed and parked events
- * are never touched. Runs in short batches on one instance at a time, guarded by
- * a Redis lease that is revalidated before every batch.
+ * Deletes PUBLISHED outbox rows older than the retention, in bounded batches.
+ * A Redis lease, renewed before each batch, keeps it on one instance; a run
+ * stops on a slow batch or after maxBatchesPerRun. A rare overlap between
+ * instances is safe: the delete is idempotent and only touches expired
+ * PUBLISHED rows, so pending, claimed, failed and parked events are never hit.
  */
 @Component
 @ConditionalOnProperty(prefix = "users.outbox.purge", name = "enabled",
@@ -76,9 +78,9 @@ public class OutboxPurgeJob {
         }
         Instant cutoff = clock.instant().minus(properties.retention());
         try {
-            long total = deleteBatches(owner, cutoff);
-            if (total > 0) {
-                LOG.info("OUTBOX_PURGED rows={} cutoff={}", total, cutoff);
+            Outcome outcome = deleteBatches(owner, cutoff);
+            if (outcome.rows() > 0) {
+                LOG.info("OUTBOX_PURGED rows={} cutoff={} capped={}", outcome.rows(), cutoff, outcome.capped());
             }
         } catch (RuntimeException failure) {
             // The next run retries: everything still older than the cutoff is picked up again.
@@ -88,21 +90,36 @@ public class OutboxPurgeJob {
         }
     }
 
-    private long deleteBatches(String owner, Instant cutoff) {
+    // No pause between batches: the purge shares Spring's two-thread scheduler
+    // with the outbox poller, and sleeping would hold one of those threads.
+    // The per-run cap bounds the work instead; the next run continues.
+    private Outcome deleteBatches(String owner, Instant cutoff) {
         int batch = properties.batchSize();
+        Duration slow = properties.lockTtl().dividedBy(2);
         long total = 0;
-        int deleted;
-        do {
+        for (int batches = 0; batches < properties.maxBatchesPerRun(); batches++) {
             if (!lock.renew(owner)) {
                 LOG.warn("OUTBOX_PURGE_LOCK_LOST rows={}", total);
-                return total;
+                return new Outcome(total, false);
             }
-            deleted = outbox.deletePublishedBefore(cutoff, batch);
+            Instant started = clock.instant();
+            int deleted = outbox.deletePublishedBefore(cutoff, batch);
+            Duration elapsed = Duration.between(started, clock.instant());
             total += deleted;
             // Counted per batch: deleted rows count even if a later batch fails.
             purgedEvents.increment(deleted);
-        } while (deleted == batch);
-        return total;
+            if (elapsed.compareTo(slow) >= 0) {
+                // Half the lease is gone: another batch could outlive it.
+                LOG.warn("OUTBOX_PURGE_BATCH_SLOW rows={} elapsedMs={}", deleted, elapsed.toMillis());
+                return new Outcome(total, false);
+            }
+            // A short batch means nothing older is left. An exact multiple of the
+            // batch size costs one extra, empty DELETE, by design.
+            if (deleted < batch) {
+                return new Outcome(total, false);
+            }
+        }
+        return new Outcome(total, true);
     }
 
     private void releaseLease(String owner) {
@@ -112,4 +129,11 @@ public class OutboxPurgeJob {
             LOG.warn("OUTBOX_PURGE_LOCK_RELEASE_FAILED", failure);
         }
     }
+
+    /**
+     * What one run deleted.
+     * @param rows rows deleted
+     * @param capped whether the run stopped at maxBatchesPerRun
+     */
+    private record Outcome(long rows, boolean capped) { }
 }

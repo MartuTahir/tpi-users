@@ -16,8 +16,11 @@ import java.time.Duration;
  * @param retention age before a published row is deleted; at least one hour
  * @param interval delay between purge runs
  * @param batchSize rows per statement, from 1 to {@value #MAX_BATCH_SIZE}
- * @param lockTtl crash-recovery duration of the single-instance Redis lease
+ * @param maxBatchesPerRun most statements one run executes, even if the last was full
+ * @param lockTtl crash-recovery duration of the single-instance Redis lease;
+ *     it must comfortably exceed the worst-case DELETE of batchSize rows
  */
+@SuppressWarnings("PMD.CommentSize") // one @param per record component
 @Validated
 @ConfigurationProperties(prefix = "users.outbox.purge")
 public record OutboxPurgeProperties(
@@ -25,6 +28,7 @@ public record OutboxPurgeProperties(
         @DefaultValue("P7D") @NotNull @DurationMin(hours = 1) Duration retention,
         @DefaultValue("PT1H") @NotNull @DurationMin(nanos = 1) Duration interval,
         @DefaultValue("500") @Positive @Max(OutboxPurgeProperties.MAX_BATCH_SIZE) int batchSize,
+        @DefaultValue("100") @Positive int maxBatchesPerRun,
         @DefaultValue("PT5M") @NotNull @DurationMin(seconds = 1) Duration lockTtl) {
 
     /** Largest batch accepted: a bigger DELETE holds row locks for longer. */
