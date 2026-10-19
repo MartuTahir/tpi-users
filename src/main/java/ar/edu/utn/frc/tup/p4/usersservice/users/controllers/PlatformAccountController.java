@@ -119,9 +119,7 @@ public class PlatformAccountController {
     public AccessResponse access(@AuthenticationPrincipal GatewayPrincipal principal, @PathVariable UUID id) {
         return call(() -> {
             var view = accounts.access(requirePerson(principal), id);
-            return new AccessResponse(view.userId().toString(), view.packs().stream()
-                    .map(PermissionAdminController::pack).toList(), view.extras().stream().sorted().toList(),
-                    view.denials().stream().sorted().toList());
+            return PermissionAdminController.response(view);
         });
     }
 

@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessAccountResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessSourceResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CatalogueEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PackResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PackWriteRequests;
@@ -194,9 +196,7 @@ public class PermissionAdminController {
     public AccessResponse access(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID userId) {
         return call(() -> {
             PermissionQueries.AccessView view = queries.access(p.id(), userId);
-            return new AccessResponse(view.userId().toString(), view.packs().stream()
-                    .map(PermissionAdminController::pack).toList(), view.extras().stream().toList(),
-                    view.denials().stream().toList());
+            return response(view);
         });
     }
 
@@ -312,6 +312,18 @@ public class PermissionAdminController {
     static CatalogueEntryResponse entry(PermissionCatalog.Entry entry) {
         return new CatalogueEntryResponse(entry.code(), entry.label(), entry.description(), entry.labelEn(),
                 entry.descriptionEn(), entry.scope(), entry.service());
+    }
+
+    static AccessResponse response(PermissionQueries.AccessView view) {
+        AccessAccountResponse account = new AccessAccountResponse(view.account().displayName(),
+                view.account().email(), view.account().role(), view.account().status());
+        java.util.Map<String, List<AccessSourceResponse>> sources = new java.util.TreeMap<>();
+        view.sources().forEach((code, entries) -> sources.put(code, entries.stream()
+                .map(source -> new AccessSourceResponse(source.type(), source.packId(), source.packName(),
+                        source.effect())).toList()));
+        return new AccessResponse(view.userId().toString(), view.packs().stream()
+                .map(PermissionAdminController::pack).toList(), view.extras().stream().sorted().toList(),
+                view.denials().stream().sorted().toList(), account, sources);
     }
 
     private static EffectivePermissionsResponse effectiveResponse(
