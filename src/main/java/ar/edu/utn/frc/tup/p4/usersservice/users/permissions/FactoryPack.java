@@ -19,6 +19,7 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissi
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_READ;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND;
+import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_PACK_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_SUPPORT_ACCESS;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_SUPPORT_WRITE;
 import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ROLES_WRITE;
@@ -70,7 +71,8 @@ public enum FactoryPack {
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_READ, PLATFORM_ORGANIZATION_WRITE,
             PLATFORM_ORGANIZATION_SUSPEND, PLATFORM_SUPPORT_ACCESS,
             PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE,
-            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE), "Superadministrador de plataforma", "Platform super admin",
+            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE, PLATFORM_PACK_WRITE),
+            "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
             "Manages platform organizations and accounts.");
 

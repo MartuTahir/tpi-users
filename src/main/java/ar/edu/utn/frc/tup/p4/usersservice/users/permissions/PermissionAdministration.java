@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -112,6 +114,161 @@ public class PermissionAdministration {
     public PermissionPack createPack(UUID actorId, String key, String name, String description, Set<String> codes) {
         Actor actor = organizationActor(actorId, UsersPermissions.PACK_WRITE);
         return newPack(actor, key, name, description, codes, null);
+    }
+
+    /**
+     * Creates a custom platform pack after checking scope and the actor's own grants.
+     *
+     * @param actorId who creates the pack
+     * @param key unique platform key
+     * @param name display name
+     * @param description description, or null
+     * @param codes platform permissions held by the pack
+     * @return the created pack
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PermissionPack createPlatformPack(UUID actorId, String key, String name, String description,
+                                            Set<String> codes) {
+        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        if (packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(key).isPresent()) {
+            throw new PermissionRuleException(Rule.CONFLICT, Set.of(), "a pack with that key already exists");
+        }
+        ScopeRules.requireAllowed(catalog, AccountKind.PLATFORM, codes);
+        EscalationGuard.requireHeld(actor.permissions(), codes);
+        PermissionPack pack = PermissionPack.customPlatform(key, name, codes, actor.id(), clock.instant());
+        pack.describe(name, description, clock.instant());
+        return packs.save(pack);
+    }
+
+    /**
+     * Updates the name and description of a custom platform pack.
+     *
+     * @param actorId who updates the pack
+     * @param packId the pack
+     * @param name display name
+     * @param description description, or null
+     * @return the updated pack
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PermissionPack updatePlatformPack(UUID actorId, UUID packId, String name, String description) {
+        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        PermissionPack pack = ownPlatformCustomPack(packId, true);
+        pack.describe(name, description, clock.instant());
+        PermissionPack saved = packs.save(pack);
+        events.publishEvent(new AccessChanged(AccessChanged.Scope.PACK, null, packId, null, actorId,
+                "platform pack updated", pack.getKey()));
+        return saved;
+    }
+
+    /**
+     * Replaces the permissions of a custom platform pack.
+     *
+     * @param actorId who updates the pack
+     * @param packId the pack
+     * @param codes replacement platform permissions
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void replacePlatformPackPermissions(UUID actorId, UUID packId, Set<String> codes) {
+        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        PermissionPack pack = ownPlatformCustomPack(packId, true);
+        ScopeRules.requireAllowed(catalog, AccountKind.PLATFORM, codes);
+        Set<String> added = new HashSet<>(codes);
+        added.removeAll(pack.getPermissions());
+        EscalationGuard.requireHeld(actor.permissions(), added);
+        pack.replacePermissions(codes, clock.instant());
+        packs.save(pack);
+        List<UUID> holders = assignments.findUserIdsByPackId(packId);
+        versions.advance(holders);
+        events.publishEvent(new AccessChanged(AccessChanged.Scope.PACK, null, packId, null, actorId,
+                "platform pack permissions replaced", pack.getKey()));
+    }
+
+    /**
+     * Soft-deletes a custom platform pack that no account holds.
+     *
+     * @param actorId who deletes the pack
+     * @param packId the pack
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deletePlatformPack(UUID actorId, UUID packId) {
+        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        PermissionPack pack = ownPlatformCustomPack(packId, true);
+        if (assignments.countByPackId(packId) > 0) {
+            throw new PermissionRuleException(Rule.CONFLICT, Set.of(), "the pack is still assigned");
+        }
+        pack.delete(clock.instant());
+        packs.save(pack);
+        events.publishEvent(new AccessChanged(AccessChanged.Scope.PACK, null, packId, null, actorId,
+                "platform pack deleted", pack.getKey()));
+    }
+
+    /**
+     * Sets or clears the default role for an organization pack.
+     *
+     * @param actorId who changes the default
+     * @param packId the custom pack
+     * @param role organization role, or null to clear
+     * @return the updated pack
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PermissionPack setOrganizationPackDefault(UUID actorId, UUID packId, String role) {
+        Actor actor = organizationActor(actorId, UsersPermissions.PACK_WRITE);
+        PermissionPack pack = ownCustomPack(packId, actor.organizationId(), true);
+        validateDefaultRole(AccountKind.ORGANIZATION, role);
+        return changeDefault(actor, pack, role);
+    }
+
+    /**
+     * Sets or clears the default role for a platform pack.
+     *
+     * @param actorId who changes the default
+     * @param packId the custom pack
+     * @param role platform role, or null to clear
+     * @return the updated pack
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PermissionPack setPlatformPackDefault(UUID actorId, UUID packId, String role) {
+        Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
+        PermissionPack pack = ownPlatformCustomPack(packId, true);
+        validateDefaultRole(AccountKind.PLATFORM, role);
+        return changeDefault(actor, pack, role);
+    }
+
+    private PermissionPack changeDefault(Actor actor, PermissionPack selected, String role) {
+        if (Objects.equals(selected.getDefaultForRole(), role)) {
+            return selected;
+        }
+        Instant now = clock.instant();
+        String previousRole = selected.getDefaultForRole();
+        if (previousRole != null) {
+            selected.setDefaultForRole(null, now);
+            packs.saveAndFlush(selected);
+        }
+        if (role != null) {
+            packs.findDefaultForRoleForUpdate(selected.getOrganizationId(), selected.getHolderKind(), role)
+                    .filter(current -> !current.getId().equals(selected.getId()))
+                    .ifPresent(current -> {
+                        current.setDefaultForRole(null, now);
+                        packs.saveAndFlush(current);
+                    });
+            selected.setDefaultForRole(role, now);
+        }
+        PermissionPack saved = packs.save(selected);
+        events.publishEvent(new AccessChanged(AccessChanged.Scope.PACK, null, selected.getId(),
+                actor.organizationId(), actor.id(), "pack default changed", role == null ? previousRole : role));
+        return saved;
+    }
+
+    private static void validateDefaultRole(AccountKind kind, String role) {
+        if (role == null) {
+            return;
+        }
+        boolean valid = kind == AccountKind.PLATFORM
+                ? "PLATFORM_SUPER_ADMIN".equals(role)
+                : Set.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT").contains(role);
+        if (!valid) {
+            throw ApiException.validation("default_for_role is not valid for this account scope.");
+        }
     }
 
     /**
@@ -353,9 +510,24 @@ public class PermissionAdministration {
                 && organizationId.equals(pack.getOrganizationId())).orElseThrow(PermissionAdministration::notFound);
     }
 
+    private PermissionPack ownPlatformCustomPack(UUID packId, boolean lock) {
+        Optional<PermissionPack> found = lock ? packs.findByIdForUpdate(packId) : packs.findByIdAndDeletedAtIsNull(packId);
+        return found.filter(pack -> pack.getKind() == PermissionPack.Kind.CUSTOM
+                && pack.getOrganizationId() == null && pack.getHolderKind() == AccountKind.PLATFORM)
+                .orElseThrow(PermissionAdministration::notFound);
+    }
+
     private Actor organizationActor(UUID actorId, String requiredPermission) {
         Actor actor = actor(actorId);
         if (actor.organizationId() == null || !actor.permissions().contains(requiredPermission)) {
+            throw missing(requiredPermission);
+        }
+        return actor;
+    }
+
+    private Actor platformActor(UUID actorId, String requiredPermission) {
+        Actor actor = actor(actorId);
+        if (actor.organizationId() != null || !actor.permissions().contains(requiredPermission)) {
             throw missing(requiredPermission);
         }
         return actor;

@@ -1,5 +1,5 @@
 {
-  "revision": "7e8d9ff85bb03744173f3892b4887ca48ad9ad9f26813bde10916c8b1e3db91c",
+  "revision": "7322204202a181b069f434433e6d65dacfe33982b3d3a7c15a91b321fa8eb795",
   "permissions": [
     {
       "code": "platform.account.read",
@@ -26,6 +26,13 @@
       "code": "platform.access.write",
       "label": "Plataforma: asignar accesos",
       "description": "Asignar packs y agregar o quitar permisos sueltos y denegados de las cuentas de plataforma",
+      "scope": "platform",
+      "service": "users-service"
+    },
+    {
+      "code": "platform.pack.write",
+      "label": "Packs de plataforma: administrar",
+      "description": "Crear y editar los packs de permisos propios de la plataforma",
       "scope": "platform",
       "service": "users-service"
     },
