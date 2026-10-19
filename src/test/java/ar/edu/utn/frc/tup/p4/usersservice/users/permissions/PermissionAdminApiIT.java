@@ -40,7 +40,6 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
     @Autowired UserRepository users;
     @Autowired UserPermissionGrantRepository grants;
     @Autowired PermissionPackRepository packs;
-    @Autowired UserPermissionGrantRepository grants;
     @Autowired FactoryPackSeeder seeder;
     @Autowired InitialPackAssignment initial;
     @Autowired ObjectMapper objectMapper;
