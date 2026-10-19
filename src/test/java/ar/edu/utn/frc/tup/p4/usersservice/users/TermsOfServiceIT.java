@@ -636,6 +636,77 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void scenario_25_a_scheduled_version_is_news_until_dismissed_and_again_after_a_relaunch() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25-act"), null);
+        User user = activeUser(email("s25"), active.getVersionCode());
+        assertNewerTermsAvailable(user, false);
+
+        String code = uniqueCode("v25-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25a"), summaryFor("v25a"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        assertNewerTermsAvailable(user, true);
+
+        dismissScheduledNotice(user, code);
+        assertNewerTermsAvailable(user, false);
+
+        // The admin pulls it back, edits it and schedules it again under the very same code.
+        termsVersions.cancelSchedule(run);
+        assertNewerTermsAvailable(user, false);
+        termsVersions.editDraft(run, sectionsFor("v25b"), summaryFor("v25b"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
+        assertNewerTermsAvailable(user, true);
+        assertThat(users.findById(user.getId()).orElseThrow().getTermsLastSeenVersion()).isNull();
+
+        termsVersions.cancelSchedule(run);
+    }
+
+    @Test
+    void scenario_25b_a_relaunch_keeps_the_dismissal_of_a_different_version() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25b-act"), null);
+        User user = activeUser(email("s25b"), active.getVersionCode());
+        String otherCode = uniqueCode("v25b-other");
+        UUID other = termsVersions.createDraft(otherCode, sectionsFor("v25bo"), summaryFor("v25bo"));
+        termsVersions.schedule(other, Instant.now().plus(Duration.ofDays(5)), null);
+        dismissScheduledNotice(user, otherCode);
+        termsVersions.cancelSchedule(other);
+
+        UUID run = termsVersions.createDraft(uniqueCode("v25b-up"), sectionsFor("v25br"), summaryFor("v25br"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+
+        assertThat(users.findById(user.getId()).orElseThrow().getTermsLastSeenVersion()).isEqualTo(otherCode);
+        termsVersions.cancelSchedule(run);
+    }
+
+    @Test
+    void scenario_25c_a_pre_accepted_scheduled_version_is_not_news_any_more() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25c-act"), null);
+        User user = activeUser(email("s25c"), active.getVersionCode());
+        String code = uniqueCode("v25c-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25c"), summaryFor("v25c"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        assertNewerTermsAvailable(user, true);
+
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content(mapper.writeValueAsString(Map.of("terms_version", code))))
+                .andExpect(status().isNoContent());
+
+        assertNewerTermsAvailable(user, false);
+        termsVersions.cancelSchedule(run);
+    }
+
+    /** Asserts the {@code newer_terms_available} claim {@code GET /me} reports for the account. */
+    private void assertNewerTermsAvailable(User user, boolean expected) throws Exception {
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.newer_terms_available").value(expected));
+    }
+
+    @Test
     void scenario_24e_a_newer_cancellation_replaces_an_older_one_that_was_never_dismissed() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v24e-act"), null);
         User user = activeUser(email("s24e"), active.getVersionCode());

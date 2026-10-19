@@ -175,10 +175,19 @@ public class UserService {
                 || (active.getEnforcementDate() != null
                         && !active.getEnforcementDate().isAfter(clock.instant())
                         && !active.getVersionCode().equals(u.getAcceptedTermsVersion())));
-        boolean newerTermsAvailable = active != null
+        boolean newerActiveAvailable = active != null
                 && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
                 && !active.getVersionCode().equals(u.getTermsLastSeenVersion())
                 && !reacceptanceRequired;
+        // An announced (SCHEDULED) version is news too, until the account dismisses or
+        // pre-accepts it; the profile's dismiss and early-accept buttons clear it.
+        boolean scheduledNewsAvailable = !reacceptanceRequired && termsVersions.getScheduledVersion()
+                .map(TermsVersion::getVersionCode)
+                .filter(code -> !code.equals(u.getAcceptedTermsVersion())
+                        && !code.equals(u.getTermsLastSeenVersion())
+                        && !code.equals(u.getPreAcceptedTermsVersion()))
+                .isPresent();
+        boolean newerTermsAvailable = newerActiveAvailable || scheduledNewsAvailable;
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
