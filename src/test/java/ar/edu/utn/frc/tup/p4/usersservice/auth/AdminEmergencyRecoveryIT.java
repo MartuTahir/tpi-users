@@ -724,7 +724,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
 
     private void assertSessionCookies(HttpResponse<String> response) throws Exception {
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactly("expires_in");
+        assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactlyInAnyOrder("expires_in", "trusted_device");
         assertThat(response.headers().allValues("Set-Cookie")).hasSize(3)
                 .anyMatch(cookie -> cookie.startsWith("fu_at=") && cookie.contains("Path=/;"))
                 .anyMatch(cookie -> cookie.startsWith("fu_rt=") && cookie.contains("Path=/api/users/;"))

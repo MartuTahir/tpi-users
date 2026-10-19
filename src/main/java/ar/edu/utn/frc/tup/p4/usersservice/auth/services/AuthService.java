@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Reused;
@@ -90,6 +92,8 @@ public class AuthService {
     private final AdminEmergencyRecoveryService emergencyRecovery;
     /** Ordinary verification and post-emergency login completion, without a suspended outer transaction. */
     private final TransactionTemplate verificationTransaction;
+    /** DEC-56: trusted devices that skip the second factor; it holds all of that logic. */
+    private final TrustedDeviceService trustedDevices;
 
     /**
      * Creates the service with its collaborators.
@@ -108,6 +112,7 @@ public class AuthService {
      * @param adminEmergencyRecoveryService isolated emergency login factor
      * @param transactionTemplate ordinary login transaction boundary
      * @param deviceHistoryService remembers which browser each login came from
+     * @param trustedDeviceService trusted devices that skip the second factor
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
@@ -116,7 +121,7 @@ public class AuthService {
                        OtpProperties otpProperties, GeoLocator geoLocator,
                        GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
                        AdminEmergencyRecoveryService adminEmergencyRecoveryService, TransactionTemplate transactionTemplate,
-                       DeviceHistoryService deviceHistoryService) {
+                       DeviceHistoryService deviceHistoryService, TrustedDeviceService trustedDeviceService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -131,6 +136,7 @@ public class AuthService {
         this.totp = totpService;
         this.emergencyRecovery = adminEmergencyRecoveryService;
         this.verificationTransaction = transactionTemplate;
+        this.trustedDevices = trustedDeviceService;
     }
 
     /**
@@ -142,6 +148,26 @@ public class AuthService {
      */
     @Transactional
     public LoginResponse login(String email, String password) {
+        return ((LoginResult.Challenge) login(email, password, true, TrustedDeviceTransport.NONE,
+                ClientContext.NONE)).response();
+    }
+
+    /**
+     * Phase 1 with the trusted-device cookie (DEC-56): the same credential checks, then either
+     * a second-factor challenge or, when this browser presented a valid cookie of the user, a
+     * session. The cookie is read only after the password was verified; the password is never
+     * skipped.
+     *
+     * @param email the login email, case-insensitive
+     * @param password the plain password
+     * @param forceChallenge ignore the cookie and ask the second factor in live
+     * @param transport this user's trusted-device cookie, in and out
+     * @param client where the request came from
+     * @return the challenge, or the session of a trusted device
+     */
+    @Transactional
+    public LoginResult login(String email, String password, boolean forceChallenge,
+                             TrustedDeviceTransport transport, ClientContext client) {
         String key = email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
@@ -175,6 +201,12 @@ public class AuthService {
         // offenses: strikes and any running lock are cleared too.
         store.clearRateLimit("login", key);
 
+        // DEC-56: the password is right and the account may log in; only now may the cookie
+        // of THIS user decide whether a code is asked. force_challenge never reads it.
+        if (!forceChallenge && trustedDevices.tryConsume(verifiedCredentials.userId(), transport, client)) {
+            return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client));
+        }
+
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
@@ -199,13 +231,14 @@ public class AuthService {
         SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
                 verifiedCredentials.email(), verifiedCredentials.firstNames());
         if (method == SecondFactorMethod.TOTP) {
-            return new LoginResponse(challengeId, "Ingresá el código de tu app de autenticación.",
-                    null, null, false, SecondFactorMethod.TOTP);
+            return new LoginResult.Challenge(new LoginResponse(challengeId,
+                    "Ingresá el código de tu app de autenticación.", null, null, false,
+                    SecondFactorMethod.TOTP, trustedDevices.allowed()));
         }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
-        return new LoginResponse(challengeId, "Te enviamos un code por email.",
+        return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
                 EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
-                SecondFactorMethod.EMAIL);
+                SecondFactorMethod.EMAIL, trustedDevices.allowed()));
     }
 
     /**
@@ -273,9 +306,26 @@ public class AuthService {
      * @return the new access and refresh tokens
      */
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
+        return verifyTwoFactor(challengeId, code, client, false, TrustedDeviceTransport.NONE).tokens();
+    }
+
+    /**
+     * Phase 2 that can also remember the browser (DEC-56). The device is remembered in the
+     * transaction of the verification, best-effort: it never fails the login. An emergency code
+     * never remembers a device.
+     *
+     * @param challengeId the challenge id returned by {@link #login}
+     * @param code the 2FA code the user received
+     * @param client where the request came from
+     * @param remember whether the user asked to remember this browser
+     * @param transport this user's trusted-device cookie, in and out
+     * @return the issued tokens and whether the browser is now a trusted device
+     */
+    public VerifyResult verifyTwoFactor(String challengeId, String code, ClientContext client,
+                                        boolean remember, TrustedDeviceTransport transport) {
         if (EmergencyCodeFormat.accepts(code)) {
             UUID userId = emergencyRecovery.consume(challengeId, code);
-            return verificationTransaction.execute(status -> completeLogin(userId, client));
+            return new VerifyResult(verificationTransaction.execute(status -> completeLogin(userId, client)), false);
         }
         return verificationTransaction.execute(status -> {
             UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
@@ -284,7 +334,8 @@ public class AuthService {
             secondFactor.verify(userId, code);
             ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
             ephemeralTokens.consume(channelKey(challengeId));
-            return completeLogin(userId, client);
+            TokenResponse issued = completeLogin(userId, client);
+            return new VerifyResult(issued, remember && trustedDevices.remember(userId, transport, client));
         });
     }
 

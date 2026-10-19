@@ -2,10 +2,15 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.PasswordChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ActiveSessionResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TrustedDeviceListResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TrustedDeviceRenameRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TrustedDeviceResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionManagementService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
@@ -14,15 +19,19 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,7 +48,13 @@ import java.util.List;
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}/auth")
+@SuppressWarnings("PMD.CommentSize")
 public class AuthPrivateController {
+
+    /** Status of a successful read. */
+    private static final String HTTP_OK = "200";
+    /** Status of a successful change with no body. */
+    private static final String NO_CONTENT = "204";
 
     /** Coordinates session termination. */
     private final AuthService auth;
@@ -49,6 +64,10 @@ public class AuthPrivateController {
     private final SessionCookieService cookies;
     /** Lists and remotely closes active sessions. */
     private final SessionManagementService sessionManagement;
+    /** DEC-56: the caller's trusted devices. */
+    private final TrustedDeviceService trustedDevices;
+    /** DEC-56: the per-user trusted-device cookie. */
+    private final TrustedDeviceCookieService trustedCookies;
 
     /**
      * Creates the controller with its authentication and cookie collaborators.
@@ -57,14 +76,20 @@ public class AuthPrivateController {
      * @param passwords password operations
      * @param sessionCookies session cookie factory
      * @param sessionService active-session operations
+     * @param trustedDeviceService trusted-device operations
+     * @param trustedDeviceCookies trusted-device cookie
      */
     public AuthPrivateController(AuthService authService, PasswordService passwords,
                                  SessionCookieService sessionCookies,
-                                 SessionManagementService sessionService) {
+                                 SessionManagementService sessionService,
+                                 TrustedDeviceService trustedDeviceService,
+                                 TrustedDeviceCookieService trustedDeviceCookies) {
         this.auth = authService;
         this.passwordService = passwords;
         this.cookies = sessionCookies;
         this.sessionManagement = sessionService;
+        this.trustedDevices = trustedDeviceService;
+        this.trustedCookies = trustedDeviceCookies;
     }
 
     // Exempt from ALL three gates: someone with a pending account, a forced
@@ -92,7 +117,7 @@ public class AuthPrivateController {
                         The gateway caches session state for 3 seconds, so the old token may still
                         be accepted during that window. Wait about 4 seconds before concluding
                         that logout did not work.""")
-    @ApiResponse(responseCode = "200", description = "Session closed.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Session closed.")
     @ApiResponse(responseCode = "403", description =
             "The Gateway did not provide a current session identity.")
     @PostMapping("/logout")
@@ -137,7 +162,7 @@ public class AuthPrivateController {
                         **Changing the password CLOSES the session.** The user must sign in again;
                         the old tokens are no longer valid. The session cookies are cleared
                         in this same response, so the browser stops sending them.""")
-    @ApiResponse(responseCode = "200", description = "Password changed. The session is closed.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Password changed. The session is closed.")
     @ApiResponse(responseCode = "401", description = """
             `type`: `invalid-credentials` if `currentPassword` does not match, or
             `not-authenticated` if the request carries no identity.""")
@@ -157,6 +182,9 @@ public class AuthPrivateController {
         // wiping cookies by hand.
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
         response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
+        // DEC-56: every trusted device of the user was revoked on the server (deleteSession);
+        // drop the browser's own cookie too, best effort.
+        trustedCookies.clear(response, p.id());
     }
 
     /**
@@ -165,7 +193,7 @@ public class AuthPrivateController {
      * @return active sessions owned by the caller
      */
     @Operation(summary = "Lists active sessions")
-    @ApiResponse(responseCode = "200", description = "Active sessions, newest activity first.")
+    @ApiResponse(responseCode = HTTP_OK, description = "Active sessions, newest activity first.")
     @GetMapping("/sessions")
     public List<ActiveSessionResponse> sessions(@AuthenticationPrincipal GatewayPrincipal p) {
         requirePersonWithSession(p);
@@ -178,7 +206,7 @@ public class AuthPrivateController {
      * @param sessionId session to close
      */
     @Operation(summary = "Closes another active session")
-    @ApiResponse(responseCode = "204", description = "Session closed or already absent.")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Session closed or already absent.")
     @DeleteMapping("/sessions/{sessionId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void closeSession(@AuthenticationPrincipal GatewayPrincipal p,
@@ -192,12 +220,107 @@ public class AuthPrivateController {
      * @param p authenticated gateway principal
      */
     @Operation(summary = "Closes all other active sessions")
-    @ApiResponse(responseCode = "204", description = "Every other session is closed.")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Every other session is closed.")
     @DeleteMapping("/sessions")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void closeOtherSessions(@AuthenticationPrincipal GatewayPrincipal p) {
         requirePersonWithSession(p);
         sessionManagement.closeOthers(p.id(), p.sessionId());
+    }
+
+    /**
+     * Lists the caller's trusted devices.
+     *
+     * @param p authenticated gateway principal
+     * @param request the request, to mark the current device
+     * @param response unused; kept so the cookie transport has both halves
+     * @return the devices, the limit and how many this call discarded
+     */
+    @Operation(summary = "Lists trusted devices",
+            description = """
+                    DEC-56. Before answering, devices beyond the current limit (the least recently
+                    used ones) are discarded, and `trimmed` says how many. `current` marks the
+                    browser making the request. `max_devices` 0 means the administrator turned the
+                    feature off.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Trusted devices, most recently used first.")
+    @GetMapping("/trusted-devices")
+    public ResponseEntity<TrustedDeviceListResponse> listTrustedDevices(@AuthenticationPrincipal GatewayPrincipal p,
+                                                                    HttpServletRequest request,
+                                                                    HttpServletResponse response) {
+        requirePerson(p);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(trustedDevices.list(p.id(), trustedCookies.transport(request, response)));
+    }
+
+    /**
+     * Renames one trusted device of the caller.
+     *
+     * @param p authenticated gateway principal
+     * @param id the device to rename
+     * @param req the new label
+     * @param request the request, to mark the current device
+     * @param response unused; kept so the cookie transport has both halves
+     * @return the updated device
+     */
+    @Operation(summary = "Renames a trusted device",
+            description = """
+                    DEC-56. The label is trimmed; `null`, empty or blank removes it. At most 40
+                    characters and no control characters (`validation` otherwise). Renaming does not
+                    change the device's lifetime, ranking or token, and is not audited. An id that is
+                    malformed, unknown, expired or someone else's answers `trusted-device-not-found`.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "The updated device, in the shape of a list item.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`.")
+    @ApiResponse(responseCode = "404", description = "`type`: `trusted-device-not-found`.")
+    @PatchMapping("/trusted-devices/{id}")
+    public ResponseEntity<TrustedDeviceResponse> renameTrustedDevice(@AuthenticationPrincipal GatewayPrincipal p,
+                                                                    @PathVariable String id,
+                                                                    @RequestBody TrustedDeviceRenameRequest req,
+                                                                    HttpServletRequest request,
+                                                                    HttpServletResponse response) {
+        requirePerson(p);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(trustedDevices.rename(p.id(), id, req.name(), trustedCookies.transport(request, response)));
+    }
+
+    /**
+     * Revokes one trusted device of the caller.
+     *
+     * @param p authenticated gateway principal
+     * @param id the device to revoke
+     * @param request the request, to recognise the current device
+     * @param response receives the cookie-clearing header when it is the current device
+     */
+    @Operation(summary = "Revokes one trusted device",
+            description = """
+                    DEC-56. An id that is malformed, unknown, expired or someone else's answers the
+                    same `trusted-device-not-found`. Revoking the current device also deletes its
+                    cookie.""")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Device revoked.")
+    @ApiResponse(responseCode = "404", description = "`type`: `trusted-device-not-found`.")
+    @DeleteMapping("/trusted-devices/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeTrustedDevice(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable String id,
+                                    HttpServletRequest request, HttpServletResponse response) {
+        requirePerson(p);
+        trustedDevices.revoke(p.id(), id, trustedCookies.transport(request, response));
+    }
+
+    /**
+     * Revokes every trusted device of the caller, the current one included.
+     *
+     * @param p authenticated gateway principal
+     * @param request the request
+     * @param response receives the cookie-clearing header
+     */
+    @Operation(summary = "Revokes all trusted devices",
+            description = "DEC-56. Idempotent: with no devices it also answers 204. The caller's own cookie is deleted.")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Every trusted device of the caller is revoked.")
+    @DeleteMapping("/trusted-devices")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeAllTrustedDevices(@AuthenticationPrincipal GatewayPrincipal p, HttpServletRequest request,
+                                        HttpServletResponse response) {
+        requirePerson(p);
+        trustedDevices.revokeAll(p.id(), trustedCookies.transport(request, response));
     }
 
     // These two routes operate on a PERSON'S session. A principal of type

@@ -570,6 +570,51 @@ Example:
 }
 ```
 
+### TRUSTED_DEVICE_ADDED
+
+- Description: published when a person asks to remember a browser after the
+  second factor and the device is registered (`DEC-56`).
+- Event Type: `TRUSTED_DEVICE_ADDED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `device_id`: string UUID, required. Id of the trusted device.
+  - `device`, `browser`: strings, required. Coarse labels (e.g. `Windows`, `Chrome`);
+    the raw user agent is never published.
+  - `ip_address`, `country`, `city`: strings, nullable.
+  - `created_at`: ISO-8601 instant, required.
+
+### TRUSTED_DEVICE_REMOVED
+
+- Description: published once per trusted device that stops being trusted.
+- Event Type: `TRUSTED_DEVICE_REMOVED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `device_id`: string UUID, required.
+  - `reason`: string, required. `USER` (revoked by its owner, one or all),
+    `EVICTED` (pushed out by a newer device at the limit), `LIMIT_REDUCED`
+    (the administrator lowered the limit) or `SECURITY` (revoked after a theft signal).
+- Note: password change/reset, deactivation, role change and terms revocation also remove
+  every device of the account but do not publish this event per device.
+
+### TRUSTED_DEVICE_THEFT_DETECTED
+
+- Description: published when a rotated trusted-device token is presented again outside
+  the grace window. Every device of the user is revoked.
+- Event Type: `TRUSTED_DEVICE_THEFT_DETECTED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `device_id`: string UUID, required. The device whose old token was replayed.
+  - `revoked_devices`: integer, required. How many devices were revoked.
+
 ### ACCOUNT_CREATED_BY_ADMIN
 
 - Description: published when an ADMIN manually creates another ADMIN account
@@ -775,6 +820,21 @@ Example:
   }
 }
 ```
+
+## Consumed Contract: GLOBAL_CONFIGURATION_CHANGED
+
+- Domain: Backoffice
+- Topic: `administration.events` (`users.kafka.topics.administration-events`)
+- Event Type: `GLOBAL_CONFIGURATION_CHANGED`
+- Event Version: `1`
+- Producer: `tema-12-backoffice-service`
+- Use in Users: an **invalidation hint only**. The broker does not authenticate producers,
+  so nothing beyond `event_type` and `payload.param_key` is trusted. A key Users tracks (the
+  institutional domains, and the trusted-device limit `users.trusted-device.backoffice-key`,
+  `DEC-56`) asks for an authenticated, throttled `GET /api/backoffice/parameters/{key}`; only
+  that answer changes the value.
+- Trusted-device limit: an integer in `[0, 10]` (`0` turns the feature off). Anything else is
+  discarded and the last good value is kept; without a first read the default is `5`.
 
 ## Consumed Contract: STUDENT_ENROLLED
 

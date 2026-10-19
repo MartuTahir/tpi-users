@@ -42,6 +42,12 @@ public class InstitutionalDomainsRefresher {
     /** Cache the fetched value reconciles. */
     private final InstitutionalDomainsProvider domains;
 
+    /** DEC-56: the trusted-device limit read in the same cycle. */
+    private final TrustedDeviceLimitProvider limits;
+
+    /** Backoffice key of the trusted-device limit; blank means it is not read. */
+    private final String limitKey;
+
     /** Time between periodic reads. */
     private final Duration refreshInterval;
 
@@ -63,15 +69,17 @@ public class InstitutionalDomainsRefresher {
     /**
      * @param parameterClient fetches the parameter from Backoffice
      * @param domainsProvider the cache the fetched value reconciles
+     * @param limitProvider the trusted-device limit cache
      * @param refreshEvery time between periodic reads
      * @param minReadGap minimum time between the start of two reads
      */
     @Autowired
     public InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
                                          InstitutionalDomainsProvider domainsProvider,
+                                         TrustedDeviceLimitProvider limitProvider,
                                          @Value("${users.backoffice.refresh-interval:PT5M}") Duration refreshEvery,
                                          @Value("${users.backoffice.min-read-interval:PT30S}") Duration minReadGap) {
-        this(parameterClient, domainsProvider, refreshEvery, minReadGap,
+        this(parameterClient, domainsProvider, limitProvider, refreshEvery, minReadGap,
                 Executors.newSingleThreadScheduledExecutor(task -> {
                     Thread thread = new Thread(task, "backoffice-parameters");
                     thread.setDaemon(true);
@@ -83,6 +91,7 @@ public class InstitutionalDomainsRefresher {
     /**
      * @param parameterClient fetches the parameter from Backoffice
      * @param domainsProvider the cache the fetched value reconciles
+     * @param limitProvider the trusted-device limit cache
      * @param refreshEvery time between periodic reads
      * @param minReadGap minimum time between the start of two reads
      * @param readWorker the thread the reads run on
@@ -90,10 +99,13 @@ public class InstitutionalDomainsRefresher {
      */
     InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
                                   InstitutionalDomainsProvider domainsProvider,
+                                  TrustedDeviceLimitProvider limitProvider,
                                   Duration refreshEvery, Duration minReadGap,
                                   ScheduledExecutorService readWorker, Clock timeSource) {
         this.client = parameterClient;
         this.domains = domainsProvider;
+        this.limits = limitProvider;
+        this.limitKey = limitProvider.backofficeKey();
         this.refreshInterval = refreshEvery;
         this.minReadInterval = minReadGap;
         this.worker = readWorker;
@@ -136,6 +148,13 @@ public class InstitutionalDomainsRefresher {
         lastRead = clock.instant();
         client.fetchDomainParameter().ifPresent(value -> {
             if (domains.reconcile(value.domains(), value.version())) {
+                requestRead();
+            }
+        });
+        // DEC-56: the trusted-device limit rides the same cycle, so one hint or one tick
+        // costs Backoffice at most one read per parameter.
+        client.fetchIntegerParameter(limitKey).ifPresent(value -> {
+            if (limits.reconcile(value)) {
                 requestRead();
             }
         });

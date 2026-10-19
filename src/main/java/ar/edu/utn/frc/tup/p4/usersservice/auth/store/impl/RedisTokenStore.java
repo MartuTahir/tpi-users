@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LockoutProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -181,18 +182,23 @@ public class RedisTokenStore implements TokenStore {
     /** Progressive lockout durations shared by every rate-limit budget. */
     private final LockoutProperties lockout;
 
+    /** DEC-56: trusted devices, revoked together with every session of the user. */
+    private final TrustedDeviceStore trustedDevices;
+
     /**
      * Constructs a new RedisTokenStore.
      *
      * @param redisTemplate the Redis template for string operations
      * @param objectMapper the Jackson mapper for serializing token payloads
      * @param lockoutProperties the progressive lockout durations
+     * @param trustedDeviceStore the trusted devices revoked with the sessions
      */
     public RedisTokenStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper,
-                           LockoutProperties lockoutProperties) {
+                           LockoutProperties lockoutProperties, TrustedDeviceStore trustedDeviceStore) {
         this.redis = redisTemplate;
         this.mapper = objectMapper;
         this.lockout = lockoutProperties;
+        this.trustedDevices = trustedDeviceStore;
     }
 
     /**
@@ -335,6 +341,9 @@ public class RedisTokenStore implements TokenStore {
         keys.add(sessionIndexKey(userId));
         keys.add(legacySessionKey(userId));
         redis.delete(keys);
+        // DEC-56: the one chokepoint of password change/reset, deactivate, changeRole and
+        // revokeTerms. Whatever ends every session also ends every trusted device.
+        trustedDevices.revokeAll(userId);
     }
 
     /**

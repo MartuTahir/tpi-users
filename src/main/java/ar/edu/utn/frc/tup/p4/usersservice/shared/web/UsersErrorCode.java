@@ -90,6 +90,8 @@ public enum UsersErrorCode {
     USERS_PROVIDER_ACCOUNT_TAKEN(ErrorTypes.PROVIDER_ACCOUNT_TAKEN, HttpStatus.CONFLICT),
     /** There is no active link with that provider. */
     USERS_PROVIDER_NOT_LINKED(ErrorTypes.PROVIDER_NOT_LINKED, HttpStatus.NOT_FOUND),
+    /** The trusted device is unknown, not the caller's or expired (one answer for all three). */
+    USERS_TRUSTED_DEVICE_NOT_FOUND(ErrorTypes.TRUSTED_DEVICE_NOT_FOUND, HttpStatus.NOT_FOUND),
     /** The provider returned an invalid identity. */
     USERS_PROVIDER_INVALID_IDENTITY(ErrorTypes.PROVIDER_INVALID_IDENTITY, HttpStatus.BAD_GATEWAY),
     /** GitHub returned no verified primary e-mail. */

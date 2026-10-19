@@ -1,3 +1,4 @@
+| `PATCH /api/users/auth/trusted-devices/{id}` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · pone o borra el nombre (≤ 40, sin control); 404 uniforme |
 # Especificación técnica de implementación — users-service
 
 **Proyecto:** Plataforma Gamificada TUP · TPI · Tema 01 (Identidad y Usuarios) · UTN FRC
@@ -1087,6 +1088,11 @@ Sin el paso 2, un refresh token robado serviría hasta expirar.
 | `ratelimit:{bucket}:{email}` | contador de intentos · buckets `login`, `2fa`, `reset`, `activation` · **DEC-24**, **DEC-48** | ventana del bucket (15 min), fija desde el primer intento | `auth/`; `activation`, `users/` vía `EphemeralTokenService` | ídem |
 | `ratelimit:lock:{bucket}:{email}` | marca de bloqueo · **DEC-48** | duración del bloqueo: `base` → ×2 → `max` | ídem | ídem |
 | `ratelimit:strikes:{bucket}:{email}` | cantidad de strikes · **DEC-48** | `strike-ttl` (24 h), **deslizante**: se renueva en cada ofensa | ídem | ídem |
+| `trusted_device:{userId}:{deviceId}` | JSON del dispositivo (sin UA crudo ni token, solo su hash) · **DEC-56** | 10 d deslizante | `auth/` | `auth/` |
+| `trusted_devices:{userId}` | ZSET `deviceId` por último uso · **DEC-56** | 10 d | `auth/` | `auth/` |
+| `trusted_device_token:{sha256}` | `userId:deviceId` · **DEC-56** | 10 d | `auth/` | `auth/` |
+| `rotado:trusted_device:{sha256}` | `userId:deviceId:rotatedAtMs` (detección de reuso) · **DEC-56** | 48 h | `auth/` | `auth/` |
+| `trusted_devices_revoked_at:{userId}` | época de la última revocación masiva · **DEC-56** | 10 d | `auth/` | `auth/` |
 
 > **La única grieta en "Redis es privado de `auth/`"** es que el Gateway **lee** `session:{userId}`. Es una excepción puntual y acotada, documentada: el Gateway solo lee, nunca escribe.
 
@@ -1175,7 +1181,7 @@ quemadas por los escaneres.
 
 ### 12.2 2FA del login
 
-**Obligatorio en cada login** (`RF-NFR-02`), por **email**, sin dispositivos de confianza. No hay forma de saltearlo.
+**Obligatorio en cada login** (`RF-NFR-02`), por **email** o app TOTP. La única forma de saltearlo es un **dispositivo de confianza** (`DEC-56`, `docs/SPEC-trusted-devices.md`): tras la contraseña correcta, la cookie `fu_td_<id>` del usuario evita el código; la baja de ADMIN y el código de emergencia mandan `force_challenge` y lo exigen igual.
 
 ### 12.3 Dónde vive el 2FA
 
@@ -1463,6 +1469,9 @@ public class AuthController { … }
 |---|---|---|---|
 | `POST /api/users/auth/logout` | `auth/` | autenticado | exento de los 3 |
 | `POST /api/users/auth/password/change` | `auth/` | autenticado | exento de PASSWORD |
+| `GET /api/users/auth/trusted-devices` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · lista y recorta al tope |
+| `DELETE /api/users/auth/trusted-devices/{id}` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · 404 `trusted-device-not-found` uniforme |
+| `DELETE /api/users/auth/trusted-devices` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · revoca todos, idempotente |
 | `GET /api/users/me` | `users/` | autenticado | **exento de los 3** |
 | `PATCH /api/users/me/onboarding` | `users/` | autenticado | exento de ONBOARDING |
 | `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')` | los 3 · **DEC-49** · GESTOR y PROFESSOR ven **solo PROFESSOR/GESTOR** (capa 2) |
@@ -1880,6 +1889,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-53** | **`login_history` is purged physically after a retention window**, an explicit exception to AGENTS.md rule 6 ("nothing is ever deleted"). The table is a security log holding IP and approximate location, not academic data: a soft delete would keep exactly what the retention exists to remove. Logins older than `users.login-history.retention` (default `P30D`, whole days only) are deleted in `DELETE ... LIMIT` batches by `LoginHistoryPurgeJob`; the API exposes the window as `retention_days`. RF-NFR-10 (5-year retention, purge never automatic, decided by the ADMIN) covers academic records and stays deferred (DEC-11, INC-23); it does not apply here. The batch roster's `last_login_at` reads `user_profile_details.last_access_at`, so the purge does not erase it. Anything deciding from login history (for example new-device detection) only sees the retention window | Issue #131, PR #135. Migration `V96`; `LoginHistoryPurgeIT`, `LoginHistoryPropertiesTest` |
 | **DEC-54** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
 | **DEC-55** | Accept the documented enumeration behavior of `POST /auth/password/reset/secondary` and the documented absence of a Google ID-token nonce. The secondary reset distinguishes a verified backup from no verified backup and returns its masked address; Google tokens can be replayed until `exp`. | Explicitly accepted in `docs/SPEC-secondary-email-and-google.md`; see §18.6. |
+| **DEC-56** | **Dispositivos de confianza.** Tras el 2FA el usuario puede recordar el navegador (cookie HttpOnly `fu_td_<id>` por usuario, rotada en cada uso, 10 d deslizantes, reuso = robo y revocación total). Siempre se pide contraseña; baja de ADMIN y código de emergencia fuerzan 2FA. Tope por usuario definido por el ADMIN en Backoffice (0–10, default 5, 0 apaga la función). Sin mails ni notificaciones: solo auditoría por eventos. **Revierte** «2FA obligatorio en cada login, sin dispositivos de confianza» (§12.2) | `docs/SPEC-trusted-devices.md`. `TrustedDeviceIT`, `RedisTrustedDeviceStoreIT` |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2475,6 +2485,7 @@ Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
 | 34 | **(DEC-45c)** Un test parametrizado recorre **todo** el enum `EmailType` y verifica que cada plantilla existe y renderiza sin variables sin resolver | `EmailTypeTest` — hoy esto no se puede escribir sin listar los seis a mano |
 | 35 | **(DEC-45d)** Toda transición fuera de la tabla de §9.2 lanza `InvalidTransitionException`; en particular **`DEACTIVATED` no transiciona a nada** | `TransitionsTest` parametrizado sobre el producto cartesiano de estados |
 | 36 | **(DEC-48)** Superado un presupuesto, el bloqueo arranca en `base`, se duplica en cada ofensa y satura en `max`; mientras las ofensas siguen **no vuelve a `base`**; en 2FA, reset y activación el intento posterior a un bloqueo dentro de la ventana vuelve a bloquear | `RateLimitLockoutIT` con Testcontainers Redis |
+| 37 | **Dispositivos de confianza** (`DEC-56`): con la contraseña correcta y su cookie, el navegador saltea el código; el token rota en cada uso y su reuso revoca todos; el tope (0–10) lo define el ADMIN; el cambio de contraseña los revoca; quedan auditados sin avisos | `TrustedDeviceIT`, `RedisTrustedDeviceStoreIT`, `TrustedDeviceServiceTest` |
 
 ### Compatibilidad con el Gateway
 

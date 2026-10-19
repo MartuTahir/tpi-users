@@ -2,12 +2,22 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.dto;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
+/**
+ * The second-factor answer of a login.
+ *
+ * @param challengeId the open challenge
+ * @param code six digits, or a recovery code, or an emergency code
+ * @param remember DEC-56: whether to remember this device; absent means no
+ */
+@SuppressWarnings("PMD.CommentSize")
 public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") String challengeId,
-                                    @NotBlank @Pattern(regexp = VerifyTwoFactorRequest.CODE_FORMAT) String code) {
+                                    @NotBlank @Pattern(regexp = VerifyTwoFactorRequest.CODE_FORMAT) String code,
+                                    @JsonProperty("remember_device") Boolean remember) {
 
     /**
      * What is left of a code once {@link #tidy} has run: six digits, or ten
@@ -24,9 +34,28 @@ public record VerifyTwoFactorRequest(@NotBlank @JsonProperty("challenge_id") Str
      *
      * @param challengeId the open challenge
      * @param code six digits, or a recovery code
+     * @param remember whether to remember this device (DEC-56); absent means no
      */
     public VerifyTwoFactorRequest {
         code = tidy(code);
+    }
+
+    /**
+     * A verification that does not ask to remember the device.
+     *
+     * @param challenge the open challenge
+     * @param typed the code, as typed
+     */
+    public VerifyTwoFactorRequest(String challenge, String typed) {
+        this(challenge, typed, null);
+    }
+
+    /**
+     * @return whether the caller asked to remember this device (DEC-56); absent means no
+     */
+    @JsonIgnore
+    public boolean rememberDevice() {
+        return Boolean.TRUE.equals(remember);
     }
 
     /**

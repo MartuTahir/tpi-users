@@ -706,6 +706,12 @@ public final class ApiException extends RuntimeException {
         return provider == GitProvider.BITBUCKET ? "Bitbucket" : "GitHub";
     }
 
+    /** @return a 404 for a trusted device that is unknown, foreign or expired (DEC-56) */
+    public static ApiException trustedDeviceNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_TRUSTED_DEVICE_NOT_FOUND,
+                "Trusted device not found", "There is no trusted device with that id.");
+    }
+
     /** @return a 404 for a provider with no active link */
     public static ApiException providerNotLinked() {
         return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_PROVIDER_NOT_LINKED,

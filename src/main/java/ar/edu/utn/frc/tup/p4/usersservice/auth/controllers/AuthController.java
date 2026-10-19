@@ -4,17 +4,19 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.GoogleLoginRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
@@ -73,6 +75,8 @@ public class AuthController {
     private final ClientContextResolver clientContext;
     /** Hands the browser its device id on every login. */
     private final DeviceCookieService deviceCookies;
+    /** DEC-56: reads and writes the per-user trusted-device cookie. */
+    private final TrustedDeviceCookieService trustedCookies;
 
     /**
      * Builds the controller with its collaborators.
@@ -82,15 +86,18 @@ public class AuthController {
      * @param incomingCookies         the session cookie builder.
      * @param incomingClientContext   reads the client IP and user agent.
      * @param incomingDeviceCookies   hands the browser its device id.
+     * @param incomingTrustedCookies  the per-user trusted-device cookie.
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
                           SessionCookieService incomingCookies, ClientContextResolver incomingClientContext,
-                          DeviceCookieService incomingDeviceCookies) {
+                          DeviceCookieService incomingDeviceCookies,
+                          TrustedDeviceCookieService incomingTrustedCookies) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
         this.clientContext = incomingClientContext;
         this.deviceCookies = incomingDeviceCookies;
+        this.trustedCookies = incomingTrustedCookies;
     }
 
     /**
@@ -100,8 +107,10 @@ public class AuthController {
      * "credentials first, then 2FA" two-phase contract and the
      * outbox-backed mail delivery used by the stack.
      *
-     * @param req the credentials body (e-mail + password).
-     * @return the {@link LoginResponse} carrying the 2FA challenge id.
+     * @param req the credentials body (e-mail + password, and optionally force_challenge).
+     * @param request the HTTP request, read for the client address and the trusted-device cookie.
+     * @param response the HTTP response used to set the session cookies of a trusted device.
+     * @return the {@code LoginResponse} with the 2FA challenge id, or the session of a trusted device.
      */
     @Operation(summary = "Login phase 1: validates credentials and triggers 2FA",
                 description = """
@@ -115,7 +124,15 @@ public class AuthController {
                           shows, or a recovery code.
 
                         The stack has no mail server: an email code is queued in `outbox_events` and
-                        can be read from the development inbox (`/dev/`).""")
+                        can be read from the development inbox (`/dev/`).
+
+                        **Trusted device (DEC-56).** The password is always checked first. If the
+                        browser then presents the `fu_td_<id>` cookie of THAT user and it is valid, the
+                        second factor is skipped: the answer is a session (`expires_in`,
+                        `trusted_device: true`, tokens as cookies) instead of a challenge. Send
+                        `force_challenge: true` to ignore the cookie (admin removal, emergency code).
+                        `remember_device_allowed` in the challenge says whether the verification
+                        screen may offer to remember the device.""")
     @ApiResponse(responseCode = HTTP_OK, description = """
              Credentials accepted. With `second_factor` `EMAIL` the code is sent by email; with `TOTP`
              nothing is sent.""")
@@ -125,8 +142,19 @@ public class AuthController {
              per email and ISSUED 2FA challenges per email. The second prevents a stolen
              password from being used to flood the account owner's inbox.""")
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest req) {
-        return auth.login(req.email(), req.password());
+    public Object login(@Valid @RequestBody LoginRequest req, HttpServletRequest request,
+                        HttpServletResponse response) {
+        ClientContext client = clientContext.resolve(request);
+        LoginResult result = auth.login(req.email(), req.password(), req.forced(),
+                trustedCookies.transport(request, response), client);
+        return switch (result) {
+            case LoginResult.Challenge challenge -> challenge.response();
+            case LoginResult.Session session -> {
+                cookies.writeTo(response, session.tokens());
+                deviceCookies.write(response, client);
+                yield SessionResponse.from(session.tokens(), true);
+            }
+        };
     }
 
     /**
@@ -176,7 +204,13 @@ public class AuthController {
                        accept an ordinary recovery code. An eligible existing ACTIVE administrator can
                        instead use an operator-issued `EM-XXXXX-XXXXX-XXXXX-XXXXX` emergency code with
                        the same password challenge. It expires 15 minutes after issuance, works once,
-                       and is accepted only here; it does not disable the authenticator app.""")
+                       and is accepted only here; it does not disable the authenticator app.
+
+                       **Remember this device (DEC-56).** With `remember_device: true`, and when the limit is
+                       above 0, the browser becomes a trusted device (`fu_td_<id>` cookie) and the
+                       answer carries `trusted_device: true`. It is best-effort and never fails the
+                       login: if it could not be done, or an emergency code was used, the answer is
+                       `trusted_device: false`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
@@ -194,10 +228,11 @@ public class AuthController {
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
         ClientContext client = clientContext.resolve(request);
-        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), client);
-        cookies.writeTo(response, tokens);
+        VerifyResult verified = auth.verifyTwoFactor(req.challengeId(), req.code(), client,
+                req.rememberDevice(), trustedCookies.transport(request, response));
+        cookies.writeTo(response, verified.tokens());
         deviceCookies.write(response, client);
-        return SessionResponse.from(tokens);
+        return SessionResponse.from(verified.tokens(), verified.trustedDevice());
     }
 
     /**
