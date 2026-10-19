@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.R
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Unknown;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
@@ -27,6 +28,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.Locale;
@@ -79,8 +81,15 @@ public class AuthService {
     /** Checks the token Google handed to the browser. */
     private final GoogleIdentityVerifier googleVerifier;
 
+    /** Remembers which browser each login came from. */
+    private final DeviceHistoryService deviceHistory;
+
     /** Tells whether a user answers the challenge with an authenticator app. */
     private final TotpService totp;
+    /** Login-only recovery of an existing administrator's second factor. */
+    private final AdminEmergencyRecoveryService emergencyRecovery;
+    /** Ordinary verification and post-emergency login completion, without a suspended outer transaction. */
+    private final TransactionTemplate verificationTransaction;
 
     /**
      * Creates the service with its collaborators.
@@ -96,13 +105,18 @@ public class AuthService {
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
      * @param totpService tells whether a user answers with an authenticator app
+     * @param adminEmergencyRecoveryService isolated emergency login factor
+     * @param transactionTemplate ordinary login transaction boundary
+     * @param deviceHistoryService remembers which browser each login came from
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService) {
+                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
+                       AdminEmergencyRecoveryService adminEmergencyRecoveryService, TransactionTemplate transactionTemplate,
+                       DeviceHistoryService deviceHistoryService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -113,7 +127,10 @@ public class AuthService {
         this.otpProps = otpProperties;
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
+        this.deviceHistory = deviceHistoryService;
         this.totp = totpService;
+        this.emergencyRecovery = adminEmergencyRecoveryService;
+        this.verificationTransaction = transactionTemplate;
     }
 
     /**
@@ -235,15 +252,13 @@ public class AuthService {
     /**
      * Phase 2: verifies the code and only then issues tokens.
      *
-     * <p>Transactional on its own, not just through the overload below: calling
-     * that one with {@code this} skips the Spring proxy, so without this the
-     * callers of this form would run outside the transaction.
+     * <p>Both overloads use the same explicit transaction boundaries, including
+     * self-invocation. Emergency admission must not hold an outer JDBC connection.
      *
      * @param challengeId the challenge id returned by {@link #login}
      * @param code the 2FA code the user received
      * @return the new access and refresh tokens
      */
-    @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
         return verifyTwoFactor(challengeId, code, ClientContext.NONE);
     }
@@ -257,15 +272,23 @@ public class AuthService {
      * @param client where the request came from
      * @return the new access and refresh tokens
      */
-    @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
-        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
-                .map(UUID::fromString)
-                .orElseThrow(ApiException::invalidCode);
+        if (EmergencyCodeFormat.accepts(code)) {
+            UUID userId = emergencyRecovery.consume(challengeId, code);
+            return verificationTransaction.execute(status -> completeLogin(userId, client));
+        }
+        return verificationTransaction.execute(status -> {
+            UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
+                    .map(UUID::fromString)
+                    .orElseThrow(ApiException::invalidCode);
+            secondFactor.verify(userId, code);
+            ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
+            ephemeralTokens.consume(channelKey(challengeId));
+            return completeLogin(userId, client);
+        });
+    }
 
-        secondFactor.verify(userId, code);
-        ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
-        ephemeralTokens.consume(channelKey(challengeId));
+    private TokenResponse completeLogin(UUID userId, ClientContext client) {
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
@@ -374,7 +397,11 @@ public class AuthService {
                 client == null ? null : client.userAgent(),
                 client == null ? null : client.ipAddress(),
                 place.country(), place.city(), now, now), jwt.refreshTtl());
-        return issueWithSessionId(userId, sid, familyId);
+        TokenResponse issued = issueWithSessionId(userId, sid, familyId);
+        // After the session is stored: the pair is then never older than its session, which is
+        // how the attendance rules tell a device this login introduced from one already known.
+        deviceHistory.recordLogin(userId, client == null ? null : client.deviceId());
+        return issued;
     }
 
     /**

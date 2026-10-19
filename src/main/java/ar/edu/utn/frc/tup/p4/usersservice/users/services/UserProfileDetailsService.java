@@ -104,10 +104,10 @@ public class UserProfileDetailsService {
 
     private void validate(UpdateUserProfileDetailsRequest request) {
         if (request.country() != null && !UserProfileDetails.isValidCountry(request.country())) {
-            throw ApiException.validation("Invalid ISO-3166-1 alpha-2 country code.");
+            throw ApiException.invalidValue("Invalid ISO-3166-1 alpha-2 country code.", "country");
         }
         if (request.timeZone() != null && !UserProfileDetails.isValidTimeZone(request.timeZone())) {
-            throw ApiException.validation("Invalid IANA time zone id.");
+            throw ApiException.invalidValue("Invalid IANA time zone id.", "time_zone");
         }
     }
 
@@ -125,10 +125,11 @@ public class UserProfileDetailsService {
         }
         String normalized = text.trim().replaceAll("\\s+", " ");
         if (normalized.length() > maxLength) {
-            throw ApiException.validation("The " + field + " cannot exceed " + maxLength + " characters.");
+            throw ApiException.tooLong("The " + field + " cannot exceed " + maxLength + " characters.",
+                    field, maxLength, ApiException.UNIT_CHARACTERS);
         }
         if (SocialLinks.HTML_TAG.matcher(normalized).find()) {
-            throw ApiException.validation("The " + field + " cannot contain HTML.");
+            throw ApiException.containsHtml("The " + field + " cannot contain HTML.", field);
         }
         return normalized;
     }

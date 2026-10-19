@@ -97,7 +97,7 @@ public class AuthPrivateController {
             "The Gateway did not provide a current session identity.")
     @PostMapping("/logout")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-                      SkipAccountGate.Gate.ONBOARDING})
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     public void logout(@AuthenticationPrincipal GatewayPrincipal p,
                        @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,
                        HttpServletResponse response) {
@@ -112,6 +112,13 @@ public class AuthPrivateController {
     // with mustChangePassword=true AND firstLogin=true, so this route would be
     // cut by the onboarding gate while /me/onboarding would be cut by the
     // password one. See the exemption rule in task 8.
+    //
+    // Also exempt from TERMS: the same ADMIN is born with acceptedTermsVersion
+    // NULL too (DEC-T08), so without this a fresh install's first admin could
+    // never change the one-time bootstrap password - this endpoint answered
+    // 403 terms-pending before ever reaching PasswordService. /logout already
+    // exempts all four gates for the same reason; this is the other exit a
+    // gated account must always be able to reach.
     /**
      * Changes the current password, closes the session, and clears its cookies.
      *
@@ -135,7 +142,8 @@ public class AuthPrivateController {
             `type`: `invalid-credentials` if `currentPassword` does not match, or
             `not-authenticated` if the request carries no identity.""")
     @PostMapping("/password/change")
-    @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
+    @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING,
+                      SkipAccountGate.Gate.TERMS})
     public void changePassword(@AuthenticationPrincipal GatewayPrincipal p,
                                @Valid @RequestBody PasswordChangeRequest req,
                                HttpServletResponse response) {

@@ -6,7 +6,10 @@ import org.springframework.http.HttpStatus;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -46,6 +49,42 @@ public final class ApiException extends RuntimeException {
     /** Name of the {@code params} entry that tells which git provider is involved. */
     private static final String PARAM_PROVIDER = "provider";
 
+    /** Name of the {@code params} entry that tells a lower bound. */
+    private static final String PARAM_MIN = "min";
+
+    /** Name of the {@code params} entry that tells an upper bound. */
+    private static final String PARAM_MAX = "max";
+
+    /** Longest caller-supplied value echoed back in a {@code detail}. */
+    public static final int MAX_REFLECTED = 64;
+
+    /** Marks a reflected value that was cut. */
+    private static final String ELLIPSIS = "...";
+
+    /** Unit of a limit counted in characters. */
+    public static final String UNIT_CHARACTERS = "characters";
+
+    /** Unit of a limit counted in words. */
+    public static final String UNIT_WORDS = "words";
+
+    /** Unit of a limit counted in UTF-8 bytes. */
+    public static final String UNIT_BYTES = "bytes";
+
+    /** Unit of a limit counted in elements of a list, a map or an array. */
+    public static final String UNIT_ITEMS = "items";
+
+    /** Name of the {@code params} entry that tells what a limit is counted in. */
+    private static final String PARAM_UNIT = "unit";
+
+    /** Name of the {@code params} entry that lists the accepted values. */
+    private static final String PARAM_ALLOWED = "allowed";
+
+    /** Name of the {@code params} entry that tells the role involved. */
+    private static final String PARAM_ROLE = "role";
+
+    /** Title shared by every 400 for an invalid request. */
+    private static final String TITLE_INVALID_REQUEST = "Invalid request";
+
     /** What replaces the hidden part of a masked e-mail address. */
     private static final String EMAIL_MASK = "***";
 
@@ -61,6 +100,8 @@ public final class ApiException extends RuntimeException {
     private final Map<String, Object> extras = new LinkedHashMap<>();
     /** Named variables of the message, in camelCase. */
     private final Map<String, Object> params = new LinkedHashMap<>();
+    /** One {@code {field, code, params}} item per invalid input field. */
+    private final List<Map<String, Object>> errors = new ArrayList<>();
 
     /**
      * An error whose {@code type} is the one its code already carries.
@@ -104,6 +145,24 @@ public final class ApiException extends RuntimeException {
         return this;
     }
 
+    private ApiException mergeParams(Map<String, Object> values) {
+        params.putAll(values);
+        return this;
+    }
+
+    /**
+     * Adds an {@code errors[]} item. The value the caller sent is never part of it.
+     *
+     * @param field wire name of the invalid field, {@code null} when none applies
+     * @param fieldCode code of the failure
+     * @param fieldParams named variables of the failure, e.g. {@code min}, {@code max}
+     * @return this exception
+     */
+    public ApiException withError(String field, UsersErrorCode fieldCode, Map<String, Object> fieldParams) {
+        errors.add(ValidationErrors.item(field, fieldCode, fieldParams));
+        return this;
+    }
+
     private static String toCamelCase(String snakeCase) {
         StringBuilder camel = new StringBuilder(snakeCase.length());
         boolean upperNext = false;
@@ -123,7 +182,239 @@ public final class ApiException extends RuntimeException {
      * @return a 400 for a request that failed validation
      */
     public static ApiException validation(String detail) {
-        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.VALIDATION_ERROR, "Invalid request", detail);
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.VALIDATION_ERROR, TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the invalid field
+     * @param fieldCode code of the failure in {@code errors[]}
+     * @param fieldParams named variables of the failure
+     * @return a 400 whose {@code errors[]} names the invalid field
+     */
+    public static ApiException validation(String detail, String field, UsersErrorCode fieldCode,
+                                          Map<String, Object> fieldParams) {
+        return validation(detail).withError(field, fieldCode, fieldParams);
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is missing or blank
+     * @return a 400 for a required field
+     */
+    public static ApiException required(String detail, String field) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_REQUIRED, Map.of());
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is too short
+     * @param min the shortest length accepted
+     * @param unit what the length is counted in, e.g. {@link #UNIT_CHARACTERS}
+     * @return a 400 for a value that is too short
+     */
+    public static ApiException tooShort(String detail, String field, Object min, String unit) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_TOO_SHORT, limit(PARAM_MIN, min, unit));
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is too long
+     * @param max the longest length accepted
+     * @param unit what the length is counted in, e.g. {@link #UNIT_BYTES}
+     * @return a 400 for a value that is too long
+     */
+    public static ApiException tooLong(String detail, String field, Object max, String unit) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_TOO_LONG, limit(PARAM_MAX, max, unit));
+    }
+
+    private static Map<String, Object> limit(String name, Object bound, String unit) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put(name, bound);
+        values.put(PARAM_UNIT, unit);
+        return values;
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is out of range
+     * @param min the lowest value accepted
+     * @param max the highest value accepted
+     * @return a 400 for a number outside {@code min..max}
+     */
+    public static ApiException outOfRange(String detail, String field, Object min, Object max) {
+        Map<String, Object> bounds = new LinkedHashMap<>();
+        bounds.put(PARAM_MIN, min);
+        bounds.put(PARAM_MAX, max);
+        return validation(detail, field, UsersErrorCode.VALIDATION_OUT_OF_RANGE, bounds);
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field that is below its minimum
+     * @param min the lowest value accepted
+     * @return a 400 for a number below {@code min}, which has no upper bound
+     */
+    public static ApiException belowMinimum(String detail, String field, Object min) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_OUT_OF_RANGE, Map.of(PARAM_MIN, min));
+    }
+
+    /**
+     * Caps a caller-supplied value before it is concatenated into a {@code detail},
+     * so long input cannot flood the response or the logs.
+     *
+     * @param value the raw value, possibly null
+     * @return the value, or its first {@link #MAX_REFLECTED} code points followed by an ellipsis
+     */
+    public static String reflected(String value) {
+        // Counted in code points, so the cut never splits a surrogate pair into ill-formed text.
+        if (value == null || value.codePointCount(0, value.length()) <= MAX_REFLECTED) {
+            return value;
+        }
+        return value.substring(0, value.offsetByCodePoints(0, MAX_REFLECTED)) + ELLIPSIS;
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @return a 400 for a malformed input that is not a JSON property (a cookie or header),
+     *         so {@code errors[]} stays empty
+     */
+    public static ApiException invalidFormat(String detail) {
+        return validation(detail);
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field with the wrong shape
+     * @return a 400 for a value with an invalid format
+     */
+    public static ApiException invalidFormat(String detail, String field) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_INVALID_FORMAT, Map.of());
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field with the unacceptable value
+     * @return a 400 for a value that is not acceptable; {@code params} never carries the
+     *         value, and a {@code detail} that mentions it must cap it with {@link #reflected}
+     */
+    public static ApiException invalidValue(String detail, String field) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_INVALID_VALUE, Map.of());
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the field with the unacceptable value
+     * @param allowed the values that would have been accepted, reported sorted as text
+     * @return a 400 for a value outside a closed set; {@code params} never carries the
+     *         value, and a {@code detail} that mentions it must cap it with {@link #reflected}
+     */
+    public static ApiException invalidValue(String detail, String field, Collection<?> allowed) {
+        return validation(detail, field, UsersErrorCode.VALIDATION_INVALID_VALUE,
+                Map.of(PARAM_ALLOWED, allowed.stream().map(String::valueOf).sorted().toList()));
+    }
+
+    /**
+     * @param detail why the request is invalid
+     * @param field wire name of the text field that contains HTML
+     * @return a 400 for a text that carries markup
+     */
+    public static ApiException containsHtml(String detail, String field) {
+        return validation(detail, field, UsersErrorCode.USERS_CONTAINS_HTML, Map.of());
+    }
+
+    /**
+     * @param detail why the password is rejected
+     * @return a 400 for a password on the list of common ones
+     */
+    public static ApiException passwordTooCommon(String detail) {
+        return validation(detail, "password", UsersErrorCode.USERS_PASSWORD_TOO_COMMON, Map.of());
+    }
+
+    /**
+     * @param detail why the confirmation is rejected
+     * @return a 400 for a confirmation that differs from the password
+     */
+    public static ApiException passwordMismatch(String detail) {
+        return validation(detail, "password_confirmation", UsersErrorCode.USERS_PASSWORD_MISMATCH, Map.of());
+    }
+
+    /**
+     * @param detail why the terms are rejected
+     * @param currentVersion the version of the terms that has to be accepted
+     * @return a 400 for terms that are not the current ones
+     */
+    public static ApiException termsVersionOutdated(String detail, String currentVersion) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_TERMS_VERSION_OUTDATED,
+                TITLE_INVALID_REQUEST, detail)
+                .param("currentVersion", currentVersion);
+    }
+
+    /**
+     * @param detail why the account cannot be deactivated
+     * @param role the role of the caller, who is also the target
+     * @return a 400 for a staff member deactivating their own account
+     */
+    public static ApiException cannotDeactivateSelf(String detail, String role) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_CANNOT_DEACTIVATE_SELF,
+                TITLE_INVALID_REQUEST, detail)
+                .param(PARAM_ROLE, role);
+    }
+
+    /**
+     * @param detail why the role cannot change
+     * @param role the role of the caller, who is also the target
+     * @return a 400 for a staff member changing their own role
+     */
+    public static ApiException cannotChangeOwnRole(String detail, String role) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_CANNOT_CHANGE_OWN_ROLE,
+                TITLE_INVALID_REQUEST, detail)
+                .param(PARAM_ROLE, role);
+    }
+
+    /**
+     * @param detail why the session cannot be closed
+     * @return a 400 for closing, remotely, the session the caller is using
+     */
+    public static ApiException cannotCloseCurrentSession(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_CANNOT_CLOSE_CURRENT_SESSION,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the onboarding cannot close
+     * @return a 400 for closing the onboarding before the tour is done
+     */
+    public static ApiException onboardingTourIncomplete(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_ONBOARDING_TOUR_INCOMPLETE,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the request cannot be approved
+     * @return a 400 for an e-mail whitelisted by a concurrent approval in the meantime
+     */
+    public static ApiException emailAlreadyWhitelisted(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_EMAIL_ALREADY_WHITELISTED,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the request cannot be approved
+     * @return a 400 for an e-mail that is already whitelisted under another role
+     */
+    public static ApiException emailWhitelistedUnderOtherRole(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE,
+                TITLE_INVALID_REQUEST, detail);
+    }
+
+    /**
+     * @param detail why the request cannot be resolved
+     * @return a 400 for a whitelist request that was already approved or rejected
+     */
+    public static ApiException whitelistRequestAlreadyResolved(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED,
+                TITLE_INVALID_REQUEST, detail);
     }
 
     /** @return a controlled 400 for an expired whitelist request */
@@ -229,6 +520,15 @@ public final class ApiException extends RuntimeException {
     public static ApiException emailNotWhitelisted(String detail) {
         return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_EMAIL_NOT_WHITELISTED,
                 "E-mail not whitelisted", detail);
+    }
+
+    /**
+     * @param detail why the e-mail is not whitelisted
+     * @param allowedDomains the e-mail domains that would have been accepted, reported sorted
+     * @return a 403 for an e-mail outside the institutional domains
+     */
+    public static ApiException emailNotWhitelisted(String detail, Collection<String> allowedDomains) {
+        return emailNotWhitelisted(detail).param("allowedDomains", allowedDomains.stream().sorted().toList());
     }
 
     /**
@@ -436,13 +736,15 @@ public final class ApiException extends RuntimeException {
     /** @return a 502 when GitHub has no primary verified email for author attribution */
     public static ApiException githubEmailUnavailable() {
         return new ApiException(HttpStatus.BAD_GATEWAY, UsersErrorCode.USERS_GITHUB_EMAIL_UNAVAILABLE,
-                "Correo de GitHub no disponible", "GitHub no devolvió un correo principal verificado.");
+                "Correo de GitHub no disponible", "GitHub no devolvió un correo principal verificado.")
+                .param(PARAM_PROVIDER, GitProvider.GITHUB.name());
     }
 
     /** @return a 502 when the user has not granted the GitHub email permission */
     public static ApiException githubEmailPermissionRequired() {
         return new ApiException(HttpStatus.BAD_GATEWAY, UsersErrorCode.USERS_GITHUB_EMAIL_PERMISSION_REQUIRED,
-                "Se requiere permiso de correo de GitHub", "Autoriza el acceso al correo de GitHub y vuelve a vincular la cuenta.");
+                "Se requiere permiso de correo de GitHub", "Autoriza el acceso al correo de GitHub y vuelve a vincular la cuenta.")
+                .param(PARAM_PROVIDER, GitProvider.GITHUB.name());
     }
 
     /**
@@ -452,6 +754,15 @@ public final class ApiException extends RuntimeException {
     public static ApiException invalidAvatar(String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_AVATAR,
                 "Invalid avatar", detail);
+    }
+
+    /**
+     * @param detail why the avatar is rejected
+     * @param rejection the reason, with the limits that apply
+     * @return a 400 for an avatar with a disallowed content type, size or content
+     */
+    public static ApiException invalidAvatar(String detail, MediaRejection rejection) {
+        return invalidAvatar(detail).mergeParams(rejection.params());
     }
 
     /** @return a 400 for an avatar object that is not in the storage */
@@ -473,6 +784,15 @@ public final class ApiException extends RuntimeException {
     public static ApiException invalidBanner(String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_BANNER,
                 "Invalid banner", detail);
+    }
+
+    /**
+     * @param detail why the banner is rejected
+     * @param rejection the reason, with the limits that apply
+     * @return a 400 for a banner with a disallowed content type, size or content
+     */
+    public static ApiException invalidBanner(String detail, MediaRejection rejection) {
+        return invalidBanner(detail).mergeParams(rejection.params());
     }
 
     /** @return a 404 for a banner object that is not in the storage */
@@ -502,6 +822,15 @@ public final class ApiException extends RuntimeException {
     public static ApiException invalidAsset(String detail) {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_ASSET,
                 "Invalid asset", detail);
+    }
+
+    /**
+     * @param detail what is wrong with the asset
+     * @param rejection the reason, with the limits that apply
+     * @return a 400 for an asset type, size or content that is not allowed
+     */
+    public static ApiException invalidAsset(String detail, MediaRejection rejection) {
+        return invalidAsset(detail).mergeParams(rejection.params());
     }
 
     /** @return a 400 for an asset object that is not in the storage */
@@ -704,6 +1033,78 @@ public final class ApiException extends RuntimeException {
                 .param(PARAM_DEPENDENCY, "google");
     }
 
+    /**
+     * DEC-T05: scenario 7a.
+     *
+     * @param nextAllowedDate earliest instant a new version may be published
+     * @return a 409 for publishing before the configured cooldown elapsed
+     */
+    public static ApiException termsCooldownNotElapsed(java.time.Instant nextAllowedDate) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_COOLDOWN_NOT_ELAPSED,
+                "Cooldown not elapsed", "The configured cooldown between published versions has not elapsed.")
+                .with("next_allowed_date", nextAllowedDate.toString());
+    }
+
+    /** @return a 409 for scheduling a version while another is already SCHEDULED (scenario 7c) */
+    public static ApiException termsVersionAlreadyScheduled() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_ALREADY_SCHEDULED,
+                "Terms version already scheduled",
+                "Another version is already scheduled. Cancel it or wait for it to activate.");
+    }
+
+    /** @return a 409 for deleting a terms version that is not a DRAFT (DEC-T14) */
+    public static ApiException termsVersionNotDeletable() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_DELETABLE,
+                "Terms version not deletable",
+                "Only a draft that was never scheduled can be deleted.");
+    }
+
+    /** @return a 403 for a request blocked by the TERMS gate (section 6 of the API contract) */
+    public static ApiException termsPending() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_TERMS_PENDING,
+                "Terms pending", "The current Terms and Conditions must be accepted before continuing.");
+    }
+
+    /** @return a 404 when no live terms version matches the given id or versionCode */
+    public static ApiException termsVersionNotFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, UsersErrorCode.USERS_TERMS_VERSION_NOT_FOUND,
+                "Terms version not found", "No live terms version matches the given identifier.");
+    }
+
+    /** @return a 409 for scheduling a version that is not a DRAFT */
+    public static ApiException termsVersionNotDraft() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_DRAFT,
+                "Terms version not a draft", "Only a draft can be scheduled.");
+    }
+
+    /** @return a 409 for cancelling the schedule of a version that is not SCHEDULED */
+    public static ApiException termsVersionNotScheduled() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_SCHEDULED,
+                "Terms version not scheduled", "Only a scheduled version's schedule can be cancelled.");
+    }
+
+    /**
+     * A draft's own code is fixed at creation time, but the platform keeps moving: a
+     * <em>different</em> draft may have been scheduled and activated since, so the version
+     * that looked valid when this one was created can still be behind the one now live.
+     *
+     * @param activeVersionCode the currently ACTIVE version's code
+     * @return a 409 for scheduling a draft whose code is not higher than the active version's
+     */
+    public static ApiException termsVersionCodeRegressive(String activeVersionCode) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_CODE_REGRESSIVE,
+                "Terms version code regressive",
+                "This draft's version code is not higher than the currently active version ("
+                        + activeVersionCode + ").")
+                .with("active_version_code", activeVersionCode);
+    }
+
+    /** @return a 409 for accepting a DRAFT or RETIRED version: only ACTIVE/SCHEDULED can be accepted */
+    public static ApiException termsVersionNotAcceptable() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_TERMS_VERSION_NOT_ACCEPTABLE,
+                "Terms version not acceptable", "Only an ACTIVE or SCHEDULED version can be accepted.");
+    }
+
     /** @return the HTTP status to report */
     public HttpStatus getStatus() {
         return status;
@@ -732,5 +1133,10 @@ public final class ApiException extends RuntimeException {
     /** @return the named variables of the message, in camelCase */
     public Map<String, Object> getParams() {
         return params;
+    }
+
+    /** @return the {@code errors[]} items, one per invalid input field; empty for a business rule */
+    public List<Map<String, Object>> getErrors() {
+        return errors;
     }
 }

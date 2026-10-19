@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -96,8 +97,8 @@ public class RegistrationService {
     /** Policy for institutional email domains. */
     private final InstitutionalEmailPolicy institutionalEmail;
 
-    /** Terms version currently in force. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
 
     /** Public URL of the frontend, used in the activation links. */
     private final String frontUrl;
@@ -123,7 +124,7 @@ public class RegistrationService {
      * @param kafkaTopics Kafka topics for the published events
      * @param rateLimitProperties per-email rate limit configuration
      * @param emailPolicy policy for institutional email domains
-     * @param termsVersion terms version currently in force
+     * @param termsVersionService reads the current ACTIVE terms version
      * @param frontendUrl public URL of the frontend
      * @param rosterClient asks Courses whether a student is on the roster
      * @param registrationProperties registration settings (invitation code TTL)
@@ -138,7 +139,7 @@ public class RegistrationService {
                             KafkaTopicsProperties kafkaTopics,
                             RateLimitProperties rateLimitProperties,
                             InstitutionalEmailPolicy emailPolicy,
-                            @Value("${users.legal.terms-version}") String termsVersion,
+                            TermsVersionService termsVersionService,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
                             CourseRosterClient rosterClient,
                             RegistrationProperties registrationProperties,
@@ -152,7 +153,7 @@ public class RegistrationService {
         this.topics = kafkaTopics;
         this.rate = rateLimitProperties;
         this.institutionalEmail = emailPolicy;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
         this.invitationTtl = registrationProperties.invitationTtl();
@@ -262,11 +263,14 @@ public class RegistrationService {
 
     private User create(String firstNames, String lastNames, String email, String password,
                         Role role, String termsVersion) {
-        // DEC-31 / RF-NFR-09: acceptance is required and versioned.
+        // DEC-31 / RF-NFR-09: acceptance is required and versioned. DEC-T01/T05: the
+        // version is read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
         PasswordPolicy.validate(password);
 

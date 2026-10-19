@@ -19,12 +19,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationResendOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationVerifyOtpRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
-import org.springframework.beans.factory.annotation.Value;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -108,8 +109,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     /** OTP lifetime. */
     private final OtpProperties otpProperties;
 
-    /** Terms version currently in force. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
 
     /** This implementation preserves the purpose contract for subclasses. */
     @Override
@@ -130,7 +131,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
      * @param kafkaTopics topic catalogue
      * @param invitationProperties rate budgets
      * @param otpConfig OTP lifetime
-     * @param termsVersion terms version currently in force
+     * @param termsVersionService reads the current ACTIVE terms version
      */
     public InvitationFlowService(InvitationTokenService invitationTokenService,
                                  UserRepository userRepository,
@@ -144,7 +145,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
                                  KafkaTopicsProperties kafkaTopics,
                                  InvitationProperties invitationProperties,
                                  OtpProperties otpConfig,
-                                 @Value("${users.legal.terms-version}") String termsVersion) {
+                                 TermsVersionService termsVersionService) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
         this.classifier = invitationClassifier;
@@ -157,7 +158,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         this.topics = kafkaTopics;
         this.properties = invitationProperties;
         this.otpProperties = otpConfig;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
     }
 
     /**
@@ -352,11 +353,14 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     private void requireCurrentTerms(String termsVersion) {
-        // DEC-31 / RF-NFR-09: acceptance is required and versioned.
+        // DEC-31 / RF-NFR-09: acceptance is required and versioned. DEC-T01/T05: the
+        // version is read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
     }
 

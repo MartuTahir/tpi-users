@@ -7,12 +7,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Qualifier;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -27,6 +30,12 @@ public class AssessmentTokenService {
     /** Closed set of assessment scopes accepted by this issuer. */
     public static final Set<String> ASSESSMENT_SCOPES = Set.of(
             "assessment.ingest", "assessment.git", "assessment.ai", "assessment.submit");
+    /** Wire name of the requested scopes in an error item. */
+    private static final String FIELD_SCOPES = "scopes";
+    /** Wire name of the destination service in an error item. */
+    private static final String FIELD_AUDIENCE = "audience";
+    /** Wire name of the expiry instant in an error item. */
+    private static final String FIELD_EXPIRES_AT = "expires_at";
 
     /** Registered service clients. */
     private final ServiceClientRepository repository;
@@ -81,31 +90,35 @@ public class AssessmentTokenService {
         if (studentId == null || attemptId == null || expiresAt == null
                 || audience == null || audience.isBlank() || requestedScopes == null
                 || requestedScopes.isEmpty()) {
-            throw ApiException.validation("Assessment token fields are required.");
+            throw missingFields(studentId, attemptId, expiresAt, audience, requestedScopes);
         }
         if (requestedScopes.stream().anyMatch(scope -> !ASSESSMENT_SCOPES.contains(scope))) {
-            throw ApiException.validation("One or more requested scopes are not assessment scopes.");
+            throw ApiException.invalidValue("One or more requested scopes are not assessment scopes.",
+                    FIELD_SCOPES, ASSESSMENT_SCOPES);
         }
         for (String scope : requestedScopes) {
             if (!client.getAllowedScopes().contains(scope)) {
-                throw ApiException.validation("A requested scope is not allowed for this client.");
+                throw ApiException.invalidValue("A requested scope is not allowed for this client.", FIELD_SCOPES);
             }
             if (!catalog.isIssuable(scope)) {
-                throw ApiException.validation("A requested scope is not configured for issuance.");
+                throw ApiException.invalidValue("A requested scope is not configured for issuance.", FIELD_SCOPES);
             }
         }
         Set<String> audiences = requestedScopes.stream().map(catalog::audienceFor).collect(Collectors.toSet());
         if (audiences.size() != 1 || !audiences.contains(audience)) {
-            throw ApiException.validation("All requested scopes must resolve to the requested audience.");
+            throw ApiException.invalidValue("All requested scopes must resolve to the requested audience.",
+                    FIELD_AUDIENCE, audiences);
         }
         Instant now = clock.instant();
         if (expiresAt.getNano() != 0 || !expiresAt.isAfter(now)
                 || Duration.between(now, expiresAt).compareTo(jwt.assessmentMaxTtl()) > 0) {
-            throw ApiException.validation("expiresAt must be a whole-second instant within the allowed lifetime.");
+            throw ApiException.invalidValue(
+                    "expiresAt must be a whole-second instant within the allowed lifetime.", FIELD_EXPIRES_AT);
         }
         long ttlSeconds = Duration.between(now, expiresAt).getSeconds();
         if (ttlSeconds <= 0) {
-            throw ApiException.validation("expiresAt must be at least one whole second in the future.");
+            throw ApiException.invalidValue(
+                    "expiresAt must be at least one whole second in the future.", FIELD_EXPIRES_AT);
         }
         try {
             revocations.authorize(attemptId, expiresAt.getEpochSecond(), ttlSeconds);
@@ -116,6 +129,24 @@ public class AssessmentTokenService {
                 requestedScopes, now, expiresAt).build();
         String token = tokens.signAssessmentToken(claims);
         return new IssuedAssessmentToken(token, expiresAt, claims.jti());
+    }
+
+    // One errors[] item per missing field, in the order of the request body.
+    private static ApiException missingFields(UUID studentId, UUID attemptId, Instant expiresAt,
+                                              String audience, Set<String> requestedScopes) {
+        Map<String, Boolean> present = new LinkedHashMap<>();
+        present.put("student_id", studentId != null);
+        present.put("attempt_id", attemptId != null);
+        present.put(FIELD_EXPIRES_AT, expiresAt != null);
+        present.put(FIELD_AUDIENCE, audience != null && !audience.isBlank());
+        present.put(FIELD_SCOPES, requestedScopes != null && !requestedScopes.isEmpty());
+        ApiException failure = ApiException.validation("Assessment token fields are required.");
+        present.forEach((field, given) -> {
+            if (!given) {
+                failure.withError(field, UsersErrorCode.VALIDATION_REQUIRED, Map.of());
+            }
+        });
+        return failure;
     }
 
     /**

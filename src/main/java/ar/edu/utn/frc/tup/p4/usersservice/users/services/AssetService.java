@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.config.AssetProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AssetUploadResponse;
 import org.slf4j.Logger;
@@ -98,11 +99,12 @@ public class AssetService {
         String type = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
         if (!props.allowedContentTypes().contains(type)) {
             throw ApiException.invalidAsset("Allowed content types: "
-                    + String.join(", ", props.allowedContentTypes()) + ".");
+                    + String.join(", ", props.allowedContentTypes()) + ".",
+                    MediaRejection.contentTypeNotAllowed(props.allowedContentTypes()));
         }
         if (size <= 0 || size > props.maxSizeBytes()) {
             throw ApiException.invalidAsset("The asset must be between 1 byte and "
-                    + props.maxSizeBytes() + " bytes.");
+                    + props.maxSizeBytes() + " bytes.", MediaRejection.sizeOutOfRange(props.maxSizeBytes()));
         }
         requireConfigured();
         String key = AssetKeys.pendingKey(serviceId, UUID.randomUUID());
@@ -139,14 +141,18 @@ public class AssetService {
             if (length <= 0 || length > props.maxSizeBytes()
                     || !props.allowedContentTypes().contains(declared)) {
                 deleteQuietly(pendingKey);
-                throw ApiException.invalidAsset("The uploaded object is empty, too large or not an allowed type.");
+                boolean sizeOk = length > 0 && length <= props.maxSizeBytes();
+                throw ApiException.invalidAsset("The uploaded object is empty, too large or not an allowed type.",
+                        sizeOk ? MediaRejection.contentTypeNotAllowed(props.allowedContentTypes())
+                                : MediaRejection.sizeOutOfRange(props.maxSizeBytes()));
             }
             temp = Files.createTempFile(Path.of(props.tempDir()), "asset-", ".bin");
             String hash = download(pendingKey, temp);
             String sniffed = AssetSniffer.sniff(temp);
             if (sniffed == null || !sniffed.equals(declared)) {
                 deleteQuietly(pendingKey);
-                throw ApiException.invalidAsset("The uploaded bytes do not match an allowed asset type.");
+                throw ApiException.invalidAsset("The uploaded bytes do not match an allowed asset type.",
+                        MediaRejection.contentMismatch(props.allowedContentTypes()));
             }
             AssetResponse stored = publish(hash, temp, sniffed);
             deleteQuietly(pendingKey);
@@ -226,7 +232,7 @@ public class AssetService {
                 if (total > props.maxSizeBytes()) {
                     deleteQuietly(key);
                     throw ApiException.invalidAsset("The uploaded object is larger than "
-                            + props.maxSizeBytes() + " bytes.");
+                            + props.maxSizeBytes() + " bytes.", MediaRejection.sizeOutOfRange(props.maxSizeBytes()));
                 }
                 digest.update(buffer, 0, read);
                 out.write(buffer, 0, read);

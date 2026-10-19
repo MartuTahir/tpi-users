@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationFlowService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -64,6 +66,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired InvitationFlowService flow;
+    @Autowired TermsVersionRepository terms;
     @Autowired UserRepository repo;
     @Autowired PlatformTransactionManager transactions;
     @Autowired ObjectMapper mapper;
@@ -111,11 +114,16 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
                 GetObjectResponse.builder().build(), new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}));
     }
 
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
+
     private String registerBody(String token, String legajo, String avatarKey) {
         return """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"v1","avatar_key":"%s"}
-               """.formatted(token, legajo, PASSWORD, avatarKey);
+                "password":"%s","terms_version":"%s","avatar_key":"%s"}
+               """.formatted(token, legajo, PASSWORD, currentTermsVersion(), avatarKey);
     }
 
     private String uniqueLegajo() {
@@ -176,7 +184,7 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
         String pendingKey = upload(token).get("key").asText();
         headIsPng(2048);
         InvitationRegisterRequest request = new InvitationRegisterRequest(token, "Ana", "Perez",
-                uniqueLegajo(), PASSWORD, "v1", pendingKey);
+                uniqueLegajo(), PASSWORD, currentTermsVersion(), pendingKey);
 
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
             flow.register(request);

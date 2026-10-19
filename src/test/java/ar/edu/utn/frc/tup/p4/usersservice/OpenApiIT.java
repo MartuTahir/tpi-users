@@ -98,6 +98,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/me/git-links/{provider}/callback",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
+            "/api/users/profile/mini/by-ids",
             "/api/users/profile/{id}/git-author",
             "/api/users",
             "/api/users/{id}",
@@ -137,6 +138,38 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(operation.path("description").asText()).contains("users.legajo.read");
         assertThat(operation.path("description").asText()).contains("email");
         assertThat(operation.path("description").asText()).contains("account_status");
+    }
+
+    @Test
+    void batch_mini_profile_documents_alternative_security_and_row_variants() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode operation = spec.path("paths").path("/api/users/profile/mini/by-ids").path("post");
+
+        assertThat(operation.isMissingNode()).isFalse();
+
+        JsonNode security = operation.path("security");
+        assertThat(security).hasSize(2);
+        assertThat(security.get(0).size()).isEqualTo(1);
+        assertThat(security.get(1).size()).isEqualTo(1);
+        assertThat(List.of(security.get(0).fieldNames().next(), security.get(1).fieldNames().next()))
+                .containsExactlyInAnyOrder("cookieAuth", "serviceToken");
+
+        JsonNode content = operation.path("responses").path("200").path("content");
+        JsonNode responseSchema = content.elements().next().path("schema");
+        JsonNode rowSchema = responseSchema.path("items");
+        if (rowSchema.has("$ref")) {
+            rowSchema = spec.at(rowSchema.path("$ref").asText().replace("#", ""));
+        }
+        JsonNode variants = rowSchema.path("oneOf");
+        assertThat(variants).as("Expected row oneOf; response schema: %s", responseSchema.toPrettyString()).hasSize(2);
+        List<String> references = List.of(variants.get(0).path("$ref").asText(),
+                variants.get(1).path("$ref").asText());
+        assertThat(references).containsExactlyInAnyOrder("#/components/schemas/MiniProfileFound",
+                "#/components/schemas/MiniProfileNotFound");
+        references.forEach(reference -> assertThat(spec.at(reference.replace("#", "")).isMissingNode()).isFalse());
+        JsonNode schemas = spec.path("components").path("schemas");
+        assertThat(schemas.has("Found")).isFalse();
+        assertThat(schemas.has("NotFound")).isFalse();
     }
 
     @Test

@@ -6,8 +6,11 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Modifier;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,6 +20,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * from the catalog on purpose: deriving them from the code would prove nothing.
  */
 class ApiExceptionCodeTest {
+
+    private static final String VALIDATION = "validation";
 
     private record Case(ApiException error, String slug, UsersErrorCode code, int status) { }
 
@@ -142,12 +147,82 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.googleEmailUnusable(), "google-email-unusable",
                         UsersErrorCode.USERS_GOOGLE_EMAIL_UNUSABLE, 409),
                 new Case(ApiException.googleUnavailable(), "google-unavailable",
-                        UsersErrorCode.SERVICE_UNAVAILABLE, 503));
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.termsCooldownNotElapsed(Instant.EPOCH), "terms-cooldown-not-elapsed",
+                        UsersErrorCode.USERS_TERMS_COOLDOWN_NOT_ELAPSED, 409),
+                new Case(ApiException.termsVersionAlreadyScheduled(), "terms-version-already-scheduled",
+                        UsersErrorCode.USERS_TERMS_VERSION_ALREADY_SCHEDULED, 409),
+                new Case(ApiException.termsVersionNotDeletable(), "terms-version-not-deletable",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_DELETABLE, 409),
+                new Case(ApiException.termsPending(), "terms-pending", UsersErrorCode.USERS_TERMS_PENDING, 403),
+                new Case(ApiException.termsVersionNotFound(), "terms-version-not-found",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_FOUND, 404),
+                new Case(ApiException.termsVersionNotDraft(), "terms-version-not-draft",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_DRAFT, 409),
+                new Case(ApiException.termsVersionNotScheduled(), "terms-version-not-scheduled",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_SCHEDULED, 409),
+                new Case(ApiException.termsVersionCodeRegressive("v1.0.0"), "terms-version-code-regressive",
+                        UsersErrorCode.USERS_TERMS_VERSION_CODE_REGRESSIVE, 409),
+                new Case(ApiException.termsVersionNotAcceptable(), "terms-version-not-acceptable",
+                        UsersErrorCode.USERS_TERMS_VERSION_NOT_ACCEPTABLE, 409));
+    }
+
+    // The input-rule and business-rule factories added with the per-field errors[] (PR B).
+    private static List<Case> ruleCases() {
+        MediaRejection rejection = MediaRejection.sizeOutOfRange(1);
+        return List.of(
+                new Case(ApiException.validation("x", "f", UsersErrorCode.VALIDATION_REQUIRED, Map.of()),
+                        VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.required("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.tooShort("x", "f", 1, "characters"), VALIDATION,
+                        UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.tooLong("x", "f", 1, "bytes"), VALIDATION,
+                        UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.outOfRange("x", "f", 1, 2), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.belowMinimum("x", "f", 1), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.invalidFormat("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.invalidFormat("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.invalidValue("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.invalidValue("x", "f", List.of("a")), VALIDATION,
+                        UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.containsHtml("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.passwordTooCommon("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.passwordMismatch("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.termsVersionOutdated("x", "v1"), VALIDATION,
+                        UsersErrorCode.USERS_TERMS_VERSION_OUTDATED, 400),
+                new Case(ApiException.cannotDeactivateSelf("x", "ADMIN"), VALIDATION,
+                        UsersErrorCode.USERS_CANNOT_DEACTIVATE_SELF, 400),
+                new Case(ApiException.cannotChangeOwnRole("x", "GESTOR"), VALIDATION,
+                        UsersErrorCode.USERS_CANNOT_CHANGE_OWN_ROLE, 400),
+                new Case(ApiException.cannotCloseCurrentSession("x"), VALIDATION,
+                        UsersErrorCode.USERS_CANNOT_CLOSE_CURRENT_SESSION, 400),
+                new Case(ApiException.onboardingTourIncomplete("x"), VALIDATION,
+                        UsersErrorCode.USERS_ONBOARDING_TOUR_INCOMPLETE, 400),
+                new Case(ApiException.emailAlreadyWhitelisted("x"), VALIDATION,
+                        UsersErrorCode.USERS_EMAIL_ALREADY_WHITELISTED, 400),
+                new Case(ApiException.emailWhitelistedUnderOtherRole("x"), VALIDATION,
+                        UsersErrorCode.USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE, 400),
+                new Case(ApiException.whitelistRequestAlreadyResolved("x"), VALIDATION,
+                        UsersErrorCode.USERS_WHITELIST_REQUEST_ALREADY_RESOLVED, 400),
+                new Case(ApiException.emailNotWhitelisted("x", List.of("a.b")), "email-not-whitelisted",
+                        UsersErrorCode.USERS_EMAIL_NOT_WHITELISTED, 403),
+                new Case(ApiException.invalidAvatar("x", rejection), "invalid-avatar",
+                        UsersErrorCode.USERS_INVALID_AVATAR, 400),
+                new Case(ApiException.invalidBanner("x", rejection), "invalid-banner",
+                        UsersErrorCode.USERS_INVALID_BANNER, 400),
+                new Case(ApiException.invalidAsset("x", rejection), "invalid-asset",
+                        UsersErrorCode.USERS_INVALID_ASSET, 400));
+    }
+
+    private static List<Case> allCases() {
+        List<Case> all = new ArrayList<>(cases());
+        all.addAll(ruleCases());
+        return all;
     }
 
     @Test
     void every_factory_keeps_its_public_type_and_status_and_has_the_catalog_code() {
-        for (Case c : cases()) {
+        for (Case c : allCases()) {
             assertThat(c.error().getType().toString())
                     .as("type of %s", c.code())
                     .isEqualTo("https://tpi.utn.frc/errors/" + c.slug());
@@ -164,12 +239,12 @@ class ApiExceptionCodeTest {
                 .count();
 
         // googleNotLinked and googleLinkNotFound are two factories of the same code; every other row is one.
-        assertThat((long) cases().size()).isEqualTo(factories);
+        assertThat((long) allCases().size()).isEqualTo(factories);
     }
 
     @Test
     void the_status_a_code_is_normally_answered_with_matches_its_factories_except_the_two_google_ones() {
-        for (Case c : cases()) {
+        for (Case c : allCases()) {
             if (c.code() == UsersErrorCode.USERS_GOOGLE_NOT_LINKED && c.status() == 404) {
                 continue;
             }

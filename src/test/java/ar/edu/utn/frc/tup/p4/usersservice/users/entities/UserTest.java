@@ -80,4 +80,15 @@ class UserTest {
 
         assertThat(u.getGithubUsername()).isEqualTo(maxLength);
     }
+
+    @Test
+    void revokeTerms_alsoClearsAPendingPreAcceptance() {
+        User u = newUser();
+        u.preAcceptTerms("v2.0.0");
+
+        u.revokeTerms();
+
+        assertThat(u.getAcceptedTermsVersion()).isNull();
+        assertThat(u.getPreAcceptedTermsVersion()).isNull();
+    }
 }

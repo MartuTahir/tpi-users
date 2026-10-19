@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,7 +27,7 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
     }
 
     private List<AuditEntryResponse> history() {
-        return audit.search(new AuditFilter(AuditEntityType.PLATFORM_SETTINGS, null, null, null, null),
+        return audit.search(new AuditFilter(Set.of(AuditEntityType.PLATFORM_SETTINGS), null, null, null, null),
                 0, 100).items();
     }
 

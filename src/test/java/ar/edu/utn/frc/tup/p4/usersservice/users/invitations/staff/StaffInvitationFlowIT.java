@@ -5,7 +5,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,12 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Autowired UserRepository users;
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired WebApplicationContext context;
+    @Autowired TermsVersionRepository terms;
+
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
 
     @Test
     void publicFlowDoesNotCreateSessionAndRejectsUniformly() throws Exception {
@@ -92,8 +100,8 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         .content("""
                                 {"token":"%s","first_names":"Ana","last_names":"Diaz",
                                  "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
-                                 "terms_version":"v1"}
-                                """.formatted(issued.rawToken())))
+                                 "terms_version":"%s"}
+                                """.formatted(issued.rawToken(), currentTermsVersion())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.next_step").value("verify_email"))
                 .andReturn();
@@ -123,8 +131,8 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         .content("""
                                 {"token":"%s","first_names":"Ana","last_names":"Diaz",
                                  "password":"ValidPassphrase-123!","password_confirmation":"OtherPassphrase-123!",
-                                 "terms_version":"v1"}
-                                """.formatted(issued.rawToken())))
+                                 "terms_version":"%s"}
+                                """.formatted(issued.rawToken(), currentTermsVersion())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("validation")))
                 .andExpect(jsonPath("$.detail").value("The password confirmation does not match."));
@@ -195,8 +203,8 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                 .content("""
                         {"token":"%s","first_names":"Ana","last_names":"Diaz",
                          "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
-                         "terms_version":"v1"}
-                        """.formatted(issued.rawToken())));
+                         "terms_version":"%s"}
+                        """.formatted(issued.rawToken(), currentTermsVersion())));
     }
 
     private org.springframework.test.web.servlet.ResultActions verifyOtp(
