@@ -155,4 +155,18 @@ class GlobalParameterChangeListenerTest {
 
         verifyNoInteractions(refresher);
     }
+
+    @Test
+    void an_event_for_the_trusted_device_limit_asks_for_a_read_too() {
+        listener.consume(event("PAR-99", "3", 4));
+
+        verify(refresher).requestRead();
+    }
+
+    @Test
+    void an_event_for_any_other_key_is_still_discarded() {
+        listener.consume(event("PAR-77", "3", 4));
+
+        verifyNoInteractions(refresher);
+    }
 }
