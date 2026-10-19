@@ -25,7 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Only the family tables count: the rows between the {@code catalog:begin} and
  * {@code catalog:end} markers. The section shared with the gateway sits outside them,
- * so it may repeat codes without being read as a duplicate.
+ * so it may repeat codes without being read as a duplicate; its own rows, between the
+ * {@code shared:begin} and {@code shared:end} markers, are checked against the enum too.
  */
 class ErrorCodeCatalogTest {
 
@@ -35,6 +36,14 @@ class ErrorCodeCatalogTest {
 
     private static final String END_MARKER = "<!-- catalog:end -->";
 
+    private static final String SHARED_BEGIN_MARKER = "<!-- shared:begin -->";
+
+    private static final String SHARED_END_MARKER = "<!-- shared:end -->";
+
+    /** The same three cells, but the type cell may carry text after the first slug (variants). */
+    private static final Pattern SHARED_ROW = Pattern.compile(
+            "^\\|\\s*`([A-Z][A-Z0-9_]*)`\\s*\\|\\s*(\\d{3})\\s*\\|\\s*`([a-z0-9-]+)`");
+
     /** {@code | `CODE` | 400 | `slug` | ...}: code, HTTP status and type slug are the first three cells. */
     private static final Pattern ROW = Pattern.compile(
             "^\\|\\s*`([A-Z][A-Z0-9_]*)`\\s*\\|\\s*(\\d{3})\\b[^|]*\\|\\s*`([a-z0-9-]+)`\\s*\\|");
@@ -43,6 +52,9 @@ class ErrorCodeCatalogTest {
 
     /** Every parsed row, in file order, so a duplicate stays visible. */
     private static List<Row> rows;
+
+    /** The rows of the table of codes shared with the gateway. */
+    private static List<Row> sharedRows;
 
     @BeforeAll
     static void readTheCatalog() throws IOException {
@@ -57,6 +69,20 @@ class ErrorCodeCatalogTest {
             Matcher match = ROW.matcher(line);
             if (match.find()) {
                 rows.add(new Row(match.group(1), Integer.parseInt(match.group(2)), match.group(3)));
+            }
+        }
+
+        int sharedBegin = text.indexOf(SHARED_BEGIN_MARKER);
+        int sharedEnd = text.indexOf(SHARED_END_MARKER);
+        assertThat(sharedBegin).as("the catalog must contain %s", SHARED_BEGIN_MARKER).isNotNegative();
+        assertThat(sharedEnd).as("the catalog must contain %s after the begin marker", SHARED_END_MARKER)
+                .isGreaterThan(sharedBegin);
+
+        sharedRows = new ArrayList<>();
+        for (String line : text.substring(sharedBegin, sharedEnd).split("\\R")) {
+            Matcher match = SHARED_ROW.matcher(line);
+            if (match.find()) {
+                sharedRows.add(new Row(match.group(1), Integer.parseInt(match.group(2)), match.group(3)));
             }
         }
     }
@@ -110,6 +136,34 @@ class ErrorCodeCatalogTest {
 
         assertThat(repeated).as("codes with more than one row in the family tables: keep a single row."
                 + FIX_HINT).isEmpty();
+    }
+
+    @Test
+    void the_codes_shared_with_the_gateway_match_users_error_code() {
+        // The gateway copies this table into SharedErrorCodesContractTest: if a shared
+        // code is renamed or changes status or type here, update the table AND that list.
+        List<String> problems = new ArrayList<>();
+        for (Row row : sharedRows) {
+            UsersErrorCode code = Arrays.stream(UsersErrorCode.values())
+                    .filter(candidate -> candidate.name().equals(row.code())).findFirst().orElse(null);
+            if (code == null) {
+                problems.add(row.code() + " is listed as shared with the gateway but is not in UsersErrorCode.");
+                continue;
+            }
+            if (row.status() != code.defaultStatus().value()) {
+                problems.add(row.code() + " is shared with HTTP " + row.status() + " but its status is "
+                        + code.defaultStatus().value() + ".");
+            }
+            if (!row.slug().equals(slugOf(code.type()))) {
+                problems.add(row.code() + " is shared with users type '" + row.slug() + "' but its type is '"
+                        + slugOf(code.type()) + "'.");
+            }
+        }
+
+        assertThat(sharedRows).as("no row was parsed between the shared markers: did the table format change?")
+                .isNotEmpty();
+        assertThat(problems).as("shared-with-the-gateway rows that do not match UsersErrorCode: fix the table "
+                + "in docs/ERROR-CODES.md and the gateway's SharedErrorCodesContractTest.").isEmpty();
     }
 
     @Test

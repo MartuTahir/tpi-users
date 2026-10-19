@@ -390,8 +390,13 @@ Ten codes exist in both services with the same name and the same HTTP status,
 so the frontend needs **one branch per code, whoever answered**. The list is the
 one pinned by `SharedErrorCodesContractTest` of the gateway (PR #63, branch
 `feature/9824-gateway-error-contract`). The two repos share no module: that
-list is the contract both sides must keep.
+list is the contract both sides must keep. `ErrorCodeCatalogTest` checks every
+row between the `shared:begin` and `shared:end` markers against
+`UsersErrorCode` (status and default `type`), so a rename or a change on this
+side fails the build here and the table, and then the gateway list, must be
+updated by hand.
 
+<!-- shared:begin -->
 | `code` | HTTP | users `type` | gateway `type` | Same `type`? |
 |---|---|---|---|---|
 | `UNAUTHENTICATED` | 401 | `not-authenticated` | `not-authenticated` | yes |
@@ -404,6 +409,7 @@ list is the contract both sides must keep.
 | `USERS_PENDING_ACCOUNT` | 403 | `pending-account` | `pending-account` | yes |
 | `USERS_PASSWORD_CHANGE_REQUIRED` | 403 | `password-change-required` | `password-change-required` | yes |
 | `USERS_ONBOARDING_PENDING` | 403 | `onboarding-pending` | `onboarding-pending` | yes |
+<!-- shared:end -->
 
 The `params` of the shared codes agree: `USERS_PENDING_ACCOUNT` carries
 `accountStatus` on both sides and `SERVICE_UNAVAILABLE` carries
@@ -414,16 +420,19 @@ The gateway also has codes users never sends: `GATEWAY_RATE_LIMITED`,
 `GATEWAY_ASSESSMENT_REVOKED`, `GATEWAY_INVALID_AUDIENCE` and
 `GATEWAY_REQUEST_REJECTED`; see the gateway catalog.
 
+One of them overlaps with a users code: a 429 is `GATEWAY_RATE_LIMITED` when the
+gateway limits a route and `USERS_TOO_MANY_ATTEMPTS` when users limits attempts.
+Both carry `type` `too-many-attempts`, `Retry-After` and
+`params.retryAfterSeconds`, so the frontend handles the wait in one branch (see
+the frontend guide).
+
 ### Known divergences
 
 - `METHOD_NOT_ALLOWED`: users answers 405 with `type` `route-not-found`
   (the `ErrorTypes` constant it always had); the gateway answers
   `method-not-allowed`.
 - `INTERNAL_ERROR`: users answers 500 with `type` `internal-error`; the gateway
-  keeps `unexpected-error` because other services key on it. (The gateway
-  catalog states that users answers `about:blank` here; the code of users-service
-  says `internal-error`, verified in `ErrorTypes.INTERNAL_ERROR` and
-  `GlobalExceptionHandlerTest`.)
+  keeps `unexpected-error` because other services key on it.
 - `SERVICE_UNAVAILABLE`: users uses four types (the default plus one per
   dependency), the gateway one. The `dependency` param names which dependency
   failed on the users side.

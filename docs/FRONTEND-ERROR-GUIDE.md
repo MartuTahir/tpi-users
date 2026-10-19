@@ -255,6 +255,13 @@ What to do with it:
   `USERS_TOO_MANY_ATTEMPTS`, `GATEWAY_RATE_LIMITED` (retrying early only extends
   the lock).
 
+`USERS_TOO_MANY_ATTEMPTS` and `GATEWAY_RATE_LIMITED` are two codes for one
+client behavior. They differ on purpose (an attempt limit of an account in
+users, a request limit on a route in the gateway), but both are a 429 with
+`type` `too-many-attempts`, `Retry-After` and `params.retryAfterSeconds`. Handle
+the wait in **one** branch that accepts both codes; you may still translate them
+with different texts.
+
 ## Unknown codes
 
 A code that is not in the frontend's table (a new backend deploy, another
