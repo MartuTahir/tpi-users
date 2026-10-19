@@ -173,6 +173,36 @@ end to end.
   instead of querying `terms_versions`. Per-entity saves, not a bulk `UPDATE`,
   for the audit reason in DEC-T21. `terms_versions.cancelled_at` records the
   last cancellation and is cleared when the version is scheduled again.
+- **DEC-T25 - `GET /me` reports the terms news, and what it is about.**
+  `newer_terms_available` is the union of three independent notices: a newer
+  ACTIVE version the account neither accepted nor dismissed, an announced
+  SCHEDULED version it neither accepted, pre-accepted nor dismissed, and a
+  cancelled launch it has not acknowledged (DEC-T24). All three are off while
+  re-acceptance is required, because the gate takes over then. A flag alone
+  cannot tell a client *which* news it is, so `/me` also carries
+  `scheduled_terms_version` (the announced code, or null),
+  `scheduled_terms_revision` (the schedule row's `updated_at`, which moves on
+  every schedule, so cancelling, editing and scheduling the same code again is
+  noticed even by an account that dismissed nothing) and
+  `terms_last_seen_version`. This supersedes DEC-T24's remark that `/me` never
+  queries `terms_versions`: it now reads the ACTIVE and the SCHEDULED rows on
+  every call. If that cost ever shows up, the SCHEDULED row is the one to cache:
+  it only changes when an admin schedules or cancels, so the cache must be
+  invalidated there and by the activation job.
+  `schedule()` forgets `terms_last_seen_version` for the accounts that had
+  dismissed *that same code* (and only that code), so a relaunch is news again;
+  `cancelSchedule` keeps it on purpose, because it is how DEC-T24 knows whom
+  to tell.
+  **Known limitation:** `terms_last_seen_version` is a single slot shared by
+  the ACTIVE and the SCHEDULED notices. An account that has not accepted a
+  non-blocking ACTIVE version *and* has a SCHEDULED one pending can only keep
+  one of them dismissed: dismissing the second brings the first back, and the
+  flag stays up until it accepts the ACTIVE version or pre-accepts the
+  SCHEDULED one. It needs an ACTIVE version without `enforcementDate` that the
+  account never accepted, so it is rare. Tracking the dismissals as a set of
+  codes would remove it; accepting non-blocking versions on the account's
+  behalf was considered and discarded, because a consent the user never gave is
+  a legal decision, not a technical one.
 
 ## 3. Data model
 
@@ -245,6 +275,10 @@ See the plan's §6 for the full contract. In short:
   requested `locale` with server-side fallback (DEC-T16).
 - **Persona** (`${app.api.private-path}/me/terms/*`): `accept`,
   `dismiss-notice`, `revoke`, and the caller's own paginated history.
+  `GET /me` carries the notice state (DEC-T25): `newer_terms_available`,
+  `scheduled_terms_version`, `scheduled_terms_revision`,
+  `terms_last_seen_version`, `pre_accepted_terms_version` and
+  `cancelled_terms_version`.
 - **Admin** (`${app.api.private-path}/admin/legal/*`): the full version
   lifecycle (create/edit/schedule/cancel/delete a draft) and the
   cooldown/fallback-locale settings.

@@ -181,7 +181,8 @@ public class UserService {
                 && !reacceptanceRequired;
         // An announced (SCHEDULED) version is news too, until the account dismisses or
         // pre-accepts it; the profile's dismiss and early-accept buttons clear it.
-        String scheduledCode = termsVersions.getScheduledVersion().map(TermsVersion::getVersionCode).orElse(null);
+        TermsVersion scheduled = termsVersions.getScheduledVersion().orElse(null);
+        String scheduledCode = scheduled == null ? null : scheduled.getVersionCode();
         boolean scheduledNewsAvailable = !reacceptanceRequired && scheduledCode != null
                 && !scheduledCode.equals(u.getAcceptedTermsVersion())
                 && !scheduledCode.equals(u.getTermsLastSeenVersion())
@@ -208,6 +209,8 @@ public class UserService {
                 u.getTermsLastSeenVersion(),
                 // Lets a client tell that the announced launch changed even when the flag did not.
                 scheduledCode,
+                // Moves on every (re)schedule of that code, so an edited relaunch is noticed too.
+                scheduled == null ? null : scheduled.getUpdatedAt().toString(),
                 u.getRole() == Role.STUDENT && linkRequired.get());
     }
 

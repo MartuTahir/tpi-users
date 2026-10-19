@@ -722,6 +722,40 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void scenario_25f_a_relaunch_under_the_same_code_changes_the_revision_even_if_nobody_dismissed()
+            throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v25f-act"), null);
+        User user = activeUser(email("s25f"), active.getVersionCode());
+        String code = uniqueCode("v25f-up");
+        UUID run = termsVersions.createDraft(code, sectionsFor("v25f"), summaryFor("v25f"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(5)), null);
+        String first = scheduledRevision(user);
+        assertThat(first).isNotBlank();
+        assertThat(scheduledRevision(user)).isEqualTo(first);
+
+        // Cancelled, edited and scheduled again under the same code: this account never
+        // dismissed anything, so no other field of /me moves.
+        Thread.sleep(20);
+        termsVersions.cancelSchedule(run);
+        termsVersions.editDraft(run, sectionsFor("v25f2"), summaryFor("v25f2"));
+        termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
+
+        assertNewerTermsAvailable(user, true);
+        assertThat(scheduledRevision(user)).isNotEqualTo(first);
+        termsVersions.cancelSchedule(run);
+    }
+
+    /** The `scheduled_terms_revision` that `GET /me` reports for the account. */
+    private String scheduledRevision(User user) throws Exception {
+        String body = mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return mapper.readTree(body).path("scheduled_terms_revision").asText("");
+    }
+
+    @Test
     void scenario_25b_a_relaunch_keeps_the_dismissal_of_a_different_version() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v25b-act"), null);
         User user = activeUser(email("s25b"), active.getVersionCode());
