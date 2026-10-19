@@ -560,7 +560,7 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         String id = body(browser.asUser("GET", DEVICES, user, null)).get("items").get(0).get("id").asText();
 
         assertThat(rename(browser, user, id, "{\"name\":\"" + "a".repeat(40) + "\"}").statusCode()).isEqualTo(200);
-        for (String bad : new String[] {"a".repeat(41), "a\tb", "a\nb", "a\u0000b"}) {
+        for (String bad : new String[] {"a".repeat(41), "a\\tb", "a\\nb", "a\\u0000b"}) {
             HttpResponse<String> response = rename(browser, user, id, "{\"name\":\"" + bad + "\"}");
             assertThat(response.statusCode()).as(bad).isEqualTo(400);
             assertThat(response.body()).as(bad).contains("validation");

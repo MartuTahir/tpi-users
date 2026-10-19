@@ -369,8 +369,7 @@ class TrustedDeviceServiceTest {
     @Test
     void control_characters_are_a_validation_error() {
         String id = UUID.randomUUID().toString();
-        for (String bad : new String[] {"a	b", "a
-b", "a0000b"}) {
+        for (String bad : new String[] {"a" + '\t' + "b", "a" + '\n' + "b", "a" + (char) 0 + "b"}) {
             assertThatThrownBy(() -> service.rename(user, id, bad, transport))
                     .isInstanceOf(ApiException.class);
         }
