@@ -90,4 +90,16 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
                     + "VALUES (?, TRUE, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), 0)", PlatformSettings.ID.toString());
         }
     }
+
+    @Test
+    void a_change_recreates_a_missing_row_so_an_admin_can_repair_it() {
+        jdbc.update("DELETE FROM platform_settings");
+
+        GitLinkSettingResponse stored = settings.changeGitLinkRequired(false);
+
+        assertThat(stored.gitLinkRequired()).isFalse();
+        assertThat(settings.gitLink().gitLinkRequired()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM platform_settings", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT created_at IS NOT NULL FROM platform_settings", Boolean.class)).isTrue();
+    }
 }

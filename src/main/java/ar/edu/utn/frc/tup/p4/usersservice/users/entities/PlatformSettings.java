@@ -6,6 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -25,10 +26,25 @@ public class PlatformSettings extends BaseAuditableEntity {
     private boolean gitLinkRequired;
 
     /**
-     * JPA only: the single row is created by the migration.
+     * JPA only: the row is created by the migration or through {@link #create}.
      */
     protected PlatformSettings() {
         // Empty: JPA instantiates entities through this constructor.
+    }
+
+    /**
+     * Creates the single row, for the case where it went missing.
+     *
+     * @return a new row holding the default requirement
+     */
+    public static PlatformSettings create() {
+        PlatformSettings p = new PlatformSettings();
+        p.setId(ID);
+        p.gitLinkRequired = true;
+        Instant now = Instant.now();
+        p.setCreatedAt(now);
+        p.setUpdatedAt(now);
+        return p;
     }
 
     /**

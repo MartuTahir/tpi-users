@@ -52,8 +52,8 @@ public class PlatformSettingsService {
     }
 
     /**
-     * Changes the git-link switch. Saving the current value again is not a change
-     * and leaves no audit entry.
+     * Changes the git-link switch, creating the row if it is missing. Saving the
+     * current value again is not a change and leaves no audit entry.
      *
      * @param required whether students must link a Git provider to finish onboarding
      * @return the stored state after the write
@@ -62,7 +62,8 @@ public class PlatformSettingsService {
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional
     public GitLinkSettingResponse changeGitLinkRequired(boolean required) {
-        PlatformSettings row = row();
+        // A missing row is recreated so an ADMIN can repair it through the API.
+        PlatformSettings row = repo.findById(PlatformSettings.ID).orElseGet(PlatformSettings::create);
         row.setGitLinkRequired(required);
         // Flush: the audit listener stamps the actor and instant on flush.
         try {
@@ -74,10 +75,5 @@ public class PlatformSettingsService {
 
     private static GitLinkSettingResponse view(PlatformSettings row) {
         return new GitLinkSettingResponse(row.isGitLinkRequired(), row.getUpdatedAt(), row.getLastUpdatedUser());
-    }
-
-    private PlatformSettings row() {
-        return repo.findById(PlatformSettings.ID)
-                .orElseThrow(() -> new IllegalStateException("platform_settings row is missing"));
     }
 }
