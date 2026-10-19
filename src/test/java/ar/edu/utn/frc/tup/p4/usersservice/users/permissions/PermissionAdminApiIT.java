@@ -36,6 +36,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
+    @Autowired UserPermissionGrantRepository grants;
     @Autowired PermissionPackRepository packs;
     @Autowired FactoryPackSeeder seeder;
     @Autowired InitialPackAssignment initial;
