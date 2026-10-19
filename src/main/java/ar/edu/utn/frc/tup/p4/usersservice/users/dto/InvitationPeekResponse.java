@@ -13,6 +13,7 @@ import java.util.UUID;
  * @param courseCohortId id of the cohort the invitation belongs to
  * @param nextStep REGISTER, OTP or REDEEM: the screen the front should open
  */
+@SuppressWarnings("PMD.CommentSize")
 public record InvitationPeekResponse(
         String kind,
         String email,
