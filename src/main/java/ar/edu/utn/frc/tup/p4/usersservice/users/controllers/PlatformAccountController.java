@@ -56,16 +56,22 @@ public class PlatformAccountController {
 
     /** Lists platform accounts.
      * @param principal authenticated platform operator
+     * @param q optional name or e-mail search term
      * @param page zero-based page index
      * @param size page size
      * @return a page of accounts
      */
     @GetMapping
-    @Operation(summary = "Lists platform accounts")
+    @Operation(summary = "Lists platform accounts",
+               description = """
+                       Searches first name, last name, or e-mail when `q` is supplied. `page` is
+                       zero-based and `size` is 1..100. Results include account name, e-mail, role,
+                       and status, and remain limited to the platform namespace.""")
     public PlatformAccountPageResponse list(@AuthenticationPrincipal GatewayPrincipal principal,
+                                            @RequestParam(required = false) String q,
                                             @RequestParam(defaultValue = "0") int page,
                                             @RequestParam(defaultValue = "20") int size) {
-        return accounts.list(requirePerson(principal), page, size);
+        return accounts.list(requirePerson(principal), q, page, size);
     }
 
     /** Creates a platform account with a forced password change.

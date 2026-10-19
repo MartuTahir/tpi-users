@@ -101,6 +101,37 @@ class PlatformAccountApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void platformAccountSearchReturnsPagedNameEmailRoleAndStatus() throws Exception {
+        UUID creator = platformAccount(Set.of("platform.account.write"));
+        String search = "platform-search-" + UUID.randomUUID();
+        String email = search + "@example.edu";
+        String request = "{\"first_names\":\"Ada\",\"last_names\":\"Searchable\","
+                + "\"email\":\"" + email + "\"}";
+        HttpResponse<String> created = call(creator, "POST", "/api/users/platform/accounts", request);
+        assertThat(created.statusCode()).isEqualTo(201);
+        UUID targetId = UUID.fromString(mapper.readTree(created.body()).path("id").asText());
+
+        UUID reader = platformAccount(Set.of("platform.account.read"));
+        HttpResponse<String> response = call(reader, "GET",
+                "/api/users/platform/accounts?q=" + search + "&page=0&size=1", null);
+        JsonNode body = mapper.readTree(response.body());
+        JsonNode item = body.path("items").get(0);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(body.path("page").asInt()).isZero();
+        assertThat(body.path("size").asInt()).isEqualTo(1);
+        assertThat(body.path("total_elements").asLong()).isEqualTo(1);
+        assertThat(body.path("total_pages").asInt()).isEqualTo(1);
+        assertThat(item.path("id").asText()).isEqualTo(targetId.toString());
+        assertThat(item.path("first_names").asText()).isEqualTo("Ada");
+        assertThat(item.path("last_names").asText()).isEqualTo("Searchable");
+        assertThat(item.path("email").asText()).isEqualTo(email);
+        assertThat(item.path("role").asText()).isEqualTo("ADMIN");
+        assertThat(item.path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(item.path("organization_id").isNull()).isTrue();
+    }
+
+    @Test
     void platformAccessIncludesAccountSummaryAndPlatformRoleSources() throws Exception {
         UUID actor = platformAccount(Set.of("platform.access.read", "platform.account.read"));
         User target = platformAccountUser();

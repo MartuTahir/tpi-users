@@ -10,10 +10,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,6 +30,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -190,22 +194,36 @@ public class UserController {
     }
 
     /**
-     * Staff directory. Only active accounts, newest first.
+     * Staff directory, optionally searched and paginated.
      * @param p the authenticated caller, used to scope a GESTOR or PROFESSOR view
-     * @return the accounts visible to the caller's role
+     * @param q an optional search term for names, e-mail, or legajo
+     * @param page zero-based page index when paging is requested
+     * @param size page size when paging is requested
+     * @return the legacy list or one page of accounts visible to the caller's role
      */
-    @Operation(summary = "User directory (ADMIN/GESTOR/PROFESSOR)",
+    @Operation(summary = "Lists accounts visible to the caller",
                description = """
-                        ACTIVE accounts only, newest first.
-
-                        ADMIN sees the complete directory. GESTOR and PROFESSOR see only
-                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.""")
-    @ApiResponse(responseCode = OK, description = "List of active accounts.")
+                        With no `q`, `page`, or `size`, preserves the legacy JSON array. Supplying
+                        any of them returns a page object with `items`, `page`, `size`,
+                        `total_elements`, and `total_pages`. `q` matches first/last name, e-mail,
+                        or legajo, case-insensitively; each item includes name, e-mail, role, and
+                        account status. `page` is zero-based and `size` is 1..100.
+                        The existing `users.users.read` permission and role scope apply in either form.""")
+    @ApiResponse(responseCode = OK, description = "Legacy array or a page when search/paging is requested.",
+            content = @Content(schema = @Schema(oneOf = {UserListPageResponse.class,
+                    UserListItemResponse[].class})))
     @GetMapping
     @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.read')")
-    public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
+    public Object list(@AuthenticationPrincipal GatewayPrincipal p,
+                       @RequestParam(required = false) String q,
+                       @RequestParam(required = false) Integer page,
+                       @RequestParam(required = false) Integer size) {
         UUID organizationId = organizationGuard.requireReadableOrganization(p);
-        return users.list(p.id(), organizationId);
+        if (q == null && page == null && size == null) {
+            return users.list(p.id(), organizationId);
+        }
+        return users.searchDirectory(p.id(), organizationId, q,
+                page == null ? 0 : page, size == null ? 20 : size);
     }
 
     /**

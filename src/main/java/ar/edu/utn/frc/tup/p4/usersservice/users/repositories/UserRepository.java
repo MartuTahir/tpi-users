@@ -157,6 +157,42 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     List<User> findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
             UUID organizationId, List<Role> roles);
 
+    /** Search a permitted organization account directory page by name, e-mail, or legajo.
+     * @param organizationId the trusted organization context
+     * @param roles roles visible to this actor
+     * @param query trimmed search term, or null for all accounts
+     * @param pageable page index, size and stable ordering
+     * @return matching non-deleted accounts
+     */
+    @Query("""
+            select u from User u
+            where u.organizationId = :organizationId and u.deletedAt is null and u.role in :roles
+            and (:query is null
+                or lower(u.firstNames) like lower(concat('%', :query, '%'))
+                or lower(u.lastNames) like lower(concat('%', :query, '%'))
+                or lower(u.email) like lower(concat('%', :query, '%'))
+                or lower(u.legajo) like lower(concat('%', :query, '%')))
+            """)
+    Page<User> searchOrganizationDirectory(@Param("organizationId") UUID organizationId,
+                                           @Param("roles") Collection<Role> roles,
+                                           @Param("query") String query,
+                                           Pageable pageable);
+
+    /** Search platform accounts by name or e-mail without crossing into organizations.
+     * @param query trimmed search term, or null for all platform accounts
+     * @param pageable page index, size and stable ordering
+     * @return matching non-deleted platform accounts
+     */
+    @Query("""
+            select u from User u
+            where u.organizationId is null and u.deletedAt is null
+            and (:query is null
+                or lower(u.firstNames) like lower(concat('%', :query, '%'))
+                or lower(u.lastNames) like lower(concat('%', :query, '%'))
+                or lower(u.email) like lower(concat('%', :query, '%')))
+            """)
+    Page<User> searchPlatformDirectory(@Param("query") String query, Pageable pageable);
+
     /** Platform accounts visible to platform account administration.
      * @param pageable pagination and stable sort
      * @return one page of non-deleted platform accounts

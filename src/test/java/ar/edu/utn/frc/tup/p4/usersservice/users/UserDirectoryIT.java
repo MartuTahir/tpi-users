@@ -73,9 +73,13 @@ class UserDirectoryIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> as(UUID userId, String role) throws IOException, InterruptedException {
+        return as(userId, role, "/api/users");
+    }
+
+    private HttpResponse<String> as(UUID userId, String role, String path) throws IOException, InterruptedException {
         return HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create("http://localhost:" + port + "/api/users"))
+                        .uri(URI.create("http://localhost:" + port + path))
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, userId.toString())
                         .header(IdentityHeaders.USER_ROLES, role)
@@ -106,6 +110,53 @@ class UserDirectoryIT extends AbstractIntegrationTest {
             roles.add(row.get("role").asText());
         });
 
+        assertThat(roles).containsOnly("PROFESSOR", "GESTOR");
+        assertThat(ids).contains(professor.toString(), gestor.toString());
+        assertThat(ids).doesNotContain(student.toString(), admin.toString());
+    }
+
+    @Test
+    void an_admin_can_search_and_page_the_directory_without_changing_the_legacy_array() throws Exception {
+        String email = "m53-directory-" + UUID.randomUUID() + "@utn.edu.ar";
+        User searchable = User.createForOrganization(organizationId, "Searchable", "Account", email,
+                "$2a$12$h", Role.PROFESSOR, "v1");
+        searchable.forceStatusForTest(AccountStatus.ACTIVE);
+        searchable.completeOnboarding(true);
+        searchable.clearFirstLogin();
+        UUID searchableId = repo.saveAndFlush(searchable).getId();
+
+        HttpResponse<String> legacy = as(admin, "ADMIN");
+        assertThat(json.readTree(legacy.body()).isArray()).isTrue();
+
+        String query = email.substring(0, email.indexOf('@'));
+        HttpResponse<String> response = as(admin, "ADMIN", "/api/users?q=" + query + "&page=0&size=1");
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = json.readTree(response.body());
+        JsonNode item = body.path("items").get(0);
+        assertThat(body.path("page").asInt()).isZero();
+        assertThat(body.path("size").asInt()).isEqualTo(1);
+        assertThat(body.path("total_elements").asLong()).isEqualTo(1);
+        assertThat(body.path("total_pages").asInt()).isEqualTo(1);
+        assertThat(item.path("id").asText()).isEqualTo(searchableId.toString());
+        assertThat(item.path("first_names").asText()).isEqualTo("Searchable");
+        assertThat(item.path("last_names").asText()).isEqualTo("Account");
+        assertThat(item.path("email").asText()).isEqualTo(email);
+        assertThat(item.path("role").asText()).isEqualTo("PROFESSOR");
+        assertThat(item.path("account_status").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void a_PROFESSOR_search_keeps_the_existing_staff_role_scope() throws Exception {
+        HttpResponse<String> response = as(professor, "PROFESSOR", "/api/users?q=dir-&page=0&size=100");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = json.readTree(response.body());
+        List<String> roles = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        body.path("items").forEach(row -> {
+            roles.add(row.path("role").asText());
+            ids.add(row.path("id").asText());
+        });
         assertThat(roles).containsOnly("PROFESSOR", "GESTOR");
         assertThat(ids).contains(professor.toString(), gestor.toString());
         assertThat(ids).doesNotContain(student.toString(), admin.toString());

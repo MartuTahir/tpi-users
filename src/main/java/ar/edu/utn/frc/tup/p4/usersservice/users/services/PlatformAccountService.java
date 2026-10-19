@@ -110,11 +110,30 @@ public class PlatformAccountService {
      */
     @Transactional(readOnly = true)
     public PlatformAccountPageResponse list(UUID actorId, int page, int size) {
+        return list(actorId, null, page, size);
+    }
+
+    /** Lists platform accounts, optionally narrowed by a case-insensitive name or e-mail search.
+     * @param actorId authenticated platform operator
+     * @param query search term, or null for all platform accounts
+     * @param page zero-based page index
+     * @param size page size
+     * @return page of safe account records
+     */
+    @Transactional(readOnly = true)
+    public PlatformAccountPageResponse list(UUID actorId, String query, int page, int size) {
         requirePlatformPermission(actorId, UsersPermissions.PLATFORM_ACCOUNT_READ);
         if (page < 0 || size < 1 || size > MAX_PAGE_SIZE || (long) page * size > Integer.MAX_VALUE) {
             throw ApiException.validation("Page must be non-negative and page size must be between 1 and 100.");
         }
-        Page<User> result = users.findByOrganizationIdIsNullAndDeletedAtIsNull(PageRequest.of(page, size,
+        String term = query == null ? null : query.trim();
+        if (term != null && term.length() > 100) {
+            throw ApiException.validation("Search term must be at most 100 characters.");
+        }
+        if (term != null && term.isEmpty()) {
+            term = null;
+        }
+        Page<User> result = users.searchPlatformDirectory(term, PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("email"))));
         return new PlatformAccountPageResponse(result.getContent().stream()
                 .map(PlatformAccountResponse::from).toList(), result.getNumber(), result.getSize(),

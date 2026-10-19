@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -26,6 +27,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -52,6 +56,8 @@ public class UserService {
 
     /** Outbox aggregate type of every event this service publishes about an account. */
     private static final String USER_AGGREGATE = "user";
+    /** Maximum number of accounts returned by one directory page. */
+    private static final int MAX_DIRECTORY_PAGE_SIZE = 100;
 
     /** User data repository. */
     private final UserRepository repo;
@@ -289,6 +295,41 @@ public class UserService {
                         u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
                         u.getAccountStatus(), u.getCreatedAt()))
                 .toList();
+    }
+
+    /** Searches and paginates the same role-scoped account directory as {@link #list(UUID, UUID)}.
+     * @param actorId authenticated person identifier
+     * @param organizationId trusted organization scope
+     * @param query name, e-mail, or legajo search term
+     * @param page zero-based page index
+     * @param size requested page size
+     * @return one page of visible account records
+     */
+    @Transactional(readOnly = true)
+    public UserListPageResponse searchDirectory(UUID actorId, UUID organizationId, String query, int page, int size) {
+        permissions.require(actorId, UsersPermissions.USERS_READ);
+        if (page < 0 || size < 1 || size > MAX_DIRECTORY_PAGE_SIZE
+                || (long) page * size > Integer.MAX_VALUE) {
+            throw ApiException.validation("Page must be non-negative and page size must be between 1 and 100.");
+        }
+        String term = query == null ? null : query.trim();
+        if (term != null && term.length() > 100) {
+            throw ApiException.validation("Search term must be at most 100 characters.");
+        }
+        if (term != null && term.isEmpty()) {
+            term = null;
+        }
+        List<Role> visibleRoles = permissions.managesEveryRole(actorId)
+                ? List.of(Role.values()) : List.of(Role.PROFESSOR, Role.GESTOR);
+        Page<User> result = repo.searchOrganizationDirectory(organizationId, visibleRoles, term,
+                PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("email"))));
+        List<UserListItemResponse> items = result.getContent().stream()
+                .map(user -> new UserListItemResponse(user.getId().toString(), user.getFirstNames(),
+                        user.getLastNames(), user.getLegajo(), user.getEmail(), user.getRole(),
+                        user.getAccountStatus(), user.getCreatedAt()))
+                .toList();
+        return new UserListPageResponse(items, result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
     }
 
     /**
