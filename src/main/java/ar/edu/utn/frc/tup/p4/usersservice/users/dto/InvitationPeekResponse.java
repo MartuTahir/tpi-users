@@ -6,7 +6,6 @@ import java.util.UUID;
 
 /**
  * What the invitation page shows before any form is submitted.
- *
  * @param kind NEW, EXISTING or RESUME, re-classified when the link is opened
  * @param email the invited address, so the page can show it
  * @param courseName name of the course the invitation belongs to
