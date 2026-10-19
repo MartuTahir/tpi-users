@@ -8,9 +8,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -56,6 +58,7 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
     @Autowired UserService users;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired SecondFactorProvider secondFactor;
     @Autowired TestOtpSpy otpSpy;
@@ -68,29 +71,33 @@ class AdminRulesIT extends AbstractIntegrationTest {
                 .toList();
         activeAdmins.forEach(User::deactivate);
         repo.saveAllAndFlush(activeAdmins);
+        String slug = "ar" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        organizationId = organizations.save(Organization.create(slug, "Admin rules " + slug)).getId();
     }
 
     private User admin(String email) {
-        User u = User.createAdmin("Ad", "Min", email, encoder.encode("validpassword1"), "v1");
+        User u = User.createAdminForOrganization(organizationId, "Ad", "Min", email,
+                encoder.encode("validpassword1"), "v1");
         u.changePassword(encoder.encode("validpassword1"));   // clears mustChangePassword
         return withPack(repo.saveAndFlush(u));
     }
 
-    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private java.util.UUID organizationId;
 
-    // Directory listings are scoped to an organization, which the platform-level fixtures above lack.
+    // Each test uses its own organization so directory assertions stay isolated.
     private User inOrganization(Role role, String email) {
         User u = role == Role.ADMIN
-                ? User.createAdminForOrganization(TUP_ID, "First", "Last", email,
+                ? User.createAdminForOrganization(organizationId, "First", "Last", email,
                         encoder.encode("validpassword1"), "v1")
-                : User.createForOrganization(TUP_ID, "First", "Last", email,
+                : User.createForOrganization(organizationId, "First", "Last", email,
                         encoder.encode("validpassword1"), role, "v1");
         u.forceStatusForTest(ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE);
         return withPack(repo.saveAndFlush(u));
     }
 
     private User withRole(Role role, String email) {
-        User u = User.create("First", "Last", email, encoder.encode("validpassword1"), role, "v1");
+        User u = User.createForOrganization(organizationId, "First", "Last", email,
+                encoder.encode("validpassword1"), role, "v1");
         return withPack(repo.saveAndFlush(u));
     }
 

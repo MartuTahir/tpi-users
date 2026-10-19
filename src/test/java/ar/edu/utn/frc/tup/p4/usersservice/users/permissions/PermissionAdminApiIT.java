@@ -3,11 +3,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,6 +24,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,6 +37,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
     @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
     @Autowired PermissionPackRepository packs;
+    @Autowired UserPermissionGrantRepository grants;
     @Autowired FactoryPackSeeder seeder;
     @Autowired InitialPackAssignment initial;
     @Autowired ObjectMapper objectMapper;
@@ -98,6 +102,105 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertThat(call(admin, "GET", "/api/users/packs", null).body()).contains("readers", "ORG_ADMIN", "STUDENT");
         assertThat(call(admin, "GET", "/api/users/permissions/catalogue", null).body())
                 .contains("users.pack.write", "Packs: crear y editar").doesNotContain("platform.organization.write");
+    }
+
+    @Test
+    void packListsRespectTheAccountKind() throws Exception {
+        HttpResponse<String> organizationResponse = call(admin, "GET", "/api/users/packs", null);
+        assertThat(organizationResponse.statusCode()).isEqualTo(200);
+        JsonNode organizationPacks = objectMapper.readTree(organizationResponse.body());
+        assertThat(organizationPacks.isArray()).isTrue();
+        organizationPacks.forEach(pack ->
+                assertThat(pack.path("holder_kind").asText()).isEqualTo("ORGANIZATION"));
+        assertThat(organizationPacks.toString()).doesNotContain("PLATFORM_SUPER_ADMIN");
+
+        UUID platformAdmin = account(null, Role.ADMIN);
+        grants.saveAndFlush(UserPermissionGrant.of(platformAdmin, UsersPermissions.PLATFORM_ACCESS_READ,
+                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
+        HttpResponse<String> response = call(platformAdmin, "GET", "/api/users/platform/packs", null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode platformPacks = objectMapper.readTree(response.body());
+        assertThat(platformPacks.isArray()).isTrue();
+        assertThat(platformPacks.size()).isPositive();
+        platformPacks.forEach(pack ->
+                assertThat(pack.path("holder_kind").asText()).isEqualTo("PLATFORM"));
+        assertThat(platformPacks.toString()).contains("PLATFORM_SUPER_ADMIN").doesNotContain("ORG_ADMIN");
+    }
+
+    @Test
+    void organizationActorsCannotSeeOrAddressAnotherOrganizationsPacks() throws Exception {
+        UUID otherOrganization = organizations.save(Organization.create(
+                "foreign" + UUID.randomUUID().toString().substring(0, 8), "Other organization")).getId();
+        UUID otherAdmin = account(otherOrganization, Role.ADMIN);
+        initial.give(otherAdmin, FactoryPack.ORG_ADMIN);
+        HttpResponse<String> created = call(otherAdmin, "POST", "/api/users/packs", """
+                {"key":"foreign-readers","name":"Foreign readers","permissions":["users.users.read"]}""");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String foreignPackId = objectMapper.readTree(created.body()).path("id").asText();
+
+        String listedPacks = call(admin, "GET", "/api/users/packs", null).body();
+        assertThat(listedPacks).doesNotContain(foreignPackId, "foreign-readers", "PLATFORM_SUPER_ADMIN");
+
+        HttpResponse<String> missingPack = call(admin, "POST",
+                "/api/users/packs/" + UUID.randomUUID() + "/copy", """
+                        {"key":"missing-copy","name":"Missing copy"}""");
+        HttpResponse<String> assignForeign = call(admin, "PUT",
+                "/api/users/access/" + student + "/packs/" + foreignPackId, null);
+        HttpResponse<String> copyForeign = call(admin, "POST",
+                "/api/users/packs/" + foreignPackId + "/copy", """
+                        {"key":"foreign-copy","name":"Foreign copy"}""");
+        HttpResponse<String> editForeign = call(admin, "PUT",
+                "/api/users/packs/" + foreignPackId + "/permissions",
+                "{\"permissions\":[\"users.users.read\"]}");
+        UUID platformPack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("PLATFORM_SUPER_ADMIN")
+                .orElseThrow().getId();
+        HttpResponse<String> copyPlatform = call(admin, "POST",
+                "/api/users/packs/" + platformPack + "/copy", """
+                        {"key":"platform-copy","name":"Platform copy"}""");
+
+        assertHiddenByNotFound(assignForeign, missingPack);
+        assertHiddenByNotFound(copyForeign, missingPack);
+        assertHiddenByNotFound(editForeign, missingPack);
+        assertHiddenByNotFound(copyPlatform, missingPack);
+    }
+
+    @Test
+    void allOrganizationWritesRejectPlatformScopeWithoutChangingAccess() throws Exception {
+        UUID platformPack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("PLATFORM_SUPER_ADMIN")
+                .orElseThrow().getId();
+        HttpResponse<String> created = call(admin, "POST", "/api/users/packs", """
+                {"key":"scope-test","name":"Scope test","permissions":["users.users.read"]}""");
+        assertThat(created.statusCode()).isEqualTo(201);
+        String packId = objectMapper.readTree(created.body()).path("id").asText();
+        String beforeAccess = call(admin, "GET", "/api/users/access/" + student, null).body();
+        String beforeCapabilities = call(student, "GET", "/api/users/me/capabilities", null).body();
+
+        assertWrongScope(call(admin, "PUT", "/api/users/access/" + student + "/packs/" + platformPack, null));
+        assertWrongScope(call(admin, "PUT", "/api/users/access/" + student
+                + "/permissions/platform.access.read", "{\"effect\":\"ALLOW\"}"));
+        assertWrongScope(call(admin, "POST", "/api/users/packs", """
+                {"key":"invalid-scope","name":"Invalid scope","permissions":["platform.access.read"]}"""));
+        assertWrongScope(call(admin, "PUT", "/api/users/packs/" + packId + "/permissions", """
+                {"permissions":["platform.access.read"]}"""));
+
+        assertThat(call(admin, "GET", "/api/users/access/" + student, null).body()).isEqualTo(beforeAccess);
+        assertThat(call(student, "GET", "/api/users/me/capabilities", null).body())
+                .isEqualTo(beforeCapabilities);
+        JsonNode listed = objectMapper.readTree(call(admin, "GET", "/api/users/packs", null).body());
+        assertThat(listed.toString()).doesNotContain("invalid-scope");
+        assertThat(packs.findById(UUID.fromString(packId)).orElseThrow().getPermissions())
+                .containsExactly("users.users.read");
+    }
+
+    private void assertWrongScope(HttpResponse<String> response) throws IOException {
+        assertThat(response.statusCode()).isEqualTo(422);
+        assertThat(type(response)).endsWith("permission-wrong-scope");
+    }
+
+    private void assertHiddenByNotFound(HttpResponse<String> response, HttpResponse<String> missingPack)
+            throws IOException {
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(type(response)).isEqualTo(type(missingPack));
     }
 
     @Test

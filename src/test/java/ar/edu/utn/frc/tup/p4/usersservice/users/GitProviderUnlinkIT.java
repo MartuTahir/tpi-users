@@ -26,6 +26,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(TestOtpSpy.Config.class)
 class GitProviderUnlinkIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
 
@@ -45,7 +47,8 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
     @Autowired TestOtpSpy otpSpy;
 
     private User active(String email) {
-        User u = User.create("Ana", "P", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        User u = User.createForOrganization(ORGANIZATION_ID, "Ana", "P", email,
+                encoder.encode("validpassword1"), Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return withPack(repo.saveAndFlush(u));
     }
@@ -74,7 +77,8 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
         gitLinks.link(first.getId(), GitProvider.GITHUB,
                 new GitProviderIdentity(externalId, "shared", first.getEmail()));
 
-        User actor = User.createAdmin("Ad", "Min", "admin-unlink-" + UUID.randomUUID() + "@utn.edu.ar",
+        User actor = User.createAdminForOrganization(ORGANIZATION_ID, "Ad", "Min",
+                "admin-unlink-" + UUID.randomUUID() + "@utn.edu.ar",
                 encoder.encode("validpassword1"), "v1");
         actor.changePassword(encoder.encode("validpassword1"));
         withPack(repo.saveAndFlush(actor));

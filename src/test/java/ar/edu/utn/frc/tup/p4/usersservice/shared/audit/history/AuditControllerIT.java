@@ -51,6 +51,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuditControllerIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String AUDIT_PATH = "/api/users/admin/audit";
 
     @LocalServerPort int port;
@@ -62,6 +64,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
     @Autowired GitProviderLinkRepository gitLinks;
     @Autowired TransactionTemplate transactions;
     @Autowired ObjectMapper json;
+    @Autowired AuditQueryService auditQuery;
     @Autowired JdbcTemplate jdbc;
 
     private UUID admin;
@@ -280,8 +283,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_whitelist_entry_snapshot_pins_the_snake_case_keys() throws Exception {
-        UUID entry = whitelist.saveAndFlush(
-                EmailWhitelist.create(uniqueEmail("whitelist"), Role.PROFESSOR, admin)).getId();
+        UUID entry = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                ORGANIZATION_ID, uniqueEmail("whitelist"), Role.PROFESSOR, admin)).getId();
         transactions.executeWithoutResult(status -> {
             EmailWhitelist managed = whitelist.findById(entry).orElseThrow();
             managed.remove();
@@ -301,7 +304,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
     @Test
     void a_whitelist_request_snapshot_pins_the_snake_case_keys() throws Exception {
         UUID request = whitelistRequests.saveAndFlush(
-                WhitelistRequest.create(uniqueEmail("request"), admin, "Course access",
+                WhitelistRequest.createForOrganization(ORGANIZATION_ID, uniqueEmail("request"), admin, "Course access",
                         Instant.parse("2030-01-01T00:00:00Z"), Instant.parse("2030-01-08T00:00:00Z"))).getId();
         transactions.executeWithoutResult(status -> {
             WhitelistRequest managed = whitelistRequests.findById(request).orElseThrow();
@@ -334,7 +337,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
                         + "VALUES (?, ?, ?, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6), 0)",
                 client.toString(), "client-" + UUID.randomUUID(), "Snapshot keys test");
 
-        JsonNode snapshot = snapshotOf("?entity=SERVICE_CLIENT&entityId=" + client);
+        JsonNode snapshot = globalSnapshotOf(new AuditFilter(AuditEntityType.SERVICE_CLIENT, client,
+                null, null, null));
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
                 "client_id", "description", "deleted_at");
@@ -344,8 +348,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_git_provider_link_snapshot_pins_the_snake_case_keys() throws Exception {
-        GitProviderLink link = gitLinks.saveAndFlush(GitProviderLink.create(
-                target, GitProvider.GITHUB, "ext-" + UUID.randomUUID(), "octocat"));
+        GitProviderLink link = gitLinks.saveAndFlush(GitProviderLink.createForOrganization(
+                ORGANIZATION_ID, target, GitProvider.GITHUB, "ext-" + UUID.randomUUID(), "octocat", null));
         transactions.executeWithoutResult(status -> {
             GitProviderLink managed = gitLinks.findById(link.getId()).orElseThrow();
             managed.softDelete();
@@ -367,6 +371,12 @@ class AuditControllerIT extends AbstractIntegrationTest {
     private void authenticate(GatewayPrincipal principal) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+    }
+
+    private JsonNode globalSnapshotOf(AuditFilter filter) {
+        List<AuditEntryResponse> entries = auditQuery.search(filter, 0, 1, null).items();
+        assertThat(entries).hasSize(1);
+        return json.valueToTree(entries.get(0).snapshot());
     }
 
     private JsonNode snapshotOf(String query) throws IOException, InterruptedException {
@@ -397,8 +407,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
     }
 
     private UUID persistActive(Role role) {
-        User u = User.create("Audit", "Reader", "audit-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(ORGANIZATION_ID, "Audit", "Reader",
+                "audit-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -415,6 +425,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, caller.toString())
                         .header(IdentityHeaders.USER_ROLES, roles)
+                        .header(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID.toString())
                         .uri(URI.create("http://localhost:" + port + AUDIT_PATH + query))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());

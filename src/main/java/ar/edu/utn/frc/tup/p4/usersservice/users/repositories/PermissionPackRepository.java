@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AccountKind;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -51,14 +52,17 @@ public interface PermissionPackRepository extends JpaRepository<PermissionPack, 
     Optional<PermissionPack> findByOrganizationIdAndKeyAndDeletedAtIsNull(UUID organizationId, String key);
 
     /**
-     * Lists the packs an organization may use: the system ones and its own.
+     * Lists live packs for one kind of account: matching system packs and its own.
      *
      * @param organizationId the organization
-     * @return live packs, system ones included
+     * @param holderKind kind of account that may hold the packs
+     * @return live packs of that scope
      */
     @Query("select p from PermissionPack p where p.deletedAt is null "
+            + "and p.holderKind = :holderKind "
             + "and (p.organizationId is null or p.organizationId = :organizationId) order by p.key")
-    List<PermissionPack> findVisibleTo(@Param("organizationId") UUID organizationId);
+    List<PermissionPack> findVisibleTo(@Param("organizationId") UUID organizationId,
+                                       @Param("holderKind") AccountKind holderKind);
 
     /**
      * Lists the live packs with the given ids.

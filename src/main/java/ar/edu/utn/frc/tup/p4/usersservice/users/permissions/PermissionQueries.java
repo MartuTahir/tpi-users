@@ -90,7 +90,8 @@ public class PermissionQueries {
             throw new PermissionRuleException(Rule.MISSING_PERMISSION, Set.of(UsersPermissions.PACK_READ),
                     "cannot read packs");
         }
-        return store.packs().findVisibleTo(actor.organizationId());
+        return store.packs().findVisibleTo(actor.organizationId(),
+                actor.organizationId() == null ? AccountKind.PLATFORM : AccountKind.ORGANIZATION);
     }
 
     /**
@@ -107,8 +108,7 @@ public class PermissionQueries {
             throw new PermissionRuleException(Rule.MISSING_PERMISSION, Set.of(UsersPermissions.PLATFORM_ACCESS_READ),
                     "cannot read platform packs");
         }
-        return store.packs().findVisibleTo(null).stream()
-                .filter(pack -> pack.getHolderKind() == AccountKind.PLATFORM).toList();
+        return store.packs().findVisibleTo(null, AccountKind.PLATFORM);
     }
 
     /**

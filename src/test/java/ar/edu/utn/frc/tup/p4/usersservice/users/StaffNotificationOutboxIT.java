@@ -62,7 +62,10 @@ class StaffNotificationOutboxIT extends AbstractIntegrationTest {
 
     @Test
     void requestNotificationsStayWithinTheirOrganizationAndKeepTheRequestOrigin() throws Exception {
-        UUID requestOrganizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        Organization requestOrganization = organizations.saveAndFlush(Organization.create(
+                "staff-request-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20),
+                "Request organization"));
+        UUID requestOrganizationId = requestOrganization.getId();
         Organization otherOrganization = organizations.saveAndFlush(Organization.create(
                 "staff-notice-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20),
                 "Other organization"));

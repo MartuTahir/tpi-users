@@ -90,7 +90,8 @@ public class EffectivePermissionService {
         return store.users().findById(userId).map(user -> {
             boolean usable = usable(user);
             Set<String> declared = new HashSet<>(EffectivePermissions.of(grantsOf(userId), usable));
-            declared.removeIf(code -> !catalog.contains(code));
+            String scope = (user.getOrganizationId() == null ? AccountKind.PLATFORM : AccountKind.ORGANIZATION).scope();
+            declared.removeIf(code -> catalog.find(code).filter(entry -> scope.equals(entry.scope())).isEmpty());
             long version = versions.current(userId);
             if (usable && user.getOrganizationId() == null && declared.contains(UsersPermissions.PLATFORM_SUPPORT_ACCESS)) {
                 Optional<Snapshot> support = supportSnapshot(userId, version);

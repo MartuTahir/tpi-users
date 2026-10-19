@@ -28,6 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(TestResetSpy.Config.class)
 class PasswordChangedAtIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
 
@@ -57,6 +59,13 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
         return withPack(repo.saveAndFlush(user));
     }
 
+    private User createOrganizationUser(String email, Role role) {
+        User user = User.createForOrganization(ORGANIZATION_ID, "Ana", "P", email,
+                encoder.encode("validpassword1"), role, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return withPack(repo.saveAndFlush(user));
+    }
+
     @Test
     void an_account_that_never_changed_its_password_reports_null() {
         User user = createUser("never" + SUF, Role.STUDENT);
@@ -77,7 +86,7 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
 
     @Test
     void the_forced_first_change_stamps_the_date_and_clears_the_flag() {
-        User admin = User.createAdmin("Root", "Admin", "forced" + SUF,
+        User admin = User.createAdminForOrganization(ORGANIZATION_ID, "Root", "Admin", "forced" + SUF,
                 encoder.encode("validpassword1"), "v1");
         withPack(repo.saveAndFlush(admin));
         assertThat(admin.mustChangePassword()).isTrue();
@@ -145,8 +154,8 @@ class PasswordChangedAtIT extends AbstractIntegrationTest {
 
     @Test
     void the_public_profile_never_exposes_it_not_even_to_an_admin() {
-        User admin = createUser("admin" + SUF, Role.ADMIN);
-        User target = createUser("target" + SUF, Role.STUDENT);
+        User admin = createOrganizationUser("admin" + SUF, Role.ADMIN);
+        User target = createOrganizationUser("target" + SUF, Role.STUDENT);
         passwords.change(target.getId(), "validpassword1", "newvalidpassword1");
 
         JsonNode json = mapper.valueToTree(users.profile(admin.getId(), target.getId(), NO_SERVICE_LEGAJO));

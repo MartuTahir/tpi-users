@@ -1,13 +1,19 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.SupportGrantPermissionChecker;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,12 +23,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -42,6 +50,11 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
+    @Autowired UserPermissionGrantRepository grants;
+    @Autowired UserPackAssignmentRepository assignments;
+    @Autowired PermissionPackRepository packs;
+    @Autowired EffectivePermissionService effective;
+    @Autowired UsersAuthorization authorization;
     @Autowired FactoryPackSeeder seeder;
     @Autowired InitialPackAssignment initial;
     @Autowired ObjectMapper objectMapper;
@@ -119,7 +132,6 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
         UUID professorB = account(organizationB, Role.PROFESSOR);
         initial.forRole(professorB, Role.PROFESSOR);
         UUID platformAccount = account(null, Role.ADMIN);
-        initial.give(platformAccount, FactoryPack.PLATFORM_SUPER_ADMIN);
 
         HttpResponse<String> responseA = asUnscopedService(professor, "MS,users.authz.read");
         HttpResponse<String> responseB = asUnscopedService(professorB, "MS,users.authz.read");
@@ -178,10 +190,50 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void persistedPermissionsOfTheWrongScopeNeverReachSnapshotsOrEndpoints() throws Exception {
+        UUID platformAccount = account(null, Role.ADMIN);
+        UUID platformPack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("PLATFORM_SUPER_ADMIN")
+                .orElseThrow().getId();
+        UUID organizationPack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("ORG_ADMIN")
+                .orElseThrow().getId();
+        assignments.saveAndFlush(UserPackAssignment.of(professor, platformPack, null, Instant.now()));
+        assignments.saveAndFlush(UserPackAssignment.of(platformAccount, organizationPack, null, Instant.now()));
+        grants.saveAndFlush(UserPermissionGrant.of(professor, UsersPermissions.PLATFORM_ACCESS_READ,
+                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
+        grants.saveAndFlush(UserPermissionGrant.of(platformAccount, UsersPermissions.USERS_READ,
+                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
+
+        assertThat(effective.snapshot(professor).orElseThrow().permissions())
+                .contains(UsersPermissions.USERS_READ).doesNotContain(UsersPermissions.PLATFORM_ACCESS_READ);
+        assertThat(effective.snapshot(platformAccount).orElseThrow().permissions())
+                .doesNotContain(UsersPermissions.USERS_READ);
+        assertThat(authorization.allowed(UsernamePasswordAuthenticationToken.authenticated(
+                new GatewayPrincipal("user", professor, null), null, List.of()),
+                UsersPermissions.PLATFORM_ACCESS_READ)).isFalse();
+        HttpResponse<String> capabilities = asPerson(professor, "/api/users/me/capabilities");
+        assertThat(capabilities.statusCode()).isEqualTo(200);
+        assertThat(permissions(objectMapper.readTree(capabilities.body())))
+                .doesNotContain(UsersPermissions.PLATFORM_ACCESS_READ);
+
+        HttpResponse<String> organizationAuthz = asService(professor, "MS,users.authz.read");
+        assertThat(organizationAuthz.statusCode()).isEqualTo(200);
+        assertThat(permissions(objectMapper.readTree(organizationAuthz.body())))
+                .doesNotContain(UsersPermissions.PLATFORM_ACCESS_READ);
+
+        HttpResponse<String> platformAuthz = asUnscopedService(platformAccount, "MS,users.authz.read");
+        assertThat(platformAuthz.statusCode()).isEqualTo(200);
+        assertThat(permissions(objectMapper.readTree(platformAuthz.body())))
+                .doesNotContain(UsersPermissions.USERS_READ);
+    }
+
+    @Test
     void supportGrantsNeedThePlatformSupportPermissions() {
         UUID superAdmin = account(null, Role.ADMIN);
         UUID plainPlatform = account(null, Role.ADMIN);
-        initial.give(superAdmin, FactoryPack.PLATFORM_SUPER_ADMIN);
+        grants.saveAndFlush(UserPermissionGrant.of(superAdmin, UsersPermissions.PLATFORM_SUPPORT_ACCESS,
+                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
+        grants.saveAndFlush(UserPermissionGrant.of(superAdmin, UsersPermissions.PLATFORM_SUPPORT_WRITE,
+                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
 
         assertThatCode(() -> supportChecker.requireManage(superAdmin)).doesNotThrowAnyException();
         assertThatCode(() -> supportChecker.requireUse(superAdmin, organizationId)).doesNotThrowAnyException();

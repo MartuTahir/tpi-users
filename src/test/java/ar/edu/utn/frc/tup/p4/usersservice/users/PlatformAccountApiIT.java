@@ -108,8 +108,9 @@ class PlatformAccountApiIT extends AbstractIntegrationTest {
                 .orElseThrow().getId();
         List<UUID> otherActiveAdmins = assignments.findUserIdsByPackId(packId).stream()
                 .filter(id -> !id.equals(actor.getId()))
-                .filter(id -> users.findById(id).map(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
-                        .orElse(false))
+                .filter(id -> users.findById(id).map(user -> user.getOrganizationId() == null
+                        && user.getAccountStatus() == AccountStatus.ACTIVE
+                        && user.getDeletedAt() == null).orElse(false))
                 .toList();
         for (UUID otherAdmin : otherActiveAdmins) {
             assertThat(call(actor.getId(), "DELETE", "/api/users/platform/accounts/" + otherAdmin

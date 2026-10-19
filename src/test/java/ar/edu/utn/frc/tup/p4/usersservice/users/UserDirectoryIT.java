@@ -4,9 +4,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,6 +39,7 @@ class UserDirectoryIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired FactoryPackSeeder packSeeder;
     @Autowired InitialPackAssignment initialPacks;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserRepository repo;
 
     private final ObjectMapper json = new ObjectMapper();
@@ -45,9 +48,12 @@ class UserDirectoryIT extends AbstractIntegrationTest {
     private UUID gestor;
     private UUID student;
     private UUID admin;
+    private UUID organizationId;
 
     @BeforeEach
     void seedUsers() {
+        String slug = "dir" + UUID.randomUUID().toString().substring(0, 8);
+        organizationId = organizations.save(Organization.create(slug, "Directory " + slug)).getId();
         professor = persistActive(Role.PROFESSOR);
         gestor = persistActive(Role.GESTOR);
         student = persistActive(Role.STUDENT);
@@ -55,8 +61,8 @@ class UserDirectoryIT extends AbstractIntegrationTest {
     }
 
     private UUID persistActive(Role role) {
-        User u = User.create("First", "Last", "dir-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(organizationId, "First", "Last",
+                "dir-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -73,6 +79,7 @@ class UserDirectoryIT extends AbstractIntegrationTest {
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, userId.toString())
                         .header(IdentityHeaders.USER_ROLES, role)
+                        .header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString())
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString());

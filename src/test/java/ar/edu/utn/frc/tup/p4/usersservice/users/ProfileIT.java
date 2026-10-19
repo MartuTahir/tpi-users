@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** DEC-36 - the route accepts person tokens in addition to MS. */
 class ProfileIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
 
@@ -35,7 +37,7 @@ class ProfileIT extends AbstractIntegrationTest {
     @Test
     void profile_does_NOT_expose_email_legajo_or_status() {
         String legajo = "L" + java.util.UUID.randomUUID().toString().substring(0, 12);
-        User u = User.create("Ana", "Perez", "profile-" + java.util.UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(ORGANIZATION_ID, "Ana", "Perez", "profile-" + java.util.UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         u.setLegajo(legajo);
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
@@ -55,7 +57,7 @@ class ProfileIT extends AbstractIntegrationTest {
 
     @Test
     void github_contains_only_the_handle_and_never_a_URL() {
-        User u = User.create("B", "Q", "gh-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(ORGANIZATION_ID, "B", "Q", "gh-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -66,12 +68,12 @@ class ProfileIT extends AbstractIntegrationTest {
 
     @Test
     void ca2_a_STUDENT_is_rejected_with_403_even_for_their_own_id() {
-        User student = User.create("Student", "One", "student-" + UUID.randomUUID() + "@utn.edu.ar",
+        User student = User.createForOrganization(ORGANIZATION_ID, "Student", "One", "student-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         student.forceStatusForTest(AccountStatus.ACTIVE);
         withPack(repo.saveAndFlush(student));
 
-        User other = User.create("Other", "Person", "other-" + UUID.randomUUID() + "@utn.edu.ar",
+        User other = User.createForOrganization(ORGANIZATION_ID, "Other", "Person", "other-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         other.forceStatusForTest(AccountStatus.ACTIVE);
         withPack(repo.saveAndFlush(other));
@@ -89,12 +91,12 @@ class ProfileIT extends AbstractIntegrationTest {
 
     @Test
     void ca4_an_ADMIN_can_read_any_profile() {
-        User admin = User.create("Admin", "One", "admin-" + UUID.randomUUID() + "@utn.edu.ar",
+        User admin = User.createForOrganization(ORGANIZATION_ID, "Admin", "One", "admin-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.ADMIN, "v1");
         admin.forceStatusForTest(AccountStatus.ACTIVE);
         withPack(repo.saveAndFlush(admin));
 
-        User target = User.create("Target", "Person", "target-" + UUID.randomUUID() + "@utn.edu.ar",
+        User target = User.createForOrganization(ORGANIZATION_ID, "Target", "Person", "target-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         target.forceStatusForTest(AccountStatus.ACTIVE);
         withPack(repo.saveAndFlush(target));
