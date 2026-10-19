@@ -648,6 +648,12 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
         dismissScheduledNotice(user, code);
         assertNewerTermsAvailable(user, false);
+        // The dismissal is reported back so the profile can keep "Ignorar" hidden after a reload.
+        mvc.perform(get("/api/users/me")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.terms_last_seen_version").value(code));
 
         // The admin pulls it back, edits it and schedules it again under the very same code.
         termsVersions.cancelSchedule(run);

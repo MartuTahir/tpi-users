@@ -202,6 +202,8 @@ public class UserService {
                 reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
                 // DEC-T24: flagged at cancel time for the accounts that were told about the launch.
                 u.getCancelledTermsNoticeVersion(),
+                // The dismissed notice survives a reload: the profile hides "Ignorar" for it.
+                u.getTermsLastSeenVersion(),
                 u.getRole() == Role.STUDENT && linkRequired.get());
     }
 
