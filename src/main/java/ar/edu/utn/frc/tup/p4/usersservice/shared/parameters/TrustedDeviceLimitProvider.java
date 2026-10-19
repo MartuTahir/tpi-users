@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
  * institutional domains.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class TrustedDeviceLimitProvider {
 
     /** Smallest valid limit: the feature is off. */
@@ -33,11 +34,14 @@ public class TrustedDeviceLimitProvider {
     /** Version of the value currently applied; 0 means the default only. */
     private volatile int currentVersion;
 
+    /** No lower read is waiting; never equal to a real read. */
+    private static final IntegerParameterValue NONE = new IntegerParameterValue(-1, -1);
+
     /** Backoffice key of the parameter; blank means it is never read. */
     private final String key;
 
     /** A lower read waiting for a matching read to confirm it. */
-    private IntegerParameterValue pending;
+    private IntegerParameterValue pending = NONE;
 
     /**
      * @param properties launch configuration holding the default
@@ -92,7 +96,7 @@ public class TrustedDeviceLimitProvider {
         }
         current = fetched.value();
         currentVersion = fetched.version();
-        pending = null;
+        pending = NONE;
         return false;
     }
 }

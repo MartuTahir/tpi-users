@@ -61,7 +61,7 @@ class InstitutionalDomainsRefresherTest {
         provider = new InstitutionalDomainsProvider(
                 new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)));
         limits = new TrustedDeviceLimitProvider(DEVICES);
-        refresher = new InstitutionalDomainsRefresher(client, provider, limits, DEVICES, REFRESH, MIN_GAP,
+        refresher = new InstitutionalDomainsRefresher(client, provider, limits, REFRESH, MIN_GAP,
                 worker, clock);
     }
 

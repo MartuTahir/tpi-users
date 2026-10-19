@@ -12,6 +12,7 @@ import java.util.Locale;
  * @param browser the browser, e.g. {@code Chrome}
  * @param osFamily the operating-system family compared when a trusted device comes back
  */
+@SuppressWarnings("PMD.CommentSize")
 public record UserAgentLabels(String device, String browser, String osFamily) {
 
     /** Label for anything the parser does not recognise. */

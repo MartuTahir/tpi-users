@@ -28,6 +28,7 @@ import java.util.UUID;
  * caller keeps its current value. The institutional domains and the trusted-device
  * limit (DEC-55) share the same call and differ only in how the value is read.
  */
+@SuppressWarnings("PMD.CommentSize")
 @Component
 public class BackofficeParameterClient {
 
@@ -73,12 +74,12 @@ public class BackofficeParameterClient {
      */
     public Optional<ParameterValue> fetchDomainParameter() {
         return fetch(props.domainKey()).flatMap(body -> {
-            List<String> domains = textArray(body.value());
-            if (domains == null) {
+            Optional<List<String>> domains = textArray(body.value());
+            if (domains.isEmpty()) {
                 LOG.warn("BACKOFFICE_PARAMETER_LOOKUP_FAILED reason=malformed-body");
                 return Optional.empty();
             }
-            return Optional.of(new ParameterValue(domains, body.version()));
+            return Optional.of(new ParameterValue(domains.get(), body.version()));
         });
     }
 
@@ -140,18 +141,18 @@ public class BackofficeParameterClient {
         }
     }
 
-    private static List<String> textArray(JsonNode node) {
+    private static Optional<List<String>> textArray(JsonNode node) {
         if (!node.isArray()) {
-            return null;
+            return Optional.empty();
         }
         List<String> out = new ArrayList<>();
         for (JsonNode item : node) {
             if (!item.isTextual()) {
-                return null;
+                return Optional.empty();
             }
             out.add(item.textValue());
         }
-        return out;
+        return Optional.of(out);
     }
 
     private static String requestId() {

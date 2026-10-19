@@ -140,6 +140,32 @@ public class TrustedDeviceCookieService {
         response.addHeader(HttpHeaders.SET_COOKIE, build(nameFor(userId), "", Duration.ZERO).toString());
     }
 
+    /**
+     * Binds the cookie operations to one exchange.
+     *
+     * @param request the incoming request
+     * @param response the response being built
+     * @return a transport the services use without seeing HTTP
+     */
+    public TrustedDeviceTransport transport(HttpServletRequest request, HttpServletResponse response) {
+        return new TrustedDeviceTransport() {
+            @Override
+            public String read(UUID userId) {
+                return TrustedDeviceCookieService.this.read(request, userId);
+            }
+
+            @Override
+            public void write(UUID userId, String token) {
+                TrustedDeviceCookieService.this.write(response, userId, token);
+            }
+
+            @Override
+            public void clear(UUID userId) {
+                TrustedDeviceCookieService.this.clear(response, userId);
+            }
+        };
+    }
+
     private ResponseCookie build(String name, String value, Duration ttl) {
         return ResponseCookie.from(name, value)
                 .httpOnly(true)
