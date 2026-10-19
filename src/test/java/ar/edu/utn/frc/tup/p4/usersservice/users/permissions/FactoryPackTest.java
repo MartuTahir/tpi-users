@@ -51,8 +51,10 @@ class FactoryPackTest {
     }
 
     @Test
-    void theAdminPackHoldsTwelvePermissionsAndNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(12).doesNotContain("users.whitelist-requests.write");
+    void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(14)
+                .contains("users.organization.read", "users.organization.write")
+                .doesNotContain("users.whitelist-requests.write");
     }
 
     @Test

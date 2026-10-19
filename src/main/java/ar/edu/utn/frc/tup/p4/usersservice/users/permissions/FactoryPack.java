@@ -34,8 +34,8 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissi
 
 /**
  * The six system packs every organization starts with. The four role packs
- * give exactly the access the matching role had before roles became labels;
- * {@code ORG_ADMIN} adds the administration of the organization and
+ * preserve their earlier role access, with organization settings available to
+ * {@code ADMIN}; {@code ORG_ADMIN} adds pack and access administration and
  * {@code PLATFORM_SUPER_ADMIN} operates the platform. They are definitions:
  * seeding them and assigning accounts is a separate task.
  */
@@ -124,7 +124,8 @@ public enum FactoryPack {
 
     private static Set<String> adminPermissions() {
         // Not WHITELIST_REQUESTS_WRITE: only PROFESSOR could ask for a whitelisting.
-        return Set.of(USERS_READ, USERS_WRITE, USERS_CREATE, ROLES_WRITE, WHITELIST_READ, WHITELIST_WRITE,
+        return Set.of(USERS_READ, USERS_WRITE, USERS_CREATE, ORGANIZATION_READ, ORGANIZATION_WRITE,
+                ROLES_WRITE, WHITELIST_READ, WHITELIST_WRITE,
                 WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE, INVITATIONS_WRITE,
                 ACCESS_HISTORY_READ, AUDIT_READ);
     }

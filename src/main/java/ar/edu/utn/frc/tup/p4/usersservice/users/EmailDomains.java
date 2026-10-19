@@ -40,6 +40,25 @@ public final class EmailDomains {
     }
 
     /**
+     * Normalizes an organization policy, accepting one optional leading {@code @}.
+     *
+     * @param values domains to normalize
+     * @return lowercase, unique domains without an at-sign
+     */
+    public static List<String> normalizePolicy(Collection<String> values) {
+        if (values == null) {
+            return List.of();
+        }
+        return values.stream().map(value -> {
+            if (value == null) {
+                return null;
+            }
+            String normalized = value.trim().toLowerCase(Locale.ROOT);
+            return normalized.startsWith("@") ? normalized.substring(1) : normalized;
+        }).distinct().sorted(Comparator.nullsLast(String::compareTo)).toList();
+    }
+
+    /**
      * Tests a normalized domain against the supported DNS form.
      *
      * @param domain domain value to validate

@@ -34,7 +34,7 @@ public class OrganizationEmailDomainAuditEntry {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID organizationId;
 
-    /** Platform account that changed the policy. */
+    /** Operator account that changed the policy. */
     @Column(name = "actor_user_id", nullable = false, updatable = false, columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID actorUserId;
@@ -70,7 +70,7 @@ public class OrganizationEmailDomainAuditEntry {
      * Creates an immutable audit row.
      *
      * @param organizationId organization whose policy changed
-     * @param actorUserId operator who made the change
+     * @param actorUserId operator account that made the change
      * @param previousDomains complete previous domain list
      * @param nextDomains complete replacement domain list
      * @param traceId distributed trace identifier

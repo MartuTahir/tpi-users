@@ -54,7 +54,7 @@ public class OrganizationAuditRecorder {
 
     /** Records a complete before/after email-domain change in the caller's transaction.
      * @param organizationId organization changed
-     * @param actorUserId platform account that made the change
+     * @param actorUserId operator account that made the change
      * @param previousDomains prior allow-list
      * @param nextDomains replacement allow-list
      */

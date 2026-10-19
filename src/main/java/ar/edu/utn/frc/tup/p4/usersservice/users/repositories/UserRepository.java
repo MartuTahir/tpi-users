@@ -194,6 +194,17 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     long countByOrganizationIdAndRoleAndDeletedAtIsNull(UUID organizationId, Role role);
 
     /**
+     * Reads primary email addresses only for active accounts in one organization.
+     * @param organizationId organization scope
+     * @param accountStatus lifecycle status to include
+     * @return primary email addresses, without account identity fields
+     */
+    @Query("select user.email from User user where user.organizationId = :organizationId "
+            + "and user.accountStatus = :accountStatus and user.deletedAt is null")
+    List<String> findActiveEmailsByOrganizationId(@Param("organizationId") UUID organizationId,
+                                                  @Param("accountStatus") AccountStatus accountStatus);
+
+    /**
      * Finds active account identifiers that belong to an organization.
      *
      * @param orgId organization to list

@@ -156,6 +156,9 @@ class UsersRoleEquivalenceTest {
     @Test
     void theFourRolePacksHoldNothingNoEndpointNeeds() {
         Set<String> needed = new HashSet<>(PERMISSION_OF.values());
+        // Organization-domain handlers enforce these permissions in the service layer.
+        needed.add(UsersPermissions.ORGANIZATION_READ);
+        needed.add(UsersPermissions.ORGANIZATION_WRITE);
         List<FactoryPack> rolePacks = List.of(FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR,
                 FactoryPack.ADMIN);
 
