@@ -33,4 +33,5 @@ public record UserMeResponse(String id,
                              @JsonProperty("terms_reacceptance_required") boolean termsReacceptanceRequired,
                              @JsonProperty("newer_terms_available") boolean newerTermsAvailable,
                              @JsonProperty("pre_accepted_terms_version") String preAcceptedTermsVersion,
-                             @JsonProperty("cancelled_terms_version") String cancelledTermsVersion) { }
+                             @JsonProperty("cancelled_terms_version") String cancelledTermsVersion,
+                             @JsonProperty("git_link_required") boolean gitLinkRequired) { }

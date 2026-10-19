@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Read-only search over the five audit history tables, merged into one log
+ * Read-only search over the six audit history tables, merged into one log
  * ordered from newest to oldest.
  */
 @Service
@@ -62,14 +62,18 @@ public class AuditQueryService {
     /** History of {@code user_git_provider_links}. */
     private final GitProviderLinkAuditRepository gitLinks;
 
+    /** History of {@code platform_settings}. */
+    private final PlatformSettingsAuditRepository platformSettings;
+
     /**
-     * Creates the service with the five history repositories.
+     * Creates the service with the six history repositories.
      *
      * @param userHistory history of users
      * @param whitelistHistory history of whitelist entries
      * @param requestHistory history of whitelist requests
      * @param serviceClientHistory history of service clients
      * @param gitLinkHistory history of Git provider links
+     * @param platformSettingsHistory history of the platform settings
      */
     // One @param per collaborator exceeds PMD's 6-line CommentSize cap.
     @SuppressWarnings("PMD.CommentSize")
@@ -77,12 +81,14 @@ public class AuditQueryService {
                              EmailWhitelistAuditRepository whitelistHistory,
                              WhitelistRequestAuditRepository requestHistory,
                              ServiceClientAuditRepository serviceClientHistory,
-                             GitProviderLinkAuditRepository gitLinkHistory) {
+                             GitProviderLinkAuditRepository gitLinkHistory,
+                             PlatformSettingsAuditRepository platformSettingsHistory) {
         this.users = userHistory;
         this.whitelist = whitelistHistory;
         this.requests = requestHistory;
         this.serviceClients = serviceClientHistory;
         this.gitLinks = gitLinkHistory;
+        this.platformSettings = platformSettingsHistory;
     }
 
     /**
@@ -113,6 +119,8 @@ public class AuditQueryService {
                 this::serviceClientSnapshot);
         total += collect(filter, AuditEntityType.GIT_PROVIDER_LINK, gitLinks, window, merged,
                 this::gitLinkSnapshot);
+        total += collect(filter, AuditEntityType.PLATFORM_SETTINGS, platformSettings, window, merged,
+                this::platformSettingsSnapshot);
 
         List<AuditEntryResponse> items = merged.stream()
                 .sorted(NEWEST_FIRST)
@@ -213,6 +221,12 @@ public class AuditQueryService {
         m.put("client_id", a.getClientId());
         m.put("description", a.getDescription());
         m.put(DELETED_AT, a.getDeletedAt());
+        return m;
+    }
+
+    private Map<String, Object> platformSettingsSnapshot(PlatformSettingsAudit a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("git_link_required", a.isGitLinkRequired());
         return m;
     }
 

@@ -163,7 +163,8 @@ class MiniProfileIT extends AbstractIntegrationTest {
             assertThat(json.readTree(r.body()).get("type").asText()).endsWith("/errors/route-not-found");
         }
         // Same problem body for the three: the response must not say which one it was.
-        assertThat(answers.stream().map(r -> r.body().replaceAll("\"(instance|detail)\":\"[^\"]*\"", "")).distinct())
+        // timestamp is cut to the second, so a slow first request can straddle a tick.
+        assertThat(answers.stream().map(r -> r.body().replaceAll("\"(instance|detail|timestamp)\":\"[^\"]*\"", "")).distinct())
                 .hasSize(1);
     }
 
