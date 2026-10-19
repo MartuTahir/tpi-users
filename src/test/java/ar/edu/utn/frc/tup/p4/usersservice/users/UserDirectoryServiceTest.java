@@ -47,6 +47,13 @@ class UserDirectoryServiceTest {
     }
 
     @Test
+    void active_ids_page_and_size_are_range_checked() {
+        assertThatThrownBy(() -> service.activeIds(-1, 100)).hasMessageContaining("page");
+        assertThatThrownBy(() -> service.activeIds(0, 0)).hasMessageContaining("size");
+        assertThatThrownBy(() -> service.activeIds(0, 501)).hasMessageContaining("size");
+    }
+
+    @Test
     void more_than_four_words_is_rejected() {
         assertThatThrownBy(() -> service.search("a1 b2 c3 d4 e5", 0, 20))
                 .hasMessageContaining("at most 4 words");

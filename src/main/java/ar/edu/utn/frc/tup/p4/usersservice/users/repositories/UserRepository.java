@@ -236,6 +236,17 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
             @Param("w3") String w3, @Param("w4") String w4, Pageable pageable);
 
     /**
+     * Ids of every ACTIVE, non-deleted account, any role - the base list a
+     * mass-notification fan-out (DEC-T15) needs. Ordered by id for stable
+     * pagination across calls, same idiom as {@link #emergencyAlertRecipients}.
+     *
+     * @param pageable paging parameters
+     * @return a page of ids
+     */
+    @Query("select u.id from User u where u.accountStatus = ACTIVE and u.deletedAt is null order by u.id")
+    Page<UUID> findActiveIds(Pageable pageable);
+
+    /**
      * Non-deleted accounts among the given ids, in any account status.
      * @param ids the ids to resolve
      * @return the accounts found
