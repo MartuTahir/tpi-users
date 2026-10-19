@@ -30,6 +30,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     private static final String SEARCH = "users.directory.search";
     private static final String LOOKUP = "users.identity.lookup";
     private static final String BY_IDS = "users.directory.by-ids";
+    private static final String ACTIVE_IDS = "users.directory.active-ids";
     private static final String ACCESS_DENIED = "https://tpi.utn.frc/errors/access-denied";
     private static final String VALIDATION = "https://tpi.utn.frc/errors/validation";
 
@@ -56,11 +57,57 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         assertProblem(get("/api/users/lookup/" + id, null), 401, "https://tpi.utn.frc/errors/not-authenticated");
         assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + id + "\"]}", null),
                 401, "https://tpi.utn.frc/errors/not-authenticated");
+        assertProblem(get("/api/users/active-ids", null), 401, "https://tpi.utn.frc/errors/not-authenticated");
 
         assertProblem(get("/api/users/search?q=ab", "MS," + LOOKUP), 403, ACCESS_DENIED);
         assertProblem(get("/api/users/lookup/" + id, "MS," + SEARCH), 403, ACCESS_DENIED);
         assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + id + "\"]}", "MS," + SEARCH),
                 403, ACCESS_DENIED);
+        assertProblem(get("/api/users/active-ids", "MS," + SEARCH), 403, ACCESS_DENIED);
+    }
+
+    @Test
+    void active_ids_lists_every_role_but_not_pending_or_deactivated_accounts() throws Exception {
+        String tag = "Ai" + UUID.randomUUID().toString().substring(0, 8);
+        List<String> expected = new ArrayList<>();
+        for (Role role : Role.values()) {
+            expected.add(seed(tag, role.name(), role, AccountStatus.ACTIVE).getId().toString());
+        }
+        seed(tag, "Pending", Role.STUDENT, AccountStatus.PENDING_EMAIL);
+        User deactivated = seed(tag, "Gone", Role.PROFESSOR, AccountStatus.ACTIVE);
+        deactivated.deactivate();
+        userRepository.saveAndFlush(deactivated);
+
+        List<String> seen = new ArrayList<>();
+        int page = 0;
+        while (true) {
+            JsonNode body = json(get("/api/users/active-ids?page=" + page + "&size=500", "MS," + ACTIVE_IDS), 200);
+            body.get("content").forEach(n -> seen.add(n.asText()));
+            if (page + 1 >= body.get("total_pages").asInt()) {
+                break;
+            }
+            page++;
+        }
+        assertThat(seen).containsAll(expected);
+    }
+
+    @Test
+    void active_ids_pages_are_stable_and_complete() throws Exception {
+        String tag = "AiPg" + UUID.randomUUID().toString().substring(0, 8);
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            expected.add(seed(tag, "N" + i, Role.STUDENT, AccountStatus.ACTIVE).getId().toString());
+        }
+        JsonNode first = json(get("/api/users/active-ids?size=2", "MS," + ACTIVE_IDS), 200);
+        assertThat(first.get("size").asInt()).isEqualTo(2);
+        assertThat(first.get("page").asInt()).isZero();
+    }
+
+    @Test
+    void active_ids_rejects_out_of_range_page_and_size() throws Exception {
+        for (String query : List.of("page=-1", "size=0", "size=501")) {
+            assertProblem(get("/api/users/active-ids?" + query, "MS," + ACTIVE_IDS), 400, VALIDATION);
+        }
     }
 
     @Test

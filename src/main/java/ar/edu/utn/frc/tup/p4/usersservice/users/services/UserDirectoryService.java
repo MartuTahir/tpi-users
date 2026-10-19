@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ActiveUserIdsPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
@@ -37,6 +38,12 @@ public class UserDirectoryService {
 
     /** Largest page size a caller may ask for. */
     public static final int MAX_SIZE = 50;
+
+    /** Page size used when the caller sends none, for {@link #activeIds}. */
+    public static final int ACTIVE_IDS_DEFAULT_SIZE = 100;
+
+    /** Largest page size for {@link #activeIds} - bigger than search's. */
+    public static final int ACTIVE_IDS_MAX_SIZE = 500;
 
     /** Wire name of the search term in an error item. */
     private static final String FIELD_QUERY = "q";
@@ -91,6 +98,27 @@ public class UserDirectoryService {
                 .toList();
         return new UserDirectoryPageResponse(content, page, size,
                 result.getTotalElements(), result.getTotalPages());
+    }
+
+    /**
+     * Ids of every ACTIVE, non-deleted account, any role - the base list a
+     * mass-notification fan-out (DEC-T15) needs.
+     *
+     * @param page zero-based page index
+     * @param size page size, 1 to {@value #ACTIVE_IDS_MAX_SIZE}
+     * @return the requested page, possibly empty
+     */
+    @Transactional(readOnly = true)
+    public ActiveUserIdsPageResponse activeIds(int page, int size) {
+        if (page < 0) {
+            throw ApiException.belowMinimum("page must be >= 0", "page", 0);
+        }
+        if (size < 1 || size > ACTIVE_IDS_MAX_SIZE) {
+            throw ApiException.outOfRange("size must be 1.." + ACTIVE_IDS_MAX_SIZE, "size", 1, ACTIVE_IDS_MAX_SIZE);
+        }
+        Page<UUID> result = users.findActiveIds(PageRequest.of(page, size));
+        List<String> content = result.getContent().stream().map(UUID::toString).toList();
+        return new ActiveUserIdsPageResponse(content, page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     /**

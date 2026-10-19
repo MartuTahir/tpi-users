@@ -1477,6 +1477,7 @@ public class AuthController { … }
 | `GET /api/users/search` | `users/` | `hasAuthority('users.directory.search')` | **N/A** (token de servicio) · #141 |
 | `GET /api/users/lookup/{userId}` | `users/` | `hasAuthority('users.identity.lookup')` | **N/A** (token de servicio) · #141 |
 | `POST /api/users/by-ids` | `users/` | `hasAuthority('users.directory.by-ids')` | **N/A** (token de servicio) · #141 |
+| `GET /api/users/active-ids` | `users/` | `hasAuthority('users.directory.active-ids')` | **N/A** (token de servicio) · DEC-T15 |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
 | `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
@@ -1505,8 +1506,9 @@ Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
 locally presigned for one hour. Register the new scope in `tpi-system-compose`
 and re-seed each approved service client before consumers request it.
 
-**Service directory (#141):** three service-to-service endpoints so the chat module of
-`notifications-service` can read user data without projecting Kafka events. All answer
+**Service directory (#141):** four service-to-service endpoints so `notifications-service`
+can read user data without projecting Kafka events (the first three for its chat module,
+the fourth for the DEC-T15 Terms and Conditions mass-notification fan-out). All answer
 `snake_case` JSON and errors as `application/problem+json`.
 
 - **Authentication:** service identity only (`X-Principal-Type: service`, through the gateway).
@@ -1526,11 +1528,20 @@ and re-seed each approved service client before consumers request it.
   order, with `found`. `found: true` means a non-deleted account in any status, with
   `first_names`, `last_names`, `role` and `account_status`; `found: false` rows carry only
   `user_id` and `found`.
-- **Scopes:** `users.directory.search`, `users.identity.lookup`, `users.directory.by-ids`, in the
-  default `users.scopes.catalog`. Deployed catalogues come from `tpi-system-compose`, whose
-  registry only accepts dotted scope names. Before a consumer can request them they must be
-  offered by `users-service` in the registry, `notifications-service` must declare them in
-  `needs`, and its service client must be seeded (`seed-service-client-v2.sh`).
+- **`GET /api/users/active-ids?page=&size=`:** ids of every `ACTIVE`, non-deleted account, any
+  role - the base list a mass-notification fan-out needs (e.g. the DEC-T15 Terms and Conditions
+  events: `TERMS_VERSION_SCHEDULED`, `TERMS_VERSION_SCHEDULE_CANCELLED`, `TERMS_VERSION_PUBLISHED`,
+  `TERMS_VERSION_ENFORCEMENT_REACHED`). `page` is zero-based, `size` defaults to 100 (max 500),
+  out of range is `400 validation`. Ordered by id, so pages never overlap across calls. Response
+  shape matches the other paginated endpoints: `content` (a list of id strings), `page`, `size`,
+  `total_elements`, `total_pages`.
+- **Scopes:** `users.directory.search`, `users.identity.lookup`, `users.directory.by-ids`,
+  `users.directory.active-ids`, in the default `users.scopes.catalog`. Deployed catalogues come
+  from `tpi-system-compose`, whose registry only accepts dotted scope names. Before a consumer
+  can request them they must be offered by `users-service` in the registry,
+  `notifications-service` must declare them in `needs`, and its service client must be seeded
+  (`seed-service-client-v2.sh`) - `users.directory.active-ids` still needs this registration step
+  in `tpi-system-compose`, same as the three it joins.
 - **Not measured yet:** the search query has no latency figure with realistic volume; the
   word-prefix match inside a name cannot use an index.
 
