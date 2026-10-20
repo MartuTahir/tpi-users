@@ -44,15 +44,32 @@ class PendingCourseReconcilerTest {
     private final CourseRosterClient roster = mock(CourseRosterClient.class);
     private final NotificationEventPublisher mails = mock(NotificationEventPublisher.class);
     private final Map<String, String> redis = new HashMap<>();
+    private EphemeralTokenService ephemeral;
     private InvitationCodeStore codes;
     private PendingCourseReconciler reconciler;
 
     @BeforeEach
     void setUp() {
-        EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
+        ephemeral = mock(EphemeralTokenService.class);
         when(ephemeral.find(anyString())).thenAnswer(i -> Optional.ofNullable(redis.get(i.<String>getArgument(0))));
         org.mockito.Mockito.doAnswer(i -> redis.put(i.getArgument(0), i.getArgument(1)))
                 .when(ephemeral).save(anyString(), anyString(), any(Duration.class));
+        // Same contract as the Redis scripts: INCR returns the new value, the
+        // refund never goes below zero nor recreates a missing counter.
+        when(ephemeral.increment(anyString(), any(Duration.class))).thenAnswer(i -> {
+            long next = Long.parseLong(redis.getOrDefault(i.<String>getArgument(0), "0")) + 1;
+            redis.put(i.getArgument(0), Long.toString(next));
+            return next;
+        });
+        when(ephemeral.decrement(anyString())).thenAnswer(i -> {
+            String current = redis.get(i.<String>getArgument(0));
+            if (current == null || Long.parseLong(current) <= 0) {
+                return 0L;
+            }
+            long next = Long.parseLong(current) - 1;
+            redis.put(i.getArgument(0), Long.toString(next));
+            return next;
+        });
         codes = new InvitationCodeStore(ephemeral, new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)));
         reconciler = new PendingCourseReconciler(users, codes, roster, mails,
                 mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE));
@@ -288,5 +305,47 @@ class PendingCourseReconcilerTest {
         reconciler.reconcile();
 
         verify(mails, never()).send(any(), any(), any(), any());
+    }
+
+    @Test
+    void neverCallsCoursesWhenTheReservedAttemptExceedsTheMax() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        // Another instance already spent the whole budget between two ticks.
+        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS));
+        pending(u);
+
+        reconciler.reconcile();
+
+        verify(roster, never()).check(any(), any());
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+    }
+
+    @Test
+    void reservesTheAttemptBeforeCallingCourses() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        pending(u);
+        when(roster.check("CODE", "a@utn.edu.ar")).thenAnswer(i -> {
+            assertThat(codes.attempts("a@utn.edu.ar")).as("counted before the call").isEqualTo(1);
+            return RosterMembership.NOT_MEMBER;
+        });
+
+        reconciler.reconcile();
+
+        verify(roster).check("CODE", "a@utn.edu.ar");
+    }
+
+    @Test
+    void aRedisFailureWhileReservingSkipsTheCallThisTick() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        pending(u);
+        when(ephemeral.increment(anyString(), any(Duration.class))).thenThrow(new IllegalStateException("redis down"));
+
+        assertThatCode(() -> reconciler.reconcile()).doesNotThrowAnyException();
+
+        verify(roster, never()).check(any(), any());
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 }

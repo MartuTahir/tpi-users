@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
@@ -126,16 +127,29 @@ public class PendingCourseReconciler {
     }
 
     /**
-     * Checks one user against the roster.
+     * Checks one user against the roster. The attempt is reserved BEFORE the
+     * call with an atomic increment, and Courses is called only when that
+     * reservation is within {@code maxAttempts}: two instances can no longer
+     * both pass a read-then-check and spend the last attempt twice.
      *
      * @param user the student waiting in PENDING_COURSE
-     * @return true when a roster call was made for this user
+     * @return true when a roster call was made (or attempted) for this user
      */
     private boolean reconcileOne(User user) {
         try {
             String email = user.getEmail();
             var code = codes.read(email);
-            if (code.isEmpty() || codes.attempts(email) >= maxAttempts) {
+            if (code.isEmpty()) {
+                return false;
+            }
+            OptionalLong attempt = codes.recordAttempt(email);
+            if (attempt.isEmpty()) {
+                // Redis could not reserve an attempt: no Courses call this tick.
+                // It still counts toward the batch, so an outage cannot make the
+                // tick walk the whole pending set.
+                return true;
+            }
+            if (attempt.getAsLong() > maxAttempts) {
                 return false;
             }
             RosterMembership membership;
@@ -144,19 +158,18 @@ public class PendingCourseReconciler {
             } catch (RuntimeException e) {
                 LOG.warn("PENDING_COURSE_RECONCILE_USER_FAILED userId={} cause={}",
                         user.getId(), e.getClass().getSimpleName());
-                // The lookup failed before Courses answered: count it so a user
-                // whose lookups keep failing (e.g. a service-token problem) is
-                // not retried forever, bypassing maxAttempts.
-                codes.recordAttempt(email);
+                // The lookup failed before Courses answered. The reserved attempt
+                // stays spent so a user whose lookups keep failing (e.g. a
+                // service-token problem) is not retried forever.
                 return true;
             }
             if (membership == RosterMembership.MEMBER) {
                 activate(user);
-            } else if (membership == RosterMembership.NOT_MEMBER) {
-                // Only a definite "not on the roster" spends an attempt. UNAVAILABLE
-                // means Courses did not answer: counting it would exhaust the budget
+            } else if (membership == RosterMembership.UNAVAILABLE) {
+                // Only a definite answer spends an attempt. UNAVAILABLE means
+                // Courses did not answer: keeping it would exhaust the budget
                 // during an outage, the very case this job exists to cover.
-                codes.recordAttempt(email);
+                codes.refundAttempt(email);
             }
             return true;
         } catch (RuntimeException e) {

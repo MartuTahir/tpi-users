@@ -89,6 +89,15 @@ public interface EphemeralTokenService {
      */
     long increment(String key, Duration ttl);
 
+    // A missing (expired) or non-positive counter is left as it is, never
+    // recreated, so a refund cannot leave a key behind without a TTL.
+    /**
+     * Atomically gives back one unit of a counter made by {@link #increment}.
+     * @param key the counter key
+     * @return the value AFTER this decrement, 0 when nothing was decremented
+     */
+    long decrement(String key);
+
     /**
      * Deletes a value. Idempotent: deleting a missing key is a no-op.
      *
