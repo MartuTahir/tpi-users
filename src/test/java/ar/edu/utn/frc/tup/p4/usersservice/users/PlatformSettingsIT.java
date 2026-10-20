@@ -37,8 +37,8 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
 
     @AfterEach
     void restoreDefault() {
-        settings.changeGitLinkRequired(true);
         SecurityContextHolder.clearContext();
+        settings.changeGitLinkRequired(true);
     }
 
     private List<AuditEntryResponse> history() {
@@ -134,5 +134,19 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
 
         assertThat(stored.updatedBy()).isNotNull();
         assertThat(stored.updatedByName()).isNull();
+    }
+
+    @Test
+    void a_deleted_admin_still_shows_as_the_author() {
+        User admin = users.saveAndFlush(User.create("Ada", "Lovelace",
+                "settings-" + UUID.randomUUID() + "@utn.edu.ar", "hash", Role.ADMIN, "v1"));
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new GatewayPrincipal("user", admin.getId(), null), null, List.of()));
+        settings.changeGitLinkRequired(false);
+
+        jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
+                admin.getId().toString());
+
+        assertThat(settings.gitLink().updatedByName()).isEqualTo("Ada Lovelace");
     }
 }

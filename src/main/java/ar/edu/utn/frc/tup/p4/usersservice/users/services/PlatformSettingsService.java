@@ -86,6 +86,7 @@ public class PlatformSettingsService {
         // A deleted ADMIN still wrote the value, so the lookup ignores soft deletion.
         String name = author == null ? null : users.findById(author)
                 .map(u -> UserBatchService.composeFullName(u.getFirstNames(), u.getLastNames()))
+                .filter(n -> !n.isBlank())
                 .orElse(null);
         return new GitLinkSettingResponse(row.isGitLinkRequired(), row.getUpdatedAt(), author, name);
     }
