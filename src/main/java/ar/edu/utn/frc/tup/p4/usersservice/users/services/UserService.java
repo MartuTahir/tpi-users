@@ -58,6 +58,8 @@ public class UserService {
     private static final String USER_AGGREGATE = "user";
     /** Maximum number of accounts returned by one directory page. */
     private static final int MAX_DIRECTORY_PAGE_SIZE = 100;
+    /** Maximum number of characters accepted in a directory search. */
+    private static final int MAX_DIRECTORY_SEARCH_TERM_LENGTH = 100;
 
     /** User data repository. */
     private final UserRepository repo;
@@ -312,12 +314,10 @@ public class UserService {
                 || (long) page * size > Integer.MAX_VALUE) {
             throw ApiException.validation("Page must be non-negative and page size must be between 1 and 100.");
         }
-        String term = query == null ? null : query.trim();
-        if (term != null && term.length() > 100) {
+        String normalizedQuery = query == null ? "" : query.trim();
+        String term = normalizedQuery.isEmpty() ? null : normalizedQuery;
+        if (term != null && term.length() > MAX_DIRECTORY_SEARCH_TERM_LENGTH) {
             throw ApiException.validation("Search term must be at most 100 characters.");
-        }
-        if (term != null && term.isEmpty()) {
-            term = null;
         }
         List<Role> visibleRoles = permissions.managesEveryRole(actorId)
                 ? List.of(Role.values()) : List.of(Role.PROFESSOR, Role.GESTOR);

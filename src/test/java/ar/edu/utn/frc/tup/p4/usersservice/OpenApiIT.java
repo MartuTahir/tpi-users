@@ -159,7 +159,8 @@ class OpenApiIT extends AbstractIntegrationTest {
                 .contains("total_elements").contains("role").contains("account status");
         assertThat(platform.path("parameters").toString()).contains("\"name\":\"q\"")
                 .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
-        assertThat(platform.path("description").asText()).contains("e-mail search")
+        assertThat(platform.path("description").asText()).contains("first name")
+                .contains("e-mail")
                 .contains("role").contains("status");
     }
 

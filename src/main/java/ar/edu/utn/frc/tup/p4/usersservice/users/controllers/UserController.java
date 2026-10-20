@@ -34,7 +34,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -48,6 +47,8 @@ public class UserController {
 
     /** Response code shared by every successful operation in this controller. */
     private static final String OK = "200";
+    /** Page size used when directory search is requested without an explicit size. */
+    private static final int DEFAULT_DIRECTORY_PAGE_SIZE = 20;
 
     /** Forbidden response code documented by restricted operations. */
     private static final String FORBIDDEN = "403";
@@ -223,7 +224,7 @@ public class UserController {
             return users.list(p.id(), organizationId);
         }
         return users.searchDirectory(p.id(), organizationId, q,
-                page == null ? 0 : page, size == null ? 20 : size);
+                page == null ? 0 : page, size == null ? DEFAULT_DIRECTORY_PAGE_SIZE : size);
     }
 
     /**
