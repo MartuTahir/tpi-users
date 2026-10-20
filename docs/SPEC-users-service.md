@@ -885,7 +885,8 @@ El interceptor lee la anotación del `HandlerMethod`. Sin anotación, aplican lo
 ### 9.3 Lo que NO existe — decisión explícita
 
 - ❌ **No hay estado de rechazo.** Si el legajo nunca valida y el profesor nunca otorga la excepción, la cuenta queda en `PENDING_COURSE` **indefinidamente**. Es el comportamiento esperado por `RF-USR-05e` (*"sin registro en el padrón no hay participación posible"*), **no un caso de error**.
-- ❌ **No hay expiración.** El reconciler re-chequea el padrón periódicamente, pero no hay job de limpieza, no hay timeout, y no hay `PENDING_COURSE → DEACTIVATED` automático.
+- ❌ **No hay expiración de la cuenta.** No hay job de limpieza, no hay timeout, y no hay `PENDING_COURSE → DEACTIVATED` automático. Lo único que "vence" es el re-chequeo: el reconciler deja de re-chequear el padrón para una cuenta cuando su código de invitación ya no está en Redis o cuando agotó `users.courses.reconcile-max-attempts`, y lo registra en `users.reconcile_given_up_at` (#9814). Desde ese momento el cursor del reconciler la saltea, así que deja de leerse en cada pasada. La cuenta **sigue en `PENDING_COURSE`** y `STUDENT_ENROLLED` la sigue activando igual (`activateAfterCourseValidation()` no mira la marca). Guardar un código de invitación nuevo borra la marca y vuelve a habilitar los re-chequeos, con presupuesto nuevo.
+  - El contador de intentos (`invitacion-intentos:{email}`) es un `INCR` atómico: el reconciler **reserva** el intento antes de llamar a Courses y solo llama si el valor quedó dentro del máximo, así que varias instancias a la vez no se pasan del límite. Un `UNAVAILABLE` devuelve el intento reservado. El TTL del contador queda fijo desde el primer intento (antes se renovaba en cada uno).
 - ❌ **No hay estado "pendiente de 2FA".** Si la persona nunca ingresa el código, no se persiste ningún cambio: el intento de login simplemente no llegó a emitir tokens.
 - ❌ **No hay `VALIDADO_PADRON`/`VALIDADO_EXCEPCION`** (**DEC-09**).
 
