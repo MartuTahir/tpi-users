@@ -300,9 +300,9 @@ Linking and signing in with Google.
 | `USERS_GOOGLE_NOT_LINKED` | 401 | `google-not-linked` | — | No Google link: 401 on Google sign-in (the default status shown), 404 on unlink. | On sign-in, tell the user to use another method; on unlink, refresh the profile state. |
 | `USERS_GOOGLE_EMAIL_UNUSABLE` | 409 | `google-email-unusable` | — | Google reports an address that cannot be used. | Show the inline message. |
 
-### TOTP second factor (4)
+### TOTP second factor (5)
 
-The authenticator app.
+The authenticator app and the trusted devices that can skip it (DEC-56).
 
 | `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
 |---|---|---|---|---|---|
@@ -310,6 +310,7 @@ The authenticator app.
 | `USERS_TOTP_NOT_ACTIVE` | 409 | `totp-not-active` | — | TOTP is not active on the account. | Refresh the security card. |
 | `USERS_TOTP_SETUP_REQUIRED` | 409 | `totp-setup-required` | — | A TOTP code was confirmed with no setup pending. | Restart the setup. |
 | `USERS_TOTP_SETUP_CONFLICT` | 409 | `totp-setup-conflict` | — | Two TOTP changes raced and this one lost. | Reload and retry. |
+| `USERS_TRUSTED_DEVICE_NOT_FOUND` | 404 | `trusted-device-not-found` | — | Renaming or removing a trusted device (`/trusted-devices/{id}`) whose id is unknown, belongs to another account or has expired; the three cases share one answer on purpose. | Reload the trusted-device list; the device is already gone, so there is nothing to retry. |
 
 ### Terms of service (10)
 
@@ -346,7 +347,7 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 
 <!-- catalog:end -->
 
-Totals: 98 constants in `UsersErrorCode`, 98 rows above, each exactly once.
+Totals: 99 constants in `UsersErrorCode`, 99 rows above, each exactly once.
 Of them, `USERS_SESSION_SUPERSEDED` and `USERS_TERMS_VERSION_NOT_ACCEPTABLE` are
 defined but no endpoint emits them today (see *Not emitted today*).
 
