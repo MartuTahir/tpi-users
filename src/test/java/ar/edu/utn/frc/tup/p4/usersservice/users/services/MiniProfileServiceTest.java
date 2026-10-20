@@ -42,7 +42,7 @@ class MiniProfileServiceTest {
         String banner = "banners/" + user.getId() + "/b.webp";
         user.changeAvatar(avatar);
         user.changeBanner(banner);
-        UserProfileDetails profile = UserProfileDetailsFixtures.withDescription(user.getId(), "Backend and coffee");
+        UserProfileDetails profile = UserProfileDetailsFixtures.complete(user.getId());
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
         when(images.readUrl(avatar)).thenReturn("https://storage/avatar");
@@ -52,7 +52,8 @@ class MiniProfileServiceTest {
 
         assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), "Ana", "Perez",
                 "ana-dev", "https://storage/avatar", "https://storage/banner",
-                "Backend and coffee"));
+                "Backend and coffee", "AR", "Cordoba", "America/Argentina/Cordoba", "Techforb",
+                List.of("https://www.linkedin.com/in/anaperez", "https://github.com/anaperez")));
         verify(images).readUrl(avatar);
         verify(images).readUrl(banner);
     }
@@ -69,7 +70,29 @@ class MiniProfileServiceTest {
         assertThat(result.avatarUrl()).isNull();
         assertThat(result.bannerUrl()).isNull();
         assertThat(result.description()).isNull();
+        assertThat(result.country()).isNull();
+        assertThat(result.city()).isNull();
+        assertThat(result.timeZone()).isNull();
+        assertThat(result.workplace()).isNull();
+        assertThat(result.socialLinks()).isEmpty();
         verify(images, org.mockito.Mockito.times(2)).readUrl(null);
+    }
+
+    @Test
+    void a_partially_filled_profile_keeps_the_unset_fields_null() {
+        User user = activeUser();
+        UserProfileDetails profile = UserProfileDetails.create(user.getId());
+        profile.updateDetails(null, "Cordoba", null, null, null, null, List.of("https://example.org"));
+        when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
+
+        MiniProfileResponse result = service.find(user.getId());
+
+        assertThat(result.city()).isEqualTo("Cordoba");
+        assertThat(result.country()).isNull();
+        assertThat(result.timeZone()).isNull();
+        assertThat(result.workplace()).isNull();
+        assertThat(result.socialLinks()).containsExactly("https://example.org");
     }
 
     @Test

@@ -29,7 +29,7 @@ public class MiniProfileService {
 
     /** User persistence. */
     private final UserRepository users;
-    /** Extended profile data; only its description is read here. */
+    /** Extended profile data; the e-mail flag and access dates are never read here. */
     private final UserProfileDetailsRepository details;
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
@@ -53,19 +53,20 @@ public class MiniProfileService {
      * which of them it was.
      *
      * @param id the account whose card is requested
-     * @return the card fields; image URLs and description are {@code null} when absent
+     * @return the card; absent optional fields are null, no links is empty
      */
     @Transactional(readOnly = true)
     public MiniProfileResponse find(UUID id) {
         User u = users.findByIdAndDeletedAtIsNull(id)
                 .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
                 .orElseThrow(ApiException::routeNotFound);
-        String description = details.findByUserIdAndDeletedAtIsNull(id)
-                .map(UserProfileDetails::getDescription)
-                .orElse(null);
+        // No extended profile row: an empty, unsaved one gives the defaults.
+        UserProfileDetails extra = details.findByUserIdAndDeletedAtIsNull(id)
+                .orElseGet(() -> UserProfileDetails.create(id));
         return new MiniProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), images.readUrl(u.getAvatarRef()),
-                images.readUrl(u.getBannerRef()), description);
+                images.readUrl(u.getBannerRef()), extra.getDescription(), extra.getCountry(),
+                extra.getCity(), extra.getTimeZone(), extra.getWorkplace(), extra.getSocialLinks());
     }
 
     /**
