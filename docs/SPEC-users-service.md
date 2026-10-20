@@ -1718,6 +1718,12 @@ La aceptación de Términos y Condiciones es **obligatoria en el alta** y es **c
 
 El **texto** de los T&C (que debe cubrir los cuatro puntos de `RF-NFR-09`) es contenido, no código — **`TODO-14`**: quién lo redacta y dónde se sirve no está definido en ningún documento.
 
+### Staff invitation registration contract
+
+For staff invitations, the unauthenticated `GET /api/users/public/legal/terms` endpoint returns HTTP 200 with `{ "version": "<current version>", "texto": "<Markdown text>" }`. The text is loaded from `legal/terms-<version>.md`; the endpoint has no locale query parameter and does not return sections. Keep the visibly marked DEC-31 mock in place until the product/legal owner supplies approved wording; Users does not own that content.
+
+The separate staff invitation endpoint, `POST /api/users/public/staff-invitations/register`, requires `token`, `first_names`, `last_names`, `password`, `password_confirmation`, `terms_version`, and `organization_slug`. This DTO has no acceptance boolean: the frontend presents the terms and collects acceptance in the UI, then sends the returned `version` as `terms_version`. Users requires a nonblank version equal to the current version, returns `400 validation` for a missing or stale version, and stores the accepted version with the account. The frontend can render the mock and allow acceptance without a backend legal-text change.
+
 ---
 
 ## 17. Convenciones de código y errores
