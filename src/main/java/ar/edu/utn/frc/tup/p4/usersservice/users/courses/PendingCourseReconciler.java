@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,9 @@ public class PendingCourseReconciler {
     /** Max users re-checked per tick. */
     private final int batchSize;
 
+    /** Stamps when the job gives up on a user. */
+    private final Clock clock;
+
     /**
      * Creates the reconciler.
      * @param userRepository pending students
@@ -68,6 +72,7 @@ public class PendingCourseReconciler {
      * @param mailPublisher queues the activation mail
      * @param txManager one transaction per user
      * @param properties re-check and batch limits
+     * @param reconcileClock stamps when the job gives up on a user
      */
     public PendingCourseReconciler(
             UserRepository userRepository,
@@ -75,7 +80,8 @@ public class PendingCourseReconciler {
             CourseRosterClient rosterClient,
             NotificationEventPublisher mailPublisher,
             PlatformTransactionManager txManager,
-            ReconcilerProperties properties) {
+            ReconcilerProperties properties,
+            Clock reconcileClock) {
         this.users = userRepository;
         this.codes = invitationCodes;
         this.roster = rosterClient;
@@ -83,12 +89,16 @@ public class PendingCourseReconciler {
         this.tx = new TransactionTemplate(txManager);
         this.maxAttempts = properties.maxAttempts();
         this.batchSize = properties.batchSize();
+        this.clock = reconcileClock;
     }
 
     /**
      * One pass. Not transactional: the roster call must not hold a connection.
-     * Users out of attempts or without a code are skipped without a call, so
-     * batches are scanned until {@code batchSize} users were actually checked.
+     * Users out of attempts or without a code are given up on without a call
+     * ({@code reconcile_given_up_at}), so the query stops returning them from
+     * the next tick on. They do not count toward {@code batchSize}: batches are
+     * scanned until that many users were actually checked, and each given-up
+     * user is walked over exactly once, in the tick that marks it.
      * <p>
      * The scan moves on a cursor (creation time and id of the last user seen) and
      * not on an offset: a user activated during the tick leaves the pending set,
@@ -107,7 +117,7 @@ public class PendingCourseReconciler {
             Instant afterCreatedAt = null;
             UUID afterId = null;
             while (checked < batchSize && !Thread.currentThread().isInterrupted()) {
-                List<User> pending = users.findActiveByRoleAndStatusAfter(
+                List<User> pending = users.findReconcilableByRoleAndStatusAfter(
                         Role.STUDENT, AccountStatus.PENDING_COURSE, afterCreatedAt, afterId, Limit.of(batchSize));
                 for (User user : pending) {
                     if (checked < batchSize && reconcileOne(user)) {
@@ -140,6 +150,8 @@ public class PendingCourseReconciler {
             String email = user.getEmail();
             var code = codes.read(email);
             if (code.isEmpty()) {
+                // Expired or never saved: no call can ever succeed for this code.
+                giveUp(user);
                 return false;
             }
             OptionalLong attempt = codes.recordAttempt(email);
@@ -150,6 +162,7 @@ public class PendingCourseReconciler {
                 return true;
             }
             if (attempt.getAsLong() > maxAttempts) {
+                giveUp(user);
                 return false;
             }
             RosterMembership membership;
@@ -177,6 +190,22 @@ public class PendingCourseReconciler {
                     user.getId(), e.getClass().getSimpleName());
             return true;
         }
+    }
+
+    /**
+     * Stops re-checking the user, in its own transaction. The account stays
+     * PENDING_COURSE: STUDENT_ENROLLED still activates it, and a new invitation
+     * code re-enables the re-checks. The audit listener records the change.
+     *
+     * @param stale the user as read by the scan
+     */
+    private void giveUp(User stale) {
+        tx.executeWithoutResult(status -> users.findByIdAndDeletedAtIsNull(stale.getId()).ifPresent(u -> {
+            // Another instance or STUDENT_ENROLLED may have activated it meanwhile.
+            if (u.getAccountStatus() == AccountStatus.PENDING_COURSE && u.giveUpReconcile(clock.instant())) {
+                users.save(u);
+            }
+        }));
     }
 
     /**

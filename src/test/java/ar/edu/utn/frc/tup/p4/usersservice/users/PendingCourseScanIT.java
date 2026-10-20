@@ -9,17 +9,20 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The cursor query behind the PENDING_COURSE reconciler, against a real MySQL:
  * it must page without repeats or gaps, stay put when rows leave the set mid-scan,
- * and accept the null cursor of the first call.
+ * accept the null cursor of the first call, and skip the accounts the reconciler
+ * gave up on.
  *
  * <p>The database is shared with every other test class and never cleaned, so each
  * test starts its scan right after a sentinel row it created itself and only sees
@@ -50,7 +53,7 @@ class PendingCourseScanIT extends AbstractIntegrationTest {
     }
 
     private List<User> after(User cursor, int limit) {
-        return users.findActiveByRoleAndStatusAfter(Role.STUDENT, AccountStatus.PENDING_COURSE,
+        return users.findReconcilableByRoleAndStatusAfter(Role.STUDENT, AccountStatus.PENDING_COURSE,
                 cursor == null ? null : cursor.getCreatedAt(), cursor == null ? null : cursor.getId(),
                 Limit.of(limit));
     }
@@ -115,5 +118,27 @@ class PendingCourseScanIT extends AbstractIntegrationTest {
                 .allSatisfy(user -> assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE))
                 .isSortedAccordingTo(QUERY_ORDER);
         assertThat(after(null, 1)).hasSize(1);
+    }
+
+    @Test
+    void accountsTheReconcilerGaveUpOnAreSkippedUntilTheMarkIsCleared() {
+        User sentinel = saved("sentinel", Role.STUDENT, AccountStatus.ACTIVE);
+        User kept = pendingStudent("kept");
+        User givenUp = pendingStudent("given-up");
+        givenUp.giveUpReconcile(Instant.parse("2026-10-20T12:00:00Z"));
+        users.saveAndFlush(givenUp);
+        User keptToo = pendingStudent("kept-too");
+
+        assertThat(ids(after(sentinel, 10))).containsExactlyElementsOf(
+                ids(Stream.of(kept, keptToo).sorted(QUERY_ORDER).toList()));
+        assertThat(stored(givenUp).getReconcileGivenUpAt()).isEqualTo(Instant.parse("2026-10-20T12:00:00Z"));
+
+        // A new invitation code clears the mark: the account is scanned again.
+        User resumed = stored(givenUp);
+        resumed.resumeReconcile();
+        users.saveAndFlush(resumed);
+
+        assertThat(ids(after(sentinel, 10))).containsExactlyElementsOf(
+                ids(Stream.of(kept, givenUp, keptToo).sorted(QUERY_ORDER).toList()));
     }
 }

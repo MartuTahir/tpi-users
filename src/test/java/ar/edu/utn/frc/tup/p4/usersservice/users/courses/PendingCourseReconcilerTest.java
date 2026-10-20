@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Limit;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -39,6 +41,8 @@ class PendingCourseReconcilerTest {
     private static final int MAX_ATTEMPTS = 3;
 
     private static final int BATCH_SIZE = 10;
+
+    private static final Instant NOW = Instant.parse("2026-10-20T12:00:00Z");
 
     private final UserRepository users = mock(UserRepository.class);
     private final CourseRosterClient roster = mock(CourseRosterClient.class);
@@ -72,7 +76,8 @@ class PendingCourseReconcilerTest {
         });
         codes = new InvitationCodeStore(ephemeral, new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)));
         reconciler = new PendingCourseReconciler(users, codes, roster, mails,
-                mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE));
+                mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE),
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private User pendingStudent(String email) {
@@ -82,23 +87,25 @@ class PendingCourseReconcilerTest {
         return u;
     }
 
+    /** Like the query: a user the reconciler gave up on is no longer returned. */
     private void pending(User... students) {
-        when(users.findActiveByRoleAndStatusAfter(
+        when(users.findReconcilableByRoleAndStatusAfter(
                 eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
-                .thenReturn(List.of(students));
+                .thenAnswer(i -> List.of(students).stream().filter(u -> u.getReconcileGivenUpAt() == null).toList());
     }
 
     /**
      * Stands in for the table: answers each cursor query with the users that are still
      * PENDING_COURSE and come after the user the cursor points at, in creation order.
-     * A user the reconciler activates stops being returned, exactly as in the database.
+     * A user the reconciler activates or gives up on stops being returned, exactly as in
+     * the database.
      *
      * @param table users in creation order
      * @return the ids received as the cursor, one per query, to assert how the scan moved
      */
     private List<UUID> pendingTable(List<User> table) {
         List<UUID> cursorIds = new ArrayList<>();
-        when(users.findActiveByRoleAndStatusAfter(
+        when(users.findReconcilableByRoleAndStatusAfter(
                 eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
                 .thenAnswer(invocation -> {
                     Instant afterCreatedAt = invocation.getArgument(2);
@@ -112,6 +119,7 @@ class PendingCourseReconcilerTest {
                     }
                     return table.subList(from, table.size()).stream()
                             .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_COURSE)
+                            .filter(u -> u.getReconcileGivenUpAt() == null)
                             .limit(limit.max())
                             .toList();
                 });
@@ -161,10 +169,11 @@ class PendingCourseReconcilerTest {
         assertThat(codes.attempts("a@utn.edu.ar")).isZero();
         verify(roster, times(MAX_ATTEMPTS + 4)).check("CODE", "a@utn.edu.ar");
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+        assertThat(u.getReconcileGivenUpAt()).isNull();
     }
 
     @Test
-    void skipsAUserWithoutACodeInRedis() {
+    void givesUpOnAUserWithoutACodeInRedis() {
         User u = pendingStudent("a@utn.edu.ar");
         pending(u);
 
@@ -172,6 +181,52 @@ class PendingCourseReconcilerTest {
 
         verify(roster, never()).check(any(), any());
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+        assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
+        verify(users).save(u);
+    }
+
+    @Test
+    void aGivenUpUserIsNotReadAgainOnLaterTicks() {
+        User u = pendingStudent("a@utn.edu.ar");
+        pending(u);
+
+        reconciler.reconcile();
+        reconciler.reconcile();
+        reconciler.reconcile();
+
+        verify(ephemeral, times(1)).find("invitacion:a@utn.edu.ar");
+        verify(users, times(1)).save(u);
+    }
+
+    @Test
+    void givesUpOnAUserOutOfAttemptsAndStopsCountingForThem() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        pending(u);
+        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
+
+        for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
+            reconciler.reconcile();
+        }
+
+        assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+        // One reservation over the budget marks the user; after that it is never fetched.
+        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS + 1);
+    }
+
+    @Test
+    void doesNotGiveUpOnAUserActivatedMeanwhile() {
+        User u = pendingStudent("a@utn.edu.ar");
+        pending(u);
+        User activated = User.create("Ana", "Perez", "a@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        activated.forceStatusForTest(AccountStatus.ACTIVE);
+        when(users.findByIdAndDeletedAtIsNull(u.getId())).thenReturn(Optional.of(activated));
+
+        reconciler.reconcile();
+
+        assertThat(activated.getReconcileGivenUpAt()).isNull();
+        verify(users, never()).save(any());
     }
 
     @Test
@@ -231,7 +286,7 @@ class PendingCourseReconcilerTest {
 
     @Test
     void aRepositoryFailureDoesNotPropagateOutOfTheJob() {
-        when(users.findActiveByRoleAndStatusAfter(
+        when(users.findReconcilableByRoleAndStatusAfter(
                 eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
                 .thenThrow(new RuntimeException("db down"));
 
@@ -239,12 +294,13 @@ class PendingCourseReconcilerTest {
     }
 
     @Test
-    void scansTheNextBatchWhenTheFirstBatchHasNoCheckableUsers() {
+    void scansTheNextBatchOnceWhenTheFirstBatchHasNoCheckableUsers() {
         redis.put("invitacion:checkable@utn.edu.ar", "CODE");
         when(roster.check("CODE", "checkable@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
 
         // The first batch is full (batchSize) but every user lacks a code, so none counts
-        // toward `checked`: the job must move on to the next batch.
+        // toward `checked`: the job must move on to the next batch. Each of them is given
+        // up on as it is walked over, so this walk happens once, not on every tick.
         List<User> table = new ArrayList<>();
         for (int i = 0; i < BATCH_SIZE; i++) {
             table.add(pendingStudent("skip-" + i + "@utn.edu.ar"));
@@ -258,6 +314,14 @@ class PendingCourseReconcilerTest {
         assertThat(checkable.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
         // First query from the start, second one after the last user of the first batch.
         assertThat(cursorIds).containsExactly(null, table.get(BATCH_SIZE - 1).getId());
+        assertThat(table.subList(0, BATCH_SIZE))
+                .allSatisfy(u -> assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW));
+
+        cursorIds.clear();
+        reconciler.reconcile();
+
+        // The next tick finds nothing left to walk: a single, empty query.
+        assertThat(cursorIds).containsExactly((UUID) null);
     }
 
     @Test
@@ -347,5 +411,7 @@ class PendingCourseReconcilerTest {
 
         verify(roster, never()).check(any(), any());
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+        // Redis failing is not the budget running out: the user is tried again next tick.
+        assertThat(u.getReconcileGivenUpAt()).isNull();
     }
 }

@@ -9,6 +9,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.Clock;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
@@ -25,6 +27,7 @@ class PendingCourseReconcilerConditionTest {
             .withBean(NotificationEventPublisher.class, () -> mock(NotificationEventPublisher.class))
             .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
             .withBean(ReconcilerProperties.class, () -> new ReconcilerProperties(12, 50))
+            .withBean(Clock.class, Clock::systemUTC)
             .withUserConfiguration(ImportReconciler.class);
 
     @Configuration(proxyBeanMethods = false)

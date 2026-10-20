@@ -152,8 +152,9 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     List<UUID> lockActive(@Param("role") Role role);
 
     /**
-     * Next batch of active accounts after a (creation time, id) cursor, oldest
-     * first: a cursor, not an offset, so rows leaving the set do not shift it.
+     * Next batch of active accounts the reconciler has not given up on, after a
+     * (creation time, id) cursor, oldest first: a cursor, not an offset, so rows
+     * leaving the set do not shift it.
      * @param role the role to include
      * @param status the account status to include
      * @param afterCreatedAt creation time of the last one seen, or null to start
@@ -164,11 +165,12 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     @Query("""
             select u from User u
             where u.role = :role and u.accountStatus = :status and u.deletedAt is null
+              and u.reconcileGivenUpAt is null
               and (:afterId is null or u.createdAt > :afterCreatedAt
                    or (u.createdAt = :afterCreatedAt and u.id > :afterId))
             order by u.createdAt, u.id
             """)
-    List<User> findActiveByRoleAndStatusAfter(Role role, AccountStatus status,
+    List<User> findReconcilableByRoleAndStatusAfter(Role role, AccountStatus status,
             Instant afterCreatedAt, UUID afterId, Limit limit);
 
     /**
