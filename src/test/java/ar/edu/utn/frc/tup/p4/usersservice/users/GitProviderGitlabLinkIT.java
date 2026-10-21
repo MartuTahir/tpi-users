@@ -47,6 +47,7 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
     static class FakeGitlab implements GitProviderClient {
         final AtomicBoolean failExchange = new AtomicBoolean(false);
         final AtomicReference<String> externalId = new AtomicReference<>("4242");
+        final AtomicReference<String> authorEmail = new AtomicReference<>("ada@gitlab.test");
 
         @Override
         public GitProvider provider() { return GitProvider.GITLAB; }
@@ -59,7 +60,7 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
             if (failExchange.get()) throw ApiException.providerUnavailable(GitProvider.GITLAB);
-            return new GitProviderIdentity(externalId.get(), "ada", "ada@gitlab.test");
+            return new GitProviderIdentity(externalId.get(), "ada", authorEmail.get());
         }
 
         @Configuration
@@ -152,6 +153,9 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> callback(UUID userId, String code, String state) throws Exception {
+        // The default rule compares the GitLab e-mail with the account e-mail; the fake answers
+        // with the account's own address so these plumbing tests exercise the production default.
+        fake.authorEmail.set(users.findById(userId).orElseThrow().getEmail());
         return post("/api/users/me/git-links/GITLAB/callback", userId,
                 "{\"code\":\"" + code + "\",\"state\":\"" + state + "\"}");
     }
@@ -188,7 +192,23 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
         assertThat(users.findById(u.getId()).orElseThrow().getGithubUsername()).isNull();
         var active = links.findByUserIdAndDeletedAtIsNull(u.getId());
         assertThat(active).hasSize(1);
-        assertThat(active.get(0).getAuthorEmail()).isEqualTo("ada@gitlab.test");
+        assertThat(active.get(0).getAuthorEmail()).isEqualTo(users.findById(u.getId()).orElseThrow().getEmail());
+    }
+
+    @Test
+    void a_gitlab_email_that_differs_from_the_account_is_409_and_stores_nothing() throws Exception {
+        User u = insideUser("mismatch");
+        String state = startState(u.getId());
+        // Not through callback(): that helper aligns the fake e-mail with the account.
+        fake.authorEmail.set("personal@example.test");
+
+        var res = post("/api/users/me/git-links/GITLAB/callback", u.getId(),
+                "{\"code\":\"code-x\",\"state\":\"" + state + "\"}");
+
+        assertThat(res.statusCode()).isEqualTo(409);
+        assertThat(res.body()).contains("github-email-mismatch").contains("GITLAB");
+        assertThat(res.body()).doesNotContain("personal@example.test");
+        assertThat(links.findByUserIdAndDeletedAtIsNull(u.getId())).isEmpty();
     }
 
     @Test

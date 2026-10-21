@@ -246,17 +246,39 @@ class GitProviderLinkServiceTest {
         verify(links).saveAndFlush(any());
     }
 
-    /** The owner's rule is written for GitHub; Bitbucket links stay as they were. */
     @Test
-    void the_email_rule_does_not_apply_to_bitbucket_links() {
+    void a_bitbucket_email_that_differs_from_the_account_is_refused() {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
                 .thenReturn(Optional.empty());
         when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.BITBUCKET, "{uuid}"))
                 .thenReturn(Optional.empty());
 
-        service(true, true).link(id(), GitProvider.BITBUCKET,
-                new GitProviderIdentity("{uuid}", "nick", "personal@example.test"));
+        assertThatThrownBy(() -> service(true, true).link(id(), GitProvider.BITBUCKET,
+                new GitProviderIdentity("{uuid}", "nick", "personal@example.test")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.GITHUB_EMAIL_MISMATCH);
+                    assertThat(api.getExtras())
+                            .containsEntry("provider", "BITBUCKET")
+                            .containsEntry("provider_username", "nick")
+                            .doesNotContainValue("personal@example.test");
+                });
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void a_matching_bitbucket_email_links_despite_case_and_padding() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.BITBUCKET, "{uuid}"))
+                .thenReturn(Optional.empty());
+
+        serviceWith(true, GITHUB_ADAPTER).link(id(), GitProvider.BITBUCKET,
+                new GitProviderIdentity("{uuid}", "nick", "  " + user.getEmail().toUpperCase() + " "));
 
         verify(links).saveAndFlush(any());
     }
@@ -596,9 +618,31 @@ class GitProviderLinkServiceTest {
         assertThat(user.isFirstLogin()).isFalse();
     }
 
-    /** The owner's rule is written for GitHub; GitLab links are not checked against the account e-mail. */
     @Test
-    void the_email_rule_does_not_apply_to_gitlab_links() {
+    void a_gitlab_email_that_differs_from_the_account_is_refused() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> serviceWith(true, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
+                new GitProviderIdentity("4242", "ada", "personal@example.test")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.GITHUB_EMAIL_MISMATCH);
+                    assertThat(api.getExtras())
+                            .containsEntry("provider", "GITLAB")
+                            .containsEntry("provider_username", "ada")
+                            .doesNotContainValue("personal@example.test");
+                });
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void a_matching_gitlab_email_links_despite_case_and_padding() {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
                 .thenReturn(Optional.empty());
@@ -606,7 +650,7 @@ class GitProviderLinkServiceTest {
                 .thenReturn(Optional.empty());
 
         serviceWith(true, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
-                new GitProviderIdentity("4242", "ada", "personal@example.test"));
+                new GitProviderIdentity("4242", "ada", "  " + user.getEmail().toUpperCase() + " "));
 
         verify(links).saveAndFlush(any());
     }

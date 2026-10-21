@@ -9,12 +9,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import java.util.Locale;
 
 /**
- * DEC-54: a STUDENT's GitHub account must prove it belongs to the person who
- * is linking it, by carrying the platform account e-mail as its primary
- * verified address. Trim and case are normalized before the comparison;
- * anything else (aliases, dots, plus tags) stays literal. Non-STUDENT accounts
- * and existing links are out of scope, and the rule is disabled with
- * {@code users.git-providers.require-email-match=false}.
+ * DEC-54: a STUDENT's provider account (GitHub, Bitbucket or GitLab) must
+ * prove it belongs to the person who is linking it, by carrying the platform
+ * account e-mail as its verified address. Trim and case are normalized before
+ * the comparison; anything else (aliases, dots, plus tags) stays literal.
+ * Non-STUDENT accounts and existing links are out of scope, and the rule is
+ * disabled with {@code users.git-providers.require-email-match=false}.
  */
 final class GitLinkEmailPolicy {
 
@@ -36,7 +36,7 @@ final class GitLinkEmailPolicy {
      * @param identity provider identity with its verified e-mail
      */
     void assertMatches(User user, GitProvider provider, GitProviderIdentity identity) {
-        if (provider != GitProvider.GITHUB || !enabled || user.getRole() != Role.STUDENT) {
+        if (!enabled || user.getRole() != Role.STUDENT) {
             return;
         }
         if (!normalize(user.getEmail()).equals(normalize(identity.authorEmail()))) {
