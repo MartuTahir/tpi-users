@@ -703,7 +703,11 @@ public final class ApiException extends RuntimeException {
     }
 
     private static String providerLabel(GitProvider provider) {
-        return provider == GitProvider.BITBUCKET ? "Bitbucket" : "GitHub";
+        return switch (provider) {
+            case BITBUCKET -> "Bitbucket";
+            case GITLAB -> "GitLab";
+            case GITHUB -> "GitHub";
+        };
     }
 
     /** @return a 404 for a trusted device that is unknown, foreign or expired (DEC-56) */

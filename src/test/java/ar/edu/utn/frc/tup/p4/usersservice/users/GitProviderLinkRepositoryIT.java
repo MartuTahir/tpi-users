@@ -67,4 +67,37 @@ class GitProviderLinkRepositoryIT extends AbstractIntegrationTest {
                 userId, GitProvider.GITHUB, "other-" + UUID.randomUUID(), "other"));
         assertThat(repo.findByUserIdAndDeletedAtIsNull(userId)).hasSize(1);
     }
+
+    @Test
+    void a_gitlab_link_can_be_persisted_and_does_not_collide_with_other_providers() {
+        UUID userId = UUID.randomUUID();
+        String externalId = "4242-" + UUID.randomUUID();
+        GitProviderLink gitlab = repo.saveAndFlush(GitProviderLink.create(
+                userId, GitProvider.GITLAB, externalId, "ada", "ada@utn.edu.ar"));
+        // Same user, same external id, different provider: allowed (keys include the provider).
+        repo.saveAndFlush(GitProviderLink.create(userId, GitProvider.GITHUB, externalId, "octocat"));
+
+        assertThat(repo.findById(gitlab.getId())).isPresent();
+        assertThat(repo.findByUserIdAndDeletedAtIsNull(userId)).hasSize(2);
+        assertThat(gitlab.getDeletedAt()).isNull();
+    }
+
+    @Test
+    void two_active_gitlab_links_for_the_same_user_violate_uniqueness() {
+        UUID userId = UUID.randomUUID();
+        repo.saveAndFlush(GitProviderLink.create(userId, GitProvider.GITLAB, "a-" + userId, "a", "a@x.test"));
+        assertThatThrownBy(() -> repo.saveAndFlush(
+                GitProviderLink.create(userId, GitProvider.GITLAB, "b-" + userId, "b", "b@x.test")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void two_users_with_the_same_active_gitlab_account_violate_uniqueness() {
+        String externalId = "shared-" + UUID.randomUUID();
+        repo.saveAndFlush(GitProviderLink.create(
+                UUID.randomUUID(), GitProvider.GITLAB, externalId, "one", "one@x.test"));
+        assertThatThrownBy(() -> repo.saveAndFlush(GitProviderLink.create(
+                UUID.randomUUID(), GitProvider.GITLAB, externalId, "two", "two@x.test")))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
 }

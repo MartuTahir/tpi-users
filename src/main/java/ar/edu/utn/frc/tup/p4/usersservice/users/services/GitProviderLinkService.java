@@ -78,9 +78,10 @@ public class GitProviderLinkService {
         // DEC-BB-12: a link is required only while some provider can actually
         // produce one. The adapters register under the same enabled + client-id
         // condition the old constructor flags evaluated, so the registry is the
-        // source of truth. With both off, the tour alone closes onboarding.
+        // source of truth. With all of them off, the tour alone closes onboarding.
         this.providerAvailable = registry.supports(GitProvider.GITHUB)
-                || registry.supports(GitProvider.BITBUCKET);
+                || registry.supports(GitProvider.BITBUCKET)
+                || registry.supports(GitProvider.GITLAB);
     }
 
     /**
@@ -235,8 +236,8 @@ public class GitProviderLinkService {
      * DEC-BB-12. Called from link(), from completeOnboarding() and from /me, so
      * a student left pending by a requirement an ADMIN has since lifted is released.
      * While any provider is actually available, first_login clears only when the
-     * tour is done AND there is at least one active link, GitHub or Bitbucket.
-     * With both providers off, or with the requirement switched off by an ADMIN,
+     * tour is done AND there is at least one active link, GitHub, Bitbucket or GitLab.
+     * With all providers off, or with the requirement switched off by an ADMIN,
      * the tour alone is enough.
      *
      * @param user account whose onboarding state may be closed
