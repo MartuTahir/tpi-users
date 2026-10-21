@@ -24,6 +24,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAuditEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAuditAction;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -46,6 +49,8 @@ class TermsVersionServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final TermsVersionEventPublisher events = mock(TermsVersionEventPublisher.class);
+    private final TermsAuditRecorder audit = mock(TermsAuditRecorder.class);
+    private final TermsAcceptanceRecorder acceptanceLog = mock(TermsAcceptanceRecorder.class);
 
     private TermsVersionService service;
 
@@ -56,7 +61,8 @@ class TermsVersionServiceTest {
         when(settings.getMinDaysBetweenVersions()).thenReturn(7);
         when(versions.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
-        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock, events);
+        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock, events,
+                audit, acceptanceLog);
     }
 
     private static Map<Role, Map<String, String>> fullSections() {
@@ -245,16 +251,40 @@ class TermsVersionServiceTest {
     }
 
     @Test
-    void cancelSchedule_givesTheCodeBackToTheDraft() {
+    void cancelSchedule_isAuditedUnderTheCodeTheLaunchWentOutWith() {
         TermsVersion scheduled = TermsVersion.draft("v1.0.4");
         scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
         when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
 
         service.cancelSchedule(scheduled.getId());
 
-        // The notices still name the launch by the code it went out with.
+        // The draft gave its code back, but the audit still says which launch was cancelled.
         assertThat(scheduled.getVersionCode()).isNull();
-        verify(events).publishScheduleCancelled(scheduled, "v1.0.4");
+        verify(audit).byAdmin(TermsAuditAction.VERSION_SCHEDULE_CANCELLED,
+                new TermsAuditEvent.Subject(scheduled.getId(), "v1.0.4"), null);
+    }
+
+    @Test
+    void cancelSchedule_tellsThePeopleWhoAcceptedItEarlyThatTheirAcceptanceNoLongerCounts() {
+        TermsVersion scheduled = TermsVersion.draft("v1.0.4");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+        User preAccepted = User.create("Ana", "P", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1.0.3");
+        preAccepted.preAcceptTerms("v1.0.4");
+        when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull("v1.0.4")).thenReturn(List.of(preAccepted));
+
+        service.cancelSchedule(scheduled.getId());
+
+        verify(acceptanceLog).voided(List.of(preAccepted), "v1.0.4");
+    }
+
+    @Test
+    void createDraft_isAudited() {
+        UUID id = service.createDraft(null, fullSections(), Map.of("es", "resumen"));
+
+        verify(audit).byAdmin(org.mockito.ArgumentMatchers.eq(TermsAuditAction.VERSION_DRAFT_CREATED),
+                any(), org.mockito.ArgumentMatchers.isNull());
+        assertThat(id).isNotNull();
     }
 
     @Test

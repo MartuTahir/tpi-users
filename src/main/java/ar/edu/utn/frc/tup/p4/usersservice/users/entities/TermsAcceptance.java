@@ -73,6 +73,18 @@ public class TermsAcceptance extends BaseSoftDeletableEntity {
         return create(userId, versionCode, TermsAcceptanceEventType.REVOKED, occurredAt);
     }
 
+    /**
+     * Records that an early acceptance lost its effect: its launch was cancelled.
+     *
+     * @param userId the user whose early acceptance was voided
+     * @param versionCode the version whose launch was cancelled
+     * @param occurredAt when the launch was cancelled
+     * @return the new row, not yet persisted
+     */
+    public static TermsAcceptance cancelled(UUID userId, String versionCode, Instant occurredAt) {
+        return create(userId, versionCode, TermsAcceptanceEventType.CANCELLED, occurredAt);
+    }
+
     private static TermsAcceptance create(UUID userId, String versionCode,
                                           TermsAcceptanceEventType eventType, Instant occurredAt) {
         TermsAcceptance a = new TermsAcceptance();

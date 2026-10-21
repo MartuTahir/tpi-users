@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionActivationJob;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAuditRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.SemanticVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
@@ -55,6 +56,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -90,6 +92,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     @Autowired PasswordEncoder encoder;
     @Autowired PlatformTransactionManager txManager;
     @Autowired TermsVersionEventPublisher termsEvents;
+    @Autowired TermsAuditRecorder auditRecorder;
     @Autowired KafkaTopicsProperties topics;
 
     private MockMvc mvc;
@@ -146,7 +149,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         Instant effectiveFrom = Instant.now().plusMillis(100);
         Instant enforcementDate = enforcementDelay == null ? null : effectiveFrom.plus(enforcementDelay);
         termsVersions.schedule(id, effectiveFrom, enforcementDate);
-        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, auditRecorder, txManager,
                 Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
         return termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow();
     }
@@ -423,7 +426,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
 
         // Once the activation job promotes the upcoming version to ACTIVE, the
         // pre-acceptance is carried over automatically, no further action needed.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, auditRecorder, txManager,
                 Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
 
         assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u -> {
@@ -496,13 +499,13 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         termsVersions.schedule(draftId, effectiveFrom, null);
 
         // Not due yet with the real clock.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, auditRecorder, txManager,
                 Clock.fixed(now, ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.SCHEDULED);
 
         // Due once the job's own clock reaches effectiveFrom.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, auditRecorder, txManager,
                 Clock.fixed(effectiveFrom.plusSeconds(1), ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(draftId).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.ACTIVE);
@@ -850,7 +853,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getCancelledAt()).isNull();
         assertCancelledNotice(user, null);
 
-        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, auditRecorder, txManager,
                 Clock.fixed(effectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getStatus())
                 .isEqualTo(TermsVersionStatus.ACTIVE);
@@ -978,7 +981,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         // Once the upcoming version activates, the revoked pre-acceptance must
         // NOT be promoted back into acceptedTermsVersion - the gate must still
         // see this account as never having accepted it.
-        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, txManager,
+        new TermsVersionActivationJob(termsRepo, users, acceptances, termsEvents, auditRecorder, txManager,
                 Clock.fixed(upcomingEffectiveFrom.plusMillis(10), ZoneOffset.UTC)).run();
 
         assertThat(users.findByIdAndDeletedAtIsNull(user.getId())).hasValueSatisfying(u ->
@@ -1367,6 +1370,174 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         assertThat(termsRepo.findById(id).orElseThrow().getVersionCode()).isEqualTo(code);
         // Leaves nothing scheduled for the tests that come after.
         termsVersions.cancelSchedule(id);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions editContent(String adminId, UUID id, String label)
+            throws Exception {
+        return mvc.perform(patch("/api/users/admin/legal/terms-versions/" + id)
+                .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                .header("X-User-Roles", "ADMIN")
+                .contentType("application/json").content(mapper.writeValueAsString(Map.of(
+                        "sections", sectionsFor(label),
+                        "change_summary", summaryFor(label)))));
+    }
+
+    @Test
+    void editing_a_draft_moves_its_last_edit_only_when_something_changed() throws Exception {
+        User admin = staffUser(email("admin-edit-stamp"), Role.ADMIN);
+        String adminId = admin.getId().toString();
+        UUID id = draftWithoutCode(adminId);
+        Instant created = termsRepo.findById(id).orElseThrow().getUpdatedAt();
+        // The timestamps are stored to the second at worst: let one pass so a change shows.
+        Thread.sleep(1100);
+
+        editContent(adminId, id, "no-code").andExpect(status().isNoContent());
+        assertThat(termsRepo.findById(id).orElseThrow().getUpdatedAt()).isEqualTo(created);
+
+        editContent(adminId, id, "no-code-edited").andExpect(status().isNoContent());
+        assertThat(termsRepo.findById(id).orElseThrow().getUpdatedAt()).isAfter(created);
+    }
+
+    @Test
+    void the_admin_list_tells_when_a_version_was_created_and_last_changed() throws Exception {
+        User admin = staffUser(email("admin-list-stamps"), Role.ADMIN);
+        UUID id = draftWithoutCode(admin.getId().toString());
+
+        mvc.perform(get("/api/users/admin/legal/terms-versions")
+                        .header("X-Principal-Type", "user").header("X-User-Id", admin.getId().toString())
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].created_at").isNotEmpty())
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].updated_at").isNotEmpty());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions auditAs(User admin, String query)
+            throws Exception {
+        return mvc.perform(get("/api/users/admin/legal/terms-audit" + query)
+                .header("X-Principal-Type", "user").header("X-User-Id", admin.getId().toString())
+                .header("X-User-Roles", "ADMIN"));
+    }
+
+    @Test
+    void the_audit_records_what_an_admin_does_with_a_draft_and_who_did_it() throws Exception {
+        User admin = staffUser(email("admin-audit"), Role.ADMIN);
+        String adminId = admin.getId().toString();
+        publishNow(uniqueCode("v-aud-act"), null);
+        UUID id = draftWithoutCode(adminId);
+        // Saving what is already there is not an edit, so it leaves nothing behind.
+        editContent(adminId, id, "no-code").andExpect(status().isNoContent());
+        editContent(adminId, id, "no-code-edited").andExpect(status().isNoContent());
+        String code = nextMajorCode(1);
+        scheduleWith(adminId, id, Map.of("effective_from", tomorrow(), "version_code", code))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/users/admin/legal/terms-versions/" + id + "/cancel")
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isOk());
+
+        auditAs(admin, "?user=" + admin.getEmail())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_elements").value(4))
+                .andExpect(jsonPath("$.content[*].action").value(org.hamcrest.Matchers.contains(
+                        "VERSION_SCHEDULE_CANCELLED", "VERSION_SCHEDULED", "VERSION_DRAFT_EDITED",
+                        "VERSION_DRAFT_CREATED")))
+                .andExpect(jsonPath("$.content[0].actor_type").value("ADMIN"))
+                .andExpect(jsonPath("$.content[0].actor.email").value(admin.getEmail()))
+                // The cancellation names the launch it cancelled, though the draft gave its code back.
+                .andExpect(jsonPath("$.content[0].version_code").value(code))
+                .andExpect(jsonPath("$.content[1].version_code").value(code))
+                .andExpect(jsonPath("$.content[3].version_code").doesNotExist());
+    }
+
+    @Test
+    void an_early_acceptance_voided_by_a_cancelled_launch_is_told_in_both_histories() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v-void-act"), null);
+        User user = activeUser(email("svoid"), active.getVersionCode());
+        User admin = staffUser(email("admin-void"), Role.ADMIN);
+        UUID upcomingId = termsVersions.createDraft(uniqueCode("vvoid-up"), sectionsFor("vvoid"), summaryFor("vvoid"));
+        String upcomingCode = termsVersions.requireLive(upcomingId).getVersionCode();
+        termsVersions.schedule(upcomingId, Instant.now().plus(Duration.ofDays(5)), null);
+        mvc.perform(post("/api/users/me/terms/accept")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT")
+                        .contentType("application/json")
+                        .content("{\"terms_version\":\"" + upcomingCode + "\"}"))
+                .andExpect(status().isNoContent());
+
+        termsVersions.cancelSchedule(upcomingId);
+
+        // Their own history says the early acceptance stopped counting, so a later acceptance of the
+        // same version does not read as accepting it twice.
+        mvc.perform(get("/api/users/me/terms/history")
+                        .header("X-Principal-Type", "user").header("X-User-Id", user.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[*].event_type")
+                        .value(org.hamcrest.Matchers.contains("CANCELLED", "ACCEPTED")))
+                .andExpect(jsonPath("$.content[0].version_code").value(upcomingCode));
+        auditAs(admin, "?user=" + user.getEmail())
+                .andExpect(jsonPath("$.content[*].action").value(org.hamcrest.Matchers.contains(
+                        "EARLY_ACCEPTANCE_VOIDED", "ACCEPTED_EARLY")))
+                .andExpect(jsonPath("$.content[0].actor_type").value("SYSTEM"))
+                .andExpect(jsonPath("$.content[0].user.email").value(user.getEmail()));
+    }
+
+    @Test
+    void a_person_who_declines_the_terms_at_the_gate_is_in_the_audit() throws Exception {
+        TermsVersion active = publishNow(uniqueCode("v-rej-act"), null);
+        User gated = activeUser(email("srej"), null);
+        User admin = staffUser(email("admin-rej"), Role.ADMIN);
+
+        mvc.perform(post("/api/users/me/terms/reject")
+                        .header("X-Principal-Type", "user").header("X-User-Id", gated.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+
+        auditAs(admin, "?action=REJECTED&user=" + gated.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].action").value("REJECTED"))
+                .andExpect(jsonPath("$.content[0].actor_type").value("USER"))
+                .andExpect(jsonPath("$.content[0].version_code").value(active.getVersionCode()));
+    }
+
+    @Test
+    void the_audit_can_be_filtered_and_is_read_only_and_only_for_admins() throws Exception {
+        User admin = staffUser(email("admin-filter"), Role.ADMIN);
+        User student = activeUser(email("sfilter"), null);
+        publishNow(uniqueCode("v-flt-act"), null);
+        UUID id = draftWithoutCode(admin.getId().toString());
+        String code = nextMajorCode(1);
+        scheduleWith(admin.getId().toString(), id, Map.of("effective_from", tomorrow(), "version_code", code))
+                .andExpect(status().isOk());
+
+        auditAs(admin, "?version=" + code)
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].action").value("VERSION_SCHEDULED"));
+        auditAs(admin, "?action=VERSION_SCHEDULED,VERSION_DRAFT_CREATED&user=" + admin.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(2));
+        auditAs(admin, "?from=2999-01-01T00:00:00Z")
+                .andExpect(jsonPath("$.total_elements").value(0))
+                .andExpect(jsonPath("$.content").isEmpty());
+        auditAs(admin, "?user=" + "nobody-" + UUID.randomUUID())
+                .andExpect(jsonPath("$.total_elements").value(0));
+        auditAs(admin, "?size=51").andExpect(status().isBadRequest());
+        auditAs(admin, "?action=NOT_AN_ACTION").andExpect(status().isBadRequest());
+        auditAs(admin, "?sort=occurredAt").andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/users/admin/legal/terms-audit")
+                        .header("X-Principal-Type", "user").header("X-User-Id", student.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden());
+        // Read-only: no verb other than GET exists on the log.
+        for (var request : List.of(
+                post("/api/users/admin/legal/terms-audit"), put("/api/users/admin/legal/terms-audit"),
+                patch("/api/users/admin/legal/terms-audit"), delete("/api/users/admin/legal/terms-audit"),
+                delete("/api/users/admin/legal/terms-audit/" + UUID.randomUUID()))) {
+            mvc.perform(request
+                            .header("X-Principal-Type", "user").header("X-User-Id", admin.getId().toString())
+                            .header("X-User-Roles", "ADMIN"))
+                    .andExpect(status().is4xxClientError());
+        }
     }
 
     @Test

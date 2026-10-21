@@ -15,6 +15,7 @@
 
     <suppress files="[\\/]users[\\/]services[\\/]UserService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]RegistrationService\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]users[\\/]services[\\/]TermsVersionService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]WhitelistService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]invitations[\\/]InvitationBatchService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]invitations[\\/]InvitationFlowService\.java$" checks="ParameterNumber" />

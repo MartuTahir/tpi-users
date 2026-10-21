@@ -145,6 +145,17 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     }
 
     /**
+     * Records that the draft's content was edited, so it can be told apart from its siblings.
+     *
+     * @param now instant of the edit
+     * @throws IllegalStateException if this version is not a DRAFT
+     */
+    public void markEdited(Instant now) {
+        requireStatus(TermsVersionStatus.DRAFT);
+        setUpdatedAt(Objects.requireNonNull(now, NOW_REQUIRED));
+    }
+
+    /**
      * SCHEDULED -> DRAFT, clearing the dates and the version code it was scheduled
      * with, and recording when, so a dangling pre-acceptance or notice can explain
      * itself later (DEC-T24). The code goes back to the pool: a draft only holds one

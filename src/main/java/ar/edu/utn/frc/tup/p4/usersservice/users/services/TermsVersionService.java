@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSummary;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAuditEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAuditAction;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionSectionRepository;
@@ -22,6 +24,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +68,12 @@ public class TermsVersionService {
     /** Publishes the DEC-T15 "just scheduled" event. */
     private final TermsVersionEventPublisher events;
 
+    /** The audit log admins read: what is done with versions. */
+    private final TermsAuditRecorder audit;
+
+    /** What people's own histories say when a launch they accepted early is cancelled. */
+    private final TermsAcceptanceRecorder acceptanceLog;
+
     /**
      * @param versionRepository persistence for the version rows
      * @param sectionRepository persistence for the per-role, per-locale legal text
@@ -73,6 +82,8 @@ public class TermsVersionService {
      * @param userRepository clears a dead pre-acceptance when its version is cancelled or deleted
      * @param systemClock clock used for every "now" comparison
      * @param eventPublisher publishes the DEC-T15 "just scheduled" event
+     * @param auditRecorder the audit log admins read
+     * @param acceptanceRecorder the people's own histories
      */
     public TermsVersionService(TermsVersionRepository versionRepository,
                                TermsVersionSectionRepository sectionRepository,
@@ -80,7 +91,9 @@ public class TermsVersionService {
                                LegalSettingsService legalSettingsService,
                                UserRepository userRepository,
                                Clock systemClock,
-                               TermsVersionEventPublisher eventPublisher) {
+                               TermsVersionEventPublisher eventPublisher,
+                               TermsAuditRecorder auditRecorder,
+                               TermsAcceptanceRecorder acceptanceRecorder) {
         this.versions = versionRepository;
         this.sections = sectionRepository;
         this.summaries = summaryRepository;
@@ -88,6 +101,8 @@ public class TermsVersionService {
         this.users = userRepository;
         this.clock = systemClock;
         this.events = eventPublisher;
+        this.audit = auditRecorder;
+        this.acceptanceLog = acceptanceRecorder;
     }
 
     /**
@@ -111,6 +126,7 @@ public class TermsVersionService {
         TermsVersion draft = TermsVersion.draft(versionCode);
         versions.saveAndFlush(draft);
         writeContent(draft.getId(), sectionsByRoleAndLocale, summaryByLocale);
+        audit.byAdmin(TermsAuditAction.VERSION_DRAFT_CREATED, TermsAuditRecorder.subject(draft), null);
         return draft.getId();
     }
 
@@ -128,9 +144,56 @@ public class TermsVersionService {
                           Map<String, String> summaryByLocale) {
         TermsVersion draft = requireDraft(id);
         validateContent(sectionsByRoleAndLocale, summaryByLocale);
+        // Saving what is already there is not an edit: the draft keeps its "last edited" moment.
+        if (hasSameContent(draft.getId(), sectionsByRoleAndLocale, summaryByLocale)) {
+            return;
+        }
         sections.deleteByTermsVersionId(draft.getId());
         summaries.deleteByTermsVersionId(draft.getId());
         writeContent(draft.getId(), sectionsByRoleAndLocale, summaryByLocale);
+        draft.markEdited(clock.instant());
+        audit.byAdmin(TermsAuditAction.VERSION_DRAFT_EDITED, TermsAuditRecorder.subject(draft), null);
+    }
+
+    /**
+     * Whether the stored content of a draft is what is about to be written, blanks aside (a blank
+     * text is never stored, so it counts as absent).
+     *
+     * @param termsVersionId the draft being edited
+     * @param newSections the legal text about to be written, keyed by role then locale
+     * @param newSummaries the change summary about to be written, keyed by locale
+     * @return {@code true} when writing it would change nothing
+     */
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
+    private boolean hasSameContent(UUID termsVersionId, Map<Role, Map<String, String>> newSections,
+                                   Map<String, String> newSummaries) {
+        Map<Role, Map<String, String>> storedSections = new EnumMap<>(Role.class);
+        for (TermsVersionSection section : sections.findByTermsVersionId(termsVersionId)) {
+            storedSections.computeIfAbsent(section.getRole(), role -> new HashMap<>())
+                    .put(section.getLocale(), section.getContent());
+        }
+        Map<String, String> storedSummaries = new HashMap<>();
+        for (TermsVersionSummary summary : summaries.findByTermsVersionId(termsVersionId)) {
+            storedSummaries.put(summary.getLocale(), summary.getSummary());
+        }
+        Map<Role, Map<String, String>> incomingSections = new EnumMap<>(Role.class);
+        for (Map.Entry<Role, Map<String, String>> byRole : newSections.entrySet()) {
+            Map<String, String> texts = withoutBlanks(byRole.getValue());
+            if (!texts.isEmpty()) {
+                incomingSections.put(byRole.getKey(), texts);
+            }
+        }
+        return storedSections.equals(incomingSections) && storedSummaries.equals(withoutBlanks(newSummaries));
+    }
+
+    private static Map<String, String> withoutBlanks(Map<String, String> byLocale) {
+        Map<String, String> texts = new HashMap<>();
+        byLocale.forEach((locale, text) -> {
+            if (!isBlank(text)) {
+                texts.put(locale, text);
+            }
+        });
+        return texts;
     }
 
     /**
@@ -236,6 +299,9 @@ public class TermsVersionService {
         dismissedEarlierRun.forEach(u -> u.clearTermsNoticeSeenIfMatches(draft.getVersionCode()));
         users.saveAll(dismissedEarlierRun);
         events.publishScheduled(draft, effectiveFrom, enforcementDate);
+        audit.byAdmin(TermsAuditAction.VERSION_SCHEDULED, TermsAuditRecorder.subject(draft),
+                "effective_from=" + effectiveFrom + "; enforcement_date="
+                        + (enforcementDate == null ? "none" : enforcementDate));
     }
 
     /**
@@ -264,6 +330,8 @@ public class TermsVersionService {
         clearDanglingPreAcceptances(cancelledCode);
         // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
         events.publishScheduleCancelled(version, cancelledCode);
+        audit.byAdmin(TermsAuditAction.VERSION_SCHEDULE_CANCELLED,
+                new TermsAuditEvent.Subject(version.getId(), cancelledCode), null);
     }
 
     /**
@@ -287,6 +355,7 @@ public class TermsVersionService {
             throw ApiException.termsVersionNotDeletable();
         }
         clearDanglingPreAcceptances(draft.getVersionCode());
+        audit.byAdmin(TermsAuditAction.VERSION_DRAFT_DELETED, TermsAuditRecorder.subject(draft), null);
     }
 
     /**
@@ -369,6 +438,8 @@ public class TermsVersionService {
         List<User> dangling = users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(versionCode);
         dangling.forEach(User::withdrawPreAcceptance);
         users.saveAll(dangling);
+        // Their history must say so: otherwise accepting the version again later reads as twice.
+        acceptanceLog.voided(dangling, versionCode);
     }
 
     /**
