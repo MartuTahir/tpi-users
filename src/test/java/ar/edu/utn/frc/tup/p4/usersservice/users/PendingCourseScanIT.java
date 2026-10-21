@@ -121,7 +121,7 @@ class PendingCourseScanIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void accountsTheReconcilerGaveUpOnAreSkippedUntilTheMarkIsCleared() {
+    void accountsTheReconcilerGaveUpOnAreSkipped() {
         User sentinel = saved("sentinel", Role.STUDENT, AccountStatus.ACTIVE);
         User kept = pendingStudent("kept");
         User givenUp = pendingStudent("given-up");
@@ -132,13 +132,5 @@ class PendingCourseScanIT extends AbstractIntegrationTest {
         assertThat(ids(after(sentinel, 10))).containsExactlyElementsOf(
                 ids(Stream.of(kept, keptToo).sorted(QUERY_ORDER).toList()));
         assertThat(stored(givenUp).getReconcileGivenUpAt()).isEqualTo(Instant.parse("2026-10-20T12:00:00Z"));
-
-        // A new invitation code clears the mark: the account is scanned again.
-        User resumed = stored(givenUp);
-        resumed.resumeReconcile();
-        users.saveAndFlush(resumed);
-
-        assertThat(ids(after(sentinel, 10))).containsExactlyElementsOf(
-                ids(Stream.of(kept, givenUp, keptToo).sorted(QUERY_ORDER).toList()));
     }
 }

@@ -526,8 +526,8 @@ public class RegistrationService {
     }
 
     /**
-     * Stores the invitation code with the configured invitation TTL, with a
-     * fresh attempt budget and the reconciler's re-checks re-enabled.
+     * Stores the invitation code with the configured invitation TTL and a
+     * fresh attempt budget.
      *
      * @param u the user the code belongs to
      * @param code the invitation code from Courses
@@ -543,9 +543,6 @@ public class RegistrationService {
         // New code, new attempt budget: a deleted or deactivated account's
         // counter must not leak into a re-registration with the same email.
         ephemeralTokens.consume(attemptsKey(u.getEmail()));
-        // ...and the reconciler re-checks the account again. The caller's
-        // transaction flushes it; for a brand-new account it is already null.
-        u.resumeReconcile();
     }
 
     /**

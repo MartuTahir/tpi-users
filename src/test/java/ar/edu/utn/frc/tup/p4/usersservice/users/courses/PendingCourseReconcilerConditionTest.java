@@ -27,7 +27,7 @@ class PendingCourseReconcilerConditionTest {
             .withBean(NotificationEventPublisher.class, () -> mock(NotificationEventPublisher.class))
             .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class))
             .withBean(ReconcilerProperties.class, () -> new ReconcilerProperties(12, 50))
-            .withBean(Clock.class, Clock::systemUTC)
+            .withBean("auditClock", Clock.class, Clock::systemUTC)
             .withUserConfiguration(ImportReconciler.class);
 
     @Configuration(proxyBeanMethods = false)

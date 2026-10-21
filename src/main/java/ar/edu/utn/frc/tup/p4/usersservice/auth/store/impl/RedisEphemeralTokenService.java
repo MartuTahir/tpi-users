@@ -47,7 +47,7 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
             """
             local n = tonumber(redis.call('GET', KEYS[1]))
             if n == nil or n <= 0 then
-              return 0
+              return -1
             end
             return redis.call('DECR', KEYS[1])
             """,
@@ -170,7 +170,7 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
      * Atomically decrements an existing positive counter, keeping its TTL.
      *
      * @param key the counter key
-     * @return the value AFTER this decrement, 0 when nothing was decremented
+     * @return the value AFTER this decrement, or -1 when nothing was decremented
      */
     @Override
     public long decrement(String key) {

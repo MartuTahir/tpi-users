@@ -94,7 +94,8 @@ public interface EphemeralTokenService {
     /**
      * Atomically gives back one unit of a counter made by {@link #increment}.
      * @param key the counter key
-     * @return the value AFTER this decrement, 0 when nothing was decremented
+     * @return the value AFTER this decrement, or -1 when nothing was decremented
+     *         (the counter was missing, zero or not a number)
      */
     long decrement(String key);
 

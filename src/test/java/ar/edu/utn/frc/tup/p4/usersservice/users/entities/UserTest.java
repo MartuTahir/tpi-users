@@ -104,14 +104,4 @@ class UserTest {
 
         assertThat(u.getReconcileGivenUpAt()).isEqualTo(first);
     }
-
-    @Test
-    void resumeReconcile_clearsTheMark() {
-        User u = newUser();
-        u.giveUpReconcile(Instant.parse("2026-10-20T12:00:00Z"));
-
-        u.resumeReconcile();
-
-        assertThat(u.getReconcileGivenUpAt()).isNull();
-    }
 }

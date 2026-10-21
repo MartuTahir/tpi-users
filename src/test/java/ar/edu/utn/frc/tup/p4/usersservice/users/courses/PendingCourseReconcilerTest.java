@@ -59,7 +59,8 @@ class PendingCourseReconcilerTest {
         org.mockito.Mockito.doAnswer(i -> redis.put(i.getArgument(0), i.getArgument(1)))
                 .when(ephemeral).save(anyString(), anyString(), any(Duration.class));
         // Same contract as the Redis scripts: INCR returns the new value, the
-        // refund never goes below zero nor recreates a missing counter.
+        // refund never goes below zero nor recreates a missing counter, and
+        // answers -1 when it decremented nothing.
         when(ephemeral.increment(anyString(), any(Duration.class))).thenAnswer(i -> {
             long next = Long.parseLong(redis.getOrDefault(i.<String>getArgument(0), "0")) + 1;
             redis.put(i.getArgument(0), Long.toString(next));
@@ -68,7 +69,7 @@ class PendingCourseReconcilerTest {
         when(ephemeral.decrement(anyString())).thenAnswer(i -> {
             String current = redis.get(i.<String>getArgument(0));
             if (current == null || Long.parseLong(current) <= 0) {
-                return 0L;
+                return -1L;
             }
             long next = Long.parseLong(current) - 1;
             redis.put(i.getArgument(0), Long.toString(next));
@@ -152,6 +153,8 @@ class PendingCourseReconcilerTest {
 
         assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(2);
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
+        // Two definite answers out of three: the budget is not spent yet.
+        assertThat(u.getReconcileGivenUpAt()).isNull();
         verify(mails, never()).send(any(), any(), any(), any());
     }
 
@@ -211,8 +214,99 @@ class PendingCourseReconcilerTest {
 
         assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
-        // One reservation over the budget marks the user; after that it is never fetched.
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS + 1);
+        // The last allowed attempt gets the definite answer and marks the user in that same
+        // check; after that the user is never fetched again, so the counter stops at the budget.
+        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
+        verify(roster, times(MAX_ATTEMPTS)).check("CODE", "a@utn.edu.ar");
+    }
+
+    @Test
+    void aReservationPastTheBudgetNeverMarksTheAccountAndGivesItselfBack() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        // The last attempt is already held, by a call in flight or one already spent.
+        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS));
+        pending(u);
+
+        reconciler.reconcile();
+        reconciler.reconcile();
+
+        verify(roster, never()).check(any(), any());
+        assertThat(u.getReconcileGivenUpAt()).isNull();
+        // Each overshoot returned its own reservation: the counter does not creep upwards.
+        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
+    }
+
+    @Test
+    void anOutageOnTheLastAttemptIsNotSpentEvenWhenAnotherInstanceTickedMeanwhile() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
+        pending(u);
+        when(roster.check("CODE", "a@utn.edu.ar")).thenAnswer(i -> {
+            // Another instance ticks while this call is in flight: it reserves a value past the
+            // budget. It must not mark the account, because this call is about to be refunded.
+            reconciler.reconcile();
+            return RosterMembership.UNAVAILABLE;
+        });
+
+        reconciler.reconcile();
+
+        assertThat(u.getReconcileGivenUpAt()).isNull();
+        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS - 1);
+        verify(roster, times(1)).check("CODE", "a@utn.edu.ar");
+    }
+
+    @Test
+    void aMarkThatDoesNotStickOnTheLastAttemptGivesTheAttemptBackAndIsRetried() {
+        User u = pendingStudent("a@utn.edu.ar");
+        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
+        pending(u);
+        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
+        // The first write fails before touching the row, the second one goes through.
+        when(users.findByIdAndDeletedAtIsNull(u.getId()))
+                .thenThrow(new IllegalStateException("db down"))
+                .thenReturn(Optional.of(u));
+
+        reconciler.reconcile();
+
+        // The write failed: no mark, and the attempt is back so someone holds the last one again.
+        assertThat(u.getReconcileGivenUpAt()).isNull();
+        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS - 1);
+
+        reconciler.reconcile();
+
+        assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
+        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
+    }
+
+    @Test
+    void givesUpOnlyAsManyUsersWithoutACodeAsTheBatchSizePerTick() {
+        // The first tick after a deploy meets the whole backlog of expired accounts: each mark is
+        // its own transaction and audit row, so a tick marks at most batchSize of them.
+        List<User> table = new ArrayList<>();
+        for (int i = 0; i < BATCH_SIZE + 2; i++) {
+            table.add(pendingStudent("expired-" + i + "@utn.edu.ar"));
+        }
+        User checkable = pendingStudent("checkable@utn.edu.ar");
+        redis.put("invitacion:checkable@utn.edu.ar", "CODE");
+        when(roster.check("CODE", "checkable@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
+        table.add(checkable);
+        pendingTable(table);
+
+        reconciler.reconcile();
+
+        long marked = table.stream().filter(u -> u.getReconcileGivenUpAt() != null).count();
+        assertThat(marked).isEqualTo(BATCH_SIZE);
+        // The users past the cap do not hold back the one who can be checked...
+        assertThat(checkable.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+
+        reconciler.reconcile();
+
+        // ...and the next tick finishes the backlog.
+        assertThat(table.subList(0, BATCH_SIZE + 2))
+                .allSatisfy(u -> assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW));
     }
 
     @Test
@@ -267,6 +361,8 @@ class PendingCourseReconcilerTest {
         }
 
         verify(roster, times(MAX_ATTEMPTS)).check("CODE", "a@utn.edu.ar");
+        // A lookup that failed stays spent, so the last one closes the budget like a definite no.
+        assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
     }
 
     @Test
@@ -369,20 +465,6 @@ class PendingCourseReconcilerTest {
         reconciler.reconcile();
 
         verify(mails, never()).send(any(), any(), any(), any());
-    }
-
-    @Test
-    void neverCallsCoursesWhenTheReservedAttemptExceedsTheMax() {
-        User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
-        // Another instance already spent the whole budget between two ticks.
-        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS));
-        pending(u);
-
-        reconciler.reconcile();
-
-        verify(roster, never()).check(any(), any());
-        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
     @Test

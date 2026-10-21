@@ -410,16 +410,6 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
-     * Re-enables the roster re-checks: a new invitation code was saved, so
-     * there is a new code and a new attempt budget to try.
-     */
-    @SuppressWarnings("PMD.NullAssignment")
-    public void resumeReconcile() {
-        // PMD NullAssignment: intentional - null is "still re-checked".
-        this.reconcileGivenUpAt = null;
-    }
-
-    /**
      * Returns when the reconciler stopped re-checking this account.
      *
      * @return the instant, or {@code null} while it is still re-checked
