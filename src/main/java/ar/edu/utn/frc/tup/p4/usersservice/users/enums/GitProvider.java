@@ -9,5 +9,8 @@ public enum GitProvider {
     GITHUB,
 
     /** Bitbucket Cloud. */
-    BITBUCKET
+    BITBUCKET,
+
+    /** GitLab (gitlab.com or a self-hosted instance). */
+    GITLAB
 }
