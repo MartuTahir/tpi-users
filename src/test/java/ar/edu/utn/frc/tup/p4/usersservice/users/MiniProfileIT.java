@@ -87,7 +87,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         u.changeAvatar("avatars/" + target + "/" + UUID.randomUUID() + ".png");
         u.changeBanner("banners/" + target + "/" + UUID.randomUUID() + ".webp");
         users.saveAndFlush(u);
-        details.saveAndFlush(UserProfileDetailsFixtures.withDescription(target, "Backend and coffee"));
+        details.saveAndFlush(UserProfileDetailsFixtures.complete(target));
 
         HttpResponse<String> r = asPerson(student, "STUDENT", target);
 
@@ -100,13 +100,22 @@ class MiniProfileIT extends AbstractIntegrationTest {
         assertThat(body.get("avatar_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
         assertThat(body.get("banner_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
         assertThat(body.get("description").asText()).isEqualTo("Backend and coffee");
+        assertThat(body.get("country").asText()).isEqualTo("AR");
+        assertThat(body.get("city").asText()).isEqualTo("Cordoba");
+        assertThat(body.get("time_zone").asText()).isEqualTo("America/Argentina/Cordoba");
+        assertThat(body.get("workplace").asText()).isEqualTo("Techforb");
+        assertThat(body.get("social_links")).hasSize(2);
+        assertThat(body.get("social_links").get(0).asText()).isEqualTo("https://www.linkedin.com/in/anaperez");
     }
 
     @Test
     void the_card_carries_only_the_display_fields_whoever_asks() throws Exception {
         UUID admin = persist("Root", "Admin", Role.ADMIN, AccountStatus.ACTIVE);
+        // The e-mail flag is on, so a leak would show up as an extra key.
+        details.saveAndFlush(UserProfileDetailsFixtures.complete(target));
         List<String> expected = List.of("id", "first_names", "last_names", "github_username",
-                "avatar_url", "banner_url", "description");
+                "avatar_url", "banner_url", "description", "country", "city", "time_zone",
+                "workplace", "social_links");
 
         for (HttpResponse<String> r : List.of(asPerson(student, "STUDENT", target),
                 asPerson(admin, "ADMIN", target))) {
@@ -124,9 +133,12 @@ class MiniProfileIT extends AbstractIntegrationTest {
 
         assertThat(r.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(r.body());
-        for (String field : List.of("github_username", "avatar_url", "banner_url", "description")) {
+        for (String field : List.of("github_username", "avatar_url", "banner_url", "description",
+                "country", "city", "time_zone", "workplace")) {
             assertThat(body.get(field).isNull()).as(field).isTrue();
         }
+        assertThat(body.get("social_links").isArray()).isTrue();
+        assertThat(body.get("social_links")).isEmpty();
         assertThat(body.get("first_names").asText()).isEqualTo("Ana");
     }
 

@@ -174,9 +174,23 @@ class GlobalExceptionHandlerTest {
         assertThat(ApiException.googleUnavailable().getParams()).containsEntry("dependency", "google");
         assertThat(ApiException.providerUnavailable(GitProvider.BITBUCKET).getParams())
                 .containsEntry("dependency", "bitbucket");
+        assertThat(ApiException.providerUnavailable(GitProvider.GITLAB).getParams())
+                .containsEntry("dependency", "gitlab");
         assertThat(ApiException.storageUnavailable().getCode()).isEqualTo(UsersErrorCode.SERVICE_UNAVAILABLE);
         // The public type stays the one the front already maps.
         assertThat(ApiException.storageUnavailable().getType()).isEqualTo(ErrorTypes.STORAGE_UNAVAILABLE);
+    }
+
+    @Test
+    void provider_conflicts_name_the_provider_in_the_message() {
+        assertThat(ApiException.providerAlreadyLinked(GitProvider.GITLAB).getMessage())
+                .isEqualTo("Ya tenés una cuenta de GitLab vinculada a esta cuenta.");
+        assertThat(ApiException.providerAccountTaken(GitProvider.GITLAB).getMessage())
+                .isEqualTo("Esa cuenta de GitLab ya está vinculada a otra cuenta.");
+        assertThat(ApiException.providerAccountTaken(GitProvider.BITBUCKET).getMessage())
+                .contains("Bitbucket");
+        assertThat(ApiException.providerAccountTaken(GitProvider.GITHUB).getMessage())
+                .contains("GitHub");
     }
 
     @Test
