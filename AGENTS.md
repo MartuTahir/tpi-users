@@ -143,5 +143,6 @@ sees the `X-*` headers.
 | `docs/runbooks/integrating-the-authz-starter.md` | For a service team: the order of the work to enforce permissions and what the platform gives you |
 | `docs/runbooks/permission-catalogue.md` | Why Users does not start with an invalid permission catalogue and how to change it |
 | `docs/runbooks/totp-lockout.md` | A user is locked out by TOTP, or the encryption key is lost |
+| `docs/SPEC-terms-of-service.md` | Versionable Terms and Conditions: decisions, the TERMS gate, activation, API |
 | `../TASK-ASSIGNMENT.md` | Who owns which files |
 | `../AGENT-SETUP.md` | Getting your agent configured |

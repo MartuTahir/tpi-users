@@ -253,6 +253,158 @@ Example:
 }
 ```
 
+### TERMS_VERSION_SCHEDULED
+
+- Description: published when an admin schedules a Terms and Conditions
+  version (`DRAFT` -> `SCHEDULED`), ahead of `TERMS_VERSION_PUBLISHED`. Lets
+  `tpi-notifications` give users advance notice of a coming change instead of
+  the first notice landing the same day the version already becomes `ACTIVE`.
+  **Event published, no consumer confirmed yet** - same open coordination
+  issue as the other two DEC-T15 events below.
+- Event Type: `TERMS_VERSION_SCHEDULED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, same reasoning as `TERMS_VERSION_PUBLISHED`.
+- Payload fields: same shape as `TERMS_VERSION_PUBLISHED` below, with the
+  same `requires_approval` semantics - here `effective_from` is the date the
+  version is *due* to become `ACTIVE`, not the date it already did.
+  - `version_code`: string, required. The version that was just scheduled.
+  - `effective_from`: string ISO-8601 UTC, required. When it is due to become `ACTIVE`.
+  - `enforcement_date`: string ISO-8601 UTC, or `null`. From when it will start
+    blocking non-acceptors; `null` means it never will.
+  - `requires_approval`: boolean. `enforcement_date != null` spelled out, same as below.
+
+Example:
+
+```json
+{
+  "event_id": "7f6e5d4c-3b2a-4190-8d7c-6b5a4f3e2d1c",
+  "event_type": "TERMS_VERSION_SCHEDULED",
+  "event_version": 1,
+  "timestamp": "2026-10-10T09:00:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2",
+    "effective_from": "2026-10-16T09:00:00.000Z",
+    "enforcement_date": "2026-11-01T00:00:00.000Z",
+    "requires_approval": true
+  }
+}
+```
+
+### TERMS_VERSION_SCHEDULE_CANCELLED
+
+- Description: published when an admin cancels a SCHEDULED Terms and
+  Conditions version (back to `DRAFT`), undoing a `TERMS_VERSION_SCHEDULED`
+  that may have already gone out. Lets `tpi-notifications` retire or mark
+  stale the advance notice it sent for this `version_code`, if its own
+  model supports that - that part is up to them. **Event published, no
+  consumer confirmed yet** - same open coordination issue as the other
+  DEC-T15 events.
+- Event Type: `TERMS_VERSION_SCHEDULE_CANCELLED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, same reasoning as `TERMS_VERSION_PUBLISHED`.
+- Payload fields:
+  - `version_code`: string, required. The version whose schedule was just cancelled.
+
+Example:
+
+```json
+{
+  "event_id": "9e8d7c6b-5a4f-4312-9d0c-1b2a3f4e5d6c",
+  "event_type": "TERMS_VERSION_SCHEDULE_CANCELLED",
+  "event_version": 1,
+  "timestamp": "2026-10-12T15:30:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2"
+  }
+}
+```
+
+### TERMS_VERSION_PUBLISHED
+
+- Description: published when any Terms and Conditions version becomes
+  `ACTIVE` - either the activation job promoting a due `SCHEDULED` version,
+  or (for the very first version) the migration seed. **Event published, no
+  consumer confirmed yet.** It exists so that `tpi-notifications`' already
+  mature in-app channel can eventually show it; registering the trigger for
+  it is a separate issue in that repo (DEC-T15 of
+  `docs/SPEC-terms-of-service.md`), tracked but not implemented here.
+- Event Type: `TERMS_VERSION_PUBLISHED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, not `userId` - this event concerns one
+  document, not one account, and every platform user is a potential reader.
+- Payload fields:
+  - `version_code`: string, required. The version that became `ACTIVE`.
+  - `effective_from`: string ISO-8601 UTC, required. When it became `ACTIVE`.
+  - `enforcement_date`: string ISO-8601 UTC, or `null`. From when it starts
+    blocking non-acceptors; `null` means it never does.
+  - `requires_approval`: boolean, additive (DEC-T19) - present on every row
+    published from here on, but absent on any outbox row written before this
+    field existed and still pending delivery at deploy time. It spells out
+    `enforcement_date != null` explicitly, so a consumer doesn't have to know
+    that convention to tell a blocking version (needs explicit approval) from
+    an auto-approved one (can be ignored/auto-dismissed). Still `event_version
+    1`: a consumer that deserializes it as a nullable boolean and derives a
+    missing value from `enforcement_date` itself needs no contract bump; one
+    that assumes it is always present should treat its absence as "unknown",
+    never as `false`.
+
+Example:
+
+```json
+{
+  "event_id": "3c2b1a0f-9e8d-47c6-b5a4-f3e2d1c0b9a8",
+  "event_type": "TERMS_VERSION_PUBLISHED",
+  "event_version": 1,
+  "timestamp": "2026-10-16T09:00:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2",
+    "effective_from": "2026-10-16T09:00:00.000Z",
+    "enforcement_date": "2026-11-01T00:00:00.000Z",
+    "requires_approval": true
+  }
+}
+```
+
+### TERMS_VERSION_ENFORCEMENT_REACHED
+
+- Description: published once, when the `ACTIVE` version's
+  `enforcement_date` is crossed. **Event published, no consumer confirmed
+  yet** - same reasoning and the same open coordination issue as
+  `TERMS_VERSION_PUBLISHED`.
+- Event Type: `TERMS_VERSION_ENFORCEMENT_REACHED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none yet (see above).
+- Message Key: `termsVersionId`, same reasoning as `TERMS_VERSION_PUBLISHED`.
+- Payload fields:
+  - `version_code`: string, required. The version whose enforcement date was reached.
+  - `enforcement_date`: string ISO-8601 UTC, required. The date that was reached.
+
+Example:
+
+```json
+{
+  "event_id": "1a0f9e8d-7c6b-45a4-93e2-d1c0b9a8f7e6",
+  "event_type": "TERMS_VERSION_ENFORCEMENT_REACHED",
+  "event_version": 1,
+  "timestamp": "2026-11-01T00:01:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "version_code": "v2",
+    "enforcement_date": "2026-11-01T00:00:00.000Z"
+  }
+}
+```
+
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`
@@ -417,6 +569,51 @@ Example:
   }
 }
 ```
+
+### TRUSTED_DEVICE_ADDED
+
+- Description: published when a person asks to remember a browser after the
+  second factor and the device is registered (`DEC-56`).
+- Event Type: `TRUSTED_DEVICE_ADDED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `device_id`: string UUID, required. Id of the trusted device.
+  - `device`, `browser`: strings, required. Coarse labels (e.g. `Windows`, `Chrome`);
+    the raw user agent is never published.
+  - `ip_address`, `country`, `city`: strings, nullable.
+  - `created_at`: ISO-8601 instant, required.
+
+### TRUSTED_DEVICE_REMOVED
+
+- Description: published once per trusted device that stops being trusted.
+- Event Type: `TRUSTED_DEVICE_REMOVED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `device_id`: string UUID, required.
+  - `reason`: string, required. `USER` (revoked by its owner, one or all),
+    `EVICTED` (pushed out by a newer device at the limit), `LIMIT_REDUCED`
+    (the administrator lowered the limit) or `SECURITY` (revoked after a theft signal).
+- Note: password change/reset, deactivation, role change and terms revocation also remove
+  every device of the account but do not publish this event per device.
+
+### TRUSTED_DEVICE_THEFT_DETECTED
+
+- Description: published when a rotated trusted-device token is presented again outside
+  the grace window. Every device of the user is revoked.
+- Event Type: `TRUSTED_DEVICE_THEFT_DETECTED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `device_id`: string UUID, required. The device whose old token was replayed.
+  - `revoked_devices`: integer, required. How many devices were revoked.
 
 ### ACCOUNT_CREATED_BY_ADMIN
 
@@ -624,6 +821,21 @@ Example:
 }
 ```
 
+## Consumed Contract: GLOBAL_CONFIGURATION_CHANGED
+
+- Domain: Backoffice
+- Topic: `administration.events` (`users.kafka.topics.administration-events`)
+- Event Type: `GLOBAL_CONFIGURATION_CHANGED`
+- Event Version: `1`
+- Producer: `tema-12-backoffice-service`
+- Use in Users: an **invalidation hint only**. The broker does not authenticate producers,
+  so nothing beyond `event_type` and `payload.param_key` is trusted. A key Users tracks (the
+  institutional domains, and the trusted-device limit `users.trusted-device.backoffice-key`,
+  `DEC-56`) asks for an authenticated, throttled `GET /api/backoffice/parameters/{key}`; only
+  that answer changes the value.
+- Trusted-device limit: an integer in `[0, 10]` (`0` turns the feature off). Anything else is
+  discarded and the last good value is kept; without a first read the default is `5`.
+
 ## Consumed Contract: STUDENT_ENROLLED
 
 - Domain: Courses
@@ -687,12 +899,21 @@ What releases the student (`PENDING_COURSE` to `ACTIVE`, one
    enrollment.
 2. The periodic reconciler (`PendingCourseReconciler`): it re-calls
    `roster-membership` for `STUDENT` accounts in `PENDING_COURSE` and activates
-   them on `MEMBER`. It needs the invitation code kept in Redis, so students
-   without one are skipped. Cadence, maximum attempts per student and batch size
-   are configurable (`users.courses.reconcile-delay`, default 5 min;
+   them on `MEMBER`. It needs the invitation code kept in Redis. Cadence, maximum
+   attempts per student and batch size are configurable
+   (`users.courses.reconcile-delay`, default 5 min;
    `users.courses.reconcile-max-attempts`, default 12;
    `users.courses.reconcile-batch-size`, default 50; `users.courses.reconcile-enabled`).
-   When the attempts run out the student keeps waiting for `STUDENT_ENROLLED`.
+   Each attempt is reserved with an atomic counter before calling Courses, so
+   several instances never call Courses more than the maximum; an `UNAVAILABLE`
+   answer gives the attempt back and marks nothing. When the invitation code is
+   gone, or the instance holding the last attempt gets a definite "not on the
+   roster", the reconciler stops re-checking that account
+   (`users.reconcile_given_up_at`) and no longer reads it on later ticks. A
+   reservation past the maximum never marks the account: it is given back, since
+   the last call may still be in flight and be refunded. The marks per tick are
+   bounded by the batch size. The account stays `PENDING_COURSE` and
+   `STUDENT_ENROLLED` is the only thing that activates it from then on.
 3. The invitation code lives in Redis for a configurable TTL
    (`users.registration.invitation-ttl`, default 7 days, `P7D`), renewed when
    the activation link is resent.

@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationResendOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationVerifyOtpRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -28,6 +29,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.springframework.beans.factory.annotation.Value;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import org.springframework.beans.factory.annotation.Autowired;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -113,8 +115,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     /** OTP lifetime. */
     private final OtpProperties otpProperties;
 
-    /** Terms version currently in force. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
 
     /** Serializes platform/organization primary-email claims. */
     @Autowired
@@ -145,6 +147,20 @@ public class InvitationFlowService implements InvitationPurposeHandler {
  * @param otpConfig OTP lifetime
  * @param termsVersion terms version currently in force
  */
+     * @param invitationTokenService token state in Redis
+     * @param userRepository account rows
+     * @param invitationClassifier newest-row classification
+     * @param ephemeralTokenService rate limits and OTP storage
+     * @param passwordEncoder BCrypt for the initial password
+     * @param institutionalEmailPolicy institutional-domain policy
+     * @param avatarService presigned uploads and promotion
+     * @param notificationEventPublisher queues the code mail
+     * @param accountEventPublisher writes E3 to the outbox
+     * @param kafkaTopics topic catalogue
+     * @param invitationProperties rate budgets
+     * @param otpConfig OTP lifetime
+     * @param termsVersionService reads the current ACTIVE terms version
+     */
     public InvitationFlowService(InvitationTokenService invitationTokenService,
                                  UserRepository userRepository,
                                  InvitationClassifier invitationClassifier,
@@ -157,7 +173,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
                                  KafkaTopicsProperties kafkaTopics,
                                  InvitationProperties invitationProperties,
                                  OtpProperties otpConfig,
-                                 @Value("${users.legal.terms-version}") String termsVersion) {
+                                 TermsVersionService termsVersionService) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
         this.classifier = invitationClassifier;
@@ -170,7 +186,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         this.topics = kafkaTopics;
         this.properties = invitationProperties;
         this.otpProperties = otpConfig;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
     }
 
     /**
@@ -423,11 +439,14 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     private void requireCurrentTerms(String termsVersion) {
-        // DEC-31 / RF-NFR-09: acceptance is required and versioned.
+        // DEC-31 / RF-NFR-09: acceptance is required and versioned. DEC-T01/T05: the
+        // version is read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
     }
 
@@ -440,7 +459,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     private InvitationPeekResponse peek(InvitationTokenState state, InvitationKind kind, String nextStep) {
-        return new InvitationPeekResponse(kind.name(), state.email(), state.courseName(), nextStep);
+        return new InvitationPeekResponse(kind.name(), state.email(), state.courseName(),
+                state.courseCohortId(), nextStep);
     }
 
     /**

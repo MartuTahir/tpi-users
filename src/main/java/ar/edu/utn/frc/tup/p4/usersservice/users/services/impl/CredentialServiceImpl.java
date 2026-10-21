@@ -19,6 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.util.List;
 import java.util.Locale;
@@ -78,7 +79,7 @@ public class CredentialServiceImpl implements CredentialService {
 
     /** Resolves an active organization for public authentication.
      *
-     * @implSpec Overrides must hide unknown and suspended slugs behind the same 404 response.
+     * @implSpec Unknown and suspended slugs use the same 404 response.
      * @param slug public organization slug
      * @return the active organization's stable identity and slug
      */
@@ -92,6 +93,21 @@ public class CredentialServiceImpl implements CredentialService {
                         ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization.Status.ACTIVE)
                 .map(organization -> new OrganizationContext(organization.getId(), organization.getSlug()))
                 .orElseThrow(ApiException::routeNotFound);
+    }
+
+    /** Locks recovery eligibility in the caller's transaction. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockEmergencyAdministrator(UUID userId) {
+        return repo.lockEmergencyAdministrator(userId).isPresent();
+    }
+
+    /** Snapshots eligible recipients in the caller's transaction. */
+    @Override
+    @Transactional(readOnly = true)
+    public List<AlertRecipient> emergencyAlertRecipients(UUID userId) {
+        return repo.emergencyAlertRecipients(userId).stream()
+                .map(user -> new AlertRecipient(user.getId(), user.getEmail())).toList();
     }
 
     /**

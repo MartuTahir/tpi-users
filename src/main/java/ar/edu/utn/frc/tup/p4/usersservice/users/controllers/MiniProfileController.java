@@ -2,20 +2,27 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ByIdsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.MiniProfileService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 /** The profile card of another account, open to every signed-in person. */
@@ -69,5 +76,34 @@ public class MiniProfileController {
                                            @PathVariable UUID id) {
         UUID organizationId = organizationGuard.requireReadableTarget(principal, id);
         return miniProfiles.find(id, organizationId);
+    }
+
+    /**
+     * Returns mini profiles for up to 200 accounts in one request.
+     *
+     * @param request ids to resolve
+     * @return one row per distinct id, in request order
+     */
+    @Operation(summary = "Batch mini profiles (service scope `users.profile.mini.read`)",
+            description = """
+                    `user_ids` must contain 1..200 UUIDs. The response has one row per distinct id,
+                    ordered by first appearance. Only ACTIVE, non-deleted accounts are found;
+                    missing, deleted and inactive accounts all return `{"id": ..., "found": false}`.
+                    Found rows contain only id, found, names, GitHub username and a one-hour avatar URL.
+                    A person may call this endpoint, or a service token must have the dedicated
+                    `users.profile.mini.read` scope; that scope does not grant the full profile.
+                    """)
+    @ApiResponse(responseCode = "200", description = "One mini-profile row per distinct id.")
+    @ApiResponse(responseCode = "400", description = "Invalid request body or UUID list. `type`: `validation`.")
+    @ApiResponse(responseCode = "401", description = "No validated gateway identity. `type`: `not-authenticated`.")
+    @ApiResponse(responseCode = "403", description = "Caller lacks the scope. `type`: `access-denied`.")
+    @SecurityRequirements({
+        @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME),
+        @SecurityRequirement(name = OpenApiConfig.SERVICE_SCHEME)
+    })
+    @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.mini.read')")
+    @PostMapping("/profile/mini/by-ids")
+    public List<MiniProfileByIdResponse> miniProfilesByIds(@Valid @RequestBody ByIdsRequest request) {
+        return miniProfiles.findAll(request.userIds());
     }
 }

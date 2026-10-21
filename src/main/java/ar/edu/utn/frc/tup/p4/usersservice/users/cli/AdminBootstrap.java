@@ -72,9 +72,6 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Configured administrator last names. */
     private final String lastNames;
 
-    /** Terms version the created administrator accepts. */
-    private final String currentTermsVersion;
-
     /** Serializes platform/organization primary-email claims. */
     private final UserEmailScopeGuard emailScopeGuard;
 
@@ -95,7 +92,6 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
      * @param adminLastNames configured administrator last names
-     * @param termsVersion terms version the created administrator accepts
      */
     public AdminBootstrap(UserRepository userRepository, PasswordEncoder passwordEncoder,
                           TransactionTemplate transactionTemplate,
@@ -106,8 +102,7 @@ public class AdminBootstrap implements ApplicationRunner {
                           @Value("${users.bootstrap.email}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
-                          @Value("${users.bootstrap.last-names:Inicial}") String adminLastNames,
-                          @Value("${users.legal.terms-version}") String termsVersion) {
+                          @Value("${users.bootstrap.last-names:Inicial}") String adminLastNames) {
         this.repo = userRepository;
         this.encoder = passwordEncoder;
         this.tx = transactionTemplate;
@@ -119,7 +114,6 @@ public class AdminBootstrap implements ApplicationRunner {
         this.password = bootstrapPassword;
         this.firstNames = adminFirstNames;
         this.lastNames = adminLastNames;
-        this.currentTermsVersion = termsVersion;
     }
 
     /**
@@ -147,8 +141,8 @@ public class AdminBootstrap implements ApplicationRunner {
         PasswordPolicy.validate(clear);
 
         tx.execute(s -> {
-            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
-                    encoder.encode(clear), currentTermsVersion);
+            // DEC-T08: the bootstrap administrator accepts the global terms on first login.
+            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(clear), null);
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
             initialPacks.give(admin.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);

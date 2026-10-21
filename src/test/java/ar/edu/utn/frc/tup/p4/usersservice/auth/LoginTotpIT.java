@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -74,6 +77,9 @@ class LoginTotpIT extends AbstractIntegrationTest {
     @Autowired SecretCipher cipher;
     @Autowired MutableClock clock;
     @Autowired OutboxRepository outbox;
+    @Autowired DeviceHistoryStore devices;
+    @Autowired TokenStore sessions;
+    @Autowired CookieProperties cookieProperties;
 
     @BeforeEach
     void resetClock() {
@@ -166,9 +172,7 @@ class LoginTotpIT extends AbstractIntegrationTest {
 
         HttpResponse<String> response = verify(challenge, codeNow(user.getId()));
 
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.headers().allValues("set-cookie")).anyMatch(c -> c.startsWith("fu_at="))
-                .anyMatch(c -> c.startsWith("fu_rt="));
+        assertLoginCookiesAndDevice(response, user);
     }
 
     @Test
@@ -205,9 +209,29 @@ class LoginTotpIT extends AbstractIntegrationTest {
                 recovery.toLowerCase().replace("-", ""));
         HttpResponse<String> second = verify(login(enrolled.user()).get("challenge_id").asText(), recovery);
 
-        assertThat(first.statusCode()).isEqualTo(200);
+        assertLoginCookiesAndDevice(first, enrolled.user());
         assertThat(second.statusCode()).isEqualTo(400);
         assertThat(typeOf(second)).endsWith("invalid-code");
+        assertThat(second.headers().allValues("Set-Cookie")).isEmpty();
+    }
+
+    private void assertLoginCookiesAndDevice(HttpResponse<String> response, User user) throws Exception {
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactlyInAnyOrder("expires_in", "trusted_device");
+        assertThat(response.headers().allValues("Set-Cookie")).hasSize(3)
+                .anyMatch(cookie -> cookie.startsWith("fu_at=") && cookie.contains("Path=/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_rt=") && cookie.contains("Path=/api/users/;"))
+                .allSatisfy(cookie -> {
+                    assertThat(cookie).contains("HttpOnly", "SameSite=Strict", "Max-Age=");
+                    assertThat(cookie.contains("Secure")).isEqualTo(cookieProperties.secure());
+                });
+        String cookie = response.headers().allValues("Set-Cookie").stream()
+                .filter(value -> value.startsWith("fu_did=")).findFirst().orElseThrow();
+        assertThat(cookie).contains("Path=/api/;");
+        String device = cookie.substring("fu_did=".length(), cookie.indexOf(';'));
+        assertThat(UUID.fromString(device).toString()).isEqualTo(device);
+        assertThat(devices.devicesOf(user.getId(), Instant.now())).containsOnlyKeys(device);
+        assertThat(sessions.findSessions(user.getId())).hasSize(1);
     }
 
     @Test

@@ -65,6 +65,10 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
 
+    private void assertCourseCohortId(JsonNode body, UUID expectedCohortId) {
+        assertThat(body.path("course_cohort_id").asText()).isEqualTo(expectedCohortId.toString());
+    }
+
     @Test
     void an_unknown_or_malformed_token_is_the_generic_404() throws Exception {
         HttpResponse<String> unknown = peek("not-a-real-token");
@@ -94,7 +98,20 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         assertThat(body.get("email").asText()).isEqualTo(email);
         assertThat(body.get("course_name").asText()).isEqualTo("Programacion IV");
         assertThat(body.get("next_step").asText()).isEqualTo("REGISTER");
+        assertCourseCohortId(body, issue.state().courseCohortId());
         assertThat(second.statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void the_serialized_peek_json_uses_course_cohort_id() throws Exception {
+        InvitationTokenIssue issue = token(uniqueEmail("peek-json"), InvitationKind.NEW);
+
+        HttpResponse<String> response = peek(issue.secret());
+
+        JsonNode body = mapper.readTree(response.body());
+        assertThat(body.has("course_cohort_id")).isTrue();
+        assertThat(body.has("courseCohortId")).isFalse();
+        assertCourseCohortId(body, issue.state().courseCohortId());
     }
 
     @Test
@@ -111,6 +128,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         JsonNode body = mapper.readTree(response.body());
         assertThat(body.get("kind").asText()).isEqualTo("EXISTING");
         assertThat(body.get("next_step").asText()).isEqualTo("REDEEM");
+        assertCourseCohortId(body, issue.state().courseCohortId());
     }
 
     @Test
@@ -127,6 +145,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         JsonNode body = mapper.readTree(response.body());
         assertThat(body.get("kind").asText()).isEqualTo("RESUME");
         assertThat(body.get("next_step").asText()).isEqualTo("OTP");
+        assertCourseCohortId(body, issue.state().courseCohortId());
     }
 
     @Test
@@ -143,6 +162,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         JsonNode body = mapper.readTree(response.body());
         assertThat(body.get("kind").asText()).isEqualTo("RESUME");
         assertThat(body.get("next_step").asText()).isEqualTo("REDEEM");
+        assertCourseCohortId(body, issue.state().courseCohortId());
     }
 
     @Test

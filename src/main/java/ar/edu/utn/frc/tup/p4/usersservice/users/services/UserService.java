@@ -12,23 +12,30 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissCancelledTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
-import org.springframework.beans.factory.annotation.Value;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -37,11 +44,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Business rules of the users module: profiles, onboarding, deactivation,
@@ -61,6 +70,9 @@ public class UserService {
     /** Maximum number of characters accepted in a directory search. */
     private static final int MAX_DIRECTORY_SEARCH_TERM_LENGTH = 100;
 
+    /** Width of every {@code terms_*_version} column on {@code users}, mirroring {@code version_code}. */
+    private static final int MAX_VERSION_CODE_LENGTH = DismissCancelledTermsNoticeRequest.MAX_VERSION_CODE_LENGTH;
+
     /** User data repository. */
     private final UserRepository repo;
     /** Credential verification service. */
@@ -73,12 +85,16 @@ public class UserService {
     private final AccountEventPublisher events;
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
-    /** Current terms and conditions version. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
     /** Git provider link service. */
     private final GitProviderLinkService gitLinks;
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
+    /** The terms-acceptance event log (DEC-T13). */
+    private final TermsAcceptanceRepository termsAcceptances;
+    /** Clock used to stamp acceptance/revocation events, for testability. */
+    private final Clock clock;
 
     /** Effective permissions of the acting person. */
     private final ActorPermissions permissions;
@@ -104,36 +120,37 @@ public class UserService {
     private InstitutionalEmailPolicy institutionalEmailPolicy;
 
     /**
- * Creates the service with its dependencies.
- *
- * @param repository          the user repository
- * @param credentialService   the credential service
- * @param passwordEncoder     the password encoder
- * @param ephemeralTokenService the service for ephemeral tokens
- * @param eventPublisher      the account event publisher
- * @param topicProperties     the Kafka topic properties
- * @param termsVersion        the current terms and conditions version
- * @param gitLinkService      the service for git provider links
- * @param imageStorage        the profile image storage
- * @param actorPermissions    the effective permissions of the acting person
- */
-    // 9 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
+     * Creates the service with its identity, terms, and account collaborators.
+     * @param repository the user repository
+     * @param credentialService the credential service
+     * @param passwordEncoder the password encoder
+     * @param ephemeralTokenService the service for ephemeral tokens
+     * @param eventPublisher the account event publisher
+     * @param topicProperties Kafka topic names
+     * @param termsVersionService reads the current ACTIVE terms version
+     * @param gitLinkService manages provider links and onboarding
+     * @param imageStorage profile image storage
+     * @param termsAcceptanceRepository the terms-acceptance event log
+     * @param systemClock clock used to stamp acceptance and revocation events
+     * @param actorPermissions effective permissions of the acting person
+     */
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
-                       AccountEventPublisher eventPublisher,
-                       KafkaTopicsProperties topicProperties,
-                       @Value("${users.legal.terms-version}") String termsVersion,
-                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
-                       ActorPermissions actorPermissions) {
+                       AccountEventPublisher eventPublisher, KafkaTopicsProperties topicProperties,
+                       TermsVersionService termsVersionService, GitProviderLinkService gitLinkService,
+                       ProfileImageStorage imageStorage, TermsAcceptanceRepository termsAcceptanceRepository,
+                       Clock systemClock, ActorPermissions actorPermissions) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
         this.ephemeral = ephemeralTokenService;
         this.events = eventPublisher;
         this.topics = topicProperties;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
         this.gitLinks = gitLinkService;
         this.images = imageStorage;
+        this.termsAcceptances = termsAcceptanceRepository;
+        this.clock = systemClock;
         this.permissions = actorPermissions;
     }
 
@@ -166,27 +183,50 @@ public class UserService {
         }
     }
 
-    /**
- * Returns the full profile of the current user.
- *
- * @param id the user id
- * @return the current user data
- */
+    /** Returns the current account using its persisted namespace. */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
-        return me(id, find(id).getOrganizationId());
+        User user = find(id);
+        return me(id, user.getOrganizationId(), gitLinks::isLinkRequired);
     }
 
-    /** Returns the current account only in the supplied organization namespace.
-     * @param id authenticated user identifier
-     * @param organizationId trusted gateway scope, or null for the platform namespace
-     * @return the current account projection
-     */
+    /** Returns the current account only in the supplied organization namespace. */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id, UUID organizationId) {
+        return me(id, organizationId, gitLinks::isLinkRequired);
+    }
+
+    /** Uses an already-evaluated lazily supplied Git-link rule for this request. */
+    @Transactional(readOnly = true)
+    public UserMeResponse me(UUID id, Supplier<Boolean> linkRequired) {
+        User user = find(id);
+        return me(id, user.getOrganizationId(), linkRequired);
+    }
+
+    /** Returns terms notices and profile data from the trusted organization scope. */
+    @Transactional(readOnly = true)
+    public UserMeResponse me(UUID id, UUID organizationId, Supplier<Boolean> linkRequired) {
         User u = findInOrganization(organizationId, id);
         Organization organization = u.getOrganizationId() == null ? null
                 : organizationRepository.findById(u.getOrganizationId()).orElse(null);
+        TermsVersion active = termsVersions.getActiveVersion().orElse(null);
+        boolean reacceptanceRequired = active != null && (
+                u.getAcceptedTermsVersion() == null
+                || (active.getEnforcementDate() != null
+                        && !active.getEnforcementDate().isAfter(clock.instant())
+                        && !active.getVersionCode().equals(u.getAcceptedTermsVersion())));
+        boolean newerActiveAvailable = active != null
+                && !active.getVersionCode().equals(u.getAcceptedTermsVersion())
+                && !active.getVersionCode().equals(u.getTermsLastSeenVersion())
+                && !reacceptanceRequired;
+        TermsVersion scheduled = termsVersions.getScheduledVersion().orElse(null);
+        String scheduledCode = scheduled == null ? null : scheduled.getVersionCode();
+        boolean scheduledNewsAvailable = !reacceptanceRequired && scheduledCode != null
+                && !scheduledCode.equals(u.getAcceptedTermsVersion())
+                && !scheduledCode.equals(u.getTermsLastSeenVersion())
+                && !scheduledCode.equals(u.getPreAcceptedTermsVersion());
+        boolean cancelledNewsAvailable = !reacceptanceRequired && u.getCancelledTermsNoticeVersion() != null;
+        boolean newerTermsAvailable = newerActiveAvailable || scheduledNewsAvailable || cancelledNewsAvailable;
         return new UserMeResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getLegajo(), u.getEmail(), u.getRole(), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.isGuidedTourCompleted(),
@@ -197,7 +237,27 @@ public class UserService {
                 u.getSecondaryEmail(), u.isSecondaryEmailVerified(),
                 u.isGoogleLinked(), u.getGoogleEmail(),
                 u.getOrganizationId() == null ? null : u.getOrganizationId().toString(),
-                organization == null ? null : organization.getSlug());
+                organization == null ? null : organization.getSlug(),
+                active == null ? null : active.getVersionCode(),
+                active == null ? null : active.getEnforcementDate(),
+                reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
+                u.getCancelledTermsNoticeVersion(), u.getTermsLastSeenVersion(), scheduledCode,
+                scheduled == null ? null : scheduled.getUpdatedAt().toString(),
+                u.getRole() == Role.STUDENT && linkRequired.get());
+    }
+
+    /** Releases an eligible student when the Git-link requirement was lifted. */
+    @Transactional
+    public void releaseOnboardingIfReady(UUID id, Supplier<Boolean> linkRequired) {
+        User u = find(id);
+        if (u.isFirstLogin() && u.getRole() == Role.STUDENT && u.getAccountStatus() == AccountStatus.ACTIVE) {
+            gitLinks.closeOnboardingIfReady(u, linkRequired);
+        }
+    }
+
+    /** @return the effective Git-link requirement for student onboarding */
+    public boolean gitLinkRequired() {
+        return gitLinks.isLinkRequired();
     }
 
     /**
@@ -431,14 +491,23 @@ public class UserService {
         }
 
         if (actorId.equals(targetId)) {
+            if (target.getRole() == Role.GESTOR) {
+                throw ApiException.cannotDeactivateSelf("A GESTOR cannot deactivate their own account.",
+                        Role.GESTOR.name());
+            }
+            if (target.getRole() == Role.ADMIN) {
+                throw ApiException.cannotDeactivateSelf("An ADMIN cannot deactivate their own account.",
+                        Role.ADMIN.name());
+            }
             throw ApiException.validation("You cannot deactivate your own account.");
         }
 
         // ---- RF-ROL-06 step 1: reinforced identity. EVERY target. ----------
         // RF-ROL-06 / DEC-11: written confirmation, not just a button.
         if (!target.getEmail().equalsIgnoreCase(req.usernameConfirmation())) {
-            throw ApiException.validation(
-                    "Enter the exact username of the account you are deactivating to confirm.");
+            throw ApiException.invalidValue(
+                    "Enter the exact username of the account you are deactivating to confirm.",
+                    "username_confirmation");
         }
         if (!credentials.verifyPasswordOf(actorId, req.password())) {
             throw ApiException.invalidCredentials();
@@ -541,7 +610,7 @@ public class UserService {
         }
 
         if (!permissions.managesEveryRole(actorId) && actorId.equals(targetId)) {
-            throw ApiException.validation("You cannot change your own role.");
+            throw ApiException.cannotChangeOwnRole("A GESTOR cannot change their own role.", Role.GESTOR.name());
         }
 
         List<UUID> activeAdmins = organizationId == null
@@ -596,15 +665,158 @@ public class UserService {
     }
 
     /**
- * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
- *
- * @param actorId    the id of the operator creating the account
- * @param firstNames the account holder's first names
- * @param lastNames  the account holder's last names
- * @param email      the account email
- * @param password   the account password
- * @return the id of the created account
- */
+     * Accepts a terms version: the gate, a non-blocking notice turning into a
+     * re-acceptance, or any time from the profile (DEC-T01). The version must
+     * be ACTIVE or SCHEDULED; a DRAFT/RETIRED or unknown version is rejected
+     * with the same 404 (anti-enumeration, AGENTS.md #5), never revealing
+     * that a draft code exists. Accepting a SCHEDULED version early is
+     * recorded separately as a pre-acceptance (see {@link User#preAcceptTerms})
+     * so it never overwrites the user's acceptance of the version actually in
+     * effect - the gate would otherwise wrongly block them until the new
+     * version goes live.
+     *
+     * @param userId the user accepting
+     * @param versionCode the version being accepted
+     * @throws ApiException 404 if the version is not ACTIVE or SCHEDULED
+     */
+    @Transactional
+    public void acceptTerms(UUID userId, String versionCode) {
+        TermsVersion live = termsVersions.requirePublicByVersionCode(versionCode);
+        User u = find(userId);
+        if (live.getStatus() == TermsVersionStatus.SCHEDULED) {
+            u.preAcceptTerms(live.getVersionCode());
+        } else {
+            u.acceptTerms(live.getVersionCode());
+        }
+        repo.save(u);
+        termsAcceptances.save(TermsAcceptance.accepted(userId, live.getVersionCode(), clock.instant()));
+    }
+
+    /**
+     * Records that the caller was shown the non-blocking notice for a version:
+     * the current ACTIVE one (DEC-T15, scenario 4a) when {@code versionCode} is
+     * {@code null}, or the given one - normally the upcoming SCHEDULED version,
+     * so its own "there's a new version coming" notice stops nagging once seen.
+     * An "entendido" either way, not a formal acceptance, so no event is logged.
+     * A DRAFT/RETIRED or unknown {@code versionCode} gets the same 404
+     * (anti-enumeration, AGENTS.md #5).
+     *
+     * @param userId the user who saw the notice
+     * @param versionCode the version whose notice was seen, or {@code null} for the ACTIVE one
+     * @throws ApiException 404 if {@code versionCode} is not ACTIVE or SCHEDULED
+     */
+    @Transactional
+    public void dismissTermsNotice(UUID userId, String versionCode) {
+        String seen = versionCode != null
+                ? termsVersions.requirePublicByVersionCode(versionCode).getVersionCode()
+                : termsVersions.getActiveVersion().orElseThrow(ApiException::termsVersionNotFound).getVersionCode();
+        find(userId).markTermsNoticeSeen(seen);
+    }
+
+    /**
+     * Acknowledges the cancellation notice the caller was handed by {@code GET /me}
+     * (DEC-T24). Idempotent and keyed on the account's own pending marker: a code
+     * that is not the pending one is a no-op, so a stale acknowledgement cannot
+     * swallow a newer cancellation and a client cannot pre-dismiss a future one.
+     * No lookup against {@code termsVersions}: the version is back to DRAFT by
+     * now, so it would fail the anti-enumeration checks of the public endpoints.
+     *
+     * @param userId the user who saw the notice
+     * @param versionCode the cancelled version the notice was shown for
+     * @throws ApiException 400 if {@code versionCode} is blank or wider than its column
+     */
+    @Transactional
+    public void dismissCancelledNotice(UUID userId, String versionCode) {
+        if (versionCode == null || versionCode.isBlank() || versionCode.length() > MAX_VERSION_CODE_LENGTH) {
+            throw ApiException.validation("versionCode is required and must be at most "
+                    + MAX_VERSION_CODE_LENGTH + " characters");
+        }
+        find(userId).clearCancelledTermsNoticeIfMatches(versionCode);
+    }
+
+    /**
+     * Voluntarily withdraws the caller's acceptance (DEC-T10): clears it,
+     * logs a REVOKED event, and ends the session immediately so the next
+     * request falls into the TERMS gate (same loop as a forced rejection).
+     * Also clears any pending pre-acceptance of an upcoming SCHEDULED version
+     * ({@link User#revokeTerms}), logging its own REVOKED event, so a later
+     * promotion never restores what was just revoked. A caller with only a
+     * pre-acceptance and no real acceptance can revoke too; the session is
+     * only ended when a real acceptance existed, since the gate never let
+     * one through otherwise.
+     *
+     * @param userId the user revoking
+     * @throws ApiException 400 if there is nothing accepted or pre-accepted to revoke
+     */
+    @Transactional
+    public void revokeTerms(UUID userId) {
+        User u = find(userId);
+        String previousAccepted = u.getAcceptedTermsVersion();
+        String previousPreAccepted = u.getPreAcceptedTermsVersion();
+        if (previousAccepted == null && previousPreAccepted == null) {
+            throw ApiException.validation("There is no accepted terms version to revoke.");
+        }
+        u.revokeTerms();
+        repo.save(u);
+        if (previousAccepted != null) {
+            termsAcceptances.save(TermsAcceptance.revoked(userId, previousAccepted, clock.instant()));
+            deleteSessionAfterCommit(userId);
+        }
+        if (previousPreAccepted != null) {
+            termsAcceptances.save(TermsAcceptance.revoked(userId, previousPreAccepted, clock.instant()));
+        }
+    }
+
+    /**
+     * Withdraws an early acceptance of a still-SCHEDULED version (DEC-T01).
+     * Unlike {@link #revokeTerms}, this never touches the real acceptance of
+     * the currently ACTIVE version, so the gate is never affected and the
+     * session keeps going - there is nothing to re-check right away. Logs a
+     * REVOKED event only when the pre-accepted version is still SCHEDULED:
+     * one that was cancelled or deleted never became an acceptance in the
+     * first place, so there is nothing real to revoke.
+     *
+     * @param userId the user withdrawing
+     * @throws ApiException 400 if there is no pending pre-acceptance to withdraw
+     */
+    @Transactional
+    public void withdrawPreAcceptance(UUID userId) {
+        User u = find(userId);
+        String previous = u.getPreAcceptedTermsVersion();
+        if (previous == null) {
+            throw ApiException.validation("There is no pre-accepted terms version to withdraw.");
+        }
+        u.withdrawPreAcceptance();
+        repo.save(u);
+        boolean stillScheduled = termsVersions.getScheduledVersion()
+                .map(TermsVersion::getVersionCode).filter(previous::equals).isPresent();
+        if (stillScheduled) {
+            termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
+        }
+    }
+
+    /**
+     * The caller's own ACCEPTED/REVOKED history, newest first (DEC-T13/T14).
+     *
+     * @param userId the user whose history is read
+     * @param pageable paging parameters
+     * @return the requested page of that user's events
+     */
+    @Transactional(readOnly = true)
+    public Page<TermsAcceptance> myTermsHistory(UUID userId, Pageable pageable) {
+        return termsAcceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(userId, pageable);
+    }
+
+    /**
+     * RF-ROL-03 - manual registration, for ADMIN only; see the DTO.
+     *
+     * @param actorId    the id of the operator creating the account
+     * @param firstNames the account holder's first names
+     * @param lastNames  the account holder's last names
+     * @param email      the account email
+     * @param password   the account password
+     * @return the id of the created account
+     */
     @Transactional
     public UUID create(UUID actorId, String firstNames, String lastNames, String email, String password) {
         return create(actorId, firstNames, lastNames, email, password, find(actorId).getOrganizationId());
@@ -633,6 +845,8 @@ public class UserService {
             throw ApiException.duplicateEmail();
         }
 
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         User u = User.createAdminForOrganization(organizationId, firstNames, lastNames, normalized,
                 encoder.encode(password), currentTermsVersion);
         if (organizationId == null) {

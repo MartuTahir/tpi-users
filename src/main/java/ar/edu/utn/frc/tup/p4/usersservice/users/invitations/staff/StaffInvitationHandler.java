@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationPeekResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -21,8 +22,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,7 @@ import java.util.UUID;
 import java.time.Duration;
 
 /** Defines StaffInvitationHandler for staff invitations. */
+// The constructor documents one @param per dependency, which exceeds PMD's 6-line CommentSize cap.
 @Service
 @SuppressWarnings({"PMD.GodClass", "PMD.CommentSize"})
 public class StaffInvitationHandler {
@@ -61,6 +63,9 @@ public class StaffInvitationHandler {
     /** Stores the mails value. */
     private final NotificationEventPublisher mails;
 
+    /** Reads the live ACTIVE terms version, never a fixed property (DEC-T01/T05). */
+    private final TermsVersionService termsVersions;
+
     /** Serializes platform/organization primary-email claims. */
     @Autowired
     private UserEmailScopeGuard emailScopeGuard;
@@ -74,9 +79,6 @@ public class StaffInvitationHandler {
     /** Revalidates the inviter's authority when a queued initial invitation is redeemed. */
     @Autowired
     private EffectivePermissionService effectivePermissions;
-    /** Stores the termsVersion value. */
-    @Value("${users.legal.terms-version:v1}")
-    private String termsVersion;
 
     /**
      * @param userRepository user accounts
@@ -85,19 +87,22 @@ public class StaffInvitationHandler {
      * @param passwordEncoder password hashing
      * @param invitationTokenService token and OTP operations
      * @param notificationPublisher notification outbox writer
+     * @param termsVersionService reads the current ACTIVE terms version
      */
     public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
                                   UserRepository userRepository,
                                   InstitutionalEmailPolicy institutionalEmailPolicy,
                                   StaffInvitationProperties invitationProperties,
                                   PasswordEncoder passwordEncoder,
-                                  NotificationEventPublisher notificationPublisher) {
+                                  NotificationEventPublisher notificationPublisher,
+                                  TermsVersionService termsVersionService) {
         this.tokens = invitationTokenService;
         this.users = userRepository;
         this.emailPolicy = institutionalEmailPolicy;
         this.properties = invitationProperties;
         this.encoder = passwordEncoder;
         this.mails = notificationPublisher;
+        this.termsVersions = termsVersionService;
     }
 
     /**
@@ -173,11 +178,15 @@ public class StaffInvitationHandler {
         } else if (properties.institutionalEmailRequired(invitation.getRole())) {
             emailPolicy.validate(invitation.getEmail());
         }
-        if (!termsVersion.equals(request.termsVersion())) {
-            throw ApiException.validation("La versión de los términos ya no está vigente.");
+        // DEC-T01/T05: read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
+        if (!java.util.Objects.equals(currentTermsVersion, request.termsVersion())) {
+            throw ApiException.termsVersionOutdated(
+                    "La versión de los términos ya no está vigente.", currentTermsVersion);
         }
         if (!request.password().equals(request.passwordConfirmation())) {
-            throw ApiException.validation("The password confirmation does not match.");
+            throw ApiException.passwordMismatch("The password confirmation does not match.");
         }
         PasswordPolicy.validate(request.password());
         String passwordHash = encoder.encode(request.password());

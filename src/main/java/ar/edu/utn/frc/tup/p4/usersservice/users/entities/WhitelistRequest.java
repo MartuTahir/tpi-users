@@ -175,6 +175,11 @@ public class WhitelistRequest extends BaseAuditableEntity {
         return expiresAt;
     }
 
+    /** @return persisted approval or rejection time, otherwise null */
+    public Instant getResolvedAt() {
+        return resolvedAt;
+    }
+
     /**
  * Returns the requested email address.
  *

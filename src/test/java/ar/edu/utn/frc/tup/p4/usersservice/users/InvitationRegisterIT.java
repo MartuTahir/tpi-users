@@ -99,7 +99,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         String legajo = uniqueLegajo();
         String token = issue(email, InvitationKind.NEW);
 
-        HttpResponse<String> response = register(body(token, legajo, "v1"));
+        HttpResponse<String> response = register(body(token, legajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(response.body()).get("status").asText()).isEqualTo("OTP_SENT");
@@ -121,8 +121,8 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         String email = uniqueEmail("register-twice");
         String token = issue(email, InvitationKind.NEW);
 
-        assertThat(register(body(token, uniqueLegajo(), "v1")).statusCode()).isEqualTo(200);
-        assertThat(register(body(token, uniqueLegajo(), "v1")).statusCode()).isEqualTo(200);
+        assertThat(register(body(token, uniqueLegajo(), "v1.0.0")).statusCode()).isEqualTo(200);
+        assertThat(register(body(token, uniqueLegajo(), "v1.0.0")).statusCode()).isEqualTo(200);
 
         assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).hasSize(1);
         assertThat(byEmail(email).getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
@@ -138,7 +138,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         repo.saveAndFlush(existing);
         String token = issue(email, InvitationKind.RESUME);
 
-        HttpResponse<String> response = register(body(token, newLegajo, "v1"));
+        HttpResponse<String> response = register(body(token, newLegajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).hasSize(1);
@@ -190,7 +190,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         String email = uniqueEmail("register-legajo");
         String token = issue(email, InvitationKind.NEW);
 
-        HttpResponse<String> response = register(body(token, takenLegajo, "v1"));
+        HttpResponse<String> response = register(body(token, takenLegajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(409);
         assertThat(response.body()).contains("/errors/duplicate-legajo");

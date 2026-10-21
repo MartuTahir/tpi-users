@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import ch.qos.logback.classic.Logger;
@@ -52,12 +54,18 @@ class RosterActivationIT extends AbstractIntegrationTest {
     }
     @Autowired StringRedisTemplate redis;
     @Autowired RegistrationProperties registrationProperties;
+    @Autowired TermsVersionRepository terms;
+
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
 
     private User registerAndVerify(RosterMembership answer) {
         String email = "roster-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         roster.answer(RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, "v1");
+                "validpassword1", INVITATION_CODE, currentTermsVersion());
         roster.answer(answer);
         registration.activate(mailSpy.latestActivationToken());
         return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow();
@@ -239,7 +247,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     void the_invitation_code_lives_for_the_configured_ttl() {
         String email = "ttl-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, "v1");
+                "validpassword1", INVITATION_CODE, currentTermsVersion());
 
         Long seconds = redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email);
 
@@ -252,7 +260,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     void resending_the_activation_link_renews_the_invitation_code_ttl() {
         String email = "renew-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, "v1");
+                "validpassword1", INVITATION_CODE, currentTermsVersion());
         redis.expire("invitacion:00000000-0000-4000-8000-000000000001:" + email, Duration.ofMinutes(5));
         assertThat(redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email)).isLessThanOrEqualTo(300L);
 
@@ -271,7 +279,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
         redis.opsForValue().set("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email, "7");
 
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, "v1");
+                "validpassword1", INVITATION_CODE, currentTermsVersion());
 
         assertThat(redis.opsForValue().get("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email)).isNull();
     }

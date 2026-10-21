@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,27 +38,34 @@ class InvitationCodeStoreTest {
     }
 
     @Test
-    void recordAttemptWritesTheNextCount() {
-        when(ephemeral.find("invitacion-intentos:platform:a@utn.edu.ar")).thenReturn(Optional.of("2"));
+    void recordAttemptIncrementsAtomicallyWithTheInvitationWindow() {
+        when(ephemeral.increment("invitacion-intentos:platform:a@utn.edu.ar", Duration.ofDays(7))).thenReturn(3L);
 
-        store.recordAttempt("a@utn.edu.ar");
-
-        verify(ephemeral).save("invitacion-intentos:platform:a@utn.edu.ar", "3", Duration.ofDays(7));
+        assertThat(store.recordAttempt("a@utn.edu.ar")).hasValue(3L);
+        verify(ephemeral, never()).find(anyString());
+        verify(ephemeral, never()).save(anyString(), anyString(), any(Duration.class));
+    }
     }
 
     @Test
-    void recordAttemptDoesNotThrowWhenRedisIsDown() {
-        when(ephemeral.find(anyString())).thenThrow(new RuntimeException("redis down"));
+    void recordAttemptReturnsEmptyWhenRedisIsDown() {
+        when(ephemeral.increment(anyString(), any(Duration.class))).thenThrow(new RuntimeException("redis down"));
 
         assertThatCode(() -> store.recordAttempt("a@utn.edu.ar")).doesNotThrowAnyException();
+        assertThat(store.recordAttempt("a@utn.edu.ar")).isEmpty();
     }
 
     @Test
-    void aSaveFailureDoesNotEscape() {
-        when(ephemeral.find(anyString())).thenReturn(Optional.of("1"));
-        org.mockito.Mockito.doThrow(new RuntimeException("redis down"))
-                .when(ephemeral).save(anyString(), anyString(), any(Duration.class));
+    void refundAttemptDecrementsTheCounter() {
+        store.refundAttempt("a@utn.edu.ar");
 
-        assertThatCode(() -> store.recordAttempt("a@utn.edu.ar")).doesNotThrowAnyException();
+        verify(ephemeral).decrement("invitacion-intentos:platform:a@utn.edu.ar");
+    }
+
+    @Test
+    void aRefundFailureDoesNotEscape() {
+        when(ephemeral.decrement(anyString())).thenThrow(new RuntimeException("redis down"));
+
+        assertThatCode(() -> store.refundAttempt("a@utn.edu.ar")).doesNotThrowAnyException();
     }
 }

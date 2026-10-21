@@ -28,10 +28,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /**
  * The avatar flow against a REAL Garage (the S3-compatible store used in
@@ -69,6 +71,9 @@ class AvatarStorageIT extends AbstractIntegrationTest {
     static {
         GARAGE.start();
         try {
+            // S3 can listen and the local node id can exist before the RPC server is ready.
+            await().pollInSameThread().atMost(Duration.ofSeconds(30))
+                    .until(() -> GARAGE.execInContainer("/garage", "status").getExitCode() == 0);
             String nodeId = null;
             for (int attempt = 0; nodeId == null && attempt < 30; attempt++) {
                 var out = GARAGE.execInContainer("/garage", "node", "id", "-q");

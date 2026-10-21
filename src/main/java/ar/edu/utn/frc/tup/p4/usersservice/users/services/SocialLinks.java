@@ -62,6 +62,12 @@ final class SocialLinks {
     /** Dropped so a {@code www.} host matches the bare domain. */
     private static final String WWW_PREFIX = "www.";
 
+    /** Wire name of the field the links come in. */
+    private static final String FIELD = "social_links";
+
+    /** Developer-facing text for a link that is not an http(s) address. */
+    private static final String DETAIL_ADDRESS = "A social link must be an http or https address.";
+
     private SocialLinks() {
     }
 
@@ -86,8 +92,8 @@ final class SocialLinks {
             }
             String url = canonical(raw.trim());
             if (!slots.add(slotOf(url, slots))) {
-                throw ApiException.validation(
-                        "Only one link per network is allowed: LinkedIn, GitHub, Instagram and one website.");
+                throw ApiException.invalidValue(
+                        "Only one link per network is allowed: LinkedIn, GitHub, Instagram and one website.", FIELD);
             }
             normalized.add(url);
         }
@@ -100,22 +106,23 @@ final class SocialLinks {
      */
     private static String canonical(String raw) {
         if (HTML_TAG.matcher(raw).find()) {
-            throw ApiException.validation("A social link cannot contain HTML.");
+            throw ApiException.containsHtml("A social link cannot contain HTML.", FIELD);
         }
         String withScheme = SCHEME.matcher(raw).find() ? raw : "https://" + raw;
         URI uri = parse(withScheme);
         String scheme = uri.getScheme();
         if (scheme == null || uri.getHost() == null
                 || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
-            throw ApiException.validation("A social link must be an http or https address.");
+            throw ApiException.invalidFormat(DETAIL_ADDRESS, FIELD);
         }
         if (uri.getRawUserInfo() != null) {
-            throw ApiException.validation("A social link cannot contain credentials.");
+            throw ApiException.invalidValue("A social link cannot contain credentials.", FIELD);
         }
         String canonical = lowerCaseSchemeAndHost(uri.normalize());
         if (canonical.length() > UserProfileDetails.SOCIAL_LINK_MAX_LENGTH) {
-            throw ApiException.validation("A social link cannot exceed "
-                    + UserProfileDetails.SOCIAL_LINK_MAX_LENGTH + " characters.");
+            throw ApiException.tooLong("A social link cannot exceed "
+                    + UserProfileDetails.SOCIAL_LINK_MAX_LENGTH + " characters.", FIELD,
+                    UserProfileDetails.SOCIAL_LINK_MAX_LENGTH, ApiException.UNIT_CHARACTERS);
         }
         return canonical;
     }
@@ -221,7 +228,7 @@ final class SocialLinks {
      * @return the validation error for an address that cannot be read
      */
     private static ApiException invalidAddress(IllegalArgumentException cause) {
-        ApiException failure = ApiException.validation("A social link must be an http or https address.");
+        ApiException failure = ApiException.invalidFormat(DETAIL_ADDRESS, FIELD);
         failure.initCause(cause);
         return failure;
     }

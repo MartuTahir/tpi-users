@@ -10,7 +10,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.junit.jupiter.api.Test;
@@ -42,16 +44,23 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     @Autowired StringRedisTemplate redis;
     @Autowired RollbackWrapper wrapper;
     @Autowired TestRosterStub roster;
+    @Autowired TermsVersionRepository terms;
 
     @BeforeEach
     void resetRosterStub() {
         roster.reset();
     }
 
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
+    }
+
     private void registerStudent(String email) {
         roster.answer(ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
     }
 
     private void activateStudent(String token) {

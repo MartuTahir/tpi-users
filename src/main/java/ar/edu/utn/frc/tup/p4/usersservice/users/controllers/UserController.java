@@ -21,9 +21,15 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.transaction.TransactionException;
+import org.springframework.util.function.SingletonSupplier;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -36,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** REST endpoints for the caller's own account and for user administration. */
 @Tag(name = "Users",
@@ -53,6 +60,9 @@ public class UserController {
     /** Forbidden response code documented by restricted operations. */
     private static final String FORBIDDEN = "403";
 
+    /** Logger for the lost release race; it never receives user data. */
+    private static final Logger LOG = LoggerFactory.getLogger(UserController.class);
+
     /** Use case layer this controller delegates every operation to. */
     private final UserService users;
 
@@ -69,7 +79,7 @@ public class UserController {
     }
 
     /**
-     * Exempt from all three gates. This route tells the person WHY access is
+     * Exempt from all four gates. This route tells the person WHY access is
      * blocked: if a gate intercepted it, the account would be a black box and
      * the frontend could not explain the block.
      * @param p the authenticated caller
@@ -77,7 +87,7 @@ public class UserController {
      */
     @Operation(summary = "The complete current account",
                description = """
-                        Exempt from all THREE gates, and the only route exempt for this reason: it
+                        Exempt from all FOUR gates, and the only route exempt for this reason: it
                         tells the person WHY access is blocked. If a gate intercepted it, the
                         account would be a black box and the frontend could not explain the block.
 
@@ -93,20 +103,39 @@ public class UserController {
 
                         `google_linked` is true when a Google account is linked, and `google_email` is
                         the address Google reported. While linked, that address is also the backup
-                        address. Google's own account id is never returned.""")
+                        address. Google's own account id is never returned.
+
+                        `git_link_required` is the effective rule and only means something for a
+                        STUDENT (always false for other roles): true only while an ADMIN requires
+                        the link AND some Git provider is configured. When it is false the tour alone
+                        finishes onboarding, and a student left pending by an earlier requirement is
+                        released by this very call.""")
     @ApiResponse(responseCode = OK, description = "The current account, including email and legajo.")
+    // DEC-T04/B4: exempt from TERMS too - it is how the frontend discovers
+    // that the gate is pending in the first place (non-negotiable 4).
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-                      SkipAccountGate.Gate.ONBOARDING})
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @GetMapping("/me")
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
         UUID organizationId = organizationGuard.requireReadableOwnAccount(p);
-        return users.me(p.id(), organizationId);
+        // Read at most once per request, and only if the release or the answer needs it.
+        Supplier<Boolean> linkRequired = SingletonSupplier.of(users::gitLinkRequired);
+        try {
+            users.releaseOnboardingIfReady(p.id(), linkRequired);
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // Another request changed the row first, most likely the same release.
+            LOG.debug("ONBOARDING_RELEASE_LOST_RACE userId={}", p.id());
+        } catch (DataAccessException | TransactionException e) {
+            // Best effort: the read below must not depend on the release having worked.
+            LOG.warn("ONBOARDING_RELEASE_FAILED userId={} cause={}", p.id(), e.getClass().getSimpleName());
+        }
+        return users.me(p.id(), organizationId, linkRequired);
     }
 
     /**
-     * Exit of the onboarding tour step. Exempt from both fine-grained gates
-     * (non-negotiable 4). With GitHub enabled this alone does NOT clear
-     * first_login — that needs a successful link (DEC-GL-14).
+     * Exit of the onboarding tour step. NOT exempt from TERMS: the gate order
+     * puts TERMS before ONBOARDING (gates.guard.ts), so exempting it too
+     * would let a direct API call skip acceptance (DEC-T01).
      * @param p the authenticated caller
      * @param r the tour completion flag
      */

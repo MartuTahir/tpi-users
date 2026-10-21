@@ -11,10 +11,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ch.qos.logback.classic.Logger;
@@ -64,6 +66,12 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
+    @Autowired TermsVersionRepository terms;
+
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
     @MockitoBean CourseRosterClient roster;
 
     private ListAppender<ILoggingEvent> appender;
@@ -189,8 +197,9 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
 
         String registerBody = """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"v1","organization_slug":"tup"}
-               """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD);
+                "password":"%s","terms_version":"%s","organization_slug":"tup"}
+               """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD,
+                currentTermsVersion());
         assertThat(post(BASE + "/register", registerBody).statusCode()).isEqualTo(200);
         User created = repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email)).get(0);
         String code = otpCode(created.getId());

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.UserProfileDetailsFixtures;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -13,11 +14,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -101,6 +106,37 @@ class MiniProfileServiceTest {
             when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
             assertNotFound(user.getId());
         }
+    }
+
+    @Test
+    void find_all_returns_distinct_active_profiles_in_request_order_with_presigned_avatars() {
+        User withAvatar = activeUser();
+        withAvatar.mirrorGithubUsername("ana-dev");
+        String avatarRef = "avatars/" + withAvatar.getId() + "/a.png";
+        withAvatar.changeAvatar(avatarRef);
+        User withoutAvatar = activeUser();
+        User pending = activeUser();
+        pending.forceStatusForTest(AccountStatus.PENDING_EMAIL);
+        UUID deleted = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        List<UUID> ids = List.of(pending.getId(), withAvatar.getId(), missing, withAvatar.getId(),
+                withoutAvatar.getId(), deleted);
+        when(users.findByIdInAndDeletedAtIsNull(anyCollection()))
+                .thenReturn(List.of(withAvatar, pending, withoutAvatar));
+        when(images.readUrl(avatarRef)).thenReturn("https://storage/avatar");
+
+        List<MiniProfileByIdResponse> result = service.findAll(ids);
+
+        assertThat(result).containsExactly(
+                MiniProfileByIdResponse.notFound(pending.getId().toString()),
+                MiniProfileByIdResponse.found(withAvatar.getId().toString(), "Ana", "Perez", "ana-dev",
+                        "https://storage/avatar"),
+                MiniProfileByIdResponse.notFound(missing.toString()),
+                MiniProfileByIdResponse.found(withoutAvatar.getId().toString(), "Ana", "Perez", null, null),
+                MiniProfileByIdResponse.notFound(deleted.toString()));
+        verify(users, times(1)).findByIdInAndDeletedAtIsNull(new LinkedHashSet<>(ids));
+        verify(images).readUrl(avatarRef);
+        verify(images).readUrl(null);
     }
 
     private User activeUser() {

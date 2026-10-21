@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OwnAccessHistoryPageResponse
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.HistoryQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.MultiValueMap;
 
 import java.time.Instant;
 import java.util.List;
@@ -47,7 +50,13 @@ public class LoginHistoryService {
     private static final Logger LOG = LoggerFactory.getLogger(LoginHistoryService.class);
 
     /** Largest page the caller may request. */
-    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_PAGE_SIZE = QueryPaging.LEGACY_SIZES.maximumSize();
+
+    /** Wire name of the page index in an error item. */
+    private static final String FIELD_PAGE = "page";
+
+    /** Developer-facing text for a page index beyond the last page. */
+    private static final String DETAIL_PAGE_OUT_OF_RANGE = "Requested page is out of range.";
 
     /** Stores the history rows. */
     private final LoginHistoryRepository history;
@@ -268,7 +277,35 @@ public class LoginHistoryService {
     public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, UUID organizationId, int page, int size) {
         users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, userId)
                 .orElseThrow(ApiException::routeNotFound);
-        Page<LoginHistory> result = readPage(userId, page, size);
+        return ownPage(readPage(userId, page, size));
+    }
+
+    /** Reads filtered history only when the account belongs to the trusted namespace.
+     * @param userId authenticated account identifier
+     * @param organizationId trusted organization context, or null for platform
+     * @param parameters reviewed location, UTC date, and paging filters
+     * @return filtered own history without IP addresses
+     */
+    @Transactional(readOnly = true)
+    public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, UUID organizationId,
+                                                       MultiValueMap<String, String> parameters) {
+        users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, userId)
+                .orElseThrow(ApiException::routeNotFound);
+        HistoryQuery query = HistoryQuery.from(parameters, userId);
+        Page<LoginHistory> result = history.findAll(query.predicate(), query.page());
+        QueryPaging.requireInRange(result);
+        return ownPage(result);
+    }
+
+    /** Reads own history using filters after resolving the account namespace. */
+    @Transactional(readOnly = true)
+    public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, MultiValueMap<String, String> parameters) {
+        UUID organizationId = users.findByIdAndDeletedAtIsNull(userId)
+                .orElseThrow(ApiException::routeNotFound).getOrganizationId();
+        return getOwnHistory(userId, organizationId, parameters);
+    }
+
+    private OwnAccessHistoryPageResponse ownPage(Page<LoginHistory> result) {
         List<OwnAccessHistoryEntryResponse> content = result.getContent().stream()
                 .map(row -> new OwnAccessHistoryEntryResponse(
                         row.getLoggedInAt(), row.getUserAgent(), row.getCountry(), row.getCity()))
@@ -279,18 +316,20 @@ public class LoginHistoryService {
 
     private Page<LoginHistory> readPage(UUID userId, int page, int size) {
         if (page < 0) {
-            throw ApiException.validation("Page must be zero or greater.");
+            throw ApiException.belowMinimum("Page must be zero or greater.", FIELD_PAGE, 0);
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw ApiException.validation("Page size must be between 1 and " + MAX_PAGE_SIZE + ".");
+            throw ApiException.outOfRange("Page size must be between 1 and " + MAX_PAGE_SIZE + ".",
+                    "size", 1, MAX_PAGE_SIZE);
         }
         if ((long) page * size > Integer.MAX_VALUE) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0, Integer.MAX_VALUE / size);
         }
         Page<LoginHistory> result = history.findByUserIdAndDeletedAtIsNull(
                 userId, PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "loggedInAt", "id")));
         if (page > 0 && page >= result.getTotalPages()) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0,
+                    Math.max(result.getTotalPages() - 1, 0));
         }
         return result;
     }

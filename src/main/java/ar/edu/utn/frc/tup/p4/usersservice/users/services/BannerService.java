@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -27,8 +28,8 @@ public class BannerService {
     /** How a banner failure is worded for the client. */
     private static final ProfileImageStorage.Errors ERRORS = new ProfileImageStorage.Errors() {
         @Override
-        public ApiException invalid(String detail) {
-            return ApiException.invalidBanner(detail);
+        public ApiException invalid(String detail, MediaRejection rejection) {
+            return ApiException.invalidBanner(detail, rejection);
         }
 
         @Override

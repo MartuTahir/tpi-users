@@ -19,5 +19,8 @@ public enum AuditEntityType {
     SERVICE_CLIENT,
 
     /** A row of {@code user_git_provider_links}. */
-    GIT_PROVIDER_LINK
+    GIT_PROVIDER_LINK,
+
+    /** The single row of {@code platform_settings}. */
+    PLATFORM_SETTINGS
 }

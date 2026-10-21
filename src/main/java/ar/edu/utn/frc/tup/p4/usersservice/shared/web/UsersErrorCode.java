@@ -100,6 +100,8 @@ public enum UsersErrorCode {
     USERS_PROVIDER_ACCOUNT_TAKEN(ErrorTypes.PROVIDER_ACCOUNT_TAKEN, HttpStatus.CONFLICT),
     /** There is no active link with that provider. */
     USERS_PROVIDER_NOT_LINKED(ErrorTypes.PROVIDER_NOT_LINKED, HttpStatus.NOT_FOUND),
+    /** The trusted device is unknown, not the caller's or expired (one answer for all three). */
+    USERS_TRUSTED_DEVICE_NOT_FOUND(ErrorTypes.TRUSTED_DEVICE_NOT_FOUND, HttpStatus.NOT_FOUND),
     /** The provider returned an invalid identity. */
     USERS_PROVIDER_INVALID_IDENTITY(ErrorTypes.PROVIDER_INVALID_IDENTITY, HttpStatus.BAD_GATEWAY),
     /** GitHub returned no verified primary e-mail. */
@@ -172,6 +174,43 @@ public enum UsersErrorCode {
     USERS_TOTP_SETUP_CONFLICT(ErrorTypes.TOTP_SETUP_CONFLICT, HttpStatus.CONFLICT),
     /** The password confirming a sensitive action is wrong. */
     USERS_INVALID_PASSWORD(ErrorTypes.INVALID_PASSWORD, HttpStatus.BAD_REQUEST),
+    /** The accepted terms are not the current ones; {@code currentVersion}. */
+    USERS_TERMS_VERSION_OUTDATED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A GESTOR or ADMIN tried to deactivate their own account; {@code role}. */
+    USERS_CANNOT_DEACTIVATE_SELF(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A GESTOR tried to change their own role; {@code role}. */
+    USERS_CANNOT_CHANGE_OWN_ROLE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The caller tried to close the session they are using. */
+    USERS_CANNOT_CLOSE_CURRENT_SESSION(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The onboarding cannot close before the guided tour is completed. */
+    USERS_ONBOARDING_TOUR_INCOMPLETE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** A concurrent approval whitelisted the e-mail while this request was being approved. */
+    USERS_EMAIL_ALREADY_WHITELISTED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The e-mail of the request is already whitelisted under another role. */
+    USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** The whitelist request was already approved or rejected. */
+    USERS_WHITELIST_REQUEST_ALREADY_RESOLVED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+
+    /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
+    USERS_TERMS_COOLDOWN_NOT_ELAPSED(ErrorTypes.TERMS_COOLDOWN_NOT_ELAPSED, HttpStatus.CONFLICT),
+    /** DEC-T05 scenario 7c: another version is already SCHEDULED. */
+    USERS_TERMS_VERSION_ALREADY_SCHEDULED(
+            ErrorTypes.TERMS_VERSION_ALREADY_SCHEDULED, HttpStatus.CONFLICT),
+    /** A non-DRAFT version cannot be deleted (DEC-T14). */
+    USERS_TERMS_VERSION_NOT_DELETABLE(ErrorTypes.TERMS_VERSION_NOT_DELETABLE, HttpStatus.CONFLICT),
+    /** The TERMS gate: the current version must be accepted before continuing. */
+    USERS_TERMS_PENDING(ErrorTypes.TERMS_PENDING, HttpStatus.FORBIDDEN),
+    /** No live terms version matches the given id or versionCode. */
+    USERS_TERMS_VERSION_NOT_FOUND(ErrorTypes.TERMS_VERSION_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** The version is not a DRAFT, so it cannot be scheduled. */
+    USERS_TERMS_VERSION_NOT_DRAFT(ErrorTypes.TERMS_VERSION_NOT_DRAFT, HttpStatus.CONFLICT),
+    /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
+    USERS_TERMS_VERSION_NOT_SCHEDULED(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED, HttpStatus.CONFLICT),
+    /** The draft's own code is not higher than the currently ACTIVE version's. */
+    USERS_TERMS_VERSION_CODE_REGRESSIVE(
+            ErrorTypes.TERMS_VERSION_CODE_REGRESSIVE, HttpStatus.CONFLICT),
+    /** Only an ACTIVE or SCHEDULED version can be accepted. */
+    USERS_TERMS_VERSION_NOT_ACCEPTABLE(ErrorTypes.TERMS_VERSION_NOT_ACCEPTABLE, HttpStatus.CONFLICT),
 
     /** Field code: a required field is missing or blank. */
     VALIDATION_REQUIRED(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
@@ -184,7 +223,13 @@ public enum UsersErrorCode {
     /** Field code: the format is wrong. */
     VALIDATION_INVALID_FORMAT(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: the value is not acceptable for another reason. */
-    VALIDATION_INVALID_VALUE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
+    VALIDATION_INVALID_VALUE(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the password is on the list of common passwords. */
+    USERS_PASSWORD_TOO_COMMON(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the password confirmation differs from the password. */
+    USERS_PASSWORD_MISMATCH(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the text contains HTML, which is never accepted. */
+    USERS_CONTAINS_HTML(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
 
     /** The public {@code type} URI that goes with this code by default. */
     private final URI problemType;

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.parameters;
 import ar.edu.utn.frc.tup.p4.usersservice.config.BackofficeClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GlobalParameterContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.GlobalParameterChangeListener;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -34,6 +35,8 @@ import static org.mockito.Mockito.when;
 class InstitutionalDomainsRefresherTest {
 
     private static final Duration REFRESH = Duration.ofMinutes(5);
+    private static final TrustedDeviceProperties DEVICES = new TrustedDeviceProperties(Duration.ofDays(10), 5, 10,
+            Duration.ofHours(48), Duration.ofSeconds(10), "PAR-99");
     private static final Duration MIN_GAP = Duration.ofSeconds(30);
 
     private final MutableClock clock = new MutableClock(Instant.parse("2026-10-17T12:00:00Z"));
@@ -43,6 +46,7 @@ class InstitutionalDomainsRefresherTest {
     private BackofficeParameterClient client;
     private ScheduledExecutorService worker;
     private InstitutionalDomainsProvider provider;
+    private TrustedDeviceLimitProvider limits;
     private InstitutionalDomainsRefresher refresher;
 
     @BeforeEach
@@ -56,7 +60,9 @@ class InstitutionalDomainsRefresherTest {
         });
         provider = new InstitutionalDomainsProvider(
                 new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)));
-        refresher = new InstitutionalDomainsRefresher(client, provider, REFRESH, MIN_GAP, worker, clock);
+        limits = new TrustedDeviceLimitProvider(DEVICES);
+        refresher = new InstitutionalDomainsRefresher(client, provider, limits, REFRESH, MIN_GAP,
+                worker, clock);
     }
 
     private void backofficeAnswers(List<String> domains, int version) {
@@ -175,7 +181,7 @@ class InstitutionalDomainsRefresherTest {
                 new GlobalParameterContractProperties("GLOBAL_CONFIGURATION_CHANGED"),
                 new BackofficeClientProperties("http://api-gateway:8080", "/api/backoffice/parameters",
                         "backoffice-service", "backoffice.parameters.read", "PAR-26", Duration.ofSeconds(3)),
-                refresher);
+                DEVICES, refresher);
 
         listener.consume("""
                 {"event_type":"GLOBAL_CONFIGURATION_CHANGED","producer":"tema-12-backoffice-service",
@@ -193,5 +199,15 @@ class InstitutionalDomainsRefresherTest {
 
         verify(worker).shutdownNow();
         verify(client, never()).fetchDomainParameter();
+    }
+
+    @Test
+    void the_trusted_device_limit_is_read_in_the_same_cycle() {
+        backofficeAnswers(List.of("frc.utn.edu.ar"), 1);
+        when(client.fetchIntegerParameter("PAR-99")).thenReturn(Optional.of(new IntegerParameterValue(2, 1)));
+
+        refresher.read();
+
+        assertThat(limits.maxDevices()).isEqualTo(2);
     }
 }

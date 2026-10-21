@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Reused;
@@ -12,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.R
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Unknown;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
@@ -27,6 +30,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.Locale;
@@ -86,6 +90,12 @@ public class AuthService {
 
     /** Tells whether a user answers the challenge with an authenticator app. */
     private final TotpService totp;
+    /** Login-only recovery of an existing administrator's second factor. */
+    private final AdminEmergencyRecoveryService emergencyRecovery;
+    /** Ordinary verification and post-emergency login completion, without a suspended outer transaction. */
+    private final TransactionTemplate verificationTransaction;
+    /** DEC-56: trusted devices that skip the second factor; it holds all of that logic. */
+    private final TrustedDeviceService trustedDevices;
 
     /**
      * Creates the service with its collaborators.
@@ -101,7 +111,10 @@ public class AuthService {
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
      * @param totpService tells whether a user answers with an authenticator app
+     * @param adminEmergencyRecoveryService isolated emergency login factor
+     * @param transactionTemplate ordinary login transaction boundary
      * @param deviceHistoryService remembers which browser each login came from
+     * @param trustedDeviceService trusted devices that skip the second factor
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
@@ -109,7 +122,8 @@ public class AuthService {
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
                        GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
-                       DeviceHistoryService deviceHistoryService) {
+                       AdminEmergencyRecoveryService adminEmergencyRecoveryService, TransactionTemplate transactionTemplate,
+                       DeviceHistoryService deviceHistoryService, TrustedDeviceService trustedDeviceService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -122,6 +136,9 @@ public class AuthService {
         this.googleVerifier = googleIdentityVerifier;
         this.deviceHistory = deviceHistoryService;
         this.totp = totpService;
+        this.emergencyRecovery = adminEmergencyRecoveryService;
+        this.verificationTransaction = transactionTemplate;
+        this.trustedDevices = trustedDeviceService;
     }
 
     /**
@@ -136,15 +153,30 @@ public class AuthService {
         return login(email, password, null);
     }
 
-    /**
- * Organization-scoped phase one; null is reserved for the platform namespace.
-     * @param email the account email address.
-     * @param organizationId the organization identifier that scopes the operation.
-     * @param password the password supplied by the account holder.
-     * @return the login response or pending second-factor challenge.
- */
+    /** Organization-scoped login kept for callers that always require 2FA.
+     * @param email account email
+     * @param password plain password
+     * @param organizationId organization scope, or null for platform accounts
+     * @return the 2FA challenge
+     */
     @Transactional
     public LoginResponse login(String email, String password, UUID organizationId) {
+        return ((LoginResult.Challenge) login(email, password, organizationId, true,
+                TrustedDeviceTransport.NONE, ClientContext.NONE)).response();
+    }
+
+    /** Phase one with trusted-device handling in the selected account namespace.
+     * @param email account email
+     * @param password plain password
+     * @param organizationId organization scope, or null for platform accounts
+     * @param forceChallenge ignore the trusted-device cookie
+     * @param transport trusted-device cookie input and output
+     * @param client request origin
+     * @return a challenge or a trusted-device session
+     */
+    @Transactional
+    public LoginResult login(String email, String password, UUID organizationId, boolean forceChallenge,
+                             TrustedDeviceTransport transport, ClientContext client) {
         String key = namespace(organizationId) + ":" + email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
@@ -178,6 +210,12 @@ public class AuthService {
         // offenses: strikes and any running lock are cleared too.
         store.clearRateLimit("login", key);
 
+        // DEC-56: the password is right and the account may log in; only now may the cookie
+        // of THIS user decide whether a code is asked. force_challenge never reads it.
+        if (!forceChallenge && trustedDevices.tryConsume(verifiedCredentials.userId(), transport, client)) {
+            return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client));
+        }
+
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
@@ -202,13 +240,14 @@ public class AuthService {
         SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
                 verifiedCredentials.email(), verifiedCredentials.firstNames());
         if (method == SecondFactorMethod.TOTP) {
-            return new LoginResponse(challengeId, "Ingresá el código de tu app de autenticación.",
-                    null, null, false, SecondFactorMethod.TOTP);
+            return new LoginResult.Challenge(new LoginResponse(challengeId,
+                    "Ingresá el código de tu app de autenticación.", null, null, false,
+                    SecondFactorMethod.TOTP, trustedDevices.allowed()));
         }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
-        return new LoginResponse(challengeId, "Te enviamos un code por email.",
+        return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
                 EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
-                SecondFactorMethod.EMAIL);
+                SecondFactorMethod.EMAIL, trustedDevices.allowed()));
     }
 
     /**
@@ -273,53 +312,73 @@ public class AuthService {
     }
 
     /**
- * Phase 2: verifies the code and only then issues tokens.
- *
- * <p>Transactional on its own, not just through the overload below: calling
- * that one with {@code this} skips the Spring proxy, so without this the
- * callers of this form would run outside the transaction.
- *
- * @param challengeId the challenge id returned by {@link #login}
- * @param code the 2FA code the user received
- * @return the new access and refresh tokens
- */
-    @Transactional
+     * Phase 2: verifies the code and only then issues tokens.
+     *
+     * <p>Both overloads use the same explicit transaction boundaries, including
+     * self-invocation. Emergency admission must not hold an outer JDBC connection.
+     *
+     * @param challengeId the challenge id returned by {@link #login}
+     * @param code the 2FA code the user received
+     * @return the new access and refresh tokens
+     */
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
         return verifyTwoFactor(challengeId, code, ClientContext.NONE);
     }
 
     /**
- * Phase 2 with the origin of the request, so the login can be added to the
- * user's access history (HU #4068).
- *
- * @param challengeId the challenge id returned by {@link #login}
- * @param code the 2FA code the user received
- * @param client where the request came from
- * @return the new access and refresh tokens
- */
-    @Transactional
+     * Phase two with request origin; retained for callers that do not use trusted devices.
+     * @param challengeId open challenge identifier
+     * @param code submitted factor
+     * @param client request origin
+     * @return issued tokens
+     */
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
-        return verifyTwoFactor(challengeId, code, null, client);
+        return verifyTwoFactor(challengeId, code, null, client, false, TrustedDeviceTransport.NONE).tokens();
     }
 
     /**
- * Verifies a second factor in the organization namespace that issued it.
- * @param challengeId the identifier of the pending challenge.
-     * @param client the client address and user agent.
-     * @param code the verification code supplied by the account holder.
-     * @param organizationId the organization identifier that scopes the operation.
-     * @return the issued tokens and access-token lifetime.
- */
-    @Transactional
-    public TokenResponse verifyTwoFactor(String challengeId, String code, UUID organizationId, ClientContext client) {
-        String challengeKey = challengeKey(challengeId, organizationId);
-        UUID userId = ephemeralTokens.find(challengeKey)
-                .map(UUID::fromString)
-                .orElseThrow(ApiException::invalidCode);
+     * Phase two in the organization namespace that issued the challenge.
+     * @param challengeId open challenge identifier
+     * @param code submitted factor
+     * @param organizationId organization scope, or null for platform accounts
+     * @param client request origin
+     * @return issued tokens
+     */
+    public TokenResponse verifyTwoFactor(String challengeId, String code, UUID organizationId,
+                                         ClientContext client) {
+        return verifyTwoFactor(challengeId, code, organizationId, client, false, TrustedDeviceTransport.NONE).tokens();
+    }
 
-        secondFactor.verify(userId, code);
-        ephemeralTokens.consume(challengeKey);
-        ephemeralTokens.consume(channelKey(challengeId, organizationId));
+    /**
+     * Phase two can remember the browser (DEC-56); emergency codes never do.
+     * @param challengeId open challenge identifier
+     * @param code submitted factor
+     * @param organizationId organization scope, or null for platform accounts
+     * @param client request origin
+     * @param remember whether to remember this browser
+     * @param transport trusted-device cookie input and output
+     * @return issued tokens and whether the browser was remembered
+     */
+    public VerifyResult verifyTwoFactor(String challengeId, String code, UUID organizationId,
+                                        ClientContext client, boolean remember, TrustedDeviceTransport transport) {
+        if (EmergencyCodeFormat.accepts(code)) {
+            UUID userId = emergencyRecovery.consume(challengeId, code, organizationId);
+            return new VerifyResult(verificationTransaction.execute(status -> completeLogin(userId, client)), false);
+        }
+        return verificationTransaction.execute(status -> {
+            String key = challengeKey(challengeId, organizationId);
+            UUID userId = ephemeralTokens.find(key)
+                    .map(UUID::fromString)
+                    .orElseThrow(ApiException::invalidCode);
+            secondFactor.verify(userId, code);
+            ephemeralTokens.consume(key);
+            ephemeralTokens.consume(channelKey(challengeId, organizationId));
+            TokenResponse issued = completeLogin(userId, client);
+            return new VerifyResult(issued, remember && trustedDevices.remember(userId, transport, client));
+        });
+    }
+
+    private TokenResponse completeLogin(UUID userId, ClientContext client) {
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
@@ -497,10 +556,7 @@ public class AuthService {
         store.saveRefresh(refreshJti,
                 new TokenStore.RefreshData(userId, sid, familyId, tokenData.organizationId()), jwt.refreshTtl());
 
-        String refreshToken = tokens.signRefreshToken(TokenClaims
-                .forRefresh(userId, sid, tokenData.organizationId(), refreshJti).build());
-
-        return new TokenResponse(tokens.signPersonToken(claims), refreshToken, jwt.accessTtl().toSeconds());
+        return new TokenResponse(tokens.signPersonToken(claims), refreshJti, jwt.accessTtl().toSeconds());
     }
 
     /**
@@ -520,76 +576,27 @@ public class AuthService {
      * @return the new access and refresh tokens
      */
     @Transactional
-    public TokenResponse refresh(String refreshToken, UUID expectedOrganizationId) {
-        TokenService.RefreshIdentity identity = tokens.verifyRefreshToken(refreshToken);
-        if (!Objects.equals(identity.organizationId(), expectedOrganizationId)) {
-            throw ApiException.sessionClosed();
-        }
-        String refreshJti = identity.jti();
-        // The PENDING_EMAIL check has to fire BEFORE rotateRefresh, which reads
-        // the presented token, deletes it and leaves the "already rotated"
-        // marker in ONE Lua call (RedisTokenStore). A guard that throws after
-        // it converts the 403 into a self-DoS of a legitimate session: the
-        // honest client retries the refresh, the retry sees the marker, the
-        // store takes that as a theft signal and revokes the whole family.
-        //
-        // It also has to fire AFTER the family and session checks: a token
-        // whose family is revoked or whose session was closed must answer
-        // sessionClosed -- telling the holder of a stale or stolen token that
-        // the account is PENDING_EMAIL would be an oracle.
-        //
-        // store.refresh() is a GET, not a consume: it lets us run the family
-        // and session checks and the precheck on the SAME data the rotation
-        // will consume, without touching Redis state. A missing token may be
-        // either unknown OR already rotated (deleted, only the marker remains),
-        // and falling into the switch below is the only place that
-        // distinguishes the two and owns reuse detection. Short-circuiting
-        // here would break the theft signal: any caller that did not see a
-        // token would get sessionClosed without the family being revoked.
+    public TokenResponse refresh(String refreshJti, UUID expectedOrganizationId) {
+        // The browser carries an opaque refresh identifier. Its persisted record
+        // binds it to the user, session, family, and organization.
         var known = store.refresh(refreshJti);
         if (known.isPresent()) {
             var data = known.get();
-
-            if (!data.userId().equals(identity.userId()) || !data.sid().equals(identity.sessionId())
-                    || !Objects.equals(data.organizationId(), identity.organizationId())) {
+            if (!Objects.equals(data.organizationId(), expectedOrganizationId)) {
                 throw ApiException.sessionClosed();
             }
 
             // Family and session checks first (no account-state oracle).
             checkFamilyAndSession(data);
 
-            // The PENDING_EMAIL precheck: after the checks, before the consume.
-            // The chokepoint guard in issueWithSessionId stays as defense in
-            // depth; this second tokenData() call is free because it joins the
-            // same persistence context (JPA first-level cache).
+            // Check account state before consuming the refresh identifier.
             var tokenData = credentials.tokenData(data.userId());
             if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
                 throw ApiException.pendingAccount(tokenData.accountStatus());
             }
         }
 
-        // Step 3 is the one this spec adds over the flow manifest section 10
-        // ("checking here or letting it fail at the gateway are equivalent").
-        // They are NOT: the refresh lives 7 DAYS. Without the check, a
-        // closed device retains a long-lived, stealable credential tied to a
-        // session that no longer exists.
-        //
-        // Reuse detection: a rotated token coming back is a theft signal. The
-        // whole family dies with it. Consuming the token is ONE atomic store
-        // call, so of any number of concurrent requests only one gets the data.
-        //
-        // The rotation exits below return a SESSION type, not invalid-credentials:
-        // nobody mistyped a password, the session stopped existing. The frontend
-        // branches on type, and with invalid-credentials it would show "wrong
-        // username or password" in a flow where neither was requested.
-        //
-        // The one exception is a DEACTIVATED user, which exits EARLIER (the
-        // precheck above): tokenData() reads through findByIdAndDeletedAtIsNull
-        // and deactivate() sets deleted_at, so the account is unfindable and the
-        // call throws invalid-credentials before any rotation. That is deliberate
-        // anti-enumeration — a deactivated account is indistinguishable from an
-        // unknown one — and it leaves the family untouched: the account is gone
-        // and the token can never produce a session again.
+        // Rotation consumes the identifier atomically and preserves the reuse signal.
         var data = switch (store.rotateRefresh(refreshJti, jwt.refreshTtl())) {
             case Rotated rotated -> rotated.data();
             case Reused reused -> {
@@ -599,18 +606,12 @@ public class AuthService {
             case Unknown unknown -> throw ApiException.sessionClosed();
         };
 
-        // 1-2. Revoked family means a previous theft signal. Re-checked on the
-        // consumed data: the precheck above ran on the GET, and the rotation is
-        // the authority that actually consumed the token.
+        // Re-check the organization after rotation to cover a concurrent state change.
+        if (!Objects.equals(data.organizationId(), expectedOrganizationId)) {
+            throw ApiException.sessionClosed();
+        }
         checkFamilyAndSession(data);
-
-        // The session is alive and being used: slide its window so it does not
-        // expire underneath a refresh chain that is still going. The metadata
-        // changes, but the sid and refresh family remain stable.
         store.touchSession(data.userId(), data.sid(), data.familyId(), jwt.refreshTtl());
-
-        // 4. Rotate the REFRESH (not the sid): the old token was already consumed
-        // above, and the marker it left flags the family for the refresh life.
         return issueWithSessionId(data.userId(), data.sid(), data.familyId());
     }
 
@@ -648,18 +649,12 @@ public class AuthService {
         // could terminate that user's entire token family from their own
         // session: an on-demand logout of another user.
         if (refreshJti != null) {
-            Optional<String> tokenId;
-            try {
-                tokenId = Optional.of(tokens.verifyRefreshToken(refreshJti).jti());
-            } catch (RuntimeException invalid) {
-                tokenId = Optional.empty();
-            }
-            tokenId.ifPresent(verifiedTokenId -> store.refresh(verifiedTokenId)
+            store.refresh(refreshJti)
                     .filter(d -> d.userId().equals(userId))
                     .ifPresent(d -> {
                         store.revokeFamily(d.familyId());
-                        store.revokeRefresh(verifiedTokenId);
-                    }));
+                        store.revokeRefresh(refreshJti);
+                    });
         }
         store.deleteSession(userId, sid);
     }

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.BackofficeClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GlobalParameterContractProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsRefresher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -26,6 +27,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class GlobalParameterChangeListenerTest {
 
     private static final String DOMAIN_KEY = "PAR-26";
+    private static final TrustedDeviceProperties DEVICES = new TrustedDeviceProperties(Duration.ofDays(10), 5, 10,
+            Duration.ofHours(48), Duration.ofSeconds(10), "PAR-99");
 
     private final ObjectMapper mapper = JsonMapper.builder().build();
     private final GlobalParameterContractProperties contract =
@@ -40,7 +43,7 @@ class GlobalParameterChangeListenerTest {
     @BeforeEach
     void setUp() {
         refresher = mock(InstitutionalDomainsRefresher.class);
-        listener = new GlobalParameterChangeListener(mapper, contract, backoffice, refresher);
+        listener = new GlobalParameterChangeListener(mapper, contract, backoffice, DEVICES, refresher);
     }
 
     private static String event(String paramKey, String valueJson, int version) {
@@ -149,6 +152,20 @@ class GlobalParameterChangeListenerTest {
         listener.consume("""
                 {"event_type":"GLOBAL_CONFIGURATION_CHANGED","payload":{"value":["evil.example"]}}
                 """);
+
+        verifyNoInteractions(refresher);
+    }
+
+    @Test
+    void an_event_for_the_trusted_device_limit_asks_for_a_read_too() {
+        listener.consume(event("PAR-99", "3", 4));
+
+        verify(refresher).requestRead();
+    }
+
+    @Test
+    void an_event_for_any_other_key_is_still_discarded() {
+        listener.consume(event("PAR-77", "3", 4));
 
         verifyNoInteractions(refresher);
     }

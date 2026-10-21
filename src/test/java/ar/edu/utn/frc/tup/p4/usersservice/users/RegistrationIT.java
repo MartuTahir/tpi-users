@@ -9,8 +9,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
@@ -63,10 +65,20 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired TestRosterStub roster;
     @Autowired WebApplicationContext context;
+    @Autowired TermsVersionRepository terms;
 
     @BeforeEach
     void resetRosterStub() {
         roster.reset();
+    }
+
+    /**
+     * Reads the live version dynamically (B6 isolation note): the shared JVM
+     * database has no cleanup between test classes, so another class may
+     * have activated a version other than the migration's seeded "v1".
+     */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
     }
 
     private String uniqueEmail(String prefix) {
@@ -145,7 +157,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void student_registration_remains_PENDING_EMAIL_and_does_not_publish_STUDENT_REGISTERED_yet() {
         String email = uniqueEmail("registration");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
 
         String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getId().toString();
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
@@ -180,7 +192,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void activation_moves_to_PENDING_COURSE_and_only_then_publishes_STUDENT_REGISTERED() {
         String email = uniqueEmail("event");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
         String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getId().toString();
 
         roster.answer(RosterMembership.NOT_MEMBER);
@@ -266,7 +278,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = uniqueEmail("weak-password");
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "short", "PROG4-2026-A1", "v1"))
+                "short", "PROG4-2026-A1", currentTermsVersion()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
@@ -275,10 +287,10 @@ class RegistrationIT extends AbstractIntegrationTest {
     void two_registrations_with_the_same_active_email_fail_with_conflict() {
         String email = uniqueEmail("duplicate");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
 
         assertThatThrownBy(() -> registration.registerStudent("Other", "Name", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v1"))
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -310,7 +322,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 start.await();
                 try {
                     registration.registerStudent("Ana", "Perez", legajo, email,
-                            "validpassword1", "PROG4-2026-A1", "v1");
+                            "validpassword1", "PROG4-2026-A1", currentTermsVersion());
                     successes.incrementAndGet();
                 } catch (RuntimeException e) {
                     losers.add(e);
@@ -345,7 +357,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = "outsider-" + UUID.randomUUID() + "@gmail.com";
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v1"))
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.EMAIL_NOT_WHITELISTED)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -357,7 +369,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void email_is_normalized_to_lowercase_during_registration() {
         String email = uniqueEmail("uppercase");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email.toUpperCase(),
-                "validpassword1", "PROG4-2026-A1", "v1");
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
 
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isPresent();
     }

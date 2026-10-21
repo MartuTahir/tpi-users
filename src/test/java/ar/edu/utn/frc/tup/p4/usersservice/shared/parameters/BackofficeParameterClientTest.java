@@ -114,6 +114,42 @@ class BackofficeParameterClientTest {
     }
 
     @Test
+    void an_integer_parameter_is_read_with_its_version() {
+        rawBody.set("{\"key\":\"PAR-26\",\"value\":5,\"version\":3}");
+
+        assertThat(client.fetchIntegerParameter("PAR-26")).contains(new IntegerParameterValue(5, 3));
+    }
+
+    @Test
+    void a_decimal_with_no_fraction_is_read_as_the_integer() {
+        rawBody.set("{\"key\":\"PAR-26\",\"value\":5.0,\"version\":1}");
+
+        assertThat(client.fetchIntegerParameter("PAR-26")).contains(new IntegerParameterValue(5, 1));
+    }
+
+    @Test
+    void text_a_real_decimal_or_an_array_are_not_an_integer() {
+        for (String value : new String[] {"\"5\"", "2.5", "[\"a\"]", "true", "null"}) {
+            rawBody.set("{\"key\":\"PAR-26\",\"value\":" + value + ",\"version\":1}");
+
+            assertThat(client.fetchIntegerParameter("PAR-26")).as(value).isEmpty();
+        }
+    }
+
+    @Test
+    void a_blank_key_is_never_fetched() {
+        assertThat(client.fetchIntegerParameter("")).isEmpty();
+        assertThat(client.fetchIntegerParameter(null)).isEmpty();
+    }
+
+    @Test
+    void the_domain_parameter_still_rejects_a_value_that_is_not_an_array_of_text() {
+        rawBody.set("{\"key\":\"PAR-26\",\"value\":5,\"version\":1}");
+
+        assertThat(client.fetchDomainParameter()).isEmpty();
+    }
+
+    @Test
     void a_failure_signing_the_service_token_is_empty() {
         BackofficeClientProperties props = new BackofficeClientProperties(
                 "http://localhost:" + server.getAddress().getPort(), "/api/backoffice/parameters",

@@ -63,18 +63,20 @@ public class InvitationController {
     }
 
     /**
- * Reads the invitation without consuming it.
- *
- * @param req the token read from the URL fragment
- * @return kind, e-mail, course name and the next screen
- */
+    /**
+     * Reads the invitation without consuming it.
+     *
+     * @param req the token read from the URL fragment
+     * @return kind, e-mail, course name, cohort id and the next screen
+     */
     @Operation(summary = "Reads an invitation link without consuming it",
                description = """
                        Safe against mail scanners: opening the page does not burn the link.
                        The account is re-classified, so `kind` and `next_step` always describe
                        the present. An unknown, expired, consumed, locked or revoked link
                        answers the same 404 `invalid-invitation`.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "`kind`, `email`, `course_name` and `next_step`.")
+    @ApiResponse(responseCode = HTTP_OK,
+            description = "`kind`, `email`, `course_name`, `course_cohort_id` and `next_step`.")
     @ApiResponse(responseCode = HTTP_NOT_FOUND, description = INVALID_INVITATION_DESC)
     @PostMapping("/peek")
     public InvitationPeekResponse peek(@Valid @RequestBody InvitationTokenRequest req) {

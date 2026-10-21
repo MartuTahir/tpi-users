@@ -108,6 +108,10 @@ public class UserAudit extends AuditRecord {
     @Column(name = "terms_accepted_at")
     private Instant termsAcceptedAt;
 
+    /** SCHEDULED version accepted ahead of its effective date, if any. */
+    @Column(name = "pre_accepted_terms_version")
+    private String preAcceptedTermsVersion;
+
     /** Instant of the last password change. */
     @Column(name = "password_changed_at")
     private Instant passwordChangedAt;

@@ -8,19 +8,17 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
- * Reads the invitation code a student registered with, and counts the roster
- * re-checks made for them. Both live in Redis, expiring with the same window.
- * <p>
- * The key format is a COPY of {@code RegistrationService.invitationKey} and
- * must stay in sync with it until that class uses this store.
+ * Reads invitation codes and atomically reserves roster re-check attempts.
+ * Both Redis keys use the same organization namespace and TTL as registration.
  */
 @Component
 public final class InvitationCodeStore {
 
-    /** Logs a failed attempt record, never the email. */
+    /** Logs a failed attempt reservation or refund, never the email. */
     private static final Logger LOG = LoggerFactory.getLogger(InvitationCodeStore.class);
 
     /** Stores the code and the attempt counter. */
@@ -30,19 +28,16 @@ public final class InvitationCodeStore {
     private final Duration window;
 
     /** Creates the Redis-backed invitation code reader.
-     *
      * @param ephemeralTokens Redis-backed values and rate limits
      * @param registrationProperties registration and invitation-code settings
      */
-    public InvitationCodeStore(
-            EphemeralTokenService ephemeralTokens,
-            RegistrationProperties registrationProperties) {
+    public InvitationCodeStore(EphemeralTokenService ephemeralTokens,
+                               RegistrationProperties registrationProperties) {
         this.ephemeral = ephemeralTokens;
         this.window = registrationProperties.invitationTtl();
     }
 
     /** Reads a platform invitation code.
-     *
      * @param email the student's institutional email
      * @return the code, or empty if it expired or was never saved
      */
@@ -51,7 +46,6 @@ public final class InvitationCodeStore {
     }
 
     /** Reads an invitation code in the specified organization.
-     *
      * @param organizationId organization scope, or null for the platform namespace
      * @param email the student's institutional email
      * @return the code, or empty if it expired or was never saved
@@ -61,7 +55,6 @@ public final class InvitationCodeStore {
     }
 
     /** Reads the platform re-check count.
-     *
      * @param email the student's institutional email
      * @return the number of counted re-checks, or zero when none were recorded
      */
@@ -70,38 +63,53 @@ public final class InvitationCodeStore {
     }
 
     /** Reads the re-check count in the specified organization.
-     *
      * @param organizationId organization scope, or null for the platform namespace
      * @param email the student's institutional email
      * @return the number of counted re-checks, or zero when none were recorded
      */
     public int attempts(UUID organizationId, String email) {
-        return ephemeral.find(attemptsKey(organizationId, email)).map(InvitationCodeStore::parse).orElse(0);
+        return ephemeral.find(attemptsKey(organizationId, email))
+                .map(InvitationCodeStore::parse).orElse(0);
     }
 
-    /** Counts one more platform roster re-check.
-     *
-     * <p>The update is not atomic. Concurrent instances can undercount by at
-     * most one attempt per racing instance, bounded by the invitation TTL.
-     *
+    /** Atomically reserves a platform roster re-check.
+     * @param email the student's institutional email
+     * @return the count after this attempt, or empty when Redis failed
+     */
+    public OptionalLong recordAttempt(String email) {
+        return recordAttempt(null, email);
+    }
+
+    /** Atomically reserves a re-check in the specified organization.
+     * @param organizationId organization scope, or null for the platform namespace
+     * @param email the student's institutional email
+     * @return the count after this attempt, or empty when Redis failed
+     */
+    public OptionalLong recordAttempt(UUID organizationId, String email) {
+        try {
+            return OptionalLong.of(ephemeral.increment(attemptsKey(organizationId, email), window));
+        } catch (RuntimeException e) {
+            LOG.warn("INVITATION_ATTEMPT_RECORD_FAILED cause={}", e.getClass().getSimpleName());
+            return OptionalLong.empty();
+        }
+    }
+
+    /** Gives back an attempt that Courses did not answer.
      * @param email the student's institutional email
      */
-    public void recordAttempt(String email) {
-        recordAttempt(null, email);
+    public void refundAttempt(String email) {
+        refundAttempt(null, email);
     }
 
-    /** Counts one more roster re-check in the specified organization.
-     *
+    /** Gives back an attempt that Courses did not answer.
      * @param organizationId organization scope, or null for the platform namespace
      * @param email the student's institutional email
      */
-    public void recordAttempt(UUID organizationId, String email) {
-        // A Redis failure here must not escape into the reconciler's job.
+    public void refundAttempt(UUID organizationId, String email) {
         try {
-            ephemeral.save(attemptsKey(organizationId, email),
-                    Integer.toString(attempts(organizationId, email) + 1), window);
+            ephemeral.decrement(attemptsKey(organizationId, email));
         } catch (RuntimeException e) {
-            LOG.warn("INVITATION_ATTEMPT_RECORD_FAILED cause={}", e.getClass().getSimpleName());
+            LOG.warn("INVITATION_ATTEMPT_REFUND_FAILED cause={}", e.getClass().getSimpleName());
         }
     }
 

@@ -80,3 +80,73 @@ failure parks a terminal event again at once, and a retryable one at the old
 window. Verify the update affected the expected number of rows and monitor the
 `OUTBOX_EVENT_PARKED` and `OUTBOX_PUBLISH_FAILED` logs and the
 `users_outbox_events_parked_total` counter after the redrive.
+
+## Retention and purge
+
+`OutboxPurgeJob` deletes `PUBLISHED` rows whose `published_at` is older than
+`users.outbox.purge.retention` (default 7 days). A published row is delivery
+bookkeeping whose event already lives on Kafka, so this is a physical delete, the
+deliberate exception to "nothing is ever deleted". Rows go in batches, oldest
+first by `(published_at, outbox_id)`, through `idx_outbox_status_published`.
+
+`PENDING`, `IN_PROGRESS`, `FAILED` and `PARKED` rows are **never** purged,
+whatever their age. A parked row stays until an operator redrives or resolves it
+with the queries above.
+
+### Limits and lease semantics
+
+- One instance at a time, best effort: the run holds the
+  `users:outbox:purge:lock` Redis lease, renews it before each batch, and stops
+  on a slow batch (one that took at least half of `lock-ttl`). The delete is
+  idempotent and only touches expired `PUBLISHED` rows, so a rare overlap
+  between instances cannot corrupt data.
+- `lock-ttl` must comfortably exceed the worst-case `DELETE` of `batch-size`
+  rows. If `OUTBOX_PURGE_BATCH_SLOW` shows up, lower `batch-size` or raise
+  `lock-ttl`.
+- A run executes at most `max-batches-per-run` statements, so it deletes at
+  most `batch-size × max-batches-per-run` rows (50,000 by default). A backlog
+  larger than that is worked down over the next runs.
+- There is no pause between batches, on purpose: the purge shares Spring's
+  task scheduler (`spring.task.scheduling.pool.size`, two threads) with the
+  outbox poller, and sleeping would hold one of those threads. The per-run cap
+  bounds the work instead.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `users.outbox.purge.enabled` | `true` | Schedule the purge at all |
+| `users.outbox.purge.retention` | `P7D` | Age after publication before a row is deleted; at least `PT1H` |
+| `users.outbox.purge.interval` | `PT1H` | Delay between runs |
+| `users.outbox.purge.batch-size` | `500` | Rows per `DELETE`, from 1 to 5000 |
+| `users.outbox.purge.max-batches-per-run` | `100` | Most `DELETE` statements per run; at least 1 |
+| `users.outbox.purge.lock-ttl` | `PT5M` | Lease of the Redis lock; at least `PT1S`, well above the slowest batch |
+
+The keys are not in `application.properties` yet, so only the defaults apply.
+Any of them can be overridden by environment variable through Spring's relaxed
+binding (`USERS_OUTBOX_PURGE_RETENTION=P14D`). When the keys are added, the
+suggested block is:
+
+```properties
+users.outbox.purge.enabled=${OUTBOX_PURGE_ENABLED:true}
+users.outbox.purge.retention=${OUTBOX_PURGE_RETENTION:P7D}
+users.outbox.purge.interval=${OUTBOX_PURGE_INTERVAL:PT1H}
+users.outbox.purge.batch-size=${OUTBOX_PURGE_BATCH_SIZE:500}
+users.outbox.purge.max-batches-per-run=${OUTBOX_PURGE_MAX_BATCHES_PER_RUN:100}
+users.outbox.purge.lock-ttl=${OUTBOX_PURGE_LOCK_TTL:PT5M}
+```
+
+Observability:
+
+| Log key | Level | Meaning |
+|---|---|---|
+| `OUTBOX_PURGED rows={} cutoff={} capped={}` | INFO | Rows were deleted; `capped=true` means the run hit `max-batches-per-run` and rows may be left for the next run |
+| `OUTBOX_PURGE_BATCH_SLOW rows={} elapsedMs={}` | WARN | A batch took at least half of `lock-ttl`; the run stopped |
+| `OUTBOX_PURGE_LOCK_UNAVAILABLE` | INFO / WARN | Another instance holds the lease (INFO), or Redis is unreachable (WARN) |
+| `OUTBOX_PURGE_LOCK_LOST rows={}` | WARN | The lease expired mid-run; the next run continues |
+| `OUTBOX_PURGE_FAILED cutoff={}` | WARN | The run failed; the next run retries |
+
+The `users_outbox_events_purged_total` Prometheus counter adds the rows deleted
+by every batch.
+
+Developers who read OTPs and activation links from `outbox_events` locally keep
+them for the same 7 days once delivered; set `users.outbox.purge.enabled=false`
+to keep everything.

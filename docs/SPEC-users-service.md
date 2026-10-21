@@ -1,3 +1,4 @@
+| `PATCH /api/users/auth/trusted-devices/{id}` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · pone o borra el nombre (≤ 40, sin control); 404 uniforme |
 # Especificación técnica de implementación — users-service
 
 **Proyecto:** Plataforma Gamificada TUP · TPI · Tema 01 (Identidad y Usuarios) · UTN FRC
@@ -884,7 +885,8 @@ El interceptor lee la anotación del `HandlerMethod`. Sin anotación, aplican lo
 ### 9.3 Lo que NO existe — decisión explícita
 
 - ❌ **No hay estado de rechazo.** Si el legajo nunca valida y el profesor nunca otorga la excepción, la cuenta queda en `PENDING_COURSE` **indefinidamente**. Es el comportamiento esperado por `RF-USR-05e` (*"sin registro en el padrón no hay participación posible"*), **no un caso de error**.
-- ❌ **No hay expiración.** El reconciler re-chequea el padrón periódicamente, pero no hay job de limpieza, no hay timeout, y no hay `PENDING_COURSE → DEACTIVATED` automático.
+- ❌ **No hay expiración de la cuenta.** No hay job de limpieza, no hay timeout, y no hay `PENDING_COURSE → DEACTIVATED` automático. Lo único que "vence" es el re-chequeo: el reconciler deja de re-chequear el padrón para una cuenta cuando su código de invitación ya no está en Redis o cuando la instancia que toma el último intento de `users.courses.reconcile-max-attempts` recibe un "no está en el padrón" definitivo, y lo registra en `users.reconcile_given_up_at` (#9814). Una reserva por encima del máximo nunca marca la cuenta: se devuelve, porque la última llamada puede seguir en curso y devolverse. Las marcas por pasada están acotadas por `users.courses.reconcile-batch-size`. Desde ese momento el cursor del reconciler la saltea, así que deja de leerse en cada pasada. La cuenta **sigue en `PENDING_COURSE`** y `STUDENT_ENROLLED` la sigue activando igual (`activateAfterCourseValidation()` no mira la marca); es lo único que la activa desde entonces, porque ningún flujo borra la marca.
+  - El contador de intentos (`invitacion-intentos:{email}`) es un `INCR` atómico: el reconciler **reserva** el intento antes de llamar a Courses y solo llama si el valor quedó dentro del máximo, así que varias instancias a la vez no se pasan del límite. Un `UNAVAILABLE` devuelve el intento reservado. El TTL del contador queda fijo desde el primer intento (antes se renovaba en cada uno).
 - ❌ **No hay estado "pendiente de 2FA".** Si la persona nunca ingresa el código, no se persiste ningún cambio: el intento de login simplemente no llegó a emitir tokens.
 - ❌ **No hay `VALIDADO_PADRON`/`VALIDADO_EXCEPCION`** (**DEC-09**).
 
@@ -1087,6 +1089,11 @@ Sin el paso 2, un refresh token robado serviría hasta expirar.
 | `ratelimit:{bucket}:{email}` | contador de intentos · buckets `login`, `2fa`, `reset`, `activation` · **DEC-24**, **DEC-48** | ventana del bucket (15 min), fija desde el primer intento | `auth/`; `activation`, `users/` vía `EphemeralTokenService` | ídem |
 | `ratelimit:lock:{bucket}:{email}` | marca de bloqueo · **DEC-48** | duración del bloqueo: `base` → ×2 → `max` | ídem | ídem |
 | `ratelimit:strikes:{bucket}:{email}` | cantidad de strikes · **DEC-48** | `strike-ttl` (24 h), **deslizante**: se renueva en cada ofensa | ídem | ídem |
+| `trusted_device:{userId}:{deviceId}` | JSON del dispositivo (sin UA crudo ni token, solo su hash) · **DEC-56** | 10 d deslizante | `auth/` | `auth/` |
+| `trusted_devices:{userId}` | ZSET `deviceId` por último uso · **DEC-56** | 10 d | `auth/` | `auth/` |
+| `trusted_device_token:{sha256}` | `userId:deviceId` · **DEC-56** | 10 d | `auth/` | `auth/` |
+| `rotado:trusted_device:{sha256}` | `userId:deviceId:rotatedAtMs` (detección de reuso) · **DEC-56** | 48 h | `auth/` | `auth/` |
+| `trusted_devices_revoked_at:{userId}` | época de la última revocación masiva · **DEC-56** | 10 d | `auth/` | `auth/` |
 
 > **La única grieta en "Redis es privado de `auth/`"** es que el Gateway **lee** `session:{userId}`. Es una excepción puntual y acotada, documentada: el Gateway solo lee, nunca escribe.
 
@@ -1175,7 +1182,7 @@ quemadas por los escaneres.
 
 ### 12.2 2FA del login
 
-**Obligatorio en cada login** (`RF-NFR-02`), por **email**, sin dispositivos de confianza. No hay forma de saltearlo.
+**Obligatorio en cada login** (`RF-NFR-02`), por **email** o app TOTP. La única forma de saltearlo es un **dispositivo de confianza** (`DEC-56`, `docs/SPEC-trusted-devices.md`): tras la contraseña correcta, la cookie `fu_td_<id>` del usuario evita el código; la baja de ADMIN y el código de emergencia mandan `force_challenge` y lo exigen igual.
 
 ### 12.3 Dónde vive el 2FA
 
@@ -1463,6 +1470,9 @@ public class AuthController { … }
 |---|---|---|---|
 | `POST /api/users/auth/logout` | `auth/` | autenticado | exento de los 3 |
 | `POST /api/users/auth/password/change` | `auth/` | autenticado | exento de PASSWORD |
+| `GET /api/users/auth/trusted-devices` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · lista y recorta al tope |
+| `DELETE /api/users/auth/trusted-devices/{id}` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · 404 `trusted-device-not-found` uniforme |
+| `DELETE /api/users/auth/trusted-devices` | `auth/` | autenticado (persona) | los 3 · **DEC-56** · revoca todos, idempotente |
 | `GET /api/users/me` | `users/` | autenticado | **exento de los 3** |
 | `PATCH /api/users/me/onboarding` | `users/` | autenticado | exento de ONBOARDING |
 | `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')` | los 3 · **DEC-49** · GESTOR y PROFESSOR ven **solo PROFESSOR/GESTOR** (capa 2) |
@@ -1470,11 +1480,14 @@ public class AuthController { … }
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
 | `GET /api/users/profile/{id}` | `users/` | `hasRole('MS')` + scope | **N/A** (token de servicio) |
+| `GET /api/users/profile/{id}/mini` | `users/` | signed-in person or `users.profile.read` | account gates for people; N/A for services |
+| `POST /api/users/profile/mini/by-ids` | `users/` | signed-in person or `users.profile.mini.read` | account gates for people; N/A for services |
 | `POST /api/users/assets/upload-url` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `POST /api/users/assets/confirm` | `users/` | `hasAuthority('users.assets.write')` | **N/A** (token de servicio; gate `users.assets.enabled`) |
 | `GET /api/users/search` | `users/` | `hasAuthority('users.directory.search')` | **N/A** (token de servicio) · #141 |
 | `GET /api/users/lookup/{userId}` | `users/` | `hasAuthority('users.identity.lookup')` | **N/A** (token de servicio) · #141 |
 | `POST /api/users/by-ids` | `users/` | `hasAuthority('users.directory.by-ids')` | **N/A** (token de servicio) · #141 |
+| `GET /api/users/active-ids` | `users/` | `hasAuthority('users.directory.active-ids')` | **N/A** (token de servicio) · DEC-T15 |
 | `POST /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · `role` opcional, default `PROFESSOR` |
 | `GET /api/users/whitelist` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** · paginated response (contract below) |
 | `DELETE /api/users/whitelist/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · **DEC-29** |
@@ -1491,8 +1504,21 @@ PROFESSOR and GESTOR still receive none of those fields. The new scope must be
 registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
 
-**Service directory (#141):** three service-to-service endpoints so the chat module of
-`notifications-service` can read user data without projecting Kafka events. All answer
+**Batch mini profiles (#171):** `POST /api/users/profile/mini/by-ids` accepts
+`{"user_ids": [uuid, ...]}` with 1..200 ids. A person may call it; a service
+token needs the dedicated `users.profile.mini.read` scope (`users-service`).
+That scope does not grant `GET /api/users/profile/{id}` or the single mini-profile
+route. The response is an array with one row per distinct id in first-appearance
+order. Found rows always contain `id`, `found`, `first_names`, `last_names`,
+`github_username` and `avatar_url`; optional values are explicit `null`s.
+Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
+`found: false`. The endpoint reads all users in one query, and avatar URLs are
+locally presigned for one hour. Register the new scope in `tpi-system-compose`
+and re-seed each approved service client before consumers request it.
+
+**Service directory (#141):** four service-to-service endpoints so `notifications-service`
+can read user data without projecting Kafka events (the first three for its chat module,
+the fourth for the DEC-T15 Terms and Conditions mass-notification fan-out). All answer
 `snake_case` JSON and errors as `application/problem+json`.
 
 - **Authentication:** service identity only (`X-Principal-Type: service`, through the gateway).
@@ -1512,11 +1538,20 @@ consumer can request it.
   order, with `found`. `found: true` means a non-deleted account in any status, with
   `first_names`, `last_names`, `role` and `account_status`; `found: false` rows carry only
   `user_id` and `found`.
-- **Scopes:** `users.directory.search`, `users.identity.lookup`, `users.directory.by-ids`, in the
-  default `users.scopes.catalog`. Deployed catalogues come from `tpi-system-compose`, whose
-  registry only accepts dotted scope names. Before a consumer can request them they must be
-  offered by `users-service` in the registry, `notifications-service` must declare them in
-  `needs`, and its service client must be seeded (`seed-service-client-v2.sh`).
+- **`GET /api/users/active-ids?page=&size=`:** ids of every `ACTIVE`, non-deleted account, any
+  role - the base list a mass-notification fan-out needs (e.g. the DEC-T15 Terms and Conditions
+  events: `TERMS_VERSION_SCHEDULED`, `TERMS_VERSION_SCHEDULE_CANCELLED`, `TERMS_VERSION_PUBLISHED`,
+  `TERMS_VERSION_ENFORCEMENT_REACHED`). `page` is zero-based, `size` defaults to 100 (max 500),
+  out of range is `400 validation`. Ordered by id, so pages never overlap across calls. Response
+  shape matches the other paginated endpoints: `content` (a list of id strings), `page`, `size`,
+  `total_elements`, `total_pages`.
+- **Scopes:** `users.directory.search`, `users.identity.lookup`, `users.directory.by-ids`,
+  `users.directory.active-ids`, in the default `users.scopes.catalog`. Deployed catalogues come
+  from `tpi-system-compose`, whose registry only accepts dotted scope names. Before a consumer
+  can request them they must be offered by `users-service` in the registry,
+  `notifications-service` must declare them in `needs`, and its service client must be seeded
+  (`seed-service-client-v2.sh`) - `users.directory.active-ids` still needs this registration step
+  in `tpi-system-compose`, same as the three it joins.
 - **Not measured yet:** the search query has no latency figure with realistic volume; the
   word-prefix match inside a name cannot use an index.
 
@@ -1861,6 +1896,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-53** | **`login_history` is purged physically after a retention window**, an explicit exception to AGENTS.md rule 6 ("nothing is ever deleted"). The table is a security log holding IP and approximate location, not academic data: a soft delete would keep exactly what the retention exists to remove. Logins older than `users.login-history.retention` (default `P30D`, whole days only) are deleted in `DELETE ... LIMIT` batches by `LoginHistoryPurgeJob`; the API exposes the window as `retention_days`. RF-NFR-10 (5-year retention, purge never automatic, decided by the ADMIN) covers academic records and stays deferred (DEC-11, INC-23); it does not apply here. The batch roster's `last_login_at` reads `user_profile_details.last_access_at`, so the purge does not erase it. Anything deciding from login history (for example new-device detection) only sees the retention window | Issue #131, PR #135. Migration `V96`; `LoginHistoryPurgeIT`, `LoginHistoryPropertiesTest` |
 | **DEC-54** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
 | **DEC-55** | Accept the documented enumeration behavior of `POST /auth/password/reset/secondary` and the documented absence of a Google ID-token nonce. The secondary reset distinguishes a verified backup from no verified backup and returns its masked address; Google tokens can be replayed until `exp`. | Explicitly accepted in `docs/SPEC-secondary-email-and-google.md`; see §18.6. |
+| **DEC-56** | **Dispositivos de confianza.** Tras el 2FA el usuario puede recordar el navegador (cookie HttpOnly `fu_td_<id>` por usuario, rotada en cada uso, 10 d deslizantes, reuso = robo y revocación total). Siempre se pide contraseña; baja de ADMIN y código de emergencia fuerzan 2FA. Tope por usuario definido por el ADMIN en Backoffice (0–10, default 5, 0 apaga la función). Sin mails ni notificaciones: solo auditoría por eventos. **Revierte** «2FA obligatorio en cada login, sin dispositivos de confianza» (§12.2) | `docs/SPEC-trusted-devices.md`. `TrustedDeviceIT`, `RedisTrustedDeviceStoreIT` |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 
@@ -2456,6 +2492,7 @@ Del manifiesto §12.2, más lo que agregan las decisiones de §18.0.
 | 34 | **(DEC-45c)** Un test parametrizado recorre **todo** el enum `EmailType` y verifica que cada plantilla existe y renderiza sin variables sin resolver | `EmailTypeTest` — hoy esto no se puede escribir sin listar los seis a mano |
 | 35 | **(DEC-45d)** Toda transición fuera de la tabla de §9.2 lanza `InvalidTransitionException`; en particular **`DEACTIVATED` no transiciona a nada** | `TransitionsTest` parametrizado sobre el producto cartesiano de estados |
 | 36 | **(DEC-48)** Superado un presupuesto, el bloqueo arranca en `base`, se duplica en cada ofensa y satura en `max`; mientras las ofensas siguen **no vuelve a `base`**; en 2FA, reset y activación el intento posterior a un bloqueo dentro de la ventana vuelve a bloquear | `RateLimitLockoutIT` con Testcontainers Redis |
+| 37 | **Dispositivos de confianza** (`DEC-56`): con la contraseña correcta y su cookie, el navegador saltea el código; el token rota en cada uso y su reuso revoca todos; el tope (0–10) lo define el ADMIN; el cambio de contraseña los revoca; quedan auditados sin avisos | `TrustedDeviceIT`, `RedisTrustedDeviceStoreIT`, `TrustedDeviceServiceTest` |
 
 ### Compatibilidad con el Gateway
 

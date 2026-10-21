@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 
@@ -85,6 +86,19 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
                 throw new IllegalStateException(ex);
             }
         });
+    }
+
+    @Test
+    void the_event_still_activates_an_account_the_reconciler_gave_up_on() {
+        // #9814: giving up only stops the roster re-checks; STUDENT_ENROLLED still wins.
+        User u = pendingCourse("cv-given-up-" + UUID.randomUUID() + "@utn.edu.ar");
+        u.giveUpReconcile(Instant.parse("2026-10-20T12:00:00Z"));
+        u = repo.saveAndFlush(u);
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
+
+        assertThat(repo.findById(u.getId()))
+                .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
     }
 
     @Test

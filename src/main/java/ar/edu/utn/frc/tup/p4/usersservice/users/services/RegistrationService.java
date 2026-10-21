@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -105,8 +106,8 @@ public class RegistrationService {
     /** Policy for institutional email domains. */
     private final InstitutionalEmailPolicy institutionalEmail;
 
-    /** Terms version currently in force. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
 
     /** Public URL of the frontend, used in the activation links. */
     private final String frontUrl;
@@ -135,25 +136,24 @@ public class RegistrationService {
     private InitialPackAssignment initialPacks;
 
     /**
- * Creates the service with its collaborators and configuration.
- *
- * @param userRepository repository of users
- * @param whitelistRepository repository of authorized emails
- * @param passwordEncoder encoder applied to the initial password
- * @param ephemeralTokenService store for invitation codes and tokens
- * @param mailPublisher publisher that queues notification emails
- * @param eventPublisher publisher of account events to the outbox
- * @param kafkaTopics Kafka topics for the published events
- * @param rateLimitProperties per-email rate limit configuration
- * @param emailPolicy policy for institutional email domains
- * @param termsVersion terms version currently in force
- * @param frontendUrl public URL of the frontend
- * @param rosterClient asks Courses whether a student is on the roster
- * @param scopeGuard serializes platform/organization primary-email claims
- * @param originProperties temporary trusted organization source for Courses
- * @param registrationProperties registration settings (invitation code TTL)
- * @param transactionManager opens the activation transaction after the roster lookup
- */
+     * Creates the service with its collaborators and configuration.
+     * @param userRepository repository of users
+     * @param whitelistRepository repository of authorized emails
+     * @param passwordEncoder encoder applied to the initial password
+     * @param ephemeralTokenService store for invitation codes and tokens
+     * @param mailPublisher publisher that queues notification emails
+     * @param eventPublisher publisher of account events to the outbox
+     * @param kafkaTopics Kafka topics for the published events
+     * @param rateLimitProperties per-email rate limit configuration
+     * @param emailPolicy policy for institutional email domains
+     * @param termsVersionService reads the current ACTIVE terms version
+     * @param frontendUrl public URL of the frontend
+     * @param rosterClient asks Courses whether a student is on the roster
+     * @param scopeGuard serializes platform/organization primary-email claims
+     * @param originProperties trusted organization source for Courses
+     * @param registrationProperties registration settings (invitation code TTL)
+     * @param transactionManager opens the activation transaction after the roster lookup
+     */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
                             PasswordEncoder passwordEncoder,
@@ -163,7 +163,7 @@ public class RegistrationService {
                             KafkaTopicsProperties kafkaTopics,
                             RateLimitProperties rateLimitProperties,
                             InstitutionalEmailPolicy emailPolicy,
-                            @Value("${users.legal.terms-version}") String termsVersion,
+                            TermsVersionService termsVersionService,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
                             CourseRosterClient rosterClient,
                             UserEmailScopeGuard scopeGuard,
@@ -179,7 +179,7 @@ public class RegistrationService {
         this.topics = kafkaTopics;
         this.rate = rateLimitProperties;
         this.institutionalEmail = emailPolicy;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
         this.emailScopeGuard = scopeGuard;
@@ -324,12 +324,14 @@ public class RegistrationService {
     }
 
     private User create(String firstNames, String lastNames, String email, String password,
-                        Role role, String termsVersion, UUID organizationId) {
-        // DEC-31 / RF-NFR-09: acceptance is required and versioned.
+                         Role role, String termsVersion, UUID organizationId) {
+        // Acceptance stays global to the account and must match the live ACTIVE version.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
         PasswordPolicy.validate(password);
 
@@ -638,11 +640,10 @@ public class RegistrationService {
     }
 
     /**
- * Stores the invitation code with the configured invitation TTL.
- *
- * @param u the user the code belongs to
- * @param code the invitation code from Courses
- */
+     * Stores the invitation code with its configured TTL and a fresh attempt budget.
+     * @param u the user the code belongs to
+     * @param code the invitation code from Courses
+     */
     private void saveInvitationCode(User u, String code) {
         // The code is NOT our data: if the link lived for 24 hours and the code
         // for 30 minutes, a late activation would publish STUDENT_REGISTERED

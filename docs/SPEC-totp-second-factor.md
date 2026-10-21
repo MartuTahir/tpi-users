@@ -224,7 +224,7 @@ Never log the secret, the `otpauth` URI, a TOTP code, a recovery code, or the en
 - Mandatory TOTP for ADMIN or GESTOR.
 - Notification emails on enable/disable/recovery-code use. Any new `EmailType` is a change to the Kafka notification contract owned by another team; do not add one.
 - New outbox events or topics. Nothing here is published.
-- Trusted devices, SMS, push, WebAuthn.
+- SMS, push, WebAuthn. (Trusted devices were out of scope here; they are now covered by `DEC-56`, see `docs/SPEC-trusted-devices.md`. The TOTP challenge and recovery codes work the same way; a trusted device only skips the code of `/login`.)
 - Key rotation tooling. `key_version` exists only so it can be added later.
 
 ## Open questions (do not decide silently)

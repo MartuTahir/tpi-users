@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StorageProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.MediaRejection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -36,8 +37,8 @@ public class AvatarService {
     /** How an avatar failure is worded for the client. */
     private static final ProfileImageStorage.Errors ERRORS = new ProfileImageStorage.Errors() {
         @Override
-        public ApiException invalid(String detail) {
-            return ApiException.invalidAvatar(detail);
+        public ApiException invalid(String detail, MediaRejection rejection) {
+            return ApiException.invalidAvatar(detail, rejection);
         }
 
         @Override

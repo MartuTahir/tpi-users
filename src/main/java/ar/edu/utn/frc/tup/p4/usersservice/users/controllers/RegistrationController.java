@@ -153,7 +153,10 @@ public class RegistrationController {
                         It sends email without authentication, so the gateway applies a stricter
                         per-IP limit than it does to the rest of `/auth`.""")
     @ApiResponse(responseCode = RESPONSE_CODE_OK,
-            description = "Constant response. Does not reveal whether the email exists.")
+            description = """
+                    Constant response. Does not reveal whether the email exists. The `message`
+                    field is deprecated: the front builds the text itself and the field will be
+                    removed.""")
     @PostMapping("/resend-activation")
     public Map<String, String> resendActivation(@Valid @RequestBody OrganizationActivationRequests.Resend r) {
         Organization organization = organizations.requireActive(r.organizationSlug());

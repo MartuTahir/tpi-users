@@ -18,11 +18,19 @@ class UserDirectoryServiceTest {
     private final UserDirectoryService service = new UserDirectoryService(null);
 
     @ParameterizedTest
-    @ValueSource(strings = {"", " ", "a", " a ", "   a   "})
+    @ValueSource(strings = {"a", " a ", "   a   "})
     void a_term_shorter_than_two_characters_once_trimmed_is_rejected(String query) {
         assertThatThrownBy(() -> service.search(query, 0, 20))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("q must be 2..100 characters");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "   "})
+    void a_blank_term_is_required(String query) {
+        assertThatThrownBy(() -> service.search(query, 0, 20))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("q is required.");
     }
 
     @Test
@@ -36,6 +44,13 @@ class UserDirectoryServiceTest {
         assertThatThrownBy(() -> service.search("ab", -1, 20)).hasMessageContaining("page");
         assertThatThrownBy(() -> service.search("ab", 0, 0)).hasMessageContaining("size");
         assertThatThrownBy(() -> service.search("ab", 0, 51)).hasMessageContaining("size");
+    }
+
+    @Test
+    void active_ids_page_and_size_are_range_checked() {
+        assertThatThrownBy(() -> service.activeIds(-1, 100)).hasMessageContaining("page");
+        assertThatThrownBy(() -> service.activeIds(0, 0)).hasMessageContaining("size");
+        assertThatThrownBy(() -> service.activeIds(0, 501)).hasMessageContaining("size");
     }
 
     @Test

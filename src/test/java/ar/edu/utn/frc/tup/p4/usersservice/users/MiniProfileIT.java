@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -53,6 +54,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
     @Autowired UserRepository users;
     @Autowired UserProfileDetailsRepository details;
     @Autowired ObjectMapper json;
+    @Autowired ScopeCatalog scopeCatalog;
     @MockitoBean S3Client s3;
     @MockitoBean S3Presigner presigner;
 
@@ -164,6 +166,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
             assertThat(json.readTree(r.body()).get("type").asText()).endsWith("/errors/route-not-found");
         }
         // Same problem body for the three: the response must not say which one it was.
+        // Request-specific fields are removed so all cross-organization misses remain indistinguishable.
         assertThat(answers.stream().map(r -> r.body()
                 .replaceAll("\"(instance|detail|timestamp)\":\"[^\"]*\"", "")).distinct())
                 .hasSize(1);
@@ -177,6 +180,107 @@ class MiniProfileIT extends AbstractIntegrationTest {
         assertThat(allowed.statusCode()).isEqualTo(200);
         assertThat(denied.statusCode()).isEqualTo(403);
         assertThat(denied.body()).contains("/errors/access-denied");
+    }
+
+    @Test
+    void batch_mini_profiles_accept_a_person_and_a_service_with_the_dedicated_scope() throws Exception {
+        User user = users.findById(target).orElseThrow();
+        user.mirrorGithubUsername("anaperez");
+        user.changeAvatar("avatars/" + target + "/avatar.png");
+        users.saveAndFlush(user);
+
+        HttpResponse<String> person = postAsPerson(student, idsBody(List.of(target)));
+        HttpResponse<String> service = postAsService("users.profile.mini.read", idsBody(List.of(target)));
+        HttpResponse<String> denied = postAsService("users.profile.read", idsBody(List.of(target)));
+
+        assertThat(person.statusCode()).isEqualTo(200);
+        assertThat(service.statusCode()).isEqualTo(200);
+        assertProblem(denied, 403, "access-denied");
+        assertThat(scopeCatalog.audienceFor("users.profile.mini.read")).isEqualTo("users-service");
+    }
+
+    @Test
+    void the_batch_scope_alone_opens_neither_the_single_card_nor_the_full_profile() throws Exception {
+        HttpResponse<String> singleCard = asService("users.profile.mini.read", target);
+        HttpResponse<String> fullProfile = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.mini.read")
+                .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
+                .GET().build(), HttpResponse.BodyHandlers.ofString());
+
+        assertProblem(singleCard, 403, "access-denied");
+        assertProblem(fullProfile, 403, "access-denied");
+    }
+
+    @Test
+    void batch_response_has_exact_found_and_not_found_shapes_and_hides_inactive_accounts() throws Exception {
+        User user = users.findById(target).orElseThrow();
+        user.mirrorGithubUsername("anaperez");
+        user.changeAvatar("avatars/" + target + "/avatar.png");
+        users.saveAndFlush(user);
+        UUID noImages = persist("No", "Image", Role.STUDENT, AccountStatus.ACTIVE);
+        UUID pending = persist("Pia", "Pending", Role.STUDENT, AccountStatus.PENDING_EMAIL);
+        User deleted = users.findById(persist("Gus", "Gone", Role.STUDENT, AccountStatus.ACTIVE)).orElseThrow();
+        deleted.deactivate();
+        users.saveAndFlush(deleted);
+        UUID missing = UUID.randomUUID();
+
+        HttpResponse<String> response = postAsPerson(student,
+                idsBody(List.of(target, missing, pending, deleted.getId(), noImages)));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode rows = json.readTree(response.body());
+        assertThat(rows).hasSize(5);
+        assertThat(rows.get(0).get("id").asText()).isEqualTo(target.toString());
+        assertThat(rows.get(0).get("found").asBoolean()).isTrue();
+        assertThat(fields(rows.get(0))).containsExactlyInAnyOrder("id", "found", "first_names", "last_names",
+                "github_username", "avatar_url");
+        assertThat(rows.get(0).get("github_username").asText()).isEqualTo("anaperez");
+        assertThat(rows.get(0).get("avatar_url").asText()).isEqualTo("http://public:3900/b/read?sig=2");
+
+        for (int index : List.of(1, 2, 3)) {
+            JsonNode row = rows.get(index);
+            assertThat(row.get("found").asBoolean()).isFalse();
+            assertThat(fields(row)).containsExactlyInAnyOrder("id", "found");
+        }
+        assertThat(rows.get(1).get("id").asText()).isEqualTo(missing.toString());
+        assertThat(rows.get(2).get("id").asText()).isEqualTo(pending.toString());
+        assertThat(rows.get(3).get("id").asText()).isEqualTo(deleted.getId().toString());
+        assertThat(rows.get(4).get("id").asText()).isEqualTo(noImages.toString());
+        assertThat(rows.get(4).get("found").asBoolean()).isTrue();
+        assertThat(fields(rows.get(4))).containsExactlyInAnyOrder("id", "found", "first_names", "last_names",
+                "github_username", "avatar_url");
+        assertThat(rows.get(4).get("github_username").isNull()).isTrue();
+        assertThat(rows.get(4).get("avatar_url").isNull()).isTrue();
+    }
+
+    @Test
+    void batch_accepts_two_hundred_ids_and_rejects_invalid_lists_as_problem_json() throws Exception {
+        List<UUID> twoHundred = java.util.stream.IntStream.range(0, 200)
+                .mapToObj(index -> UUID.randomUUID()).toList();
+        HttpResponse<String> success = postAsService("users.profile.mini.read", idsBody(twoHundred));
+
+        assertThat(success.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(success.body())).hasSize(200);
+        assertProblem(postAsService("users.profile.mini.read", idsBody(java.util.stream.IntStream.range(0, 201)
+                .mapToObj(index -> UUID.randomUUID()).toList())), 400, "validation");
+        assertProblem(postAsService("users.profile.mini.read", "{\"user_ids\":[]}"), 400, "validation");
+        assertProblem(postAsService("users.profile.mini.read", "{\"user_ids\":[null]}"), 400, "validation");
+        assertProblem(postAsService("users.profile.mini.read", "{\"user_ids\":[\"not-a-uuid\"]}"),
+                400, "validation");
+        assertProblem(postAsService("users.profile.mini.read", "{\"user_ids\": "), 400, "validation");
+    }
+
+    @Test
+    void batch_post_and_single_profile_get_routes_do_not_collide() throws Exception {
+        HttpResponse<String> get = asPerson(student, "STUDENT", target);
+        HttpResponse<String> post = postAsPerson(student, idsBody(List.of(target)));
+
+        assertThat(get.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(get.body()).get("id").asText()).isEqualTo(target.toString());
+        assertThat(post.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(post.body()).isArray()).isTrue();
     }
 
     @Test
@@ -211,7 +315,48 @@ class MiniProfileIT extends AbstractIntegrationTest {
     private HttpResponse<String> send(HttpRequest.Builder builder, UUID id) throws IOException, InterruptedException {
         return HttpClient.newHttpClient().send(
                 builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/" + id + "/mini"))
-                        .GET().build(),
+                .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> postAsPerson(UUID caller, String body) throws IOException, InterruptedException {
+        return sendPost(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, "STUDENT"), body);
+    }
+
+    private HttpResponse<String> postAsService(String scopes, String body) throws IOException, InterruptedException {
+        return sendPost(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, scopes), body);
+    }
+
+    private HttpResponse<String> sendPost(HttpRequest.Builder builder, String body)
+            throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(
+                builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/mini/by-ids"))
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private String idsBody(List<UUID> ids) {
+        return "{\"user_ids\":[" + ids.stream().map(id -> "\"" + id + "\"")
+                .collect(java.util.stream.Collectors.joining(",")) + "]}";
+    }
+
+    private List<String> fields(JsonNode object) {
+        List<String> names = new ArrayList<>();
+        object.fieldNames().forEachRemaining(names::add);
+        return names;
+    }
+
+    private void assertProblem(HttpResponse<String> response, int status, String typeSuffix) throws IOException {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type").orElse(""))
+                .startsWith("application/problem+json");
+        assertThat(json.readTree(response.body()).get("type").asText()).endsWith("/" + typeSuffix);
     }
 }

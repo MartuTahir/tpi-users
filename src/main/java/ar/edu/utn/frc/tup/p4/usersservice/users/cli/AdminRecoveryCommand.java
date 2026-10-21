@@ -40,11 +40,9 @@ public class AdminRecoveryCommand {
     private final PasswordEncoder encoder;
     /** Configured hash of the installation recovery secret. */
     private final String secretHash;
-    /** Legal terms version accepted by the recovered account. */
-    private final String currentTermsVersion;
-
     /** Serializes platform/organization primary-email claims. */
     private final UserEmailScopeGuard emailScopeGuard;
+
     /** Template that wraps the creation in a transaction. */
     private final TransactionTemplate tx;
     /** Publisher of the break-glass audit event. */
@@ -60,7 +58,6 @@ public class AdminRecoveryCommand {
      * @param repoDependency user repository
      * @param passwordEncoder password verifier and encoder
      * @param configuredSecretHash hash of the installation recovery secret
-     * @param termsVersion currently accepted legal terms version
      * @param transactionTemplate template that wraps the creation in a transaction
      * @param eventPublisher publisher of the break-glass audit event
      * @param notificationPublisher publisher of break-glass e-mail alerts
@@ -69,7 +66,6 @@ public class AdminRecoveryCommand {
      */
     public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
                                 @Value("${users.breakglass.secret-hash:}") String configuredSecretHash,
-                                @Value("${users.legal.terms-version}") String termsVersion,
                                 TransactionTemplate transactionTemplate,
                                 AccountEventPublisher eventPublisher,
                                 NotificationEventPublisher notificationPublisher,
@@ -78,7 +74,6 @@ public class AdminRecoveryCommand {
         this.repo = repoDependency;
         this.encoder = passwordEncoder;
         this.secretHash = configuredSecretHash;
-        this.currentTermsVersion = termsVersion;
         this.tx = transactionTemplate;
         this.events = eventPublisher;
         this.mails = notificationPublisher;
@@ -109,8 +104,8 @@ public class AdminRecoveryCommand {
 
         String normalizedEmail = email.toLowerCase(Locale.ROOT);
         UUID id = tx.execute(s -> {
-            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail,
-                    encoder.encode(password), currentTermsVersion);
+            // DEC-T08: the recovered administrator accepts the global terms on first login.
+            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(password), null);
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
 

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ActiveUserIdsPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserByIdResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
@@ -43,6 +44,15 @@ public class UserDirectoryService {
     /** Largest page size a caller may ask for. */
     public static final int MAX_SIZE = 50;
 
+    /** Page size used when the caller sends none, for {@link #activeIds}. */
+    public static final int ACTIVE_IDS_DEFAULT_SIZE = 100;
+
+    /** Largest page size for {@link #activeIds} - bigger than search's. */
+    public static final int ACTIVE_IDS_MAX_SIZE = 500;
+
+    /** Wire name of the search term in an error item. */
+    private static final String FIELD_QUERY = "q";
+
     /** Account lookup. */
     private final UserRepository users;
 
@@ -77,18 +87,26 @@ public class UserDirectoryService {
     @Transactional(readOnly = true)
     public UserDirectoryPageResponse search(String query, int page, int size, UUID organizationId) {
         String term = query == null ? "" : query.trim();
-        if (term.length() < MIN_QUERY || term.length() > MAX_QUERY) {
-            throw ApiException.validation("q must be 2..100 characters");
+        if (term.isEmpty()) {
+            throw ApiException.required("q is required.", FIELD_QUERY);
+        }
+        String lengthDetail = "q must be 2..100 characters";
+        if (term.length() < MIN_QUERY) {
+            throw ApiException.tooShort(lengthDetail, FIELD_QUERY, MIN_QUERY, ApiException.UNIT_CHARACTERS);
+        }
+        if (term.length() > MAX_QUERY) {
+            throw ApiException.tooLong(lengthDetail, FIELD_QUERY, MAX_QUERY, ApiException.UNIT_CHARACTERS);
         }
         if (page < 0) {
-            throw ApiException.validation("page must be >= 0");
+            throw ApiException.belowMinimum("page must be >= 0", "page", 0);
         }
         if (size < 1 || size > MAX_SIZE) {
-            throw ApiException.validation("size must be 1.." + MAX_SIZE);
+            throw ApiException.outOfRange("size must be 1.." + MAX_SIZE, "size", 1, MAX_SIZE);
         }
         List<String> words = words(term);
         if (words.size() > MAX_WORDS) {
-            throw ApiException.validation("q must have at most " + MAX_WORDS + " words");
+            throw ApiException.tooLong("q must have at most " + MAX_WORDS + " words", FIELD_QUERY, MAX_WORDS,
+                    ApiException.UNIT_WORDS);
         }
         UUID scope = organizationId == null ? TUP_ID : organizationId;
         Page<User> result = users.searchActive(scope.toString(), escapeLike(term),
@@ -99,6 +117,27 @@ public class UserDirectoryService {
                 .toList();
         return new UserDirectoryPageResponse(content, page, size,
                 result.getTotalElements(), result.getTotalPages());
+    }
+
+    /**
+     * Ids of every ACTIVE, non-deleted account, any role - the base list a
+     * mass-notification fan-out (DEC-T15) needs.
+     *
+     * @param page zero-based page index
+     * @param size page size, 1 to {@value #ACTIVE_IDS_MAX_SIZE}
+     * @return the requested page, possibly empty
+     */
+    @Transactional(readOnly = true)
+    public ActiveUserIdsPageResponse activeIds(int page, int size) {
+        if (page < 0) {
+            throw ApiException.belowMinimum("page must be >= 0", "page", 0);
+        }
+        if (size < 1 || size > ACTIVE_IDS_MAX_SIZE) {
+            throw ApiException.outOfRange("size must be 1.." + ACTIVE_IDS_MAX_SIZE, "size", 1, ACTIVE_IDS_MAX_SIZE);
+        }
+        Page<UUID> result = users.findActiveIds(PageRequest.of(page, size));
+        List<String> content = result.getContent().stream().map(UUID::toString).toList();
+        return new ActiveUserIdsPageResponse(content, page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     /**

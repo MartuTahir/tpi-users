@@ -6,6 +6,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.UserTotp;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
+import jakarta.servlet.http.Cookie;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -65,6 +69,9 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     @Autowired TotpService totp;
     @Autowired UserTotpRepository totps;
     @Autowired SecretCipher cipher;
+    @Autowired DeviceHistoryStore devices;
+    @Autowired TokenStore sessions;
+    @Autowired CookieProperties cookieProperties;
 
     @Test
     void aLinkedAccountSignsInWithTheSameSessionAndNoMailIsSent() {
@@ -84,16 +91,29 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     void theHttpRouteSetsTheSameCookiesAsTheSecondFactor() throws Exception {
         String sub = sub();
         User user = linked("gl-http-" + SUF + "@utn.edu.ar", sub, gmail());
+        String device = UUID.randomUUID().toString();
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        http.perform(post("/api/users/public/platform/google")
+        var response = http.perform(post("/api/users/public/auth/google")
+                        .cookie(new Cookie("fu_did", device))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().stringValues("Set-Cookie",
                         org.hamcrest.Matchers.hasItems(
-                                org.hamcrest.Matchers.startsWith("fu_at="),
-                                org.hamcrest.Matchers.startsWith("fu_rt="))));
+                                 org.hamcrest.Matchers.startsWith("fu_at="),
+                                 org.hamcrest.Matchers.startsWith("fu_rt="),
+                                 org.hamcrest.Matchers.startsWith("fu_did=" + device + ";"))))
+                .andReturn().getResponse();
+        assertThat(response.getCookie("fu_did")).isNotNull().satisfies(cookie -> {
+            assertThat(cookie.isHttpOnly()).isTrue();
+            assertThat(cookie.getSecure()).isEqualTo(cookieProperties.secure());
+            assertThat(cookie.getPath()).isEqualTo("/api/");
+            assertThat(cookie.getAttribute("SameSite")).isEqualTo("Strict");
+        });
+        assertThat(response.getContentAsString()).contains("expires_in").doesNotContain("access_token", "refresh_token");
+        assertThat(devices.devicesOf(user.getId(), Instant.now())).containsOnlyKeys(device);
+        assertThat(sessions.findSessions(user.getId())).hasSize(1);
     }
 
     @Test
