@@ -88,6 +88,8 @@ class MiniProfileServiceTest {
         UserProfileDetails profile = UserProfileDetails.create(user.getId());
         profile.updateDetails(null, "Cordoba", null, null, null, null, List.of("https://example.org"));
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
+        when(users.findByOrganizationIdAndIdAndDeletedAtIsNull(user.getOrganizationId(), user.getId()))
+                .thenReturn(Optional.of(user));
         when(details.findByUserIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(profile));
 
         MiniProfileResponse result = service.find(user.getId());
