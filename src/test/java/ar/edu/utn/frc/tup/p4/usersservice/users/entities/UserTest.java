@@ -6,6 +6,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -90,5 +92,16 @@ class UserTest {
 
         assertThat(u.getAcceptedTermsVersion()).isNull();
         assertThat(u.getPreAcceptedTermsVersion()).isNull();
+    }
+
+    @Test
+    void giveUpReconcile_keepsTheFirstInstant() {
+        User u = newUser();
+        Instant first = Instant.parse("2026-10-20T12:00:00Z");
+
+        assertThat(u.giveUpReconcile(first)).isTrue();
+        assertThat(u.giveUpReconcile(first.plusSeconds(60))).isFalse();
+
+        assertThat(u.getReconcileGivenUpAt()).isEqualTo(first);
     }
 }

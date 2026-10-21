@@ -899,12 +899,21 @@ What releases the student (`PENDING_COURSE` to `ACTIVE`, one
    enrollment.
 2. The periodic reconciler (`PendingCourseReconciler`): it re-calls
    `roster-membership` for `STUDENT` accounts in `PENDING_COURSE` and activates
-   them on `MEMBER`. It needs the invitation code kept in Redis, so students
-   without one are skipped. Cadence, maximum attempts per student and batch size
-   are configurable (`users.courses.reconcile-delay`, default 5 min;
+   them on `MEMBER`. It needs the invitation code kept in Redis. Cadence, maximum
+   attempts per student and batch size are configurable
+   (`users.courses.reconcile-delay`, default 5 min;
    `users.courses.reconcile-max-attempts`, default 12;
    `users.courses.reconcile-batch-size`, default 50; `users.courses.reconcile-enabled`).
-   When the attempts run out the student keeps waiting for `STUDENT_ENROLLED`.
+   Each attempt is reserved with an atomic counter before calling Courses, so
+   several instances never call Courses more than the maximum; an `UNAVAILABLE`
+   answer gives the attempt back and marks nothing. When the invitation code is
+   gone, or the instance holding the last attempt gets a definite "not on the
+   roster", the reconciler stops re-checking that account
+   (`users.reconcile_given_up_at`) and no longer reads it on later ticks. A
+   reservation past the maximum never marks the account: it is given back, since
+   the last call may still be in flight and be refunded. The marks per tick are
+   bounded by the batch size. The account stays `PENDING_COURSE` and
+   `STUDENT_ENROLLED` is the only thing that activates it from then on.
 3. The invitation code lives in Redis for a configurable TTL
    (`users.registration.invitation-ttl`, default 7 days, `P7D`), renewed when
    the activation link is resent.

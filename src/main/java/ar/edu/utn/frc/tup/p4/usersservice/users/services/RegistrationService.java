@@ -526,7 +526,8 @@ public class RegistrationService {
     }
 
     /**
-     * Stores the invitation code with the configured invitation TTL.
+     * Stores the invitation code with the configured invitation TTL and a
+     * fresh attempt budget.
      *
      * @param u the user the code belongs to
      * @param code the invitation code from Courses

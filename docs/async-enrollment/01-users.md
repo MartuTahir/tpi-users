@@ -69,6 +69,17 @@ Decisions (confirmed with Ramiro):
   and the user keeps waiting for `STUDENT_ENROLLED`. Only `NOT_MEMBER` spends an attempt; `UNAVAILABLE` (Courses
   down or timing out) does not, so an outage cannot exhaust the budget of every pending student.
 - Users without a code in Redis (expired or never saved) are skipped, not failed.
+- **Update (Taiga 9814):** two parts of this design changed.
+  - The attempt counter is now atomic: an attempt is reserved with a single Redis `INCR` before calling Courses, and
+    an `UNAVAILABLE` answer gives it back, so concurrent instances cannot undercount and the outage rule above still
+    holds. Its TTL is fixed from the first attempt instead of renewed on each one. A reservation past the maximum is
+    given back and never decides anything: the last call may still be in flight and be refunded.
+  - The "no migration" decision no longer holds. Once a user has no code left, or the instance holding the last
+    attempt gets a definite "not on the roster", the job sets `users.reconcile_given_up_at` (migration V124) and stops
+    re-reading that user; before, the job re-read such users on every tick for as long as they stayed `PENDING_COURSE`.
+    The marks that need no Courses call are bounded per tick by the batch size. The user stays `PENDING_COURSE` and
+    activates only on `STUDENT_ENROLLED`: no flow gives a `PENDING_COURSE` student a new invitation code, so nothing
+    clears the mark.
 - It re-checks every `PENDING_COURSE` student, not only the `UNAVAILABLE` ones: this also covers a professor uploading
   the roster later. Never throw out of the job; one failing user must not stop the others.
 - Cost for Courses: each pending user adds up to one `roster-membership` call per tick, so keep the batch size bounded

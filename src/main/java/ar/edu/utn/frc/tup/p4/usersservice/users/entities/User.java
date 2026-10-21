@@ -165,6 +165,14 @@ public class User extends BaseSoftDeletableEntity {
     private Instant passwordChangedAt;
 
     /**
+     * When the PENDING_COURSE reconciler stopped re-checking this account: its
+     * invitation code expired or its attempts ran out. {@code null} means it is
+     * still re-checked. STUDENT_ENROLLED activates the account either way.
+     */
+    @Column(name = "reconcile_given_up_at")
+    private Instant reconcileGivenUpAt;
+
+    /**
      * JPA only: entities are created through factory methods.
      */
     protected User() {
@@ -384,6 +392,30 @@ public class User extends BaseSoftDeletableEntity {
      */
     public Instant getPasswordChangedAt() {
         return passwordChangedAt;
+    }
+
+    /**
+     * Stops the roster re-checks for this account. Idempotent: the first
+     * instant is kept, so a repeated mark does not rewrite the row.
+     *
+     * @param when the instant the reconciler gave up
+     * @return {@code true} if the account was not marked yet
+     */
+    public boolean giveUpReconcile(Instant when) {
+        if (reconcileGivenUpAt != null) {
+            return false;
+        }
+        this.reconcileGivenUpAt = when;
+        return true;
+    }
+
+    /**
+     * Returns when the reconciler stopped re-checking this account.
+     *
+     * @return the instant, or {@code null} while it is still re-checked
+     */
+    public Instant getReconcileGivenUpAt() {
+        return reconcileGivenUpAt;
     }
 
     /**
