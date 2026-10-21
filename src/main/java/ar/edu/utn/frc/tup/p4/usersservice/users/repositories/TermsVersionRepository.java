@@ -57,6 +57,12 @@ public interface TermsVersionRepository extends JpaRepository<TermsVersion, UUID
     List<TermsVersion> findByStatusInForUpdate(@Param("statuses") Collection<TermsVersionStatus> statuses);
 
     /**
+     * @param statuses the statuses to read
+     * @return the live versions in any of those statuses
+     */
+    List<TermsVersion> findByStatusInAndDeletedAtIsNull(Collection<TermsVersionStatus> statuses);
+
+    /**
      * @return every live version, newest first (ADMIN panel listing)
      */
     List<TermsVersion> findByDeletedAtIsNullOrderByCreatedAtDesc();

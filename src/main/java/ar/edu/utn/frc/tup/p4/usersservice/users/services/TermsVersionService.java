@@ -19,12 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Creates, edits, schedules, cancels and deletes {@link TermsVersion} drafts
@@ -38,6 +40,9 @@ import java.util.UUID;
 // threshold. Splitting it into a new layer is outside this review-fix change.
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 public class TermsVersionService {
+
+    /** The only shape a code can have: vX.Y.Z, X and Y one digit, Z up to two (DEC-T18). */
+    private static final Pattern VERSION_CODE = Pattern.compile("^v\\d\\.\\d\\.\\d{1,2}$");
 
     /** Persistence for the version rows themselves. */
     private final TermsVersionRepository versions;
@@ -88,7 +93,8 @@ public class TermsVersionService {
     /**
      * Creates a new DRAFT with its content.
      *
-     * @param versionCode the admin-chosen public identifier; must not already be live
+     * @param versionCode the public identifier, or {@code null} to give it when scheduling;
+     *        when present it must not already be live
      * @param sectionsByRoleAndLocale legal text, keyed by role then locale
      * @param summaryByLocale the change summary, keyed by locale
      * @return the id of the new draft
@@ -98,7 +104,7 @@ public class TermsVersionService {
     @Transactional
     public UUID createDraft(String versionCode, Map<Role, Map<String, String>> sectionsByRoleAndLocale,
                             Map<String, String> summaryByLocale) {
-        if (versions.findByVersionCodeAndDeletedAtIsNull(versionCode).isPresent()) {
+        if (versionCode != null && versions.findByVersionCodeAndDeletedAtIsNull(versionCode).isPresent()) {
             throw ApiException.validation("versionCode \"" + versionCode + "\" is already in use.");
         }
         validateContent(sectionsByRoleAndLocale, summaryByLocale);
@@ -139,11 +145,30 @@ public class TermsVersionService {
      *         404 if no live version matches, 409 if another version is already SCHEDULED, the
      *         cooldown has not elapsed, or the code is regressive
      */
+    @Transactional
+    public void schedule(UUID id, Instant effectiveFrom, Instant enforcementDate) {
+        schedule(id, null, effectiveFrom, enforcementDate);
+    }
+
+    /**
+     * DRAFT -> SCHEDULED, giving the draft the code it goes out under (the admin picks it here, so
+     * drafts never reserve numbers and the sequence cannot end up with gaps). The code must be
+     * well formed, unused, higher than every version that actually went out and no more than one
+     * major ahead of it.
+     *
+     * @param id the draft to schedule
+     * @param requestedCode the code to give it, or {@code null} to keep the one it already has
+     * @param effectiveFrom when the activation job should promote this version
+     * @param enforcementDate when it starts blocking non-acceptors, or {@code null} to never block
+     * @throws ApiException 400 if the code is missing, malformed, in use or skips a major, or the
+     *         dates are invalid; 404 if no live version matches; 409 if another version is already
+     *         SCHEDULED, the cooldown has not elapsed, or the code is not higher than the live one
+     */
     // The entity's own IllegalState/IllegalArgumentException is a validation
     // signal, not a failure worth chaining as a cause on the ApiException.
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional
-    public void schedule(UUID id, Instant effectiveFrom, Instant enforcementDate) {
+    public void schedule(UUID id, String requestedCode, Instant effectiveFrom, Instant enforcementDate) {
         if (effectiveFrom == null) {
             throw ApiException.validation("effectiveFrom is required");
         }
@@ -174,17 +199,24 @@ public class TermsVersionService {
             }
         });
 
-        // A draft's own code is fixed at creation and never re-checked since - but a
-        // *different* draft may have been scheduled and activated in the meantime, moving
-        // the live version past this one. The admin UI already blocks this proactively;
-        // this is the real guarantee, since scheduling can also be called directly.
-        active.ifPresent(a -> {
-            if (!SemanticVersion.isHigher(draft.getVersionCode(), a.getVersionCode())) {
-                throw ApiException.termsVersionCodeRegressive(a.getVersionCode());
-            }
-        });
+        // The code is decided now, against what actually went out: a *different* draft may have
+        // been scheduled and activated meanwhile, so this is the real guarantee (the admin UI only
+        // suggests the next one), since scheduling can also be called directly.
+        String code = codeToScheduleUnder(draft, requestedCode);
+        if (requestedCode == null || requestedCode.isBlank()) {
+            // The draft's own code (set before this rule, or kept from a cancelled launch) only has
+            // to be higher than the live version, as it always did.
+            active.ifPresent(a -> {
+                if (!SemanticVersion.isHigher(code, a.getVersionCode())) {
+                    throw ApiException.termsVersionCodeRegressive(a.getVersionCode());
+                }
+            });
+        } else {
+            requireCodeAllowed(draft, code);
+        }
 
         try {
+            draft.assignVersionCode(code);
             draft.schedule(clock.instant(), effectiveFrom, enforcementDate);
         } catch (IllegalStateException notADraft) {
             throw ApiException.termsVersionNotDraft();
@@ -219,16 +251,19 @@ public class TermsVersionService {
     @Transactional
     public void cancelSchedule(UUID id) {
         TermsVersion version = versions.findByIdForUpdate(id).orElseThrow(ApiException::termsVersionNotFound);
+        // The draft gives its code back when the launch is cancelled, but the notices about that
+        // launch are still told by it.
+        String cancelledCode = version.getVersionCode();
         try {
             version.cancelSchedule(clock.instant());
         } catch (IllegalStateException notScheduled) {
             throw ApiException.termsVersionNotScheduled();
         }
         // DEC-T24: before the pre-acceptances are cleared - they are part of who was told.
-        flagCancelledNotice(version.getVersionCode());
-        clearDanglingPreAcceptances(version.getVersionCode());
+        flagCancelledNotice(cancelledCode);
+        clearDanglingPreAcceptances(cancelledCode);
         // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
-        events.publishScheduleCancelled(version);
+        events.publishScheduleCancelled(version, cancelledCode);
     }
 
     /**
@@ -268,13 +303,69 @@ public class TermsVersionService {
     }
 
     /**
+     * @param draft the draft being scheduled
+     * @param requested the code the admin typed, or {@code null}
+     * @return the code it will go out under: the requested one, else the one it already has
+     */
+    private static String codeToScheduleUnder(TermsVersion draft, String requested) {
+        if (requested == null || requested.isBlank()) {
+            // The code the draft already has was checked when it was set (or predates the rule).
+            if (draft.getVersionCode() == null) {
+                throw ApiException.validation("versionCode is required to schedule a draft that has none.");
+            }
+            return draft.getVersionCode();
+        }
+        String code = requested.trim();
+        if (!VERSION_CODE.matcher(code).matches()) {
+            throw ApiException.validation("versionCode must be in the vX.Y.Z format");
+        }
+        return code;
+    }
+
+    /**
+     * @param draft the draft being scheduled
+     * @param code the code it would go out under
+     * @throws ApiException 400 if the code is in use by another version or skips a major; 409 if it
+     *         is not higher than the highest version that went out
+     */
+    private void requireCodeAllowed(TermsVersion draft, String code) {
+        versions.findByVersionCodeAndDeletedAtIsNull(code)
+                .filter(other -> !other.getId().equals(draft.getId()))
+                .ifPresent(other -> {
+                    throw ApiException.validation("versionCode \"" + code + "\" is already in use.");
+                });
+        Optional<TermsVersion> highest = versions.findByStatusInAndDeletedAtIsNull(
+                        EnumSet.of(TermsVersionStatus.ACTIVE, TermsVersionStatus.SCHEDULED,
+                                TermsVersionStatus.RETIRED)).stream()
+                .filter(other -> !other.getId().equals(draft.getId()))
+                .filter(other -> SemanticVersion.parse(other.getVersionCode()).isPresent())
+                .max(Comparator.comparing(other -> SemanticVersion.parse(other.getVersionCode()).orElseThrow()));
+        Optional<SemanticVersion> parsed = SemanticVersion.parse(code);
+        if (highest.isEmpty() || parsed.isEmpty()) {
+            return;
+        }
+        SemanticVersion candidate = parsed.get();
+        SemanticVersion top = SemanticVersion.parse(highest.get().getVersionCode()).orElseThrow();
+        if (candidate.compareTo(top) <= 0) {
+            throw ApiException.termsVersionCodeRegressive(highest.get().getVersionCode());
+        }
+        if (candidate.major() > top.major() + 1) {
+            throw ApiException.validation("versionCode skips a major version: the next one available is v"
+                    + (top.major() + 1) + ".x.x.");
+        }
+    }
+
+    /**
      * Clears {@code preAcceptedTermsVersion} for every account still pointing
      * at a version code that can no longer be promoted (DEC-T17): cancelled
-     * back to DRAFT, or withdrawn.
+     * back to DRAFT, or withdrawn. A draft that never had a code has nothing to clear.
      *
-     * @param versionCode the version code that stopped being SCHEDULED
+     * @param versionCode the version code that stopped being SCHEDULED, or {@code null}
      */
     private void clearDanglingPreAcceptances(String versionCode) {
+        if (versionCode == null) {
+            return;
+        }
         List<User> dangling = users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(versionCode);
         dangling.forEach(User::withdrawPreAcceptance);
         users.saveAll(dangling);

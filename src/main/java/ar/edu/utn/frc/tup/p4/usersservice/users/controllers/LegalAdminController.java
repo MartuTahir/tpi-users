@@ -119,7 +119,8 @@ public class LegalAdminController {
      * Schedules a DRAFT: DRAFT -> SCHEDULED.
      *
      * @param id the draft to schedule
-     * @param r the effective-from date and the optional enforcement date
+     * @param r the version code (when the draft has none), the effective-from date and the
+     *          optional enforcement date
      */
     @Operation(summary = "Schedules a terms-version draft (ADMIN)")
     @ApiResponse(responseCode = OK, description = "Scheduled.")
@@ -129,7 +130,7 @@ public class LegalAdminController {
             `terms-version-already-scheduled`, or `terms-version-not-draft`.""")
     @PostMapping("/terms-versions/{id}/schedule")
     public void schedule(@PathVariable UUID id, @Valid @RequestBody ScheduleTermsVersionRequest r) {
-        termsVersions.schedule(id, r.effectiveFrom(), r.enforcementDate());
+        termsVersions.schedule(id, r.versionCode(), r.effectiveFrom(), r.enforcementDate());
     }
 
     /**

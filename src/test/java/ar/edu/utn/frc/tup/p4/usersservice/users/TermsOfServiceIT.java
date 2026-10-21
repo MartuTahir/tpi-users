@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionActivationJob;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.SemanticVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.hamcrest.Matcher;
@@ -35,10 +36,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -660,6 +665,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         // Having heard of the launch, the account now has its cancellation to acknowledge.
         assertNewerTermsAvailable(user, true);
         termsVersions.editDraft(run, sectionsFor("v25b"), summaryFor("v25b"));
+        giveCodeBack(run, code);
         termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
         assertNewerTermsAvailable(user, true);
         assertThat(users.findById(user.getId()).orElseThrow().getTermsLastSeenVersion()).isNull();
@@ -738,6 +744,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         Thread.sleep(20);
         termsVersions.cancelSchedule(run);
         termsVersions.editDraft(run, sectionsFor("v25f2"), summaryFor("v25f2"));
+        giveCodeBack(run, code);
         termsVersions.schedule(run, Instant.now().plus(Duration.ofDays(6)), null);
 
         assertNewerTermsAvailable(user, true);
@@ -837,6 +844,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getCancelledAt()).isNotNull();
 
         Instant effectiveFrom = Instant.now().plusMillis(100);
+        giveCodeBack(id, code);
         termsVersions.schedule(id, effectiveFrom, null);
 
         assertThat(termsRepo.findByIdAndDeletedAtIsNull(id).orElseThrow().getCancelledAt()).isNull();
@@ -1130,7 +1138,8 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
         String code = uniqueCode("v-admin");
         // The create endpoint now enforces the vX.Y.Z shape (DEC-T18); uniqueCode's
         // own "<prefix>-<uuid>" shape is only valid as free-text content below.
-        String versionCode = "v" + Math.abs(UUID.randomUUID().hashCode() % 1000) + ".0.0";
+        java.util.concurrent.ThreadLocalRandom random = java.util.concurrent.ThreadLocalRandom.current();
+        String versionCode = "v0." + random.nextInt(10) + "." + random.nextInt(100);
         String createBody = mapper.writeValueAsString(Map.of(
                 "version_code", versionCode,
                 "sections", sectionsFor(code),
@@ -1175,6 +1184,199 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                         .header("X-Principal-Type", "user").header("X-User-Id", adminId)
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isNoContent());
+    }
+
+    /**
+     * A cancelled launch gives its draft's code back; these scenarios relaunch "under the same code"
+     * with free-text codes, so the code is put back on the draft the way typing it again would.
+     */
+    private void giveCodeBack(UUID id, String code) {
+        TermsVersion draft = termsRepo.findById(id).orElseThrow();
+        draft.assignVersionCode(code);
+        termsRepo.save(draft);
+    }
+
+    /** The highest vX.Y.Z among the versions that went out, as the schedule rule reads it. */
+    private SemanticVersion highestPublished() {
+        return termsRepo.findByStatusInAndDeletedAtIsNull(EnumSet.of(
+                        TermsVersionStatus.ACTIVE, TermsVersionStatus.SCHEDULED, TermsVersionStatus.RETIRED))
+                .stream()
+                .map(v -> SemanticVersion.parse(v.getVersionCode()))
+                .flatMap(Optional::stream)
+                .max(Comparator.naturalOrder())
+                .orElse(new SemanticVersion(0, 0, 0));
+    }
+
+    private static final AtomicInteger NEXT_MINOR = new AtomicInteger();
+
+    private String nextMajorCode(int ahead) {
+        // The minor is unique per call: a cancelled draft keeps its code, so a repeated one is "in use".
+        return "v" + (highestPublished().major() + ahead) + "." + NEXT_MINOR.incrementAndGet() + ".0";
+    }
+
+    private UUID draftWithoutCode(String adminId) throws Exception {
+        String body = mapper.writeValueAsString(Map.of(
+                "sections", sectionsFor("no-code"),
+                "change_summary", summaryFor("no-code")));
+        String response = mvc.perform(post("/api/users/admin/legal/terms-versions")
+                        .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                        .header("X-User-Roles", "ADMIN")
+                        .contentType("application/json").content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return UUID.fromString(mapper.readTree(response).get("id").asText());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions scheduleWith(
+            String adminId, UUID id, Map<String, Object> body) throws Exception {
+        return mvc.perform(post("/api/users/admin/legal/terms-versions/" + id + "/schedule")
+                .header("X-Principal-Type", "user").header("X-User-Id", adminId)
+                .header("X-User-Roles", "ADMIN")
+                .contentType("application/json").content(mapper.writeValueAsString(body)));
+    }
+
+    private static String tomorrow() {
+        return Instant.now().plus(Duration.ofDays(1)).toString();
+    }
+
+    @Test
+    void a_draft_can_be_created_without_a_version_code() throws Exception {
+        User admin = staffUser(email("admin-nocode"), Role.ADMIN);
+
+        UUID id = draftWithoutCode(admin.getId().toString());
+
+        assertThat(termsRepo.findById(id).orElseThrow().getVersionCode()).isNull();
+    }
+
+    @Test
+    void scheduling_gives_the_draft_the_code_the_admin_chose() throws Exception {
+        User admin = staffUser(email("admin-gives-code"), Role.ADMIN);
+        publishNow(uniqueCode("v-gives-act"), null);
+        UUID id = draftWithoutCode(admin.getId().toString());
+        String code = nextMajorCode(1);
+
+        scheduleWith(admin.getId().toString(), id, Map.of("effective_from", tomorrow(), "version_code", code))
+                .andExpect(status().isOk());
+
+        TermsVersion scheduled = termsRepo.findById(id).orElseThrow();
+        assertThat(scheduled.getVersionCode()).isEqualTo(code);
+        assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.SCHEDULED);
+        // Cancelling sends it back to a draft with no code: it only holds one while it is scheduled.
+        termsVersions.cancelSchedule(id);
+        TermsVersion cancelled = termsRepo.findById(id).orElseThrow();
+        assertThat(cancelled.getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
+        assertThat(cancelled.getVersionCode()).isNull();
+    }
+
+    @Test
+    void a_code_given_back_by_a_cancelled_launch_can_go_to_any_other_draft() throws Exception {
+        User admin = staffUser(email("admin-code-back"), Role.ADMIN);
+        publishNow(uniqueCode("v-back-active"), null);
+        String adminId = admin.getId().toString();
+        String code = nextMajorCode(1);
+        UUID first = draftWithoutCode(adminId);
+        scheduleWith(adminId, first, Map.of("effective_from", tomorrow(), "version_code", code))
+                .andExpect(status().isOk());
+        termsVersions.cancelSchedule(first);
+        UUID second = draftWithoutCode(adminId);
+
+        scheduleWith(adminId, second, Map.of("effective_from", tomorrow(), "version_code", code))
+                .andExpect(status().isOk());
+
+        assertThat(termsRepo.findById(second).orElseThrow().getVersionCode()).isEqualTo(code);
+        assertThat(termsRepo.findById(first).orElseThrow().getVersionCode()).isNull();
+        termsVersions.cancelSchedule(second);
+    }
+
+    @Test
+    void scheduling_a_draft_that_has_no_code_without_giving_one_is_rejected() throws Exception {
+        User admin = staffUser(email("admin-needs-code"), Role.ADMIN);
+        UUID id = draftWithoutCode(admin.getId().toString());
+
+        scheduleWith(admin.getId().toString(), id, Map.of("effective_from", tomorrow()))
+                .andExpect(status().isBadRequest());
+
+        assertThat(termsRepo.findById(id).orElseThrow().getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
+    }
+
+    @Test
+    void scheduling_rejects_a_code_lower_than_what_went_out() throws Exception {
+        User admin = staffUser(email("admin-regressive"), Role.ADMIN);
+        publishNow(uniqueCode("v-regr-active"), null);
+        UUID id = draftWithoutCode(admin.getId().toString());
+        // Lower than anything that went out (and not a code anyone uses).
+        String belowEverything = "v0.0.1";
+
+        scheduleWith(admin.getId().toString(), id, Map.of("effective_from", tomorrow(), "version_code", belowEverything))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value(org.hamcrest.Matchers.endsWith("terms-version-code-regressive")));
+    }
+
+    @Test
+    void scheduling_rejects_a_code_that_skips_a_major_version() throws Exception {
+        User admin = staffUser(email("admin-skip"), Role.ADMIN);
+        publishNow(uniqueCode("v-skip-active"), null);
+        UUID id = draftWithoutCode(admin.getId().toString());
+
+        scheduleWith(admin.getId().toString(), id,
+                Map.of("effective_from", tomorrow(), "version_code", nextMajorCode(2)))
+                .andExpect(status().isBadRequest());
+
+        assertThat(termsRepo.findById(id).orElseThrow().getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
+    }
+
+    @Test
+    void scheduling_rejects_a_code_another_version_already_uses() throws Exception {
+        User admin = staffUser(email("admin-dup"), Role.ADMIN);
+        publishNow(uniqueCode("v-dup-active"), null);
+        String taken = nextMajorCode(1);
+        String adminId = admin.getId().toString();
+        // A draft created with a code of its own (the API still allows it) holds that code.
+        termsVersions.createDraft(taken, sectionsFor("dup-holder"), summaryFor("dup-holder"));
+        UUID second = draftWithoutCode(adminId);
+
+        scheduleWith(adminId, second, Map.of("effective_from", tomorrow(), "version_code", taken))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void scheduling_rejects_a_code_with_a_two_digit_minor_or_a_three_digit_patch() throws Exception {
+        User admin = staffUser(email("admin-wide-code"), Role.ADMIN);
+        UUID id = draftWithoutCode(admin.getId().toString());
+
+        for (String tooWide : new String[] {"v1.10.0", "v10.0.0", "v1.0.100"}) {
+            scheduleWith(admin.getId().toString(), id,
+                    Map.of("effective_from", tomorrow(), "version_code", tooWide))
+                    .andExpect(status().isBadRequest());
+        }
+        assertThat(termsRepo.findById(id).orElseThrow().getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
+    }
+
+    @Test
+    void scheduling_accepts_a_two_digit_patch() throws Exception {
+        User admin = staffUser(email("admin-two-digit-patch"), Role.ADMIN);
+        publishNow(uniqueCode("v-2dp-active"), null);
+        UUID id = draftWithoutCode(admin.getId().toString());
+        // Same major as what is out, so the major-skip rule does not apply; the patch has two digits.
+        SemanticVersion top = highestPublished();
+        String code = "v" + top.major() + "." + (top.minor() + 1) + ".42";
+
+        scheduleWith(admin.getId().toString(), id, Map.of("effective_from", tomorrow(), "version_code", code))
+                .andExpect(status().isOk());
+
+        assertThat(termsRepo.findById(id).orElseThrow().getVersionCode()).isEqualTo(code);
+        // Leaves nothing scheduled for the tests that come after.
+        termsVersions.cancelSchedule(id);
+    }
+
+    @Test
+    void scheduling_rejects_a_malformed_code() throws Exception {
+        User admin = staffUser(email("admin-malformed"), Role.ADMIN);
+        UUID id = draftWithoutCode(admin.getId().toString());
+
+        scheduleWith(admin.getId().toString(), id,
+                Map.of("effective_from", tomorrow(), "version_code", "1.0"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

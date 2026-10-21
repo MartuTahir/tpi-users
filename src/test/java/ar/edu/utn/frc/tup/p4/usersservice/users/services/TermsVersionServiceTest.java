@@ -225,7 +225,7 @@ class TermsVersionServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED));
-        verify(events, never()).publishScheduleCancelled(any());
+        verify(events, never()).publishScheduleCancelled(any(), any());
     }
 
     @Test
@@ -238,8 +238,23 @@ class TermsVersionServiceTest {
 
         assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
         assertThat(scheduled.getEffectiveFrom()).isNull();
+        // The draft gives its code back, but the cancellation notice still names the launch's.
+        assertThat(scheduled.getVersionCode()).isNull();
         // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
-        verify(events).publishScheduleCancelled(scheduled);
+        verify(events).publishScheduleCancelled(scheduled, "v2");
+    }
+
+    @Test
+    void cancelSchedule_givesTheCodeBackToTheDraft() {
+        TermsVersion scheduled = TermsVersion.draft("v1.0.4");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+
+        service.cancelSchedule(scheduled.getId());
+
+        // The notices still name the launch by the code it went out with.
+        assertThat(scheduled.getVersionCode()).isNull();
+        verify(events).publishScheduleCancelled(scheduled, "v1.0.4");
     }
 
     @Test
