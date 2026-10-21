@@ -164,6 +164,29 @@ path organization. A different organization, missing context, missing row or
 missing parent produces a generic 404. Add `AuthzProblemFactory` integration so
 this response exactly matches the host's missing-row response.
 
+The default `AuthzErrorResponder` preserves the starter's `ProblemDetail` bodies
+and `application/problem+json` content type; `AuthzProblemFactory` can still
+customize those problems. A host that owns a different error format can provide
+an `AuthzErrorResponder` bean to return its complete 404 and 403 responses:
+
+```java
+@Component
+class MarketAuthzErrorResponder implements AuthzErrorResponder {
+    @Override public ResponseEntity<?> notFound() {
+        return error(HttpStatus.NOT_FOUND, ErrorApi.of("RESOURCE_NOT_FOUND"));
+    }
+    @Override public ResponseEntity<?> denied() {
+        return error(HttpStatus.FORBIDDEN, ErrorApi.of("PERMISSION_DENIED"));
+    }
+    private ResponseEntity<ErrorApi> error(HttpStatus status, ErrorApi body) {
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body);
+    }
+}
+```
+
+`ErrorApi` is a host type; its fields, including request correlation data, are
+serialized as the body supplied by the responder.
+
 For a direct person request, `require(row, Cohort::organizationId)` reads the
 validated gateway identity. Other caller kinds use a typed context from the host's
 authentication adapter:

@@ -81,5 +81,10 @@ public class AuthzAutoConfiguration {
     AuthzProblemFactory authzProblemFactory() { return new AuthzProblemFactory(); }
     @Bean
     @ConditionalOnMissingBean
-    AuthzExceptionHandler authzExceptionHandler(AuthzProblemFactory factory) { return new AuthzExceptionHandler(factory); }
+    AuthzErrorResponder authzErrorResponder(AuthzProblemFactory factory) {
+        return new ProblemDetailAuthzErrorResponder(factory);
+    }
+    @Bean
+    @ConditionalOnMissingBean
+    AuthzExceptionHandler authzExceptionHandler(AuthzErrorResponder errors) { return new AuthzExceptionHandler(errors); }
 }

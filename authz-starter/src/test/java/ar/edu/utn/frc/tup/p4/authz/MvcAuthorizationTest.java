@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,6 +37,9 @@ class MvcAuthorizationTest {
         return mvc(mode, new AuthzProblemFactory());
     }
     MockMvc mvc(AuthzProperties.Mode mode, AuthzProblemFactory problems) {
+        return mvc(mode, new ProblemDetailAuthzErrorResponder(problems));
+    }
+    MockMvc mvc(AuthzProperties.Mode mode, AuthzErrorResponder errors) {
         properties.setMode(mode);
         var evaluator = new PermissionEvaluator(properties,
                 new PermissionCache(TestFixtures::snapshot, new MutableClock(), properties.getCache()),
@@ -44,7 +49,7 @@ class MvcAuthorizationTest {
         factory.setProxyTargetClass(true);
         factory.addAdvisor(new PermissionAdvisor(evaluator, properties.getHeaders()));
         return MockMvcBuilders.standaloneSetup(factory.getProxy())
-                .setControllerAdvice(new AuthzExceptionHandler(problems), new HostExceptionHandler()).build();
+                .setControllerAdvice(new AuthzExceptionHandler(errors), new HostExceptionHandler()).build();
     }
     @AfterEach void cleanup() { RequestContextHolder.resetRequestAttributes(); }
 
@@ -55,6 +60,49 @@ class MvcAuthorizationTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/access-denied"));
         assertThat(controller.writeExecutions).isZero();
+    }
+    @Test void defaultResponderPreservesExactProblemDetailBodiesFor404And403() throws Exception {
+        var mvc = mvc(AuthzProperties.Mode.ON);
+        mvc.perform(get("/resources/missing").headers(headers())).andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                        {"type":"https://tpi.utn.frc/errors/route-not-found","title":"Recurso no encontrado",
+                         "status":404,"detail":"No encontramos lo que buscabas","instance":"/resources/missing"}
+                        """, true));
+        mvc.perform(get("/resources/write").headers(headers())).andExpect(status().isForbidden())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                        {"type":"https://tpi.utn.frc/errors/access-denied","title":"Acceso denegado",
+                         "status":403,"detail":"No tenés permiso para esta acción","instance":"/resources/write"}
+                        """, true));
+    }
+    @Test void hostResponderReturnsItsCompleteBodiesFor404And403() throws Exception {
+        var errors = new AuthzErrorResponder() {
+            @Override public ResponseEntity<?> notFound() {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON)
+                        .body(errorApi("resource_not_found", "Not Found", "Resource not found"));
+            }
+            @Override public ResponseEntity<?> denied() {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body(errorApi("permission_denied", "Forbidden", "Permission denied"));
+            }
+        };
+        var mvc = mvc(AuthzProperties.Mode.ON, errors);
+        mvc.perform(get("/resources/missing").headers(headers())).andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"code":"resource_not_found","params":{"resource":"resource"},"errors":[],
+                         "request_id":"%s","timestamp":"2026-10-21T12:00:00Z","error":"Not Found",
+                         "message":"Resource not found"}
+                        """.formatted(REQUEST_ID), true));
+        mvc.perform(get("/resources/write").headers(headers())).andExpect(status().isForbidden())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"code":"permission_denied","params":{"permission":"course.cohort.write"},
+                         "errors":[{"field":"permission","message":"not allowed"}],
+                         "request_id":"%s","timestamp":"2026-10-21T12:00:00Z","error":"Forbidden",
+                         "message":"Permission denied"}
+                        """.formatted(REQUEST_ID), true));
     }
     @Test void hostMissingRowAndAdaptedOrganization404HaveIdenticalCompleteProblems() throws Exception {
         var mvc = mvc(AuthzProperties.Mode.ON, new AuthzProblemFactory() {
@@ -149,6 +197,15 @@ class MvcAuthorizationTest {
         headers.set("X-Request-Id", REQUEST_ID);
         headers.set("traceparent", PARENT);
         return headers;
+    }
+
+    private static Map<String, Object> errorApi(String code, String error, String message) {
+        var params = code.equals("resource_not_found") ? Map.of("resource", "resource")
+                : Map.of("permission", "course.cohort.write");
+        var errors = code.equals("resource_not_found") ? List.of()
+                : List.of(Map.of("field", "permission", "message", "not allowed"));
+        return Map.of("code", code, "params", params, "errors", errors, "request_id", REQUEST_ID,
+                "timestamp", "2026-10-21T12:00:00Z", "error", error, "message", message);
     }
 
     @RestController

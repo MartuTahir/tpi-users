@@ -12,6 +12,8 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -97,12 +99,24 @@ class AutoConfigurationTest {
                 .withPropertyValues("authz.mode=on", "authz.kafka.enabled=false").run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(PermissionCache.class)
                             .hasSingleBean(PermissionEvaluator.class).hasSingleBean(ResourceOrgGuard.class)
-                            .hasSingleBean(PermissionInvalidator.class).hasSingleBean(AuthzExceptionHandler.class);
+                            .hasSingleBean(PermissionInvalidator.class).hasSingleBean(AuthzExceptionHandler.class)
+                            .hasSingleBean(AuthzErrorResponder.class);
                     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request()));
                     var service = context.getBean(SampleService.class);
                     assertThat(AopUtils.isAopProxy(service)).isTrue();
                     assertThat(service.read()).isEqualTo("read");
                 });
+    }
+
+    @Test void hostErrorResponderReplacesTheDefaultBean() {
+        var hostResponder = new AuthzErrorResponder() {
+            @Override public ResponseEntity<?> notFound() { return ResponseEntity.status(HttpStatus.NOT_FOUND).build(); }
+            @Override public ResponseEntity<?> denied() { return ResponseEntity.status(HttpStatus.FORBIDDEN).build(); }
+        };
+        runner.withBean(AuthzErrorResponder.class, () -> hostResponder).run(context -> {
+            assertThat(context).hasNotFailed().hasSingleBean(AuthzErrorResponder.class);
+            assertThat(context.getBean(AuthzErrorResponder.class)).isSameAs(hostResponder);
+        });
     }
 
     @Configuration(proxyBeanMethods = false)
