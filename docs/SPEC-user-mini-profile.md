@@ -24,6 +24,7 @@ When a person selects the avatar or name of another user, the system shows a min
 - first and last name;
 - the GitHub username, if an account is linked;
 - the existing short profile description, if filled in;
+- the optional profile data the person filled in: location (country and city), time zone, workplace and social links;
 - a **Ver perfil** action that navigates to the existing full profile.
 
 The mini profile is an **enriched, interactive popover**. It must work on desktop and on touch devices and must not depend on mouse hover alone.
@@ -39,6 +40,10 @@ The mini profile is an **enriched, interactive popover**. It must work on deskto
 | Full name | Current user | Always visible |
 | Visible identifier | Linked GitHub account | Shown as `@username`; omitted if none |
 | Description | `user_profile_details.description` | Current maximum of 250 characters; omitted if empty |
+| Location | `user_profile_details.country`, `city` | Shown on one line (`Córdoba, Argentina`); omitted if both are empty |
+| Time zone | `user_profile_details.time_zone` | Shown as the person's local time; omitted if empty |
+| Workplace | `user_profile_details.workplace` | Free text, up to 100 characters; omitted if empty |
+| Social links | `user_profile_details.social_links` | Up to four absolute http(s) URLs (LinkedIn, GitHub, Instagram, website), shown as icons; omitted if none |
 | Ver perfil | Existing route | Navigates to `/profile/public/:id` |
 
 ### 2.2 Out of scope
@@ -79,7 +84,9 @@ The identifier shown in the visual reference is represented by the existing GitH
 3. Full name below the avatar.
 4. GitHub username, when present.
 5. Short description.
-6. **Ver perfil** action.
+6. Compact details, only the ones that are set: location, local time and workplace, one short line each.
+7. Social links as a row of icons.
+8. **Ver perfil** action.
 
 The banner is rendered with `object-fit: cover`. The source file is not required to have any particular aspect ratio.
 
@@ -88,7 +95,7 @@ The banner is rendered with `object-fit: cover`. The source file is not required
 - **Loading:** skeleton for banner, avatar and texts.
 - **No banner:** gradient defined by theme tokens.
 - **No avatar:** initials, as in the current profile.
-- **No GitHub or description:** the block takes no space.
+- **No GitHub, description or profile details:** the block takes no space. A detail that was never filled in is left out, never shown as "not specified".
 - **Not found or unavailable:** generic message and a way to close.
 - **Transient error:** translated message and a retry action.
 
@@ -130,6 +137,8 @@ The generic component must not call Users directly. The application listens to `
 - A missing, deactivated or not-yet-active account returns a generic `404`, without revealing the state of the account.
 - Service-to-service calls keep the existing `users.profile.read` scope.
 - The mini profile never shows e-mail, legajo, account status, permissions or access dates.
+- It does not repeat the `email_visible_to_course` flag either: that preference governs the e-mail, which the card never carries, and the card has no course context to apply it in.
+- The profile details (location, time zone, workplace, social links) are visible to any authenticated person, whatever their role or course. Product confirmed that visibility for this card.
 - The privileged fields an administrator sees on the full profile page are not part of the reusable mini profile component.
 
 **Why a separate endpoint.** `GET /api/users/profile/{id}` is deliberately closed to every STUDENT (CA2 of US #224, Taiga #1848): a student gets `403` and uses `GET /api/users/me` for their own data. `ProfileIT` and `ProfileScopeIT` enforce it. Opening that endpoint would have reverted an accepted rule of another user story, so the mini profile is served by its own endpoint, `GET /api/users/profile/{id}/mini`, with its own minimal contract: there is no field a role could unlock, so no caller flag can leak anything. `GET /profile/{id}` and its `ProfileResponse` do not change.
@@ -154,13 +163,20 @@ Response:
   "github_username": "santitup",
   "avatar_url": "https://storage.example/...",
   "banner_url": "https://storage.example/...",
-  "description": "Short description of the user"
+  "description": "Short description of the user",
+  "country": "AR",
+  "city": "Córdoba",
+  "time_zone": "America/Argentina/Cordoba",
+  "workplace": "Techforb",
+  "social_links": ["https://www.linkedin.com/in/santitup", "https://github.com/santitup"]
 }
 ```
 
-- `github_username`, `avatar_url`, `banner_url` and `description` may be `null`.
+- `github_username`, `avatar_url`, `banner_url`, `description`, `country`, `city`, `time_zone` and `workplace` may be `null`. `social_links` is an empty array when none are set, never `null`.
+- `country` is an ISO-3166-1 alpha-2 code and `time_zone` an IANA id; the client turns them into a country name and a local time.
+- `social_links` holds absolute http(s) URLs already validated and normalised when they were saved (`PATCH /me/profile-details`); the card does not re-validate them.
 - Storage object keys are internal and are not exposed by the mini-profile endpoint.
-- `description` comes from `user_profile_details`; no other field of that entity is exposed.
+- `description`, `country`, `city`, `time_zone`, `workplace` and `social_links` come from `user_profile_details`. Its other fields (`email_visible_to_course`, first and last access) are never exposed.
 - `avatar_url` and `banner_url` are presigned URLs valid for one hour. The frontend must not persist or cache them beyond that.
 - Only an `ACTIVE` account is returned. A missing, deactivated or not-yet-active (`PENDING_EMAIL`, `PENDING_COURSE`) account answers the same `404` `route-not-found`.
 - Errors: `403 access-denied` (a service token without the scope), `404 route-not-found`.
@@ -245,7 +261,8 @@ V1 does not validate minimum dimensions in the backend. The frontend warns about
 - `ProfileImageStorage` holds the object-storage plumbing shared by every profile image: presigned upload and read URLs, the stored-object checks, the promotion out of `pending/` and the best-effort delete. What differs per image (key shapes, error wording) stays with its service.
 - `AvatarService` and `BannerService` both delegate to it. `AvatarRules` keeps the allowed types, size ceiling and upload TTL shared by both; `BannerRules` adds the banner key shapes.
 - `BannerController` exposes the three `/me/banner` endpoints; `MiniProfileController` and `MiniProfileService` serve `GET /profile/{id}/mini`.
-- The mini profile has its own `MiniProfileResponse` record, so a field cannot be added to it by reusing a role-dependent DTO.
+- The mini profile has its own `MiniProfileResponse` record, so a field cannot be added to it by reusing a role-dependent DTO. A person who never filled the extended profile has no `user_profile_details` row; the service then maps an empty, unsaved one, so the card gets null texts and no links.
+- The batch endpoint (`POST /profile/mini/by-ids`) keeps its smaller contract (name, GitHub username and avatar) and is not affected.
 - `User` and `UserAudit` carry `bannerRef`.
 - Every endpoint is documented in OpenAPI.
 
@@ -312,7 +329,8 @@ The concrete places where avatar and name open the mini profile can be adopted i
 
 - `BannerServiceTest`: upload URL with valid and invalid types and sizes; foreign and malformed keys, including avatar-shaped keys; MIME, extension and magic-byte validation; confirm, promote, replace and remove; idempotent removal; optimistic-concurrency conflict.
 - `BannerControllerIT`: the three endpoints over HTTP, status codes and error types, and the audit table carrying the new column.
-- `MiniProfileIT`: a student reads another account's card; the response carries only the display fields whoever asks (admin included); nullable fields; the same `404` for missing, deactivated and not-yet-active accounts; service scope allowed and denied; `GET /profile/{id}` still closed to a student.
+- `MiniProfileServiceTest`: every public field mapped, including the profile details; no details row and a partially filled one.
+- `MiniProfileIT`: a student reads another account's card, profile details included; the response carries only the display fields whoever asks (admin included), with the e-mail flag switched on so a leak would show; nullable fields and an empty `social_links`; the same `404` for missing, deactivated and not-yet-active accounts; service scope allowed and denied; `GET /profile/{id}` still closed to a student.
 - `AvatarServiceTest`, `AvatarControllerIT`, `AvatarStorageIT`, `ProfileIT`, `ProfileScopeIT` and `OpenApiIT` keep passing unchanged, which covers the extraction of the shared storage code.
 
 ### Frontend (pending)

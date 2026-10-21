@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -15,13 +16,16 @@ public final class UserProfileDetailsFixtures {
     }
 
     /**
+     * A row with every public field filled and the e-mail flag switched on, so a test can
+     * prove the flag is the one thing a profile card never repeats.
+     *
      * @param userId the owning platform user id
-     * @param description the public description, every other field left at its default
-     * @return a profile row holding only that description
+     * @return a fully filled profile row
      */
-    public static UserProfileDetails withDescription(UUID userId, String description) {
+    public static UserProfileDetails complete(UUID userId) {
         UserProfileDetails details = UserProfileDetails.create(userId);
-        details.updateDetails(null, null, null, description, null, null, null);
+        details.updateDetails("AR", "Cordoba", "America/Argentina/Cordoba", "Backend and coffee", true,
+                "Techforb", List.of("https://www.linkedin.com/in/anaperez", "https://github.com/anaperez"));
         return details;
     }
 }

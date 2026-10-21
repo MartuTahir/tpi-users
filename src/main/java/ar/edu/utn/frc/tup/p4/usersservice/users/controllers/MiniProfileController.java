@@ -41,15 +41,17 @@ public class MiniProfileController {
      * Returns the card of an active account.
      *
      * @param id the account whose card is requested
-     * @return name, GitHub username, avatar, banner and description
+     * @return the card, profile details included
      */
     @Operation(summary = "Another person's profile card",
             description = """
-                    The minimum a signed-in person may see of someone else: name, GitHub username,
-                    avatar, banner and the short description. Any role may call it, STUDENT
-                    included - that is what separates it from `GET /profile/{id}`, which stays
-                    closed to a STUDENT. It never returns e-mail, legajo, account status or
-                    access dates, whoever asks. `avatar_url` and `banner_url` are presigned and
+                    What a signed-in person may see of someone else: name, GitHub username,
+                    avatar, banner, the short description and the optional profile data the user
+                    filled in (`country`, `city`, `time_zone`, `workplace` and up to four
+                    `social_links`). Any role may call it, STUDENT included - that is what
+                    separates it from `GET /profile/{id}`, which stays closed to a STUDENT. It
+                    never returns e-mail (nor its course-visibility flag), legajo, account status
+                    or access dates, whoever asks. `avatar_url` and `banner_url` are presigned and
                     valid for one hour: do not keep them past that. A service token needs the
                     `users.profile.read` scope.""")
     @ApiResponse(responseCode = "200", description = "The card; absent fields are `null`.")
