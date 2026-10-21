@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -112,6 +113,9 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
     private final TermsVersionService termsVersions;
 
+    /** Logs the acceptance the new account signs up with (DEC-T13). */
+    private final TermsAcceptanceRecorder termsLog;
+
     /** This implementation preserves the purpose contract for subclasses. */
     @Override
     public InvitationPurpose purpose() {
@@ -132,6 +136,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
      * @param invitationProperties rate budgets
      * @param otpConfig OTP lifetime
      * @param termsVersionService reads the current ACTIVE terms version
+     * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      */
     public InvitationFlowService(InvitationTokenService invitationTokenService,
                                  UserRepository userRepository,
@@ -145,7 +150,8 @@ public class InvitationFlowService implements InvitationPurposeHandler {
                                  KafkaTopicsProperties kafkaTopics,
                                  InvitationProperties invitationProperties,
                                  OtpProperties otpConfig,
-                                 TermsVersionService termsVersionService) {
+                                 TermsVersionService termsVersionService,
+                                 TermsAcceptanceRecorder termsAcceptanceRecorder) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
         this.classifier = invitationClassifier;
@@ -159,6 +165,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         this.properties = invitationProperties;
         this.otpProperties = otpConfig;
         this.termsVersions = termsVersionService;
+        this.termsLog = termsAcceptanceRecorder;
     }
 
     /**
@@ -320,6 +327,7 @@ public class InvitationFlowService implements InvitationPurposeHandler {
         } catch (DataIntegrityViolationException raced) {
             throw registrationConflict(raced);
         }
+        termsLog.recordSignUp(u);
         sendOtp(u, tokenHash);
     }
 
