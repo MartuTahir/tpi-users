@@ -45,6 +45,8 @@ import java.util.UUID;
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}/whitelist")
+// Endpoint comments include the legacy and filtered-paging contract in detail.
+@SuppressWarnings("PMD.CommentSize")
 public class WhitelistController {
 
     /** Successful response code shared by whitelist operations. */
@@ -97,14 +99,12 @@ public class WhitelistController {
         return new WhitelistEntryCreatedResponse(whitelist.add(p.id(), r.email(), r.role()).toString());
     }
 
-    /**
-     * Lists one page of currently authorized email addresses.
-     * Subclasses overriding this endpoint must preserve its permission authorization.
+    /** Lists authorized emails while preserving authorization in subclasses.
      * @param p administrator or manager requesting the list
-     * @param page zero-based page index, defaulting to 0
-     * @param size page size between 1 and 100, defaulting to 10
-     * @param parameters optional email, creation range and reviewed sort parameters
-     * @return authorized whitelist entries and pagination metadata
+     * @param page zero-based page index
+     * @param size page size
+     * @param parameters optional filter and sort values
+     * @return authorized entries with pagination metadata
      */
     @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)", description = """
             Returns a page with default ordering createdAt DESC, id DESC.

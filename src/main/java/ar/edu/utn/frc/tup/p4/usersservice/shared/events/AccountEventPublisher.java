@@ -52,6 +52,15 @@ public class AccountEventPublisher {
         return source.getOrganizationId();
     }
 
+    /** Builds an audit source for an account attempt, including unknown account identifiers.
+     * @param userId attempted account identifier
+     * @return user event source; an absent row has no organization scope
+     */
+    public EventSource userAuditSource(UUID userId) {
+        UUID organizationId = users.findById(userId).map(User::getOrganizationId).orElse(null);
+        return new EventSource("user", userId, organizationId);
+    }
+
     // Subclasses overriding this method must preserve the mandatory transaction
     // and write the event atomically with the associated aggregate change.
     /**

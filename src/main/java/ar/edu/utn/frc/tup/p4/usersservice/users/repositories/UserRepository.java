@@ -23,7 +23,8 @@ import java.util.UUID;
 /** Persistence for {@link User} accounts, active rows only unless noted. */
 // The cursor query documents one @param per filter and cursor argument, which
 // takes more than the six comment lines PMD allows.
-@SuppressWarnings("PMD.CommentSize")
+// Organization-scoped JPQL queries intentionally share one named parameter.
+@SuppressWarnings({"PMD.CommentSize", "PMD.AvoidDuplicateLiterals"})
 public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificationExecutor<User> {
 
     /**
@@ -39,11 +40,15 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     /**
      * Resolves security-alert recipients without exposing account entities to auth.
      * @param userId recovered account to exclude
-     * @return other eligible administrator accounts, kept within users
+     * @param organizationId organization scope, or null for platform accounts
+     * @return other eligible administrator accounts in that namespace
      */
     @Query("select u from User u where u.id <> :userId and u.role = ADMIN"
-            + " and u.accountStatus = ACTIVE and u.deletedAt is null order by u.id")
-    List<User> emergencyAlertRecipients(@Param("userId") UUID userId);
+            + " and u.accountStatus = ACTIVE and u.deletedAt is null"
+            + " and ((:organizationId is null and u.organizationId is null)"
+            + " or u.organizationId = :organizationId) order by u.id")
+    List<User> emergencyAlertRecipients(@Param("userId") UUID userId,
+                                        @Param("organizationId") UUID organizationId);
 
     /**
      * Active account by email, for login and duplicate-email checks.

@@ -44,9 +44,23 @@ public class ActorPermissions {
      * @throws ApiException access denied when the permission is not effective
      */
     public void require(UUID actorId, String permission) {
-        if (!has(actorId, permission)) {
+        requireSnapshot(actorId, permission);
+    }
+
+    /**
+     * Requires a permission and returns its effective scope for the same calculation.
+     * @param actorId the acting account
+     * @param permission the permission code
+     * @return the effective snapshot used to authorize the call
+     * @throws ApiException access denied when the permission is not effective
+     */
+    public EffectivePermissionService.Snapshot requireSnapshot(UUID actorId, String permission) {
+        EffectivePermissionService.Snapshot snapshot = effectivePermissions.snapshot(actorId)
+                .orElseThrow(ApiException::accessDenied);
+        if (!snapshot.permissions().contains(permission)) {
             throw ApiException.accessDenied();
         }
+        return snapshot;
     }
 
     /**

@@ -55,7 +55,6 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     private String currentTermsVersion() {
         return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
     }
-    }
 
     private void registerStudent(String email) {
         roster.answer(ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership.MEMBER);

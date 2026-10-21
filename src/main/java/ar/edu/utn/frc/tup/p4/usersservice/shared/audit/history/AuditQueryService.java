@@ -157,7 +157,8 @@ public class AuditQueryService {
                 && organizationId != null) {
             return 0;
         }
-        Specification<T> spec = matching(filter, organizationId, type != AuditEntityType.SERVICE_CLIENT);
+        Specification<T> spec = matching(filter, organizationId,
+                type != AuditEntityType.SERVICE_CLIENT && type != AuditEntityType.PLATFORM_SETTINGS);
         Page<T> found = repository.findAll(spec, window);
         found.forEach(record -> into.add(new AuditEntryResponse(
                 type, record.getEntityId(), record.getVersion(), record.getUpdatedAt(),

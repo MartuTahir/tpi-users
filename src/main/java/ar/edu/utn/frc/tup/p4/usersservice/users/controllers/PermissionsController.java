@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.EffectivePermissionsResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,14 +38,20 @@ public class PermissionsController {
     /** Checks user subject ownership for internal permission lookups. */
     private final OrganizationResourceGuard organizationGuard;
 
+    /** Resolves the public slug for the current organization scope. */
+    private final OrganizationRepository organizations;
+
     /**
      * @param effectivePermissionService the one calculation
      * @param resourceOrganizationGuard checks subject ownership
+     * @param organizationRepository resolves organization slugs
      */
     public PermissionsController(EffectivePermissionService effectivePermissionService,
-                                 OrganizationResourceGuard resourceOrganizationGuard) {
+                                 OrganizationResourceGuard resourceOrganizationGuard,
+                                 OrganizationRepository organizationRepository) {
         this.permissions = effectivePermissionService;
         this.organizationGuard = resourceOrganizationGuard;
+        this.organizations = organizationRepository;
     }
 
     /**
@@ -65,7 +72,7 @@ public class PermissionsController {
     public EffectivePermissionsResponse ofAccount(@AuthenticationPrincipal GatewayPrincipal principal,
                                                   @PathVariable UUID id) {
         organizationGuard.requirePermissionTarget(principal, id);
-        return permissions.snapshot(id).map(PermissionsController::response)
+        return permissions.snapshot(id).map(this::response)
                 .orElseThrow(ApiException::routeNotFound);
     }
 
@@ -81,13 +88,16 @@ public class PermissionsController {
     @GetMapping("/me/capabilities")
     @PreAuthorize("principal.isPerson()")
     public EffectivePermissionsResponse mine(@AuthenticationPrincipal GatewayPrincipal principal) {
-        return permissions.snapshot(principal.id()).map(PermissionsController::response)
+        return permissions.snapshot(principal.id()).map(this::response)
                 .orElseThrow(ApiException::accessDenied);
     }
 
-    private static EffectivePermissionsResponse response(EffectivePermissionService.Snapshot snapshot) {
+    private EffectivePermissionsResponse response(EffectivePermissionService.Snapshot snapshot) {
+        String organizationSlug = snapshot.organizationId() == null ? null
+                : organizations.findById(snapshot.organizationId()).map(organization -> organization.getSlug())
+                .orElse(null);
         return new EffectivePermissionsResponse(snapshot.userId().toString(),
-                snapshot.organizationId() == null ? null : snapshot.organizationId().toString(), snapshot.version(),
-                snapshot.permissions().stream().sorted().toList());
+                snapshot.organizationId() == null ? null : snapshot.organizationId().toString(), organizationSlug,
+                snapshot.version(), snapshot.permissions().stream().sorted().toList());
     }
 }

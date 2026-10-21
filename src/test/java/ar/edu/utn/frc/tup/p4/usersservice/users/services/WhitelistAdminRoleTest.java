@@ -45,6 +45,7 @@ import static org.mockito.Mockito.when;
 /** The role rules {@code WhitelistService.add} applies when the target is ADMIN. */
 class WhitelistAdminRoleTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final String INTERNAL = "new-admin@frc.utn.edu.ar";
     private static final String EXTERNAL = "new-admin@example.test";
 
@@ -55,7 +56,7 @@ class WhitelistAdminRoleTest {
 
     private WhitelistService service(StaffInvitationProperties properties) {
         when(entries.saveAndFlush(any(EmailWhitelist.class))).thenAnswer(call -> call.getArgument(0));
-        UUID organizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        UUID organizationId = ORGANIZATION_ID;
         Organization organization = Organization.create("tup-test", "TUP test");
         organization.replaceAllowedEmailDomains(Set.of("frc.utn.edu.ar"));
         when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
@@ -71,7 +72,7 @@ class WhitelistAdminRoleTest {
     }
 
     private UUID actor(Role role) {
-        UUID organizationId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        UUID organizationId = ORGANIZATION_ID;
         User actor = User.createForOrganization(organizationId, "Test", "Actor",
                 role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.of(actor));
@@ -164,9 +165,9 @@ class WhitelistAdminRoleTest {
 
     private WhitelistRequest stored(UUID id) {
         Instant now = Instant.now();
-        WhitelistRequest request = WhitelistRequest.create(INTERNAL, UUID.randomUUID(), "reason", now,
+        WhitelistRequest request = WhitelistRequest.createForOrganization(ORGANIZATION_ID, INTERNAL, UUID.randomUUID(), "reason", now,
                 now.plus(Duration.ofDays(7)));
-        when(requests.findByIdForUpdate(id)).thenReturn(Optional.of(request));
+        when(requests.findByOrganizationIdAndIdForUpdate(ORGANIZATION_ID, id)).thenReturn(Optional.of(request));
         return request;
     }
 
@@ -204,7 +205,7 @@ class WhitelistAdminRoleTest {
         UUID admin = actor(Role.ADMIN);
         WhitelistService service = service(new StaffInvitationProperties());
         UUID requestId = pendingRequest();
-        when(entries.existsByEmailAndDeletedAtIsNull(INTERNAL)).thenReturn(true);
+        when(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(ORGANIZATION_ID, INTERNAL)).thenReturn(true);
 
         ApiException error = catchThrowableOfType(ApiException.class,
                 () -> service.resolve(admin, requestId, true, null));

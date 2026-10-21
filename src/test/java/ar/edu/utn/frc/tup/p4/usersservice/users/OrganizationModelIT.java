@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationEntryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.TestRosterStub;
@@ -38,6 +40,7 @@ class OrganizationModelIT extends AbstractIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository users;
+    @Autowired TermsVersionRepository terms;
     @Autowired UserEmailScopeGuard emailScopeGuard;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired OrganizationEntryService organizationEntry;
@@ -274,11 +277,15 @@ class OrganizationModelIT extends AbstractIntegrationTest {
                         .content("""
                                 {"first_names":"Test","last_names":"User","legajo":"L%s",
                                  "email":"%s","password":"validpassword1",
-                                 "invitation_code":"TEST-CODE","terms_version":"v1",
+                                 "invitation_code":"TEST-CODE","terms_version":"%s",
                                  "organization_slug":"%s"}
                                 """.formatted(UUID.randomUUID().toString().substring(0, 12), email,
-                        organizationSlug)))
+                        currentTermsVersion(), organizationSlug)))
                 .andReturn().getResponse().getStatus();
+    }
+
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
     }
 
     private UUID organization(String slugPrefix) {

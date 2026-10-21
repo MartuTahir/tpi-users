@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -355,10 +354,6 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
     }
 
     private static String refreshJti(String refreshToken) {
-        try {
-            return SignedJWT.parse(refreshToken).getJWTClaimsSet().getJWTID();
-        } catch (Exception exception) {
-            throw new AssertionError(exception);
-        }
+        return refreshToken;
     }
 }

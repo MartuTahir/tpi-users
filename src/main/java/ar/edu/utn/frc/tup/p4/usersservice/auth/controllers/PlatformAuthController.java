@@ -4,17 +4,19 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.GoogleLoginRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
@@ -47,6 +49,8 @@ public final class PlatformAuthController {
     private final ClientContextResolver clientContext;
     /** Issues the browser device cookie on a successful login. */
     private final DeviceCookieService deviceCookies;
+    /** DEC-56: reads and writes the per-user trusted-device cookie. */
+    private final TrustedDeviceCookieService trustedCookies;
 
     /** Maximum accepted size of a refresh token cookie. */
     private static final int MAX_REFRESH_TOKEN_LENGTH = 4096;
@@ -59,27 +63,43 @@ public final class PlatformAuthController {
      * @param cookieService session cookie builder
      * @param contextResolver client address and browser resolver
      * @param deviceCookieService device cookie builder
+     * @param trustedDeviceCookieService trusted-device cookie builder
      */
     @SuppressWarnings("PMD.CommentSize")
     public PlatformAuthController(AuthService authService, PasswordService passwordService,
                                   SessionCookieService cookieService, ClientContextResolver contextResolver,
-                                  DeviceCookieService deviceCookieService) {
+                                  DeviceCookieService deviceCookieService,
+                                  TrustedDeviceCookieService trustedDeviceCookieService) {
         this.auth = authService;
         this.passwords = passwordService;
         this.cookies = cookieService;
         this.clientContext = contextResolver;
         this.deviceCookies = deviceCookieService;
+        this.trustedCookies = trustedDeviceCookieService;
     }
 
     /** Starts password login for a platform account.
      *
      * @param request validated account credentials
-     * @return the second-factor challenge
+     * @param incoming HTTP request used to read client details and trusted cookies
+     * @param outgoing HTTP response used to set session and trusted-device cookies
+     * @return the second-factor challenge or a trusted-device session
      */
     @Operation(summary = "Platform account login", description = "Starts password login for a platform account.")
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-        return auth.login(request.email(), request.password());
+    public Object login(@Valid @RequestBody LoginRequest request, HttpServletRequest incoming,
+                        HttpServletResponse outgoing) {
+        ClientContext client = clientContext.resolve(incoming);
+        LoginResult result = auth.login(request.email(), request.password(), null, request.forced(),
+                trustedCookies.transport(incoming, outgoing), client);
+        return switch (result) {
+            case LoginResult.Challenge challenge -> challenge.response();
+            case LoginResult.Session session -> {
+                cookies.writeTo(outgoing, session.tokens());
+                deviceCookies.write(outgoing, client);
+                yield SessionResponse.from(session.tokens(), true);
+            }
+        };
     }
 
     /** Sends a platform login code through an alternate channel.
@@ -103,10 +123,11 @@ public final class PlatformAuthController {
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest request,
                                   HttpServletRequest incoming, HttpServletResponse outgoing) {
         ClientContext client = clientContext.resolve(incoming);
-        TokenResponse tokens = auth.verifyTwoFactor(request.challengeId(), request.code(), client);
-        cookies.writeTo(outgoing, tokens);
+        VerifyResult verified = auth.verifyTwoFactor(request.challengeId(), request.code(), null, client,
+                request.rememberDevice(), trustedCookies.transport(incoming, outgoing));
+        cookies.writeTo(outgoing, verified.tokens());
         deviceCookies.write(outgoing, client);
-        return SessionResponse.from(tokens);
+        return SessionResponse.from(verified.tokens(), verified.trustedDevice());
     }
 
     /** Rotates the refresh cookie for a platform account session.

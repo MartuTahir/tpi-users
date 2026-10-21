@@ -154,10 +154,6 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
     }
 
     private static String refreshJti(String refreshToken) {
-        try {
-            return SignedJWT.parse(refreshToken).getJWTClaimsSet().getJWTID();
-        } catch (Exception exception) {
-            throw new AssertionError(exception);
-        }
+        return refreshToken;
     }
 }

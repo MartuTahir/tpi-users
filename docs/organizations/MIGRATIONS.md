@@ -2,35 +2,32 @@
 
 ## Flyway allocation
 
-The integrated Users stream contains the baseline through `V105`, organization
-migrations `V106` through `V110`, permission migrations `V111` through `V113`,
-and organization support/outbox migrations `V150` through `V154`. The versions
-are unique. Keep versions unique across dotted and underscored Flyway version
+The integrated Users stream contains the untouched `origin/develop` migrations
+through `V124`, followed by the organization and permission migrations at
+`V125` through `V141`. Their contents are unchanged from the integration
+branch; only their Flyway versions moved to follow develop. The versions are
+unique. Keep versions unique across dotted and underscored Flyway version
 components (for example, `V3_1` is version `3.1`).
 
 | Versions | Owner | Scope |
 |---|---|---|
-| `V1`–`V101` | Users baseline owner (organization front) | Existing Users schema and history |
-| `V102`–`V105` | Users baseline owner (develop integration) | Login-history families, profile details, banner reference, and TOTP |
-| `V106`–`V110` | Organization front | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
-| `V111`–`V113` | Permissions front | Permission packs, direct grants/denials, and permission audit |
-| `V114`–`V149` | Reserved | Available versions; no migration currently exists in these ranges |
-| `V150`–`V151` | Organization events and support front (U3) | Temporary support grants and append-only grant audit |
-| `V152` | Organization events and support front (U3) | Event outbox correlation metadata |
-| `V153` | Platform organization API (O4a/O4b) | Initial administrator invitation link and append-only platform organization audit |
-| `V154` | Organization front (M8/O16) | Audited support-grant permission checks, including checks without a matching grant |
-| `V155`–`V159` | Reserved | Available versions; no migration currently exists in these ranges |
-| `V160` onward | Permissions front | Future permission migrations |
+| `V1`–`V105` | Existing Users baseline | Existing Users schema and history |
+| `V106`–`V124` | `origin/develop` | Emergency recovery, trusted devices, legal settings and terms lifecycle, platform settings, outbox index, and reconciliation state |
+| `V125`–`V129` | Organization front | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
+| `V130`–`V132` | Permissions front | Permission packs, direct grants/denials, and permission audit |
+| `V133`–`V137` | Organization events and support front | Temporary support grants, append-only grant audit, outbox correlation metadata, platform organization provisioning, and audited support-grant permission checks |
+| `V138`–`V141` | Organization and permissions fronts | Organization email domains and audit, branding, platform permission packs and role defaults |
+| `V142` onward | Available | Future migrations; check `origin/develop` before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by
-`V106`.
+`V125`.
 
 ## Shared-file ownership
 
 | Shared area or file | Organization front | Permissions front | Integration rule |
 |---|---|---|---|
-| Users migration baseline and `src/main/resources/db/migration/` | Owns the baseline, `V106`–`V110`, and `V150`–`V159` | Owns `V111`–`V149` and `V160+` | Keep the migration stream linear and version-unique; merge model migrations before permission migrations that reference the organization/user tables. |
+| Users migration baseline and `src/main/resources/db/migration/` | Owns `V125`–`V129` and `V133`–`V141` | Owns `V130`–`V132` | `origin/develop` owns the unchanged `V1`–`V124` history; keep the migration stream linear and version-unique. |
 | `users/entities/User.java` and user persistence | Owns `organization_id` and organization-scoped identity fields | Owns permission assignment relations only when introduced | Preserve the organization mapping and role label; make additive changes and coordinate overlapping edits. |
 | `authz-starter/` | Owns the organization `ResourceOrgGuard` module | Owns permission checks, cache, and permission client | Keep the modules independently usable in the same artifact. |
 | Gateway | Owns organization context, status checks, and public organization bootstrap routing | Defines the Users permissions endpoint contract and required service scope | Route and context changes stay with organization; permission policy and client stay with permissions. |

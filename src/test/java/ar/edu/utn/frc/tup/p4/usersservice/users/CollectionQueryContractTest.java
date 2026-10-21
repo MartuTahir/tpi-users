@@ -77,11 +77,11 @@ class CollectionQueryContractTest {
         var values = new LinkedMultiValueMap<String, String>();
         QueryParameters query = new QueryParameters(values, Set.of("status"));
         assertThat(query.categories("status", AccountStatus.class)).isEmpty();
-        String all = "PENDING_EMAIL,PENDING_COURSE,ACTIVE,DEACTIVATED";
-        assertThat(all).hasSize(47);
+        String all = "PENDING_EMAIL,PENDING_COURSE,ACTIVE,SUSPENDED,DEACTIVATED";
+        assertThat(all).hasSize(57);
         values.add("status", all);
         assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.values());
-        values.put("status", List.of("PENDING_EMAIL", "PENDING_COURSE,ACTIVE", "DEACTIVATED"));
+        values.put("status", List.of("PENDING_EMAIL", "PENDING_COURSE,ACTIVE", "SUSPENDED,DEACTIVATED"));
         assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.values());
         values.put("status", List.of(" ".repeat(249) + "ACTIVE"));
         assertThat(query.categories("status", AccountStatus.class)).containsExactly(AccountStatus.ACTIVE);

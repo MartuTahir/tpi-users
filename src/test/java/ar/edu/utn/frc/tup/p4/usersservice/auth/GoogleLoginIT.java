@@ -94,7 +94,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         String device = UUID.randomUUID().toString();
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        var response = http.perform(post("/api/users/public/auth/google")
+        var response = http.perform(post("/api/users/public/platform/google")
                         .cookie(new Cookie("fu_did", device))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))

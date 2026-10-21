@@ -45,7 +45,6 @@ class InvitationCodeStoreTest {
         verify(ephemeral, never()).find(anyString());
         verify(ephemeral, never()).save(anyString(), anyString(), any(Duration.class));
     }
-    }
 
     @Test
     void recordAttemptReturnsEmptyWhenRedisIsDown() {

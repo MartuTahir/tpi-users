@@ -223,6 +223,8 @@ public class User extends BaseSoftDeletableEntity {
      * @param termsVersion the version of the accepted terms.
      * @return the new user.
  */
+    // A missing accepted version intentionally records no acceptance instant (DEC-T08).
+    @SuppressWarnings("PMD.NullAssignment")
     public static User createForOrganization(UUID organizationId, String firstNames, String lastNames, String email,
                                              String passwordHash, Role role, String termsVersion) {
         User u = new User();

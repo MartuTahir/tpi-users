@@ -314,7 +314,7 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         HttpResponse<String> registered = call(null, "POST", "/api/users/public/staff-invitations/register", """
                 {"token":"%s","first_names":"First","last_names":"Admin",
                  "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
-                 "terms_version":"v1","organization_slug":"%s"}
+                 "terms_version":"v1.0.0","organization_slug":"%s"}
                 """.formatted(token, organizationSlug));
         assertThat(registered.statusCode()).isEqualTo(200);
         String otpKey = "invit:staff:otp:" + organizationId + ":" + invitation.getWhitelistEntryId();
@@ -357,7 +357,7 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
         assertThat(call(null, "POST", "/api/users/public/staff-invitations/register", """
                 {"token":"%s","first_names":"First","last_names":"Admin",
                  "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
-                 "terms_version":"v1","organization_slug":"%s"}
+                 "terms_version":"v1.0.0","organization_slug":"%s"}
                 """.formatted(token, organizationSlug)).statusCode()).isEqualTo(200);
         String code = ephemeral.find("invit:staff:otp:" + organizationId + ":" + invitation.getWhitelistEntryId())
                 .orElseThrow();

@@ -105,8 +105,8 @@ public class CredentialServiceImpl implements CredentialService {
     /** Snapshots eligible recipients in the caller's transaction. */
     @Override
     @Transactional(readOnly = true)
-    public List<AlertRecipient> emergencyAlertRecipients(UUID userId) {
-        return repo.emergencyAlertRecipients(userId).stream()
+    public List<AlertRecipient> emergencyAlertRecipients(UUID userId, UUID organizationId) {
+        return repo.emergencyAlertRecipients(userId, organizationId).stream()
                 .map(user -> new AlertRecipient(user.getId(), user.getEmail())).toList();
     }
 

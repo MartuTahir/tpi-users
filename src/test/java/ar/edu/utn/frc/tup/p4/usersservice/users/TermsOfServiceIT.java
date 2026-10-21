@@ -23,6 +23,7 @@ import org.hamcrest.Matcher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -71,6 +72,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code legal_settings}, so relaxing it here is safe for the whole JVM.
  * Nothing here ever compares against a hardcoded version string.
  */
+@Import(TestRosterStub.Config.class)
 class TermsOfServiceIT extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "validpassword1";
@@ -86,6 +88,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager txManager;
     @Autowired TermsVersionEventPublisher termsEvents;
     @Autowired KafkaTopicsProperties topics;
+    @Autowired TestRosterStub roster;
 
     private MockMvc mvc;
 
@@ -93,6 +96,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     void setUp() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         legalSettings.update(0, "es");
+        roster.reset();
         // Defensive: a test that asserts 7c and forgets to cancel its own
         // SCHEDULED draft must not make every later test's schedule() calls
         // fail with "already scheduled" too.
@@ -171,13 +175,14 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     private static String email(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private static String studentRegistrationBody(String email, String legajo, String termsVersion) {
         return """
                 {"first_names":"Ana","last_names":"Perez","legajo":"%s","email":"%s",
-                 "password":"%s","invitation_code":"PROG4-2026-A1","terms_version":"%s"}
+                 "password":"%s","invitation_code":"PROG4-2026-A1","terms_version":"%s",
+                 "organization_slug":"tup"}
                 """.formatted(legajo, email, PASSWORD, termsVersion);
     }
 

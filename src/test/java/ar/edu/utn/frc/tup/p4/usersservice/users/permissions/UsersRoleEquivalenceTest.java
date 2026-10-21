@@ -42,6 +42,7 @@ class UsersRoleEquivalenceTest {
     /** Controller#method to its replacement permission. */
     static final Map<String, String> PERMISSION_OF = new TreeMap<>(Map.ofEntries(
             Map.entry("UserController#list", UsersPermissions.USERS_READ),
+            Map.entry("UserCollectionController#list", UsersPermissions.USERS_READ),
             Map.entry("UserController#create", UsersPermissions.USERS_CREATE),
             Map.entry("UserController#deactivate", UsersPermissions.USERS_WRITE),
             Map.entry("UserController#changeRole", UsersPermissions.ROLES_WRITE),
@@ -60,6 +61,7 @@ class UsersRoleEquivalenceTest {
     /** Controller#method to the person roles allowed before permission enforcement. */
     static final Map<String, Set<String>> ROLES_OF = new TreeMap<>(Map.ofEntries(
             Map.entry("UserController#list", Set.of("ADMIN", "GESTOR", "PROFESSOR")),
+            Map.entry("UserCollectionController#list", Set.of("ADMIN", "GESTOR", "PROFESSOR")),
             Map.entry("UserController#create", Set.of("ADMIN")),
             Map.entry("UserController#deactivate", Set.of("ADMIN", "GESTOR")),
             Map.entry("UserController#changeRole", Set.of("ADMIN", "GESTOR")),
@@ -77,6 +79,11 @@ class UsersRoleEquivalenceTest {
 
     private static final Map<String, String> GUARDED_PERMISSIONS = new TreeMap<>();
     private static final Map<String, Set<String>> GUARDED_LEGACY_ROLES = new TreeMap<>();
+    private static final Map<String, Set<String>> PLATFORM_ROLE_EXCEPTIONS = Map.of(
+            "PlatformSettingsController#gitLink", Set.of("ADMIN"),
+            "PlatformSettingsController#changeGitLink", Set.of("ADMIN"),
+            "AuditController#list", Set.of("ADMIN"));
+    private static final Map<String, Set<String>> GUARDED_PLATFORM_ROLES = new TreeMap<>();
 
     @BeforeAll
     static void discoverGuardedEndpoints() throws ClassNotFoundException {
@@ -96,7 +103,11 @@ class UsersRoleEquivalenceTest {
                 }
                 Set<String> roles = rolesIn(guard.value());
                 if (!roles.isEmpty()) {
-                    GUARDED_LEGACY_ROLES.put(endpoint, roles);
+                    if (PLATFORM_ROLE_EXCEPTIONS.containsKey(endpoint)) {
+                        GUARDED_PLATFORM_ROLES.put(endpoint, roles);
+                    } else {
+                        GUARDED_LEGACY_ROLES.put(endpoint, roles);
+                    }
                 }
             }
         }
@@ -121,6 +132,11 @@ class UsersRoleEquivalenceTest {
         assertThat(GUARDED_PERMISSIONS.keySet()).containsExactlyInAnyOrderElementsOf(PERMISSION_OF.keySet());
         assertThat(GUARDED_PERMISSIONS).isEqualTo(PERMISSION_OF);
         assertThat(GUARDED_LEGACY_ROLES).isEmpty();
+    }
+
+    @Test
+    void platformSettingsRemainRestrictedToPlatformAdministrators() {
+        assertThat(GUARDED_PLATFORM_ROLES).isEqualTo(PLATFORM_ROLE_EXCEPTIONS);
     }
 
     @ParameterizedTest

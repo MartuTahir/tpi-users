@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.InvitationCodeStore;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.PendingCourseReconciler;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -62,7 +63,7 @@ class InvitationAttemptsConcurrencyIT extends AbstractIntegrationTest {
 
     /** How many attempts are counted for the student, read straight from Redis. */
     private long attempts(String email) {
-        return ephemeral.find("invitacion-intentos:" + email).map(Long::parseLong).orElse(0L);
+        return ephemeral.find("invitacion-intentos:platform:" + email).map(Long::parseLong).orElse(0L);
     }
 
     /** Unique per test: Redis is shared between test classes with no cleanup. */
@@ -117,7 +118,7 @@ class InvitationAttemptsConcurrencyIT extends AbstractIntegrationTest {
         // instance B ticks meanwhile and reserves a value past the budget. A then gets
         // UNAVAILABLE and refunds. B must not have marked the account for good.
         String email = uniqueEmail();
-        ephemeral.save("invitacion:" + email, "CODE", Duration.ofDays(1));
+        ephemeral.save("invitacion:platform:" + email, "CODE", Duration.ofDays(1));
         for (int i = 0; i < MAX_ATTEMPTS - 1; i++) {
             codes.recordAttempt(email);
         }
@@ -130,10 +131,10 @@ class InvitationAttemptsConcurrencyIT extends AbstractIntegrationTest {
         CourseRosterClient roster = mock(CourseRosterClient.class);
         CountDownLatch inFlight = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        when(roster.check("CODE", email)).thenAnswer(i -> {
+        when(roster.checkScoped("CODE", email, null)).thenAnswer(i -> {
             inFlight.countDown();
             assertThat(release.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
-            return RosterMembership.UNAVAILABLE;
+            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
         });
         PendingCourseReconciler reconciler = new PendingCourseReconciler(users, codes, roster,
                 mock(NotificationEventPublisher.class), mock(PlatformTransactionManager.class),
@@ -156,7 +157,7 @@ class InvitationAttemptsConcurrencyIT extends AbstractIntegrationTest {
 
         assertThat(student.getReconcileGivenUpAt()).isNull();
         assertThat(attempts(email)).as("A refunded: back under the budget").isEqualTo(MAX_ATTEMPTS - 1);
-        verify(roster, times(1)).check("CODE", email);
+        verify(roster, times(1)).checkScoped("CODE", email, null);
     }
 
     @Test

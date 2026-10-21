@@ -52,15 +52,6 @@ public class GitProviderLinkService {
     private final KafkaTopicsProperties topics;
 
     /**
- * Creates the service and determines whether GitHub linking can be required.
- *
- * @param linkRepository provider-link repository
- * @param userRepository user repository
- * @param registry available provider-client registry
- * @param accountEventPublisher writes domain events to the outbox
- * @param kafkaTopicsProperties Kafka topic names
- * @param linkProperties git-link policy, including the DEC-54 e-mail match
- */
      * Creates the service and determines whether GitHub linking can be required.
      *
      * @param linkRepository provider-link repository
@@ -93,15 +84,6 @@ public class GitProviderLinkService {
     }
 
     /**
- * Creates an active provider link and updates onboarding state when applicable.
- * This operation is not idempotent: an existing provider link fails (DEC-GL-06).
- * A STUDENT's GitHub account must carry the account e-mail as its verified
- * primary address, or the link fails (DEC-54) and is not stored.
- *
- * @param userId user receiving the provider link
- * @param provider provider being linked
- * @param identity verified identity returned by the provider
- */
      * Whether onboarding currently needs an active provider link: the ADMIN's
      * switch is on AND some provider can produce one (DEC-BB-12).
      *
@@ -262,13 +244,6 @@ public class GitProviderLinkService {
     }
 
     /**
- * DEC-BB-12. Called from link() and from completeOnboarding().
- * While any provider is actually available, first_login clears only when the
- * tour is done AND there is at least one active link, GitHub or Bitbucket.
- * With both providers off, the tour alone is enough.
- *
- * @param user account whose onboarding state may be closed
- */
      * DEC-BB-12. Called from link(), from completeOnboarding() and from /me, so
      * a student left pending by a requirement an ADMIN has since lifted is released.
      * While any provider is actually available, first_login clears only when the

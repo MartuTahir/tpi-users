@@ -177,7 +177,14 @@ public class PendingCourseReconciler {
         }
     }
 
-    /** Converts roster errors to a spent, definite negative lookup. */
+    /**
+     * Converts roster errors to a spent, definite negative lookup.
+     * @param user account being checked
+     * @param code enrollment code
+     * @param email account address
+     * @param organizationId organization scope
+     * @return roster membership, treating errors as a definite negative lookup
+     */
     private RosterMembership lookup(User user, String code, String email, UUID organizationId) {
         try {
             CourseRosterCheck result = roster.checkScoped(code, email, organizationId);
@@ -191,7 +198,12 @@ public class PendingCourseReconciler {
         }
     }
 
-    /** Gives back the final attempt if persisting the give-up marker failed. */
+    /**
+     * Gives back the final attempt if persisting the give-up marker failed.
+     * @param user account that reached its last check
+     * @param email account address
+     * @param organizationId organization scope
+     */
     private void giveUpAfterLastAttempt(User user, String email, UUID organizationId) {
         try {
             giveUp(user);
@@ -202,7 +214,10 @@ public class PendingCourseReconciler {
         }
     }
 
-    /** Marks the account in its own transaction; the normal enrollment event can still activate it. */
+    /**
+     * Marks the account in its own transaction; the normal enrollment event can still activate it.
+     * @param stale account snapshot to reload
+     */
     private void giveUp(User stale) {
         tx.executeWithoutResult(status -> users.findByIdAndDeletedAtIsNull(stale.getId()).ifPresent(u -> {
             if (u.getAccountStatus() == AccountStatus.PENDING_COURSE && u.giveUpReconcile(clock.instant())) {
@@ -211,7 +226,10 @@ public class PendingCourseReconciler {
         }));
     }
 
-    /** Reloads in its own transaction; another instance may have won. */
+    /**
+     * Reloads in its own transaction; another instance may have won.
+     * @param stale account snapshot to reload
+     */
     private void activate(User stale) {
         tx.executeWithoutResult(status -> users.findByIdAndDeletedAtIsNull(stale.getId()).ifPresent(u -> {
             if (u.activateAfterCourseValidation()) {

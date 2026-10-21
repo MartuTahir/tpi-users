@@ -70,12 +70,14 @@ class AuditControllerIT extends AbstractIntegrationTest {
     private UUID admin;
     private UUID professor;
     private UUID target;
+    private UUID platformAdmin;
 
     @BeforeEach
     void seed() {
         admin = persistActive(Role.ADMIN);
         professor = persistActive(Role.PROFESSOR);
         target = persistActive(Role.STUDENT);
+        platformAdmin = persistPlatformActive(Role.ADMIN);
         // Two updates of the same user leave two snapshots in users_audit.
         changeRole(target, Role.PROFESSOR);
         changeRole(target, Role.STUDENT);
@@ -154,14 +156,17 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_repeated_entity_parameter_keeps_entries_of_any_listed_kind() throws Exception {
+        UUID platformTarget = persistPlatformActive(Role.STUDENT);
+        changeRole(platformTarget, Role.PROFESSOR);
+        changeRole(platformTarget, Role.STUDENT);
         UUID client = insertServiceClientHistory();
 
-        JsonNode users = json.readTree(get("?entityId=" + target
-                + "&entity=USER&entity=SERVICE_CLIENT", admin, "ADMIN").body());
-        JsonNode clients = json.readTree(get("?entityId=" + client
-                + "&entity=USER&entity=SERVICE_CLIENT", admin, "ADMIN").body());
-        JsonNode neither = json.readTree(get("?entityId=" + target
-                + "&entity=SERVICE_CLIENT&entity=WHITELIST_ENTRY", admin, "ADMIN").body());
+        JsonNode users = json.readTree(getPlatform("?entityId=" + platformTarget
+                + "&entity=USER&entity=SERVICE_CLIENT").body());
+        JsonNode clients = json.readTree(getPlatform("?entityId=" + client
+                + "&entity=USER&entity=SERVICE_CLIENT").body());
+        JsonNode neither = json.readTree(getPlatform("?entityId=" + platformTarget
+                + "&entity=SERVICE_CLIENT&entity=WHITELIST_ENTRY").body());
 
         assertThat(users.get("total").asLong()).isEqualTo(2);
         assertThat(clients.get("total").asLong()).isEqualTo(1);
@@ -172,12 +177,15 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_comma_separated_entity_parameter_behaves_like_a_repeated_one() throws Exception {
+        UUID platformTarget = persistPlatformActive(Role.STUDENT);
+        changeRole(platformTarget, Role.PROFESSOR);
+        changeRole(platformTarget, Role.STUDENT);
         UUID client = insertServiceClientHistory();
 
-        JsonNode users = json.readTree(get("?entityId=" + target
-                + "&entity=USER,SERVICE_CLIENT", admin, "ADMIN").body());
-        JsonNode clients = json.readTree(get("?entityId=" + client
-                + "&entity=USER,SERVICE_CLIENT", admin, "ADMIN").body());
+        JsonNode users = json.readTree(getPlatform("?entityId=" + platformTarget
+                + "&entity=USER,SERVICE_CLIENT").body());
+        JsonNode clients = json.readTree(getPlatform("?entityId=" + client
+                + "&entity=USER,SERVICE_CLIENT").body());
 
         assertThat(users.get("total").asLong()).isEqualTo(2);
         assertThat(clients.get("total").asLong()).isEqualTo(1);
@@ -508,5 +516,28 @@ class AuditControllerIT extends AbstractIntegrationTest {
                         .uri(URI.create("http://localhost:" + port + AUDIT_PATH + query))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> getPlatform(String query) throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder()
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                        .header(IdentityHeaders.USER_ID, platformAdmin.toString())
+                        .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                        .uri(URI.create("http://localhost:" + port + AUDIT_PATH + query))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private UUID persistPlatformActive(Role role) {
+        User user = User.create("Audit", "Platform", "audit-platform-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", role, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        UUID id = users.saveAndFlush(user).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 }

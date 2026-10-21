@@ -27,7 +27,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
@@ -183,28 +182,50 @@ public class UserService {
         }
     }
 
-    /** Returns the current account using its persisted namespace. */
+    /**
+     * Returns the current account using its persisted namespace.
+     * @param id account identifier
+     * @return the current account profile and legal notices
+     */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
         User user = find(id);
         return me(id, user.getOrganizationId(), gitLinks::isLinkRequired);
     }
 
-    /** Returns the current account only in the supplied organization namespace. */
+    /**
+     * Returns the current account only in the supplied organization namespace.
+     * @param id account identifier
+     * @param organizationId trusted organization scope, or null for platform accounts
+     * @return the current account profile and legal notices
+     */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id, UUID organizationId) {
         return me(id, organizationId, gitLinks::isLinkRequired);
     }
 
-    /** Uses an already-evaluated lazily supplied Git-link rule for this request. */
+    /**
+     * Uses an already-evaluated lazily supplied Git-link rule for this request.
+     * @param id account identifier
+     * @param linkRequired lazily evaluated Git-link requirement
+     * @return the current account profile and legal notices
+     */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id, Supplier<Boolean> linkRequired) {
         User user = find(id);
         return me(id, user.getOrganizationId(), linkRequired);
     }
 
-    /** Returns terms notices and profile data from the trusted organization scope. */
+    /**
+     * Returns terms notices and profile data from the trusted organization scope.
+     * @param id account identifier
+     * @param organizationId trusted organization scope, or null for platform accounts
+     * @param linkRequired lazily evaluated Git-link requirement
+     * @return the current account profile and legal notices
+     */
     @Transactional(readOnly = true)
+    // The legal-notice branches preserve independent active, scheduled, and cancellation notices.
+    @SuppressWarnings("PMD.CognitiveComplexity")
     public UserMeResponse me(UUID id, UUID organizationId, Supplier<Boolean> linkRequired) {
         User u = findInOrganization(organizationId, id);
         Organization organization = u.getOrganizationId() == null ? null
@@ -246,7 +267,11 @@ public class UserService {
                 u.getRole() == Role.STUDENT && linkRequired.get());
     }
 
-    /** Releases an eligible student when the Git-link requirement was lifted. */
+    /**
+     * Releases an eligible student when the Git-link requirement was lifted.
+     * @param id account identifier
+     * @param linkRequired lazily evaluated Git-link requirement
+     */
     @Transactional
     public void releaseOnboardingIfReady(UUID id, Supplier<Boolean> linkRequired) {
         User u = find(id);
@@ -479,7 +504,8 @@ public class UserService {
      * @param req reinforced identity confirmation
      * @param organizationId trusted organization scope
      */
-    @SuppressWarnings("PMD.PreserveStackTrace")
+    // Keep authorization, identity checks, second-factor consumption, and last-admin guards ordered.
+    @SuppressWarnings({"PMD.PreserveStackTrace", "PMD.CognitiveComplexity"})
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deactivate(UUID actorId, UUID targetId, AdminDeactivationRequest req, UUID organizationId) {
         User target = findInOrganization(organizationId, targetId);

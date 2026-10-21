@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackActors;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
@@ -48,6 +49,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -74,6 +77,8 @@ class WhitelistPaginationTest {
     private final UserRepository users = mock(UserRepository.class);
     private final User actor = User.createAdminForOrganization(TUP_ID, "Test", "Administrator",
             "manager@example.com", "$2a$12$h", "v1");
+    private final Map<UUID, Role> permissionRoles = new HashMap<>();
+    private final ActorPermissions actorPermissions = FactoryPackActors.of(id -> Optional.ofNullable(permissionRoles.get(id)));
     private final OrganizationResourceGuard organizationGuard = mock(OrganizationResourceGuard.class);
     private final WhitelistService service = new WhitelistService(entries, mock(WhitelistRequestRepository.class), users,
             mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
@@ -82,12 +87,13 @@ class WhitelistPaginationTest {
             new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
                     new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)))),
             null,
-            FactoryPackActors.of(id -> users.findByIdAndDeletedAtIsNull(id).map(User::getRole)),
+            actorPermissions,
             new ReviewerAuthorization(users), "https://app.example");
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
+        permissionRoles.put(actor.getId(), actor.getRole());
         when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.of(actor));
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 new GatewayPrincipal("user", actor.getId(), null, null, TUP_ID), null, List.of()));
@@ -193,11 +199,12 @@ class WhitelistPaginationTest {
     @EnumSource(value = Role.class, names = {"PROFESSOR", "STUDENT"})
     void service_authorization_still_rejects_unprivileged_roles(Role role) {
         User unauthorized = User.create("Test", "User", "user@example.com", "$2a$12$h", role, "v1");
+        permissionRoles.put(unauthorized.getId(), role);
         when(users.findByIdAndDeletedAtIsNull(unauthorized.getId())).thenReturn(Optional.of(unauthorized));
         assertThatThrownBy(() -> service.list(unauthorized.getId(), 0, 10))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getStatus().value()).isEqualTo(403));
-        assertThatThrownBy(() -> service.list(unauthorized.getId(), new LinkedMultiValueMap<>()))
+        assertThatThrownBy(() -> service.list(unauthorized.getId(), new LinkedMultiValueMap<String, String>(), null))
                 .isInstanceOfSatisfying(ApiException.class,
                         failure -> assertThat(failure.getStatus().value()).isEqualTo(403));
         verifyNoInteractions(entries);
@@ -207,10 +214,11 @@ class WhitelistPaginationTest {
     @EnumSource(value = Role.class, names = {"ADMIN", "GESTOR"})
     void filtered_listing_loads_the_authorized_actor_once(Role role) {
         User reviewer = User.create("Test", "Reviewer", "reviewer@example.com", "hash", role, "v1");
+        permissionRoles.put(reviewer.getId(), role);
         when(users.findByIdAndDeletedAtIsNull(reviewer.getId())).thenReturn(Optional.of(reviewer));
         when(entries.findAll(org.mockito.ArgumentMatchers.<Specification<EmailWhitelist>>any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
-        service.list(reviewer.getId(), new LinkedMultiValueMap<>());
+        service.list(reviewer.getId(), new LinkedMultiValueMap<String, String>(), null);
         verify(users).findByIdAndDeletedAtIsNull(reviewer.getId());
     }
 
@@ -218,7 +226,8 @@ class WhitelistPaginationTest {
     void missing_or_soft_deleted_actors_are_rejected_by_both_listing_paths() {
         when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.list(actor.getId(), 0, 10)).isInstanceOf(ApiException.class);
-        assertThatThrownBy(() -> service.list(actor.getId(), new LinkedMultiValueMap<>())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.list(actor.getId(), new LinkedMultiValueMap<String, String>(), null))
+                .isInstanceOf(ApiException.class);
         verifyNoInteractions(entries);
     }
 }

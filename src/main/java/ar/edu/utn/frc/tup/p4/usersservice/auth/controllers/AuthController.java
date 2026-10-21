@@ -306,7 +306,6 @@ public class AuthController {
         if (!JTI_PATTERN.matcher(refreshJti).matches()) {
             throw ApiException.invalidFormat("refreshToken must be a UUID");
         }
-        }
         CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(
                 request.organizationSlug());
         TokenResponse tokens = auth.refresh(refreshJti, organization.id());

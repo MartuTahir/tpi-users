@@ -35,4 +35,19 @@ public class UsersAuthorization {
                 .map(snapshot -> snapshot.permissions().contains(permission))
                 .orElse(false);
     }
+
+    /**
+     * Recognizes a person request in the platform namespace for the narrow
+     * platform-administrator exceptions that still use the ADMIN role.
+     * @param authentication trusted gateway identity
+     * @return whether this request has no organization context
+     */
+    public boolean platformNamespace(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof GatewayPrincipal principal)
+                || !principal.isPerson() || principal.id() == null) {
+            return false;
+        }
+        return principal.organizationId() == null;
+    }
 }

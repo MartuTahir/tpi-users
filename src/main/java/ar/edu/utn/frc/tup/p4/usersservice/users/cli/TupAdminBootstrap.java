@@ -92,7 +92,7 @@ public class TupAdminBootstrap implements ApplicationRunner {
         }
         PasswordPolicy.validate(clear);
         Organization tup = organizations.findBySlug("tup")
-                .orElseThrow(() -> new IllegalStateException("The V106 TUP organization seed is missing."));
+                .orElseThrow(() -> new IllegalStateException("The V125 TUP organization seed is missing."));
         if (users.countByOrganizationIdAndRoleAndDeletedAtIsNull(tup.getId(), Role.ADMIN) > 0) {
             return;
         }

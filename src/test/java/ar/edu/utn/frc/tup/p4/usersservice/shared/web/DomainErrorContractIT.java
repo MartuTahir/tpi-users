@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DomainErrorContractIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -46,6 +49,8 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
+    @Autowired FactoryPackSeeder packs;
+    @Autowired InitialPackAssignment initialPacks;
 
     /** Users this test created; only these are retired afterwards, never another class's rows. */
     private final List<UUID> created = new ArrayList<>();
@@ -69,12 +74,14 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
     }
 
     private User activeUser(Role role) {
-        User user = User.create("First", "Last", "domain-" + UUID.randomUUID() + "@utn.edu.ar",
+        User user = User.createForOrganization(TUP_ID, "First", "Last", "domain-" + UUID.randomUUID() + "@frc.utn.edu.ar",
                 "$2a$12$h", role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
         User saved = users.saveAndFlush(user);
+        packs.seed();
+        initialPacks.forRole(saved.getId(), role);
         created.add(saved.getId());
         return saved;
     }
@@ -91,7 +98,8 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
         return request(path)
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, user.getId().toString())
-                .header(IdentityHeaders.USER_ROLES, user.getRole().name());
+                .header(IdentityHeaders.USER_ROLES, user.getRole().name())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString());
     }
 
     private JsonNode assertBadRequest(HttpResponse<String> response, String code, String detail) throws IOException {
@@ -105,8 +113,9 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
 
     private String registration(String password, String termsVersion) {
         return "{\"first_names\":\"Ana\",\"last_names\":\"Gomez\",\"legajo\":\"L-" + UUID.randomUUID()
-                + "\",\"email\":\"reg-" + UUID.randomUUID() + "@utn.edu.ar\",\"password\":\"" + password
-                + "\",\"invitation_code\":\"X\",\"terms_version\":\"" + termsVersion + "\"}";
+                + "\",\"email\":\"reg-" + UUID.randomUUID() + "@frc.utn.edu.ar\",\"password\":\"" + password
+                + "\",\"invitation_code\":\"X\",\"terms_version\":\"" + termsVersion
+                + "\",\"organization_slug\":\"tup\"}";
     }
 
     @Test

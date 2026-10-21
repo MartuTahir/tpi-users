@@ -167,6 +167,7 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
         UUID id = targetId;
         return switch (endpoint) {
             case "UserController#list" -> new RequestData("GET", "/api/users", null);
+            case "UserCollectionController#list" -> new RequestData("GET", "/api/users/paged", null);
             case "UserController#create" -> new RequestData("POST", "/api/users",
                     "{\"first_names\":\"Test\",\"last_names\":\"Admin\","
                             + "\"email\":\"created@utn.edu.ar\",\"password\":\"Str0ng!Pass123\"}");

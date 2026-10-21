@@ -319,6 +319,7 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
      * Deletes a value, if present.
      *
      * @param key the storage key
+     */
     @Override
     public void delete(String key) {
         redis.delete(key);

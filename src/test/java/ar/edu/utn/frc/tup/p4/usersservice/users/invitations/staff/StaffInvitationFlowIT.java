@@ -220,7 +220,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         {"token":"%s","first_names":"Ana","last_names":"Diaz",
                          "password":"ValidPassphrase-123!","password_confirmation":"ValidPassphrase-123!",
                                  "terms_version":"%s","organization_slug":"tup"}
-                                """.formatted(issued.rawToken(), currentTermsVersion())))
+                                """.formatted(issued.rawToken(), currentTermsVersion())));
     }
 
     private org.springframework.test.web.servlet.ResultActions verifyOtp(

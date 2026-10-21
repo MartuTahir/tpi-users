@@ -47,9 +47,10 @@ public interface CredentialService {
     /**
      * Snapshots other ACTIVE, non-deleted administrators for a security alert.
      * @param userId recovered account to exclude
+     * @param organizationId organization scope, or null for platform accounts
      * @return recipient identifiers and stored mailboxes
      */
-    List<AlertRecipient> emergencyAlertRecipients(UUID userId);
+    List<AlertRecipient> emergencyAlertRecipients(UUID userId, UUID organizationId);
 
     /**
      * Minimal security-alert destination; validation excludes unusable mailboxes.

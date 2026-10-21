@@ -26,7 +26,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
-import org.springframework.beans.factory.annotation.Value;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
@@ -133,20 +132,6 @@ public class InvitationFlowService implements InvitationPurposeHandler {
     }
 
     /**
- * @param invitationTokenService token state in Redis
- * @param userRepository account rows
- * @param invitationClassifier newest-row classification
- * @param ephemeralTokenService rate limits and OTP storage
- * @param passwordEncoder BCrypt for the initial password
- * @param institutionalEmailPolicy institutional-domain policy
- * @param avatarService presigned uploads and promotion
- * @param notificationEventPublisher queues the code mail
- * @param accountEventPublisher writes E3 to the outbox
- * @param kafkaTopics topic catalogue
- * @param invitationProperties rate budgets
- * @param otpConfig OTP lifetime
- * @param termsVersion terms version currently in force
- */
      * @param invitationTokenService token state in Redis
      * @param userRepository account rows
      * @param invitationClassifier newest-row classification

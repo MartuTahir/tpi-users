@@ -31,13 +31,13 @@ public class UserCollectionController {
     }
 
     /**
-     * Lists a filtered directory page; overrides must retain role authorization.
-     * @param principal authenticated caller under the legacy directory policy
+     * Lists a filtered directory page; overrides must retain permission authorization.
+     * @param principal authenticated caller and trusted organization scope
      * @param parameters reviewed filters, ordering and paging
      * @return filtered visible directory and database totals
      */
     @GetMapping("/paged")
-    @PreAuthorize("hasAnyRole('ADMIN','GESTOR','PROFESSOR')")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.read')")
     @Operation(summary = "Filtered user directory page", description = "Zero-based pages; UTC semi-open date ranges; literal search. "
             + "Sort: createdAt, name, email, status. Defaults: size 20, createdAt DESC with ID tie breaker. "
             + "Status accepts repeated/comma-separated values: trim tokens, ignore empties and deduplicate in first-seen order. "
@@ -45,6 +45,6 @@ public class UserCollectionController {
             + "Invalid parameters and out-of-range pages return validation Problem Details (400).")
     public CollectionPageResponse<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal principal,
                                                             @RequestParam MultiValueMap<String, String> parameters) {
-        return directory.list(principal.id(), parameters);
+        return directory.list(principal.id(), principal.organizationId(), parameters);
     }
 }

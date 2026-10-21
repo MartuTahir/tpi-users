@@ -80,7 +80,6 @@ class PendingCourseReconcilerTest {
             redis.put(i.getArgument(0), Long.toString(next));
             return next;
         });
-        });
         codes = new InvitationCodeStore(ephemeral, new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)));
         reconciler = new PendingCourseReconciler(users, codes, roster, mails,
                 mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE),
@@ -234,7 +233,7 @@ class PendingCourseReconcilerTest {
         User u = pendingStudent("a@utn.edu.ar");
         redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.NOT_MEMBER));
 
         for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
             reconciler.reconcile();
@@ -275,7 +274,7 @@ class PendingCourseReconcilerTest {
             // Another instance ticks while this call is in flight: it reserves a value past the
             // budget. It must not mark the account, because this call is about to be refunded.
             reconciler.reconcile();
-            return RosterMembership.UNAVAILABLE;
+            return result(RosterMembership.UNAVAILABLE);
         });
 
         reconciler.reconcile();
@@ -291,7 +290,7 @@ class PendingCourseReconcilerTest {
         redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         redis.put("invitacion-intentos:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
         pending(u);
-        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.NOT_MEMBER));
         // The first write fails before touching the row, the second one goes through.
         when(users.findByIdAndDeletedAtIsNull(u.getId()))
                 .thenThrow(new IllegalStateException("db down"))
@@ -319,7 +318,7 @@ class PendingCourseReconcilerTest {
         }
         User checkable = pendingStudent("checkable@utn.edu.ar");
         redis.put("invitacion:00000000-0000-4000-8000-000000000001:checkable@utn.edu.ar", "CODE");
-        when(roster.checkScoped("CODE", "checkable@utn.edu.ar", TUP_ID)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped("CODE", "checkable@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.MEMBER));
         table.add(checkable);
         pendingTable(table);
 

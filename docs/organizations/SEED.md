@@ -1,6 +1,6 @@
 # Initial organization and administrator seed
 
-Flyway migration `V106__organizations_and_user_scope.sql` idempotently seeds
+Flyway migration `V125__organizations_and_user_scope.sql` idempotently seeds
 the first organization, TUP, with slug `tup` and ID
 `00000000-0000-4000-8000-000000000001`.
 At startup, Users mirrors its `ACTIVE` state to Redis as
@@ -34,7 +34,9 @@ service does not generate or print a password and never logs the configured
 email. This seed is independent of the platform administrator seed and runs
 only when no active TUP administrator exists.
 `TUP_ADMIN_BOOTSTRAP_FIRST_NAMES` and `TUP_ADMIN_BOOTSTRAP_LAST_NAMES` set the
-account names. The new administrator must change the password at first login.
+account names. This is a deployment-only bootstrap path that uses a configured
+password; the invited first-organization-admin flow instead sets its own
+password during registration and does not require a later password change.
 
 The account is scoped to the existing TUP organization row, receives the
 `ORG_ADMIN` system pack through the permissions front's idempotent P3a routine,

@@ -8,7 +8,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.nimbusds.jwt.SignedJWT;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -40,6 +42,7 @@ class OrganizationLoginIT extends AbstractIntegrationTest {
     @Autowired AuthService auth;
     @Autowired UserRepository users;
     @Autowired OrganizationRepository organizations;
+    @Autowired TermsVersionRepository terms;
     @Autowired PasswordEncoder encoder;
     @Autowired TestOtpSpy otpSpy;
     @Autowired WebApplicationContext context;
@@ -58,7 +61,9 @@ class OrganizationLoginIT extends AbstractIntegrationTest {
 
         assertThat(SignedJWT.parse(tokens.accessToken()).getJWTClaimsSet().getStringClaim("org_id"))
                 .isEqualTo(first.getId().toString());
-        assertThat(SignedJWT.parse(tokens.refreshToken()).getJWTClaimsSet().getStringClaim("org_id"))
+        assertThat(tokens.refreshToken()).matches("[0-9a-f-]{36}");
+        var refreshed = auth.refresh(tokens.refreshToken(), first.getId());
+        assertThat(SignedJWT.parse(refreshed.accessToken()).getJWTClaimsSet().getStringClaim("org_id"))
                 .isEqualTo(first.getId().toString());
         assertThat(SignedJWT.parse(tokens.accessToken()).getJWTClaimsSet().getSubject())
                 .isEqualTo(firstUser.getId().toString());
@@ -91,7 +96,9 @@ class OrganizationLoginIT extends AbstractIntegrationTest {
         var tokens = auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode());
 
         assertThat(SignedJWT.parse(tokens.accessToken()).getJWTClaimsSet().getClaim("org_id")).isNull();
-        assertThat(SignedJWT.parse(tokens.refreshToken()).getJWTClaimsSet().getClaim("org_id")).isNull();
+        assertThat(tokens.refreshToken()).matches("[0-9a-f-]{36}");
+        var refreshed = auth.refresh(tokens.refreshToken(), null);
+        assertThat(SignedJWT.parse(refreshed.accessToken()).getJWTClaimsSet().getClaim("org_id")).isNull();
     }
 
     @Test
@@ -158,6 +165,17 @@ class OrganizationLoginIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.organization_id").value(first.getId().toString()))
                 .andExpect(jsonPath("$.organization_slug").value(first.getSlug()));
+        var capabilities = http.perform(get("/api/users/me/capabilities")
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", firstUser.getId())
+                .header("X-Organization-Id", first.getId().toString())
+                .header("X-User-Roles", "STUDENT"))
+                .andReturn().getResponse();
+        assertThat(capabilities.getStatus()).withFailMessage(capabilities.getContentAsString()).isEqualTo(200);
+        assertThat(mapper.readTree(capabilities.getContentAsString()).path("organization_id").asText())
+                .isEqualTo(first.getId().toString());
+        assertThat(mapper.readTree(capabilities.getContentAsString()).path("organization_slug").asText())
+                .isEqualTo(first.getSlug());
     }
 
     private Organization organization(String prefix) {
@@ -167,14 +185,20 @@ class OrganizationLoginIT extends AbstractIntegrationTest {
 
     private User user(Organization organization, String email) {
         User user = User.createForOrganization(organization.getId(), "Org", "User", email,
-                encoder.encode(PASSWORD), Role.STUDENT, "v1");
+                encoder.encode(PASSWORD), Role.STUDENT, currentTermsVersion());
         user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
         return users.saveAndFlush(user);
     }
 
     private String loginBody(String email, String slug) throws Exception {
         return mapper.writeValueAsString(java.util.Map.of("email", email, "password", PASSWORD,
                 "organization_slug", slug));
+    }
+
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
     }
 
     private MockMvc mvc() {

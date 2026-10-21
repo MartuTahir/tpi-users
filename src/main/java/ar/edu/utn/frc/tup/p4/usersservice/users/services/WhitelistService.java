@@ -483,6 +483,7 @@ public class WhitelistService {
      * Lists a filtered database page under the unchanged reviewer visibility policy.
      * @param actor authenticated actor under existing policy
      * @param parameters bounded filter and page parameters
+     * @param organizationId trusted organization scope, or null for platform
      * @return filtered database page
      */
     @Transactional(readOnly = true)
@@ -533,7 +534,6 @@ public class WhitelistService {
     @Transactional(readOnly = true)
     public List<WhitelistRequestResponse> listRequests(UUID actor, UUID organizationId) {
         permissions.require(actor, UsersPermissions.WHITELIST_REQUESTS_READ);
-        requireAdminOrManager(actor);
         User actorUser = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         if (actorUser.getOrganizationId() != null
                 && !Objects.equals(actorUser.getOrganizationId(), organizationId)) {

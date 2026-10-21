@@ -93,6 +93,6 @@ public class TermsVersionEventPublisher {
 
     private void publish(TermsVersion version, String eventType, Object payload) {
         events.publish(topics.usersEvents(), version.getId().toString(), eventType, SCHEMA_VERSION,
-                AGGREGATE_TYPE, version.getId(), payload);
+                new AccountEventPublisher.EventSource(AGGREGATE_TYPE, version.getId(), null), payload);
     }
 }

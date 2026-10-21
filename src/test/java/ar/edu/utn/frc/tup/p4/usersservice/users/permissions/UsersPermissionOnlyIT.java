@@ -27,8 +27,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Every permission-guarded endpoint over real HTTP, with the real services, repositories and
- * database: a loose permission opens it, no permission closes it, and the capabilities of the
- * caller always say what the endpoint does. The role label of the caller plays no part.
+ * database: a loose permission opens it unless a narrower domain hierarchy applies, no permission
+ * closes it, and capabilities reflect the effective permission set.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class UsersPermissionOnlyIT extends AbstractIntegrationTest {
@@ -84,6 +84,12 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
                     .doesNotContain("\"" + permission + "\"");
 
             grant(caller, permission);
+            if (endpoint.equals("WhitelistController#add") || endpoint.equals("WhitelistController#remove")) {
+                assertThat(denied(endpoint, caller)).as("whitelist hierarchy still excludes students").isTrue();
+                assertThat(capabilities(caller)).contains("\"" + permission + "\"");
+                revoke(caller, permission);
+                continue;
+            }
             assertThat(denied(endpoint, caller)).as("%s with %s", endpoint, permission).isFalse();
             assertThat(capabilities(caller)).as("capabilities with %s", permission)
                     .contains("\"" + permission + "\"");
@@ -135,6 +141,7 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
     private boolean denied(String endpoint, UUID caller) throws Exception {
         Response response = switch (endpoint) {
             case "UserController#list" -> call("GET", "/api/users", null, caller);
+            case "UserCollectionController#list" -> call("GET", "/api/users/paged", null, caller);
             case "UserController#create" -> call("POST", "/api/users",
                     "{\"first_names\":\"Test\",\"last_names\":\"Admin\",\"email\":\"created@utn.edu.ar\","
                             + "\"password\":\"Str0ng!Pass123\"}", caller);

@@ -11,6 +11,7 @@ import org.springframework.util.MultiValueMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * @param predicate existing directory visibility combined with filters
@@ -41,15 +42,33 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
      */
     public static DirectoryQuery from(MultiValueMap<String, String> parameters, Role role, QueryPaging.Sizes sizes) {
         Specification<User> predicate = visible(role);
+        return from(parameters, predicate, sizes);
+    }
+
+    /** Builds a tenant-scoped directory from effective permission scope. */
+    public static DirectoryQuery from(MultiValueMap<String, String> parameters, UUID organizationId,
+                                      boolean managesEveryRole, QueryPaging.Sizes sizes) {
+        Specification<User> predicate = CollectionPredicates.<User>active()
+                .and((root, query, cb) -> organizationId == null
+                        ? cb.isNull(root.get("organizationId"))
+                        : cb.equal(root.get("organizationId"), organizationId));
+        if (!managesEveryRole) {
+            predicate = predicate.and((root, query, cb) -> root.get("role").in(Role.GESTOR, Role.PROFESSOR));
+        }
+        return from(parameters, predicate, sizes);
+    }
+
+    private static DirectoryQuery from(MultiValueMap<String, String> parameters,
+                                       Specification<User> predicate, QueryPaging.Sizes sizes) {
         QueryParameters input = new QueryParameters(parameters, KEYS);
         String phrase = input.text("q", SEARCH_LENGTH);
         String legajo = input.text("legajo", LEGAJO_LENGTH);
         List<AccountStatus> statuses = input.categories(STATUS, AccountStatus.class);
-        predicate = predicate.and(search(phrase))
+        Specification<User> filtered = predicate.and(search(phrase))
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
                 .and((root, query, cb) -> statuses.isEmpty() ? cb.conjunction() : root.get("accountStatus").in(statuses))
                 .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
-        return new DirectoryQuery(predicate, QueryPaging.page(input, sizes, SORTS, CREATED));
+        return new DirectoryQuery(filtered, QueryPaging.page(input, sizes, SORTS, CREATED));
     }
 
     private static Specification<User> visible(Role role) {

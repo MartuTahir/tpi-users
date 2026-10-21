@@ -68,7 +68,7 @@ class AdminBootstrapTest {
         // DEC-T08: no exception for the first admin - it must fall into the
         // TERMS gate (scenario 2a) on its first login, same as anyone else.
         when(repo.countByRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
-        when(repo.findByEmailAndDeletedAtIsNull(any())).thenReturn(Optional.empty());
+        when(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(isNull(), any())).thenReturn(Optional.empty());
 
         bootstrap("validpassword1").run(null);
 
@@ -117,7 +117,7 @@ class AdminBootstrapTest {
         logger.addAppender(appender);
         try {
             new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard, initialPacks,
-                    "private-platform@example.test", "Secret-Platform-Password-987!", "Admin", "Initial", "v1")
+                    "private-platform@example.test", "Secret-Platform-Password-987!", "Admin", "Initial")
                     .run(null);
 
             assertThat(appender.list).allSatisfy(event -> {
@@ -134,7 +134,7 @@ class AdminBootstrapTest {
         when(repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN)).thenReturn(0L);
 
         new AdminBootstrap(repo, encoder, tx, events, topics, emailScopeGuard, initialPacks,
-                "", "validpassword1", "Admin", "Initial", "v1").run(null);
+                "", "validpassword1", "Admin", "Initial").run(null);
 
         verify(repo, never()).saveAndFlush(any());
     }

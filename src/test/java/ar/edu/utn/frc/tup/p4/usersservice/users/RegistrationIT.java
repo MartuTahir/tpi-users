@@ -100,7 +100,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
     private void assertDomainRejected(UUID organizationId, String email) {
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "invalid-invitation", "v1", organizationId))
+                "validpassword1", "invalid-invitation", currentTermsVersion(), organizationId))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)).isEmpty();
@@ -108,7 +108,7 @@ class RegistrationIT extends AbstractIntegrationTest {
 
     private void assertRegistrationPassedDomainCheck(UUID organizationId, String email) {
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "invalid-invitation", "v1", organizationId))
+                "validpassword1", "invalid-invitation", currentTermsVersion(), organizationId))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getType()).isEqualTo(ErrorTypes.INVALID_INVITATION));
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)).isEmpty();
@@ -125,9 +125,9 @@ class RegistrationIT extends AbstractIntegrationTest {
                         .content("""
                                 {"first_names":"Ana","last_names":"Perez","legajo":"%s",
                                  "email":"%s","password":"validpassword1",
-                                 "invitation_code":"invented-code","terms_version":"v1",
+                                 "invitation_code":"invented-code","terms_version":"%s",
                                  "organization_slug":"tup"}
-                                """.formatted(uniqueLegajo(), email)))
+                                """.formatted(uniqueLegajo(), email, currentTermsVersion())))
                 .andReturn().getResponse();
 
         assertThat(response.getStatus()).isEqualTo(404);

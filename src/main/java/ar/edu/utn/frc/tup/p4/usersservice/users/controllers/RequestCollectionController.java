@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/whitelist/requests")
 @Tag(name = "Whitelist")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
-@PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+@PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.read')")
 public class RequestCollectionController {
     /** Filtered request reads. */
     private final RequestCollectionService requests;
@@ -33,13 +33,13 @@ public class RequestCollectionController {
     }
 
     /**
-     * Lists the filtered review queue; overrides must retain reviewer authorization.
-     * @param principal existing reviewer
+     * Lists the filtered review queue for the trusted organization.
+     * @param principal authenticated caller and organization scope
      * @param parameters reviewed filters, ordering and paging
      * @return flat public page
      */
     @GetMapping("/paged")
-    @Operation(summary = "Filtered request review page (ADMIN/GESTOR)", description = """
+    @Operation(summary = "Filtered request review page", description = """
             Page defaults to 0 and size to 20 (configurable, maximum 100). Filters: literal email, persisted status,
             requestedBy UUID and UTC createdFrom/To, expiresFrom/To, resolvedFrom/To (inclusive/exclusive).
             Sort: createdAt (default DESC), email, status, expiresAt, resolvedAt; direction asc or desc.
@@ -48,17 +48,17 @@ public class RequestCollectionController {
             Invalid input and out-of-range pages return validation Problem Details (400).""")
     public CollectionPageResponse<WhitelistRequestResponse> list(@AuthenticationPrincipal GatewayPrincipal principal,
                                                                 @RequestParam MultiValueMap<String, String> parameters) {
-        return requests.list(principal.id(), parameters);
+        return requests.list(principal.id(), principal.organizationId(), parameters);
     }
 
     /**
-     * Counts filtered requests. Overrides must retain reviewer authorization.
-     * @param principal existing reviewer
+     * Counts filtered requests for the trusted organization.
+     * @param principal authenticated caller and organization scope
      * @param parameters the same filters as the page, without paging or ordering
      * @return whole-dataset persisted-state counts
      */
     @GetMapping("/summary")
-    @Operation(summary = "Filtered request state counts (ADMIN/GESTOR)", description = """
+    @Operation(summary = "Filtered request state counts", description = """
             Applies the same filters as /paged and counts the entire matching dataset by persisted state.
             Status parsing matches /paged: trim tokens, ignore empties and deduplicate in first-seen order.
             No nonempty tokens means no selection; unknown states or total raw input over 255 characters return 400.
@@ -66,6 +66,6 @@ public class RequestCollectionController {
             Paging and ordering parameters are rejected with validation Problem Details (400).""")
     public RequestSummaryResponse summary(@AuthenticationPrincipal GatewayPrincipal principal,
                                           @RequestParam MultiValueMap<String, String> parameters) {
-        return requests.summary(principal.id(), parameters);
+        return requests.summary(principal.id(), principal.organizationId(), parameters);
     }
 }

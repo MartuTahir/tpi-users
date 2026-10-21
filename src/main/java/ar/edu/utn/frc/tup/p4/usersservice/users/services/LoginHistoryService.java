@@ -297,7 +297,12 @@ public class LoginHistoryService {
         return ownPage(result);
     }
 
-    /** Reads own history using filters after resolving the account namespace. */
+    /**
+     * Reads own history using filters after resolving the account namespace.
+     * @param userId account identifier
+     * @param parameters reviewed location, UTC date, and paging filters
+     * @return filtered own history without IP addresses
+     */
     @Transactional(readOnly = true)
     public OwnAccessHistoryPageResponse getOwnHistory(UUID userId, MultiValueMap<String, String> parameters) {
         UUID organizationId = users.findByIdAndDeletedAtIsNull(userId)

@@ -35,7 +35,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -562,7 +561,7 @@ public class AuthService {
     /**
      * DEC-22 - rotates the refresh token in four steps; step 3 also checks
      * that the token's session is still the current one.
-     * @param refreshToken the refresh token presented by the browser.
+     * @param refreshToken the refresh identifier presented by the browser.
      * @return the new access and refresh tokens.
  */
     @Transactional
@@ -571,7 +570,7 @@ public class AuthService {
     }
 
     /** Rotates only when the token namespace matches the public route context.
-     * @param refreshToken the refresh token presented by the browser
+     * @param refreshJti the refresh identifier presented by the browser
      * @param expectedOrganizationId organization selected by the route, or null for platform
      * @return the new access and refresh tokens
      */

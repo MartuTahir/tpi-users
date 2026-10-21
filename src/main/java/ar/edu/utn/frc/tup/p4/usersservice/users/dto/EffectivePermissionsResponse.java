@@ -11,6 +11,7 @@ import java.util.List;
  *
  * @param userId the account
  * @param organizationId its organization, null for a platform account
+ * @param organizationSlug public slug of its organization, null for a platform account
  * @param version the version of this result, which advances when it changes
  * @param permissions the effective permission codes, sorted
  */
@@ -20,5 +21,19 @@ import java.util.List;
 public record EffectivePermissionsResponse(
         @JsonProperty("user_id") String userId,
         @JsonProperty("organization_id") String organizationId,
+        @JsonProperty("organization_slug") String organizationSlug,
         @JsonProperty("version") long version,
-        @JsonProperty("permissions") List<String> permissions) { }
+        @JsonProperty("permissions") List<String> permissions) {
+
+    /**
+     * Retains the existing response construction for callers without organization context.
+     * @param userId the account
+     * @param organizationId its organization, null for a platform account
+     * @param version the version of this result
+     * @param permissions the effective permission codes
+     */
+    public EffectivePermissionsResponse(String accountId, String accountOrganizationId, long permissionVersion,
+                                       List<String> effectivePermissions) {
+        this(accountId, accountOrganizationId, null, permissionVersion, effectivePermissions);
+    }
+}
