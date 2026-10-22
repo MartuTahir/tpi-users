@@ -16,13 +16,17 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -33,9 +37,11 @@ import java.util.regex.Pattern;
  * after the password is verified, and only to decide whether a code is asked. The token
  * rotates on every use and a token that comes back after being rotated is a theft signal.
  * Redis failures are fail-closed on the way in (the second factor is asked) and best-effort
- * on the way out (a login is never broken because a device could not be remembered).
+ * on the way out (a login is never broken because a device could not be remembered). The audit
+ * of the login path is written apart from the login transaction, so a failing write cannot
+ * leave that transaction rollback-only.
  */
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class TrustedDeviceService {
 
@@ -70,6 +76,9 @@ public class TrustedDeviceService {
     /** Source of "now". */
     private final Clock clock;
 
+    /** Writes the audit of the login path in a transaction of its own. */
+    private final TransactionTemplate auditTransaction;
+
     /**
      * @param deviceStore Redis state
      * @param cookieService tokens, hashes and cookie shape
@@ -77,16 +86,20 @@ public class TrustedDeviceService {
      * @param deviceAudit audit evidence
      * @param geoLocator approximate place of an address
      * @param timeSource source of "now"
+     * @param transactionManager SQL transactions, for the audit of the login path
      */
     public TrustedDeviceService(TrustedDeviceStore deviceStore, TrustedDeviceCookieService cookieService,
                                 TrustedDeviceLimitProvider limitProvider, TrustedDeviceAudit deviceAudit,
-                                GeoLocator geoLocator, Clock timeSource) {
+                                GeoLocator geoLocator, Clock timeSource,
+                                PlatformTransactionManager transactionManager) {
         this.store = deviceStore;
         this.cookies = cookieService;
         this.limit = limitProvider;
         this.audit = deviceAudit;
         this.geo = geoLocator;
         this.clock = timeSource;
+        this.auditTransaction = new TransactionTemplate(transactionManager);
+        this.auditTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
@@ -127,15 +140,15 @@ public class TrustedDeviceService {
                 transport.clear(userId);
             }
             return outcome == Outcome.ROTATED;
-        } catch (RuntimeException failure) {
-            LOG.warn("TRUSTED_DEVICE_LOOKUP_FAILED cause={}", failure.getClass().getSimpleName());
+        } catch (StoreFailure failure) {
+            LOG.warn("TRUSTED_DEVICE_LOOKUP_FAILED cause={}", failure.cause());
             return false;
         }
     }
 
     /**
      * After a verified second factor, remembers this browser: rotates the user's own valid
-     * cookie in place, or registers a new device. Never throws.
+     * cookie in place, or registers a new device. A Redis or audit failure never breaks the login.
      *
      * @param userId the user who passed the second factor
      * @param transport this user's cookie, in and out
@@ -159,8 +172,8 @@ public class TrustedDeviceService {
             }
             register(userId, transport, client, max);
             return true;
-        } catch (RuntimeException failure) {
-            LOG.warn("TRUSTED_DEVICE_REGISTER_FAILED cause={}", failure.getClass().getSimpleName());
+        } catch (StoreFailure failure) {
+            LOG.warn("TRUSTED_DEVICE_REGISTER_FAILED cause={}", failure.cause());
             return false;
         }
     }
@@ -245,23 +258,24 @@ public class TrustedDeviceService {
     private Outcome rotate(UUID userId, String presented, TrustedDeviceTransport transport,
                            ClientContext client, int max) {
         String token = cookies.newToken();
-        Rotation result = store.rotate(userId, cookies.hash(presented), cookies.hash(token),
-                UserAgentLabels.parse(client.userAgent()).osFamily(), max);
+        Rotation result = guarded(() -> store.rotate(userId, cookies.hash(presented), cookies.hash(token),
+                UserAgentLabels.parse(client.userAgent()).osFamily(), max));
         return switch (result) {
             case Rotation.Rotated rotated -> {
                 OnRollback.run(() -> store.undoRotate(userId, rotated));
                 transport.write(userId, token);
-                store.trim(userId, max).forEach(id -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED));
+                guarded(() -> store.trim(userId, max))
+                        .forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED)));
                 yield Outcome.ROTATED;
             }
             case Rotation.Reused reused -> {
-                List<String> revoked = store.revokeAll(userId);
-                audit.theftDetected(userId, reused.deviceId(), revoked.size());
-                revoked.forEach(id -> audit.removed(userId, id, RemovalReason.SECURITY));
+                List<String> revoked = guarded(() -> store.revokeAll(userId));
+                record(() -> audit.theftDetected(userId, reused.deviceId(), revoked.size()));
+                revoked.forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.SECURITY)));
                 yield Outcome.REJECTED;
             }
             case Rotation.Dropped dropped -> {
-                audit.removed(userId, dropped.deviceId(), RemovalReason.LIMIT_REDUCED);
+                record(() -> audit.removed(userId, dropped.deviceId(), RemovalReason.LIMIT_REDUCED));
                 yield Outcome.REJECTED;
             }
             case Rotation.GraceReplay replay -> Outcome.GRACE;
@@ -277,11 +291,11 @@ public class TrustedDeviceService {
         TrustedDeviceData device = new TrustedDeviceData(UUID.randomUUID().toString(), cookies.hash(token), now,
                 labels.device(), labels.browser(), labels.osFamily(), client.ipAddress(), place.country(),
                 place.city(), now, now, null);
-        List<String> evicted = store.register(userId, device, max);
+        List<String> evicted = guarded(() -> store.register(userId, device, max));
         OnRollback.run(() -> store.delete(userId, device.id()));
         transport.write(userId, token);
-        audit.added(userId, device);
-        evicted.forEach(id -> audit.removed(userId, id, RemovalReason.EVICTED));
+        record(() -> audit.added(userId, device));
+        evicted.forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.EVICTED)));
     }
 
     private static String normalizeName(String name) {
@@ -305,7 +319,56 @@ public class TrustedDeviceService {
     }
 
     private void purge(UUID userId) {
-        store.trim(userId, 0).forEach(id -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED));
+        guarded(() -> store.trim(userId, 0))
+                .forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED)));
+    }
+
+    /**
+     * Runs one Redis operation of the login path. Only a failure of the store is turned into
+     * {@link StoreFailure}, which the callers treat as fail-closed; anything else is not hidden.
+     *
+     * @param operation the call to the store
+     * @param <T> what the call returns
+     * @return what the call returned
+     */
+    private static <T> T guarded(Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (RuntimeException failure) {
+            throw new StoreFailure(failure);
+        }
+    }
+
+    /**
+     * Writes audit evidence of the login path in a transaction of its own, so that a failing
+     * write cannot mark the login transaction rollback-only. A failure is logged and swallowed.
+     *
+     * @param evidence the audit write
+     */
+    private void record(Runnable evidence) {
+        try {
+            auditTransaction.executeWithoutResult(status -> evidence.run());
+        } catch (RuntimeException failure) {
+            LOG.warn("TRUSTED_DEVICE_AUDIT_FAILED cause={}", failure.getClass().getSimpleName());
+        }
+    }
+
+    /** A failure of the Redis store, carried to the login decision that stays fail-closed. */
+    private static final class StoreFailure extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        /** Class name of the original failure, safe to log. */
+        private final String causeName;
+
+        StoreFailure(RuntimeException failure) {
+            super(failure);
+            this.causeName = failure.getClass().getSimpleName();
+        }
+
+        String cause() {
+            return causeName;
+        }
     }
 
     private String currentHash(UUID userId, TrustedDeviceTransport transport) {
