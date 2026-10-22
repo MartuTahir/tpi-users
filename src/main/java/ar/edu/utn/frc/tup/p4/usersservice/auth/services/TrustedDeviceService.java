@@ -111,7 +111,9 @@ public class TrustedDeviceService {
 
     /**
      * Decides, after the password was verified, whether this browser skips the second factor.
-     * On success the cookie has been rotated and written.
+     * On success the cookie has been rotated and written. A cookie that was rotated moments ago
+     * (the grace window) does not skip it: the parallel request that lost the race is asked for
+     * the code, and it is neither revoked nor given a new cookie.
      *
      * @param userId the user who passed the password check
      * @param transport this user's cookie, in and out
@@ -179,17 +181,18 @@ public class TrustedDeviceService {
     }
 
     /**
-     * Lists the caller's devices after discarding what the current limit no longer allows.
+     * Lists the caller's devices after discarding what the current limit no longer allows. It
+     * holds no transaction of its own: the discard happens in Redis and nothing could undo it, so
+     * its audit is written apart and best-effort instead of tying a read to a SQL commit.
      *
      * @param userId the caller
      * @param transport the caller's cookie, to mark the current device
      * @return the devices, the limit and how many this call discarded
      */
-    @Transactional
     public TrustedDeviceListResponse list(UUID userId, TrustedDeviceTransport transport) {
         int max = limit.maxDevices();
         List<String> trimmed = store.trim(userId, max);
-        trimmed.forEach(id -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED));
+        trimmed.forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED)));
         String current = currentHash(userId, transport);
         List<TrustedDeviceResponse> items = store.list(userId).stream()
                 .map(device -> toResponse(device, current))
@@ -214,10 +217,8 @@ public class TrustedDeviceService {
             throw ApiException.trustedDeviceNotFound();
         }
         String label = normalizeName(name);
-        if (!store.rename(userId, deviceId, label)) {
-            throw ApiException.trustedDeviceNotFound();
-        }
-        TrustedDeviceData device = store.find(userId, deviceId).orElseThrow(ApiException::trustedDeviceNotFound);
+        TrustedDeviceData device = store.rename(userId, deviceId, label)
+                .orElseThrow(ApiException::trustedDeviceNotFound);
         return toResponse(device, currentHash(userId, transport));
     }
 

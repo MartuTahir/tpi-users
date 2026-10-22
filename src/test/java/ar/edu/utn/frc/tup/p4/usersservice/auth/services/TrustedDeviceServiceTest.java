@@ -342,6 +342,27 @@ class TrustedDeviceServiceTest {
     }
 
     @Test
+    void renaming_answers_with_the_device_the_store_returned_without_a_second_read() {
+        String id = UUID.randomUUID().toString();
+        when(store.rename(eq(user), eq(id), any())).thenReturn(java.util.Optional.of(device(id, "h")));
+
+        assertThat(service.rename(user, id, "Casa", transport).id()).isEqualTo(id);
+
+        verify(store, never()).find(any(), anyString());
+    }
+
+    @Test
+    void listing_does_not_depend_on_the_audit_of_what_it_trimmed() {
+        when(store.trim(user, 5)).thenReturn(List.of("gone"));
+        when(store.list(user)).thenReturn(List.of());
+        doThrow(new IllegalStateException("outbox down")).when(audit).removed(user, "gone", RemovalReason.LIMIT_REDUCED);
+
+        TrustedDeviceListResponse response = service.list(user, transport);
+
+        assertThat(response.trimmed()).isEqualTo(1);
+    }
+
+    @Test
     void revoking_a_malformed_unknown_or_foreign_id_answers_the_same_404() {
         String foreign = UUID.randomUUID().toString();
         when(store.find(user, foreign)).thenReturn(java.util.Optional.empty());
@@ -404,8 +425,7 @@ class TrustedDeviceServiceTest {
 
     private String renameTo(String id, String name) {
         var captor = org.mockito.ArgumentCaptor.forClass(String.class);
-        when(store.rename(eq(user), eq(id), any())).thenReturn(true);
-        when(store.find(user, id)).thenReturn(java.util.Optional.of(device(id, "h")));
+        when(store.rename(eq(user), eq(id), any())).thenReturn(java.util.Optional.of(device(id, "h")));
         service.rename(user, id, name, transport);
         verify(store).rename(eq(user), eq(id), captor.capture());
         return captor.getValue();
@@ -421,8 +441,7 @@ class TrustedDeviceServiceTest {
     void null_empty_or_blank_removes_the_label() {
         String id = UUID.randomUUID().toString();
         for (String blank : new String[] {null, "", "   "}) {
-            when(store.rename(eq(user), eq(id), any())).thenReturn(true);
-            when(store.find(user, id)).thenReturn(java.util.Optional.of(device(id, "h")));
+            when(store.rename(eq(user), eq(id), any())).thenReturn(java.util.Optional.of(device(id, "h")));
             service.rename(user, id, blank, transport);
         }
         verify(store, org.mockito.Mockito.times(3)).rename(user, id, null);
@@ -450,7 +469,7 @@ class TrustedDeviceServiceTest {
     @Test
     void renaming_a_malformed_missing_or_vanished_device_answers_the_same_404() {
         String id = UUID.randomUUID().toString();
-        when(store.rename(user, id, "x")).thenReturn(false);
+        when(store.rename(user, id, "x")).thenReturn(java.util.Optional.empty());
 
         for (String target : new String[] {"nope", id}) {
             assertThatThrownBy(() -> service.rename(user, target, "x", transport))

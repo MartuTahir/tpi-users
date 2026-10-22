@@ -94,7 +94,10 @@ final class TrustedDeviceScripts {
             """, String.class);
 
     /**
-     * Presents a token. KEYS: 1=token index 2=rotated marker 3=ranking 4=revoked-at.
+     * Presents a token. A device issued before the last mass revocation is discarded; one issued in
+     * the very same millisecond survives, because the revocation removes every device that existed
+     * and so a survivor with that stamp was registered after it.
+     * KEYS: 1=token index 2=rotated marker 3=ranking 4=revoked-at.
      * ARGV: 1=userId 2=new hash 3=now(ms) 4=ttl(ms) 5=marker ttl(ms) 6=grace(ms) 7=limit
      * 8=operating system 9=device prefix 10=token prefix.
      * Replies "R"+previous json, "T" (reuse), "G" (grace replay), "D"+id (dropped) or "U".
@@ -127,7 +130,7 @@ final class TrustedDeviceScripts {
             end
             local d = cjson.decode(raw)
             local revokedAt = redis.call('GET', KEYS[4])
-            if revokedAt and tonumber(d['tokenIssuedAt']) <= tonumber(revokedAt) then
+            if revokedAt and tonumber(d['tokenIssuedAt']) < tonumber(revokedAt) then
               remove(uid, did, KEYS[3], ARGV[9], ARGV[10])
               return 'U'
             end
@@ -175,13 +178,15 @@ final class TrustedDeviceScripts {
             """, Long.class);
 
     /**
-     * Changes the label of a device without touching its lifetime, its score or its token.
-     * KEYS: 1=device. ARGV: 1=name (empty clears it). Replies 1 when the device existed, else 0.
+     * Changes the label of a device without touching its lifetime, its score or its token, and
+     * replies with the device as stored, so the caller needs no second read.
+     * KEYS: 1=device. ARGV: 1=name (empty clears it). Replies the device json, or an empty string
+     * when the device does not exist.
      */
-    static final DefaultRedisScript<Long> RENAME = new DefaultRedisScript<>("""
+    static final DefaultRedisScript<String> RENAME = new DefaultRedisScript<>("""
             local raw = redis.call('GET', KEYS[1])
             if not raw then
-              return 0
+              return ''
             end
             local d = cjson.decode(raw)
             if ARGV[1] == '' then
@@ -189,9 +194,10 @@ final class TrustedDeviceScripts {
             else
               d['name'] = ARGV[1]
             end
-            redis.call('SET', KEYS[1], cjson.encode(d), 'KEEPTTL')
-            return 1
-            """, Long.class);
+            local encoded = cjson.encode(d)
+            redis.call('SET', KEYS[1], encoded, 'KEEPTTL')
+            return encoded
+            """, String.class);
 
     /**
      * Removes one device. KEYS: 1=ranking. ARGV: 1=userId 2=deviceId 3=device prefix 4=token prefix.
