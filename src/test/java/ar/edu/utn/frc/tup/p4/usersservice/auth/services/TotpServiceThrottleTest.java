@@ -6,10 +6,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpThrottle.Bucket;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TotpProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService.BackupMailbox;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -19,9 +22,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,6 +84,66 @@ class TotpServiceThrottleTest {
         service.setup(user, PASSWORD);
 
         verify(throttle, never()).clear(any(), any());
+    }
+
+    private UserTotp active(long lastUsedStep) {
+        UserTotp totp = pending();
+        totp.activate(clock.instant());
+        ReflectionTestUtils.setField(totp, "lastUsedStep", lastUsedStep);
+        return totp;
+    }
+
+    private String currentCode() {
+        return TotpGenerator.code(SECRET, TotpGenerator.step(clock.instant()));
+    }
+
+    // ---- the replay check ----
+
+    @Test
+    void a_replay_is_refused_through_its_own_bucket_and_does_not_count_for_the_login() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user))
+                .thenReturn(Optional.of(active(TotpGenerator.step(clock.instant()))));
+
+        assertThatThrownBy(() -> service.verifySecondFactor(user, currentCode()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.INVALID_CODE));
+
+        verify(throttle).check(user, Bucket.REPLAY);
+        verify(throttle, never()).check(user, Bucket.LOGIN);
+    }
+
+    @Test
+    void past_the_replay_limit_the_secret_is_not_even_decrypted() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(active(0)));
+        doThrow(ApiException.tooManyAttempts(java.time.Duration.ofSeconds(30)))
+                .when(throttle).check(user, Bucket.REPLAY);
+
+        assertThatThrownBy(() -> service.verifySecondFactor(user, currentCode()))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.TOO_MANY_ATTEMPTS));
+
+        verify(cipher, never()).decrypt(any(), any());
+        verify(throttle, never()).check(user, Bucket.LOGIN);
+    }
+
+    @Test
+    void a_recovery_code_does_not_go_through_the_replay_bucket() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(active(0)));
+
+        service.verifySecondFactor(user, "ABCDE-FGHIJ");
+
+        verify(throttle, never()).check(user, Bucket.REPLAY);
+        verify(throttle).check(user, Bucket.LOGIN);
+    }
+
+    @Test
+    void a_second_factor_that_succeeds_clears_the_login_and_the_replay_counters() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(active(0)));
+
+        service.verifySecondFactor(user, currentCode());
+
+        verify(throttle).clear(user, Bucket.LOGIN);
+        verify(throttle).clear(user, Bucket.REPLAY);
     }
 
     @Test

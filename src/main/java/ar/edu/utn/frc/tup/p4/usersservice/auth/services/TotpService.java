@@ -214,6 +214,7 @@ public class TotpService {
         throttle.check(userId, Bucket.LOGIN);
         acceptAnyCode(active, code);
         throttle.clear(userId, Bucket.LOGIN);
+        throttle.clear(userId, Bucket.REPLAY);
     }
 
     /**
@@ -241,6 +242,7 @@ public class TotpService {
         flushOrConflict(active);
         recoveryCodes.retireUnused(userId, now);
         throttle.clear(userId, Bucket.MANAGE);
+        throttle.clear(userId, Bucket.REPLAY);
     }
 
     /**
@@ -259,6 +261,7 @@ public class TotpService {
         acceptAppCode(active, code);
         List<String> codes = recoveryCodes.issue(userId);
         throttle.clear(userId, Bucket.MANAGE);
+        throttle.clear(userId, Bucket.REPLAY);
         return codes;
     }
 
@@ -300,10 +303,13 @@ public class TotpService {
     // lock them out. The answer is the same as for a wrong code, so nothing is
     // told about which codes were used. The update below stays the authority:
     // if two requests race with the same fresh code, the loser fails there.
+    // The check decrypts the secret and computes several HMACs, so it passes a
+    // budget of its own first: looser than the login's, and a success clears it.
     private void rejectReplay(UserTotp totp, String code) {
         if (!TotpGenerator.isSixDigits(code)) {
             return;
         }
+        throttle.check(totp.getUserId(), Bucket.REPLAY);
         byte[] secret = cipher.decrypt(totp.getUserId(), totp.sealed());
         OptionalLong step;
         try {

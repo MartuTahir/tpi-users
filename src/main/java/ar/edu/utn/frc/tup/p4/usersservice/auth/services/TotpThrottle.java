@@ -9,9 +9,10 @@ import java.time.Duration;
 import java.util.UUID;
 
 /**
- * The lockout of the TOTP checks. There are two counters per user and each has
+ * The lockout of the TOTP checks. There are three counters per user and each has
  * a name here, so a check cannot count in, or clear, the wrong one: the login
- * and the signed-in operations must not lock each other out.
+ * and the signed-in operations must not lock each other out, and the replay
+ * check has a looser one of its own.
  */
 @Component
 public class TotpThrottle {
@@ -21,7 +22,9 @@ public class TotpThrottle {
         /** The login and step-up checks, which need no session. */
         LOGIN("totp-login"),
         /** The signed-in operations on the enrolment. */
-        MANAGE("totp-manage");
+        MANAGE("totp-manage"),
+        /** The replay check of a six-digit code. */
+        REPLAY("totp-replay");
 
         /** The key the counter is stored under. */
         private final String key;
@@ -34,7 +37,7 @@ public class TotpThrottle {
     /** Lockout counter. */
     private final TokenStore store;
 
-    /** Lockout limits: the login's for the LOGIN bucket, its own for MANAGE. */
+    /** Lockout limits: each bucket has its own. */
     private final RateLimitProperties rate;
 
     /**
@@ -56,9 +59,16 @@ public class TotpThrottle {
      * @throws ApiException {@code too-many-attempts} while the lock lasts
      */
     public void check(UUID userId, Bucket bucket) {
-        boolean manage = bucket == Bucket.MANAGE;
-        Duration window = manage ? rate.manageWindow() : rate.loginWindow();
-        int max = manage ? rate.manageMaxFailures() : rate.loginMaxFailures();
+        Duration window = switch (bucket) {
+            case LOGIN -> rate.loginWindow();
+            case MANAGE -> rate.manageWindow();
+            case REPLAY -> rate.replayWindow();
+        };
+        int max = switch (bucket) {
+            case LOGIN -> rate.loginMaxFailures();
+            case MANAGE -> rate.manageMaxFailures();
+            case REPLAY -> rate.replayMaxAttempts();
+        };
         store.checkRateLimit(bucket.key, userId.toString(), window, max, true)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
