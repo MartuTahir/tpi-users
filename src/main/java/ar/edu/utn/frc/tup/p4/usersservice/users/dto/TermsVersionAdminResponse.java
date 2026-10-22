@@ -17,6 +17,8 @@ import java.util.Map;
  * @param effectiveFrom when this version became (or will become) ACTIVE
  * @param enforcementDate from when it starts blocking non-acceptors, or {@code null}
  * @param retiredAt when this version was retired, or {@code null}
+ * @param createdAt when the version was created
+ * @param updatedAt when it last changed (its content, or its schedule), so drafts can be told apart
  * @param sections every role's text, keyed by role then locale
  * @param changeSummary the change summary, keyed by locale
  */
@@ -28,6 +30,8 @@ public record TermsVersionAdminResponse(
         @JsonProperty("effective_from") Instant effectiveFrom,
         @JsonProperty("enforcement_date") Instant enforcementDate,
         @JsonProperty("retired_at") Instant retiredAt,
+        @JsonProperty("created_at") Instant createdAt,
+        @JsonProperty("updated_at") Instant updatedAt,
         Map<Role, Map<String, String>> sections,
         @JsonProperty("change_summary") Map<String, String> changeSummary) {
 }

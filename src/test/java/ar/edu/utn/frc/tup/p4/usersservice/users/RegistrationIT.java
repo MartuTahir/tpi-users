@@ -8,8 +8,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
 import java.util.ArrayList;
@@ -50,6 +53,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Autowired TestActivationSpy mailSpy;
     @Autowired ObjectMapper mapper;
     @Autowired TermsVersionRepository terms;
+    @Autowired TermsAcceptanceRepository acceptances;
 
     /**
      * Reads the live version dynamically (B6 isolation note): the shared JVM
@@ -99,6 +103,20 @@ class RegistrationIT extends AbstractIntegrationTest {
         // DEC-34: the activation email is already queued, but the business event
         // identified by THIS account's userId does not exist yet.
         assertThat(outboxHasStudentRegistered(userId)).isFalse();
+    }
+
+    @Test
+    void student_registration_leaves_its_acceptance_in_the_persons_own_terms_log() {
+        String email = uniqueEmail("terms-log");
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+
+        User created = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+        var log = acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
+                created.getId(), PageRequest.of(0, 10)).getContent();
+        assertThat(log).hasSize(1);
+        assertThat(log.get(0).getVersionCode()).isEqualTo(currentTermsVersion());
+        assertThat(log.get(0).getEventType()).isEqualTo(TermsAcceptanceEventType.ACCEPTED);
     }
 
     @Test
