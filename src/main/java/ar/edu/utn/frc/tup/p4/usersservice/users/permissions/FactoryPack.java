@@ -94,6 +94,7 @@ public enum FactoryPack {
                 "accounting.inventory.read",
                 "accounting.inventory.write",
                 "accounting.lives.read",
+                "course.attendance.self",
                 "engine-challenge.attempt.read",
                 "engine-challenge.attempt.write",
                 "engine-challenge.my-attempt.read",
@@ -123,6 +124,8 @@ public enum FactoryPack {
                 "community.forum.write",
                 "community.moderator.read",
                 "community.moderator.write",
+                "course.attendance.read",
+                "course.attendance.write",
                 "engine-challenge.attempt-queue.read",
                 "engine-challenge.attempt.annul",
                 "engine-challenge.attempt.grade",
@@ -182,6 +185,8 @@ public enum FactoryPack {
                 "sandbox.dry-run.write",
                 "sandbox.grading-config.read",
                 "sandbox.grading-profile.read",
+                "sandbox.target-assignment.read",
+                "sandbox.target-assignment.write",
                 "users.users.read",
                 "users.whitelist-requests.write"));
     }
@@ -195,6 +200,8 @@ public enum FactoryPack {
                 "community.forum.write",
                 "community.moderator.read",
                 "community.moderator.write",
+                "course.attendance.read",
+                "course.attendance.write",
                 "engine-challenge.attempt-queue.read",
                 "engine-challenge.challenge.read",
                 "engine-challenge.challenge.write",
@@ -292,6 +299,8 @@ public enum FactoryPack {
                 "roadmap.graph.write",
                 "roadmap.progress.read",
                 "sandbox.dry-run.read",
+                "sandbox.target-assignment.read",
+                "sandbox.target-assignment.write",
                 "users.access-history.read",
                 "users.access.read",
                 "users.access.write",
@@ -328,6 +337,8 @@ public enum FactoryPack {
                 "platform.pack.write",
                 "platform.support.access",
                 "platform.support.write",
+                "sandbox.pipeline-target.read",
+                "sandbox.pipeline-target.write",
                 "sandbox.grading-profile.write");
     }
 

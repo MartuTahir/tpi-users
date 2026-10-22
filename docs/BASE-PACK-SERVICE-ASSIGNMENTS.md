@@ -1,6 +1,6 @@
 # Base pack service assignments
 
-This integration batch adds the service permissions below to the existing
+This note summarizes the service permissions assigned to the existing
 system packs. The labels map to the package source as follows: ESTUDIANTE is
 STUDENT, PROFESOR is PROFESSOR, GESTOR is GESTOR, and ADMIN is ADMIN. The
 explicit ORG_ADMIN system pack inherits ADMIN's permissions plus its existing
@@ -62,16 +62,34 @@ ADMIN superset.
   ADMIN.
 - `practical-challenge.review-mark.write` is in PROFESSOR and ADMIN.
 
+## Courses
+
+| Permission | Packs |
+|---|---|
+| `course.attendance.read` | PROFESSOR, GESTOR |
+| `course.attendance.self` | STUDENT |
+| `course.attendance.write` | PROFESSOR, GESTOR |
+
+## Sandbox
+
+| Permission | Packs |
+|---|---|
+| `sandbox.pipeline-target.read` | PLATFORM_SUPER_ADMIN |
+| `sandbox.pipeline-target.write` | PLATFORM_SUPER_ADMIN |
+| `sandbox.target-assignment.read` | PROFESSOR, ADMIN |
+| `sandbox.target-assignment.write` | PROFESSOR, ADMIN |
+
 The `backoffice.parameter.read` person permission is singular. Migration V176
 renames old pack items and direct grants while retaining each user's pack
 assignment rows and preserving DENY when old and new grant rows both exist. The
 M2M scope `backoffice.parameters.read` remains plural and unchanged.
 
-The Compose snapshot contains 150 person permissions. It has no code collision
+The Compose snapshot contains 157 person permissions. It has no code collision
 between any of those permissions and the 37 distinct M2M scopes in
 `registry/services.yml`.
 
-Current Java factory pack counts for this integration batch, including the
-existing Users permissions and the three organization-scoped Backoffice writes,
-are STUDENT 6, PROFESSOR 23, GESTOR 19, ADMIN 45, ORG_ADMIN 49, and
-PLATFORM_SUPER_ADMIN 11.
+Migration V182 adds the Course attendance and Sandbox assignments to packs that
+already exist. The resulting Java factory pack counts, including the existing
+Users permissions and the three organization-scoped Backoffice writes, are
+STUDENT 41, PROFESSOR 92, GESTOR 50, ADMIN 110, ORG_ADMIN 110, and
+PLATFORM_SUPER_ADMIN 17.

@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "5f80954b30ef7b7a50751375cace395b3f88687bd94bb266971386bcde25e053",
+  "compose_permissions_revision": "bd58ea7a4671198149e614f3e86b0de293ca6c1fd2f925c8c2347170c2661ee5",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -27,6 +27,7 @@
       "community.report.resolve",
       "community.report.write",
       "community.vote.write",
+      "course.attendance.self",
       "engine-challenge.attempt.read",
       "engine-challenge.attempt.write",
       "engine-challenge.grade.read",
@@ -73,6 +74,8 @@
       "community.report.resolve",
       "community.report.write",
       "community.vote.write",
+      "course.attendance.read",
+      "course.attendance.write",
       "engine-challenge.attempt-queue.read",
       "engine-challenge.attempt.annul",
       "engine-challenge.attempt.grade",
@@ -139,6 +142,8 @@
       "sandbox.dry-run.write",
       "sandbox.grading-config.read",
       "sandbox.grading-profile.read",
+      "sandbox.target-assignment.read",
+      "sandbox.target-assignment.write",
       "users.users.read",
       "users.whitelist-requests.write"
     ],
@@ -162,6 +167,8 @@
       "community.report.resolve",
       "community.report.write",
       "community.vote.write",
+      "course.attendance.read",
+      "course.attendance.write",
       "engine-challenge.attempt-queue.read",
       "engine-challenge.challenge.read",
       "engine-challenge.challenge.write",
@@ -283,6 +290,8 @@
       "roadmap.progress.read",
       "roadmap.ranking.read",
       "sandbox.dry-run.read",
+      "sandbox.target-assignment.read",
+      "sandbox.target-assignment.write",
       "users.access-history.read",
       "users.access.read",
       "users.access.write",
@@ -393,6 +402,8 @@
       "roadmap.progress.read",
       "roadmap.ranking.read",
       "sandbox.dry-run.read",
+      "sandbox.target-assignment.read",
+      "sandbox.target-assignment.write",
       "users.access-history.read",
       "users.access.read",
       "users.access.write",
@@ -427,7 +438,9 @@
       "platform.pack.write",
       "platform.support.access",
       "platform.support.write",
-      "sandbox.grading-profile.write"
+      "sandbox.grading-profile.write",
+      "sandbox.pipeline-target.read",
+      "sandbox.pipeline-target.write"
     ]
   },
   "previous_factory_packs": {

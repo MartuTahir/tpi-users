@@ -5,8 +5,9 @@
 A fresh `origin/develop` contains migrations through `V128`. Open PR #186
 reserves `V150` through `V158`; the integrated organization and permission
 migrations now start at `V159`. PR #120's login-history family backfill is
-`V181`. These allocations avoid collisions while preserving the dependency
-order between organization setup and permission migrations.
+`V181`. The Course and Sandbox pack additions use `V182`. These allocations
+avoid collisions while preserving the dependency order between organization
+setup and permission migrations.
 
 Keep versions unique across dotted and underscored Flyway version components
 (for example, `V3_1` is version `3.1`). Recheck `origin/develop` and open PRs
@@ -24,7 +25,8 @@ before allocating each new version.
 | `V177`–`V179` | Local integration | Platform notification packs, organization admin configuration permissions, and factory-pack matrix alignment |
 | `V180` | Permissions front | Rename the LLM calibration person permission and preserve existing pack and grant assignments |
 | `V181` | PR #120 integration | Add parsed browser and operating-system families and backfill login history for new-device detection |
-| `V182` onward | Available | Check `origin/develop` and open PRs before allocating a version |
+| `V182` | Permissions front | Add Course attendance and Sandbox permissions to the factory packs |
+| `V183` onward | Available | Check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by
@@ -39,7 +41,7 @@ worktree does not alter the shared stack.
 
 | Shared area or file | Organization front | Permissions front | Integration rule |
 |---|---|---|---|
-| Users migration baseline and `src/main/resources/db/migration/` | Owns `V159`–`V163` and `V167`–`V175` | Owns `V164`–`V166` and `V176`–`V180` | `origin/develop` owns `V1`–`V128`; keep the migration stream linear and version-unique. PR #120 owns the compatible `V181` login-history backfill. |
+| Users migration baseline and `src/main/resources/db/migration/` | Owns `V159`–`V163` and `V167`–`V175` | Owns `V164`–`V166`, `V176`–`V180`, and `V182` | `origin/develop` owns `V1`–`V128`; keep the migration stream linear and version-unique. PR #120 owns the compatible `V181` login-history backfill. |
 | `users/entities/User.java` and user persistence | Owns `organization_id` and organization-scoped identity fields | Owns permission assignment relations only when introduced | Preserve the organization mapping and role label; make additive changes and coordinate overlapping edits. |
 | `authz-starter/` | Owns the organization `ResourceOrgGuard` module | Owns permission checks, cache, and permission client | Keep the modules independently usable in the same artifact. |
 | Gateway | Owns organization context, status checks, and public organization bootstrap routing | Defines the Users permissions endpoint contract and required service scope | Route and context changes stay with organization; permission policy and client stay with permissions. |
