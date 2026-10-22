@@ -132,11 +132,27 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         administration.addPermission(admin, actor, UsersPermissions.ACCESS_WRITE);
         administration.addPermission(admin, actor, UsersPermissions.PACK_WRITE);
 
-        assertRule(() -> administration.assignPack(actor, student, systemPack(FactoryPack.ADMIN)), Rule.ESCALATION);
+        UUID customPack = administration.createPack(admin, "custom-reader", "Custom reader", null,
+                Set.of(UsersPermissions.USERS_READ)).getId();
+        assertRule(() -> administration.assignPack(actor, student, customPack), Rule.ESCALATION);
         assertRule(() -> administration.addPermission(actor, student, UsersPermissions.AUDIT_READ), Rule.ESCALATION);
         assertRule(() -> administration.createPack(actor, "mine", "Mine", null,
                 Set.of(UsersPermissions.USERS_READ)), Rule.ESCALATION);
         assertRule(() -> administration.addPermission(actor, actor, UsersPermissions.USERS_READ), Rule.ESCALATION);
+    }
+
+    @Test
+    void anOrganizationAdministratorCanAssignAFactoryRolePackThatContainsPermissionsTheyLack() {
+        UUID org = organization();
+        UUID admin = orgAdmin(org);
+        UUID student = account(org, Role.STUDENT);
+        initial.forRole(student, Role.STUDENT);
+
+        assertThat(permissionsOf(admin)).doesNotContain("users.whitelist-requests.write");
+
+        administration.assignPack(admin, student, systemPack(FactoryPack.PROFESSOR));
+
+        assertThat(permissionsOf(student)).containsAll(FactoryPack.PROFESSOR.permissions());
     }
 
     @Test

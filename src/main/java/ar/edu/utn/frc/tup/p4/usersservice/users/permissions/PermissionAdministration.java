@@ -39,6 +39,11 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveImports", "PMD.CouplingBetweenObjects", "PMD.GodClass"})
 public class PermissionAdministration {
 
+    /** Factory role packs that an organization access manager may assign. */
+    private static final Set<String> ORGANIZATION_ROLE_PACK_KEYS = Set.of(
+            FactoryPack.STUDENT.name(), FactoryPack.PROFESSOR.name(), FactoryPack.GESTOR.name(),
+            FactoryPack.ADMIN.name());
+
     /** Accounts. */
     private final UserRepository users;
 
@@ -350,13 +355,23 @@ public class PermissionAdministration {
         if (assignments.existsById(new UserPackAssignment.Key(targetId, packId))) {
             return;
         }
-        AccessGrants before = effective.grantsOf(targetId);
-        List<Set<String>> packSets = new ArrayList<>(before.packs());
-        packSets.add(pack.getPermissions());
-        EscalationGuard.requireNoEscalation(actor.permissions(), before,
-                new AccessGrants(packSets, before.extras(), before.denials()));
+        // Role packs are explicit access assignments; custom packs and direct grants remain bounded by the actor.
+        if (!isOrganizationRolePack(pack)) {
+            AccessGrants before = effective.grantsOf(targetId);
+            List<Set<String>> packSets = new ArrayList<>(before.packs());
+            packSets.add(pack.getPermissions());
+            EscalationGuard.requireNoEscalation(actor.permissions(), before,
+                    new AccessGrants(packSets, before.extras(), before.denials()));
+        }
         assignments.save(UserPackAssignment.of(targetId, packId, actorId, clock.instant()));
         changed(target, actorId, "pack assigned", pack.getKey());
+    }
+
+    private static boolean isOrganizationRolePack(PermissionPack pack) {
+        return pack.getKind() == PermissionPack.Kind.SYSTEM
+                && pack.getOrganizationId() == null
+                && pack.getHolderKind() == AccountKind.ORGANIZATION
+                && ORGANIZATION_ROLE_PACK_KEYS.contains(pack.getKey());
     }
 
     /**
