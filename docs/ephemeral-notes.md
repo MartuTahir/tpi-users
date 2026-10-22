@@ -163,8 +163,9 @@ markup before sending the mutation. The counter and validation use the same
 effective text and 1–80 extended-grapheme bound, retaining the 4096-code-unit raw
 guard. Invalid interaction uses the kit's error border and compact counter;
 server/network failures retain the draft and localized feedback. Backend
-validation remains authoritative: its existing markup regex can reject ambiguous
-letter comparisons such as `a < b > c`, which the frontend preserves as text.
+validation remains authoritative and preserves literal comparisons such as
+`a < b > c`, while rejecting actual markup openers. Both validators require a
+visible base character: combining marks alone are not publishable text.
 
 An external tile's first native activation immediately reads it. A second
 activation of that same selected live note requests Chat, with no timing window,
@@ -218,183 +219,23 @@ conditional deletion/rate limits, and Spring security/MVC against real account
 and Redis stores. HTTP stubs and MockMvc are automated component/contract tests,
 not a deployed cross-service end-to-end validation.
 
-### Executed verification (2026-10-21)
-
-The focused Notes, architecture and error-contract command passed 60 tests
-(44 Notes tests and 16 existing architecture/error-contract tests), without
-failures, errors or skips:
-
-```sh
-mvn -B -Dtest=NoteTextTest,NotesServiceTest,CourseNoteMembershipClientTest,RedisNoteStoreTest,RedisNoteStoreIT,NotesControllerIT,ArchitectureTest,ApiExceptionCodeTest,ErrorCodeCatalogTest test
-```
-
-The final `mvn -B verify` passed Checkstyle, PMD, architecture and all Notes
-tests. Its unit phase ran 1302 tests with no failures or errors and four skips.
-Its integration phase ran 1228 tests with nine failures, no errors and one skip:
-four in `InvitationRegisterIT`, four in `TermsOfServiceIT` and one concurrent
-registration assertion in `RegistrationIT` (a MySQL deadlock exception).
-
-A separate clean worktree at develop commit
-`448c5f2cefea3c0b824984f2cb32fab09926dfa6` reproduced the four invitation
-failures during full verification. The Terms and registration suites passed
-subsequent focused runs on both clean develop and the feature working tree
-(54 tests on each). Their intermittent full-suite failure causes remain
-unresolved; full repository verification is not green.
-
-### Earlier frontend setup attempt (superseded)
-
-Frontend `npm ci` failed with GitHub Packages 403: the available token lacks
-the required package scope. `check:ui-kit` passed at the existing baseline;
-`verify`, `check:tokens` and `ui:review -- chat` could not complete without the
-installed dependency. `check:fast` also encountered unavailable Git or
-unrecognized repository metadata in the fallback Node container. No Angular
-tests, production build, browser or manual validation were performed.
-
-Frontend integration is blocked until the authorized environment can install
-`@2026-p4-fe/ui@0.10.0` and inspect its installed declarations. The active target
-is `ChatPanelPageComponent`'s normal list branch, above `ChatPanelListComponent`.
-The enclosing popover keeps that page mounted: refreshing must follow actual
-`ChatPanelStateService.isOpen` transitions, not construction. R01–R04 frontend
-regression coverage and the UI/a11y review remain outstanding.
-
-### Isolated integration and pagination verification (2026-10-21)
-
-The existing installed UI kit is now available and its declarations were
-inspected. The isolated `tpi-notes-v2` Compose project runs current Users sources
-and the live frontend source tree with real gateway authentication, private
-application ports and fresh namespaced volumes. This supersedes the frontend
-setup blocker above; authenticated browser acceptance remains manual.
-
-The current focused backend verification passed Checkstyle, PMD and 60 tests
-(50 unit/architecture/error-contract tests and 10 integration tests):
+Focused verification commands:
 
 ```sh
 mvn -B verify -Dtest=NoteTextTest,NotesServiceTest,CourseNoteMembershipClientTest,RedisNoteStoreTest,ArchitectureTest,ApiExceptionCodeTest,ErrorCodeCatalogTest -Dit.test=NotesControllerIT,RedisNoteStoreIT
-```
-
-Focused frontend regressions cover traversal of 125 external authors, ten-note
-reveals, bounded sparse discovery, buffering, duplicate/expired filtering,
-single-flight loading, failed-window retry, cancellation, own-mutation races,
-stable tile/scroll identity, translated controls and draft preservation.
-
-The final frontend suite passed all 1111 test files: 15863 passing tests,
-one expected failure and three todos, including all 57 Notes tests. Changed-file
-checks, UI-kit/token baselines, commit checks, 85 UI-review harness tests and
-five mock-contract tests passed. The PR UI review found no new findings, and
-the scoped Impeccable source detector returned no findings. Browser, touch,
-screen-reader and visual acceptance have not been performed.
-
-`npm run verify` remains blocked by the unchanged admin ingestion-monitor page's
-`generic-back-link` violation in `scripts/check-back-links.mjs`. Lint completed
-with zero errors and 97 existing warnings before that check. The remaining
-verification stages were executed separately; quality baselines were not changed.
-
-### Notes refinement verification (2026-10-21)
-
-The focused backend `verify` command above now passes 62 tests (50 unit and 12
-integration tests), Checkstyle and PMD. New real MySQL/Redis MVC coverage verifies
-all-role ADMIN discovery across cursors, role filtering, exclusion of inactive
-accounts, database role authority, rejected non-admin filter/cursor attempts and
-unchanged no-store behavior.
-
-The focused frontend Chat command passes all 50 files and 733 tests, including
-61 Notes tests. It covers admin server cursors, ten-note buffering, role-filter
-cancellation/retry, demotion back to cohort authorization, minimal own-note
-actions, hidden lifecycle/helper copy, standard close controls, draft preservation
-and existing Chat integration. These are automated checks, not browser, login,
-OTP, touch, screen-reader or visual acceptance.
-
-### Earlier role/discovery investigation verification (2026-10-21)
-
-Before implementation, the focused session/component/strip command ran 50 tests:
-41 passed and nine failed as expected. Failures reproduced the real lowercase
-admin dropping a returned professor note without a cohort, legacy student/teacher
-discovery dropping candidates, the admin identity/filter rendering defect, and
-the absent grapheme-adaptive preview sizes. Existing tests had uppercase UI-role
-fixtures that masked the authentication mismatch.
-
-After the fix, all 50 Chat files and 742 tests pass, including 70 Notes tests.
-The same focused backend verify command passes 50 unit/architecture/error tests
-and 12 real MySQL/Redis integration tests, with Checkstyle and PMD. These backend
-tests validate the existing Notes modes, not the missing universal Chat contract.
-Full Chat-policy equivalence must not be inferred from these passing tests.
-
-Final strip verification passes all 12 tests after the stylesheet naming check.
-Changed-file checks, UI-kit/token checks, commit checks, 85 UI-review harness tests
-and five mock-contract tests pass. PR UI review and the one final scoped
-Impeccable detector report no new findings. Aggregate `npm run verify` still
-stops at the unchanged ingestion-monitor back-link violation after zero lint
-errors, 97 baseline warnings, formatting and overlay-focus checks.
-
-Only `webapp` was restarted for this investigation, at
-`2026-10-21T19:51:49Z`; it is healthy. Users, Notifications, Courses and Gateway
-retain their previous container identities and start times. At
-`http://localhost:3000`, `/` and `/healthz` return 200; the served `main.js`
-contains the canonical Notes role selection, all three adaptive preview classes
-and the token-based avatar overlap. Its SHA-256 is
-`86dc2cb9a9c3dafb3b60912699487d9285d1d10fe0b969fdea3b664dd9409338`.
-Unauthenticated Notes access returns 401 Problem Details. A read-only Redis TTL
-check confirms the investigated professor's note remains live without reading
-its text. No person login or browser acceptance was performed. The missing
-Chat-owned eligibility contract still blocks full authorization alignment.
-
-### Cleanup, compact UI and Chat navigation verification (2026-10-21, latest)
-
-The complete Notes audit traced controller/DTOs, database account queries,
-membership checks, Redis scripts/TTL/rate limits, cache/security/error integration,
-frontend models/logic/resource state, panel integration, translations and tests.
-Two frontend redundancies were removed: the write-only request version/counter,
-and serialized context comparison already expressed by scope/enabled changes.
-Fresh request objects still trigger resource reads. All 42 session/logic tests
-passed immediately after this isolated simplification.
-
-No backend production cleanup was justified. Wire timestamps support ordering and
-expiry; the feed overload is exercised by service callers/tests; the membership
-client's test constructor and the framework-discovered cache filter are live.
-Redis compare/delete and throttling scripts, typed errors, no-store headers,
-server-clock expiry, owner-revision race protection, cancellation, buffering and
-bounded incremental discovery remain required. No feature file or translation
-key was demonstrated to be dead, so none was deleted. Backend source and tests
-were not modified in this cleanup phase.
-
-Baseline: six focused Notes/panel files passed 134 tests. Before implementation,
-the four changed UI/panel test files ran 114 tests: 86 passed and 28 failed on the
-new expected behavior, without compilation failures. After implementation, all
-114 pass, including real click/click/double-click sequences through the actual
-panel/data/state path, existing-room reuse, one authorized command, no transient
-viewer, keyboard/touch action, timer cleanup, denial and stale-scope cancellation.
-The complete Chat plus dictionary command passes 51 files and 766 tests (764 Chat,
-including 80 Notes tests, plus two dictionary tests):
-
-```sh
 taskset -c 0-3 npm test -- --include=src/app/features/chat/**/*.spec.ts --include=src/app/core/i18n/dictionaries.spec.ts
 ```
 
-The focused backend `verify` command above passes 50 unit/architecture/error tests
-and 12 real MySQL/Redis integration tests, Checkstyle and PMD. Final changed-file
-checks pass without new warnings. UI-kit/token checks and commit checks pass;
-85 UI-review harness tests and five mock-contract tests pass. The one final scoped
-Impeccable detector returns `[]`. PR UI review reports no new blockers and one
-nonblocking UI-080 false positive: its parser treats Angular's non-rendered `@let`
-declaration as literal text. Aggregate `npm run verify` reaches the unchanged
-ingestion-monitor back-link violation after zero lint errors, 97 baseline
-warnings, full formatting/style checks and overlay-focus coverage. No quality
-baseline or unrelated checker/component was changed.
+Frontend regressions cover Unicode normalization, direct own-note editing,
+first/second external activation, existing-room reuse, server denial, cancellation,
+account/role/scope changes, owner-revision races, server-clock expiry, ten-note
+reveals, bounded traversal of 125 external authors, buffering, retry and translated
+controls. Passing Notes tests validate these implemented modes, not the missing
+universal Chat authorization contract described above.
 
-Manual browser, authenticated, visual, responsive, touch and screen-reader
-acceptance remains pending. This phase does not solve the missing Chat-owned
-Notes eligibility contract documented at the start of this document.
-
-Runtime update: only the existing `webapp` container was restarted, at
-`2026-10-21T22:14:46.882940728Z`, using its live source bind mount and `ng serve`
-configuration. It is healthy at `http://localhost:3000`; `/`, `/healthz` and
-`/main.js` return 200. The served JavaScript includes the pointer-delay and
-double-click handlers, shared Chat navigation, subscription cancellation, compact
-tile sizing, dynamic overlap and accessible viewer action. The fetched English
-and Spanish dictionaries include both new action/author-label keys. Served
-`main.js` is 1,917,975 bytes with SHA-256
-`d9edeb2a463a6f6d4347e09e2a0d84ae389b79938f760f0eb2565b9f280de217`.
-All 24 project container identities are unchanged; only the webapp start time
-changed. Other long-running services retain their prior start times and health;
-completed one-shot initialization containers remain exited successfully. No
-Users rebuild/restart, Compose changes or data-volume operations were needed.
+Full repository gates are `mvn -B verify` and `npm run verify`. Record each run's
+revision, exact commands, outcomes and independently reproduced unrelated failures
+in its release evidence. Historical test counts and container observations are
+not current readiness guarantees. Deployed runtime health and manual browser,
+authenticated, visual, touch and screen-reader acceptance require separate
+evidence; automated component tests do not establish them.

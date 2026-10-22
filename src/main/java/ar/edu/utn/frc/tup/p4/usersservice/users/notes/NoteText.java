@@ -11,8 +11,8 @@ public final class NoteText {
     public static final int MAX_CODE_UNITS = 4096;
     /** Unicode extended grapheme cluster. */
     private static final Pattern GRAPHEME = Pattern.compile("\\X");
-    /** Markup is never a Notes capability. */
-    private static final Pattern MARKUP = Pattern.compile("<\\s*[/!?a-zA-Z][^>]*>");
+    /** HTML openers exclude whitespace after '<', preserving literal comparisons. */
+    private static final Pattern MARKUP = Pattern.compile("<[/!?a-zA-Z][^>]*>");
     /** Stable field name for typed validation problems. */
     private static final String FIELD = "text";
     /** Utility class. */
@@ -44,6 +44,8 @@ public final class NoteText {
     private static boolean visible(int codePoint) {
         int type = Character.getType(codePoint);
         return !Character.isWhitespace(codePoint) && !Character.isSpaceChar(codePoint)
-                && type != Character.FORMAT && type != Character.CONTROL;
+                && type != Character.FORMAT && type != Character.CONTROL
+                && type != Character.NON_SPACING_MARK && type != Character.COMBINING_SPACING_MARK
+                && type != Character.ENCLOSING_MARK;
     }
 }

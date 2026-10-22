@@ -12,7 +12,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class NoteTextTest {
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {" ", "\t\n", "\u00a0\u2003", "\u200b", "<img src=x onerror=alert(1)>"})
+    @ValueSource(strings = {" ", "\t\n", "\u00a0\u2003", "\u200b", "\u0301", "\u0903", "\u20dd",
+            "<img src=x onerror=alert(1)>", "<b>visible</b>", "<!-- comment -->", "<!DOCTYPE html>",
+            "<script>alert(1)</script>", "<?xml version='1.0'?>"})
     void rejectsBlankInvisibleAndMarkup(String text) {
         assertThatThrownBy(() -> NoteText.validate(text)).isInstanceOf(ApiException.class);
     }
@@ -28,5 +30,11 @@ class NoteTextTest {
     @Test
     void preservesPlainTextWithoutInterpretingUrls() {
         assertThat(NoteText.validate("  https://example.test a < b  ")).isEqualTo("https://example.test a < b");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a < b > c", "2 < 3 > 1; a < b; x > y; a < b > c", "a < B > c"})
+    void preservesLiteralComparisonsAcceptedByTheComposer(String text) {
+        assertThat(NoteText.validate(text)).isEqualTo(text);
     }
 }
