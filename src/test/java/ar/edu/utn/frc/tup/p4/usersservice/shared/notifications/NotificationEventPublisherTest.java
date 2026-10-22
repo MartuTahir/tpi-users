@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.notifications;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,19 +48,22 @@ class NotificationEventPublisherTest {
             MAIL_ENVELOPE = new TypeReference<>() { };
 
     @Mock AccountEventPublisher outbox;
+    @Mock OrganizationRepository organizations;
     @Captor ArgumentCaptor<EventEnvelope<?>> envelopeCaptor;
     @Captor ArgumentCaptor<String> jsonCaptor;
 
     private NotificationEventPublisher publisher() {
         return new NotificationEventPublisher(outbox, new KafkaTopicsProperties(
                 "users.events", "notifications.events", "identity.audit.events", "courses.events"),
-                new NotificationEventWire());
+                new NotificationEventWire(), organizations);
     }
 
     @Test
     void mail_requests_are_written_in_the_snake_case_wire_tpi_notifications_reads() throws Exception {
         UUID entryId = UUID.randomUUID();
-        UUID organizationId = UUID.randomUUID();
+        Organization organization = organization();
+        UUID organizationId = organization.getId();
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
 
         publisher().send(EmailType.COURSE_INVITATION_NEW, "roster-entry", entryId, organizationId,
                 entryId.toString(),
@@ -81,6 +87,15 @@ class NotificationEventPublisherTest {
                 .as("an ISO-8601 string, not a numeric date")
                 .isTrue();
         assertThat(root.path("payload").path("correlation_id").asText()).isEqualTo(entryId.toString());
+        assertThat(root.path("payload").path("to").asText()).isEqualTo("ana@frc.utn.edu.ar");
+        assertThat(root.path("payload").path("variables").path("materia").asText())
+                .isEqualTo("Programacion IV");
+        assertThat(root.path("payload").path("organization").path("display_name").asText()).isEqualTo("UBA");
+        assertThat(root.path("payload").path("organization").path("logo_url").asText())
+                .isEqualTo("https://uba.example/logo.svg");
+        assertThat(root.path("payload").path("organization").path("primary_color").asText())
+                .isEqualTo("#345678");
+        assertThat(root.path("payload").path("organization").has("email_domain")).isFalse();
         assertThat(json).doesNotContain("eventId", "eventType", "eventVersion", "correlationId");
         assertThat(root.path("payload").path("variables").path("vence_en_horas").isNumber())
                 .as("the contract defines vence_en_horas as a JSON number")
@@ -97,8 +112,10 @@ class NotificationEventPublisherTest {
     @Test
     void a_mail_without_a_correlation_id_omits_the_key_instead_of_writing_null() throws Exception {
         UUID userId = UUID.randomUUID();
-        UUID organizationId = UUID.randomUUID();
+        Organization organization = organization();
+        UUID organizationId = organization.getId();
         when(outbox.userOrganization(userId)).thenReturn(organizationId);
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
 
         publisher().send(EmailType.TWO_FACTOR_CODE, userId, "ana@frc.utn.edu.ar",
                 Map.of("firstNames", "Ana", "code", "123456"));
@@ -113,5 +130,51 @@ class NotificationEventPublisherTest {
                 NOTIFICATIONS_MIRROR.readValue(json, MAIL_ENVELOPE);
         assertThat(parsed.payload().correlationId()).isNull();
         assertThat(parsed.organizationId()).isEqualTo(organizationId);
+        assertThat(parsed.payload().organization()).isEqualTo(new NotificationEventPublisher.MailOrganizationBranding(
+                "UBA", "https://uba.example/logo.svg", "#345678"));
+    }
+
+    @Test
+    void a_platform_mail_omits_organization_branding() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(outbox.userOrganization(userId)).thenReturn(null);
+
+        publisher().send(EmailType.TWO_FACTOR_CODE, userId, "platform@example.com",
+                Map.of("firstNames", "Admin", "code", "654321"));
+
+        verify(outbox).publishSerialized(eq("notifications.events"), eq(userId.toString()),
+                envelopeCaptor.capture(), eq("user"), eq(userId), jsonCaptor.capture());
+
+        JsonNode payload = NOTIFICATIONS_MIRROR.readTree(jsonCaptor.getValue()).path("payload");
+        assertThat(payload.path("to").asText()).isEqualTo("platform@example.com");
+        assertThat(payload.path("variables").path("code").asText()).isEqualTo("654321");
+        assertThat(payload.has("organization")).isFalse();
+        assertThat(jsonCaptor.getValue()).doesNotContain("correlation_id");
+    }
+
+    @Test
+    void invalid_persisted_logo_and_color_are_omitted() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Organization organization = Organization.create("uba", "Universidad de Buenos Aires");
+        organization.updateBranding("UBA", "http://uba.example/logo.svg", "red");
+        when(outbox.userOrganization(userId)).thenReturn(organization.getId());
+        when(organizations.findById(organization.getId())).thenReturn(Optional.of(organization));
+
+        publisher().send(EmailType.TWO_FACTOR_CODE, userId, "ana@frc.utn.edu.ar",
+                Map.of("firstNames", "Ana", "code", "123456"));
+
+        verify(outbox).publishSerialized(eq("notifications.events"), eq(userId.toString()),
+                envelopeCaptor.capture(), eq("user"), eq(userId), jsonCaptor.capture());
+
+        JsonNode branding = NOTIFICATIONS_MIRROR.readTree(jsonCaptor.getValue()).path("payload").path("organization");
+        assertThat(branding.path("display_name").asText()).isEqualTo("UBA");
+        assertThat(branding.has("logo_url")).isFalse();
+        assertThat(branding.has("primary_color")).isFalse();
+    }
+
+    private static Organization organization() {
+        Organization organization = Organization.create("uba", "Universidad de Buenos Aires");
+        organization.updateBranding("UBA", "https://uba.example/logo.svg", "#345678");
+        return organization;
     }
 }

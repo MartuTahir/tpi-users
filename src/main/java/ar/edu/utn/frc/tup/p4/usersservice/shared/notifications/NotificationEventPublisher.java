@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.notifications;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -11,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Requests outgoing mail by writing mail-request events to the outbox. This
@@ -23,12 +27,21 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 public class NotificationEventPublisher {
 
+    /** Pattern guarding display names loaded from persisted organization rows. */
+    private static final Pattern DISPLAY_NAME_PATTERN = Pattern.compile(OrganizationBranding.DISPLAY_NAME_PATTERN);
+    /** Pattern allowing only the validated HTTPS logo URLs used by organization branding. */
+    private static final Pattern LOGO_URL_PATTERN = Pattern.compile(OrganizationBranding.LOGO_URL_PATTERN);
+    /** Pattern allowing only the validated hex colors used by organization branding. */
+    private static final Pattern PRIMARY_COLOR_PATTERN = Pattern.compile(OrganizationBranding.COLOR_PATTERN);
+
     /** Writes mail-request events to the transactional outbox. */
     private final AccountEventPublisher outbox;
     /** Kafka topic names used when publishing mail-request events. */
     private final KafkaTopicsProperties topics;
     /** Snake_case serializer of the {@code notifications.events} contract. */
     private final NotificationEventWire wire;
+    /** Organization identity and brand values used by organization-scoped mail. */
+    private final OrganizationRepository organizations;
 
     /**
      * A mail request handed off to the notifications service. Field names
@@ -39,15 +52,18 @@ public class NotificationEventPublisher {
      * @param to recipient address
      * @param variables template variables the notifications service fills in
      * @param correlationId identifier delivery results come back with, or null
+     * @param organization optional organization branding for the recipient
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record MailRequestedPayload(String to, Map<String, Object> variables, String correlationId) {
+    public record MailRequestedPayload(String to, Map<String, Object> variables, String correlationId,
+                                       MailOrganizationBranding organization) {
         /**
          * Rejects a payload with a missing recipient or variables map.
          *
          * @param to recipient address
          * @param variables template variables
          * @param correlationId identifier delivery results come back with
+         * @param organization optional organization branding for the recipient
          */
         public MailRequestedPayload {
             Objects.requireNonNull(to, "to is required");
@@ -55,18 +71,50 @@ public class NotificationEventPublisher {
         }
     }
 
+    /** Public brand data attached to organization-scoped mail requests.
+     * @param displayName validated public name, falling back to the organization name
+     * @param logoUrl optional validated HTTPS logo URL
+     * @param primaryColor optional validated hexadecimal brand color
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record MailOrganizationBranding(String displayName, String logoUrl, String primaryColor) {
+
+        private static MailOrganizationBranding from(Organization organization) {
+            String displayName = organization.getDisplayName();
+            if (displayName == null || displayName.length() > OrganizationBranding.MAX_DISPLAY_NAME_LENGTH
+                    || !DISPLAY_NAME_PATTERN.matcher(displayName).matches()) {
+                throw new IllegalStateException("Organization display name is invalid for mail branding");
+            }
+            return new MailOrganizationBranding(displayName, validLogo(organization.getLogoUrl()),
+                    validColor(organization.getPrimaryColor()));
+        }
+
+        private static String validLogo(String logoUrl) {
+            return logoUrl != null && logoUrl.length() <= OrganizationBranding.MAX_LOGO_URL_LENGTH
+                    && LOGO_URL_PATTERN.matcher(logoUrl).matches() ? logoUrl : null;
+        }
+
+        private static String validColor(String primaryColor) {
+            return primaryColor != null && primaryColor.length() <= OrganizationBranding.MAX_COLOR_LENGTH
+                    && PRIMARY_COLOR_PATTERN.matcher(primaryColor).matches() ? primaryColor : null;
+        }
+    }
+
     /**
      * @param accountEventPublisher writes mail-request events to the outbox
      * @param kafkaTopicsProperties Kafka topic names for mail-request events
      * @param notificationEventWire serializer of the notifications.events wire
+     * @param organizationRepository reads recipient organizations and their public branding
      */
     public NotificationEventPublisher(
             AccountEventPublisher accountEventPublisher,
             KafkaTopicsProperties kafkaTopicsProperties,
-            NotificationEventWire notificationEventWire) {
+            NotificationEventWire notificationEventWire,
+            OrganizationRepository organizationRepository) {
         this.outbox = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
         this.wire = notificationEventWire;
+        this.organizations = organizationRepository;
     }
 
     /**
@@ -120,7 +168,8 @@ public class NotificationEventPublisher {
                      String correlationId,
                      String to, Map<String, Object> variables) {
         EventEnvelope<MailRequestedPayload> envelope = EventEnvelope.create(type.eventType(), 1,
-                organizationId, new MailRequestedPayload(to, variables, correlationId));
+                organizationId, new MailRequestedPayload(to, variables, correlationId,
+                        organizationBranding(organizationId)));
         outbox.publishSerialized(
                 topics.notificationsEvents(),
                 aggregateId.toString(),
@@ -128,5 +177,14 @@ public class NotificationEventPublisher {
                 aggregateType,
                 aggregateId,
                 wire.serialize(envelope));
+    }
+
+    private MailOrganizationBranding organizationBranding(UUID organizationId) {
+        if (organizationId == null) {
+            return null;
+        }
+        Organization organization = organizations.findById(organizationId)
+                .orElseThrow(() -> new IllegalStateException("Organization not found for mail request"));
+        return MailOrganizationBranding.from(organization);
     }
 }
