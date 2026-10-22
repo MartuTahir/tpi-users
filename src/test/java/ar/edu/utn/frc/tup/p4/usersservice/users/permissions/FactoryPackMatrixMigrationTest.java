@@ -62,7 +62,7 @@ class FactoryPackMatrixMigrationTest {
 
     private static String readMigration() throws IOException {
         try (InputStream migration = FactoryPackMatrixMigrationTest.class.getResourceAsStream(
-                "/db/migration/V162__align_factory_packs_with_package_matrix.sql")) {
+                "/db/migration/V179__align_factory_packs_with_package_matrix.sql")) {
             return new String(migration.readAllBytes(), StandardCharsets.UTF_8);
         }
     }

@@ -1,6 +1,6 @@
 # Initial organization and administrator seed
 
-Flyway migration `V125__organizations_and_user_scope.sql` idempotently seeds
+Flyway migration `V159__organizations_and_user_scope.sql` idempotently seeds
 the first organization, TUP, with slug `tup` and ID
 `00000000-0000-4000-8000-000000000001`.
 At startup, Users mirrors its `ACTIVE` state to Redis as

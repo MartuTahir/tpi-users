@@ -56,7 +56,7 @@ class LlmCalibrationPermissionRenameMigrationTest {
 
     private static String readMigration() throws IOException {
         try (InputStream migration = LlmCalibrationPermissionRenameMigrationTest.class.getResourceAsStream(
-                "/db/migration/V163__rename_llm_calibration_read_permission.sql")) {
+                "/db/migration/V180__rename_llm_calibration_read_permission.sql")) {
             return new String(migration.readAllBytes(), StandardCharsets.UTF_8);
         }
     }

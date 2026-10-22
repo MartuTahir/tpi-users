@@ -50,7 +50,7 @@ class AdminFactoryPackMigrationTest {
 
     private static String readMigration() throws IOException {
         try (InputStream migration = AdminFactoryPackMigrationTest.class.getResourceAsStream(
-                "/db/migration/V161__admin_backoffice_configuration_permissions.sql")) {
+                "/db/migration/V178__admin_backoffice_configuration_permissions.sql")) {
             return new String(migration.readAllBytes(), StandardCharsets.UTF_8);
         }
     }

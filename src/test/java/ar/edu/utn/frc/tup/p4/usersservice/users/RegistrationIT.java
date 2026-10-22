@@ -198,7 +198,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
                 "validpassword1", "PROG4-2026-A1", currentTermsVersion());
 
-        User created = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+        User created = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow();
         var log = acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
                 created.getId(), PageRequest.of(0, 10)).getContent();
         assertThat(log).hasSize(1);

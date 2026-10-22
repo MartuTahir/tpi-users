@@ -51,7 +51,7 @@ class PlatformFactoryPackMigrationTest {
 
     private static String readMigration() throws IOException {
         try (InputStream migration = PlatformFactoryPackMigrationTest.class.getResourceAsStream(
-                "/db/migration/V160__platform_notifications_pack_permissions.sql")) {
+                "/db/migration/V177__platform_notifications_pack_permissions.sql")) {
             return new String(migration.readAllBytes(), StandardCharsets.UTF_8);
         }
     }

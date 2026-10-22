@@ -62,7 +62,7 @@ ADMIN superset.
   ADMIN.
 - `practical-challenge.review-mark.write` is in PROFESSOR and ADMIN.
 
-The `backoffice.parameter.read` person permission is singular. Migration V159
+The `backoffice.parameter.read` person permission is singular. Migration V176
 renames old pack items and direct grants while retaining each user's pack
 assignment rows and preserving DENY when old and new grant rows both exist. The
 M2M scope `backoffice.parameters.read` remains plural and unchanged.

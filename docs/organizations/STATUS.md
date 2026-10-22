@@ -7,7 +7,7 @@ organization UUID and the value is exactly `ACTIVE` or `SUSPENDED`. The key has
 no expiry.
 
 At startup, Users publishes the current status of every organization row. This
-seeds TUP as `ACTIVE` from migration V125 and restores any prior suspension
+seeds TUP as `ACTIVE` from migration V159 and restores any prior suspension
 after a Redis restart. Startup fails if the status mirror cannot be written;
 the gateway fails closed with a 503 when a key is missing or has an unknown
 value.

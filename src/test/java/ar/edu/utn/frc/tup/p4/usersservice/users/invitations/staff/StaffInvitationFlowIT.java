@@ -137,7 +137,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                 .anyMatch(header -> header.startsWith("fu_at="));
 
         // The acceptance that let the person in is in their own terms log (DEC-T13).
-        User created = users.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+        User created = users.findByOrganizationIdAndEmailAndDeletedAtIsNull(tup().getId(), email).orElseThrow();
         var log = acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
                 created.getId(), org.springframework.data.domain.PageRequest.of(0, 10)).getContent();
         assertThat(log).hasSize(1);
