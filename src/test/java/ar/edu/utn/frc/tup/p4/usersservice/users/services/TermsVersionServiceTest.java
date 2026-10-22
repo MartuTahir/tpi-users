@@ -24,6 +24,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAuditEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAuditAction;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -46,6 +49,8 @@ class TermsVersionServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final TermsVersionEventPublisher events = mock(TermsVersionEventPublisher.class);
+    private final TermsAuditRecorder audit = mock(TermsAuditRecorder.class);
+    private final TermsAcceptanceRecorder acceptanceLog = mock(TermsAcceptanceRecorder.class);
 
     private TermsVersionService service;
 
@@ -56,7 +61,8 @@ class TermsVersionServiceTest {
         when(settings.getMinDaysBetweenVersions()).thenReturn(7);
         when(versions.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
         when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull(any())).thenReturn(List.of());
-        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock, events);
+        service = new TermsVersionService(versions, sections, summaries, settingsService, users, clock, events,
+                audit, acceptanceLog);
     }
 
     private static Map<Role, Map<String, String>> fullSections() {
@@ -225,7 +231,7 @@ class TermsVersionServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getType())
                         .isEqualTo(ErrorTypes.TERMS_VERSION_NOT_SCHEDULED));
-        verify(events, never()).publishScheduleCancelled(any());
+        verify(events, never()).publishScheduleCancelled(any(), any());
     }
 
     @Test
@@ -238,8 +244,47 @@ class TermsVersionServiceTest {
 
         assertThat(scheduled.getStatus()).isEqualTo(TermsVersionStatus.DRAFT);
         assertThat(scheduled.getEffectiveFrom()).isNull();
+        // The draft gives its code back, but the cancellation notice still names the launch's.
+        assertThat(scheduled.getVersionCode()).isNull();
         // DEC-T23: undoes the TERMS_VERSION_SCHEDULED notice that may already be out.
-        verify(events).publishScheduleCancelled(scheduled);
+        verify(events).publishScheduleCancelled(scheduled, "v2");
+    }
+
+    @Test
+    void cancelSchedule_isAuditedUnderTheCodeTheLaunchWentOutWith() {
+        TermsVersion scheduled = TermsVersion.draft("v1.0.4");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+
+        service.cancelSchedule(scheduled.getId());
+
+        // The draft gave its code back, but the audit still says which launch was cancelled.
+        assertThat(scheduled.getVersionCode()).isNull();
+        verify(audit).byAdmin(TermsAuditAction.VERSION_SCHEDULE_CANCELLED,
+                new TermsAuditEvent.Subject(scheduled.getId(), "v1.0.4"), null);
+    }
+
+    @Test
+    void cancelSchedule_tellsThePeopleWhoAcceptedItEarlyThatTheirAcceptanceNoLongerCounts() {
+        TermsVersion scheduled = TermsVersion.draft("v1.0.4");
+        scheduled.schedule(NOW, NOW.plus(Duration.ofDays(10)), null);
+        when(versions.findByIdForUpdate(scheduled.getId())).thenReturn(Optional.of(scheduled));
+        User preAccepted = User.create("Ana", "P", "ana@utn.edu.ar", "hash", Role.STUDENT, "v1.0.3");
+        preAccepted.preAcceptTerms("v1.0.4");
+        when(users.findByPreAcceptedTermsVersionAndDeletedAtIsNull("v1.0.4")).thenReturn(List.of(preAccepted));
+
+        service.cancelSchedule(scheduled.getId());
+
+        verify(acceptanceLog).voided(List.of(preAccepted), "v1.0.4");
+    }
+
+    @Test
+    void createDraft_isAudited() {
+        UUID id = service.createDraft(null, fullSections(), Map.of("es", "resumen"));
+
+        verify(audit).byAdmin(org.mockito.ArgumentMatchers.eq(TermsAuditAction.VERSION_DRAFT_CREATED),
+                any(), org.mockito.ArgumentMatchers.isNull());
+        assertThat(id).isNotNull();
     }
 
     @Test

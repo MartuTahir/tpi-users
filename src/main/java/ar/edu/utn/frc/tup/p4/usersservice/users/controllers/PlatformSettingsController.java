@@ -54,8 +54,9 @@ public class PlatformSettingsController {
 
                         The audit log only keeps the states a change replaced, so `updated_at` and
                         `updated_by` show who wrote the CURRENT value. For the seeded value nobody
-                        has changed, `updated_by` is null and `updated_at` is when it was created.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Returns `git_link_required`, `updated_at`, `updated_by`.")
+                        has changed, `updated_by` is null and `updated_at` is when it was created.
+                        `updated_by_name` is that ADMIN's full name, null when there is no author.""")
+    @ApiResponse(responseCode = HTTP_OK, description = "Returns `git_link_required`, `updated_at`, `updated_by`, `updated_by_name`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping("/git-link")
     @PreAuthorize("hasRole('ADMIN')")
@@ -76,7 +77,8 @@ public class PlatformSettingsController {
                         finished the tour but never linked leaves onboarding on their next `/me`.
                         Students who already finished onboarding are not affected either way.
                         The change is recorded in the audit log (`PLATFORM_SETTINGS`).""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Changed. Returns the stored `git_link_required`, `updated_at`, `updated_by`.")
+    @ApiResponse(responseCode = HTTP_OK,
+                 description = "Changed. Returns the stored `git_link_required`, `updated_at`, `updated_by`, `updated_by_name`.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. `git_link_required` is missing or null.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @ApiResponse(responseCode = "409", description = "`type`: `conflict`. Another change was saved first; reload and retry.")
