@@ -32,9 +32,10 @@ WHERE permission_code = 'backoffice.parameters.read';
 
 -- Preserve the stricter DENY if a user has both the old and new code.
 INSERT INTO user_permission_grants (user_id, permission_code, effect, created_by_user_id, created_at)
-SELECT user_id, 'backoffice.parameter.read', effect, created_by_user_id, created_at
-FROM user_permission_grants
-WHERE permission_code = 'backoffice.parameters.read'
+SELECT source_grant.user_id, 'backoffice.parameter.read', source_grant.effect,
+       source_grant.created_by_user_id, source_grant.created_at
+FROM user_permission_grants AS source_grant
+WHERE source_grant.permission_code = 'backoffice.parameters.read'
 ON DUPLICATE KEY UPDATE
     created_by_user_id = CASE
         WHEN user_permission_grants.effect = 'DENY' THEN user_permission_grants.created_by_user_id
