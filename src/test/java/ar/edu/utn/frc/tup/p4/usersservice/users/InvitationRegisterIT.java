@@ -4,12 +4,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.domain.PageRequest;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -46,6 +50,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
     @Autowired OrganizationRepository organizations;
+    @Autowired TermsAcceptanceRepository acceptances;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
 
@@ -114,6 +119,23 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         assertThat(payload.get("to").asText()).isEqualTo(email);
         assertThat(payload.get("variables").get("code").asText()).matches("\\d{6}");
         assertThat(tokens.peek(token)).isPresent();
+    }
+
+    @Test
+    void a_NEW_registration_leaves_its_acceptance_in_the_persons_own_terms_log() throws Exception {
+        String email = uniqueEmail("register-terms-log");
+        String token = issue(email, InvitationKind.NEW);
+
+        register(body(token, uniqueLegajo(), "v1.0.0"));
+
+        User created = byEmail(email);
+        List<TermsAcceptance> log = acceptances
+                .findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(created.getId(), PageRequest.of(0, 10))
+                .getContent();
+        assertThat(log).hasSize(1);
+        assertThat(log.get(0).getEventType()).isEqualTo(TermsAcceptanceEventType.ACCEPTED);
+        assertThat(log.get(0).getVersionCode()).isEqualTo("v1.0.0");
+        assertThat(log.get(0).getOccurredAt()).isEqualTo(created.getTermsAcceptedAt());
     }
 
     @Test

@@ -25,7 +25,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
@@ -91,7 +90,7 @@ public class UserService {
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
     /** The terms-acceptance event log (DEC-T13). */
-    private final TermsAcceptanceRepository termsAcceptances;
+    private final TermsAcceptanceRecorder termsLog;
     /** Clock used to stamp acceptance/revocation events, for testability. */
     private final Clock clock;
 
@@ -129,7 +128,7 @@ public class UserService {
      * @param termsVersionService reads the current ACTIVE terms version
      * @param gitLinkService manages provider links and onboarding
      * @param imageStorage profile image storage
-     * @param termsAcceptanceRepository the terms-acceptance event log
+     * @param termsAcceptanceRecorder the terms-acceptance event log
      * @param systemClock clock used to stamp acceptance and revocation events
      * @param actorPermissions effective permissions of the acting person
      */
@@ -137,7 +136,7 @@ public class UserService {
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher, KafkaTopicsProperties topicProperties,
                        TermsVersionService termsVersionService, GitProviderLinkService gitLinkService,
-                       ProfileImageStorage imageStorage, TermsAcceptanceRepository termsAcceptanceRepository,
+                       ProfileImageStorage imageStorage, TermsAcceptanceRecorder termsAcceptanceRecorder,
                        Clock systemClock, ActorPermissions actorPermissions) {
         this.repo = repository;
         this.credentials = credentialService;
@@ -148,7 +147,7 @@ public class UserService {
         this.termsVersions = termsVersionService;
         this.gitLinks = gitLinkService;
         this.images = imageStorage;
-        this.termsAcceptances = termsAcceptanceRepository;
+        this.termsLog = termsAcceptanceRecorder;
         this.clock = systemClock;
         this.permissions = actorPermissions;
     }
@@ -715,7 +714,7 @@ public class UserService {
             u.acceptTerms(live.getVersionCode());
         }
         repo.save(u);
-        termsAcceptances.save(TermsAcceptance.accepted(userId, live.getVersionCode(), clock.instant()));
+        termsLog.accepted(userId, live.getVersionCode(), live.getStatus() == TermsVersionStatus.SCHEDULED);
     }
 
     /**
@@ -785,11 +784,11 @@ public class UserService {
         u.revokeTerms();
         repo.save(u);
         if (previousAccepted != null) {
-            termsAcceptances.save(TermsAcceptance.revoked(userId, previousAccepted, clock.instant()));
+            termsLog.revoked(userId, previousAccepted);
             deleteSessionAfterCommit(userId);
         }
         if (previousPreAccepted != null) {
-            termsAcceptances.save(TermsAcceptance.revoked(userId, previousPreAccepted, clock.instant()));
+            termsLog.revoked(userId, previousPreAccepted);
         }
     }
 
@@ -817,12 +816,29 @@ public class UserService {
         boolean stillScheduled = termsVersions.getScheduledVersion()
                 .map(TermsVersion::getVersionCode).filter(previous::equals).isPresent();
         if (stillScheduled) {
-            termsAcceptances.save(TermsAcceptance.revoked(userId, previous, clock.instant()));
+            termsLog.earlyWithdrawn(userId, previous);
         }
     }
 
     /**
-     * The caller's own ACCEPTED/REVOKED history, newest first (DEC-T13/T14).
+     * Records that the caller declined the terms at the gate. Declining is ending the session on the
+     * client; this only leaves the trace, so admins can tell who said no.
+     *
+     * @param userId the user who declined
+     */
+    @Transactional
+    public void rejectTerms(UUID userId) {
+        String asked = termsVersions.getActiveVersion().map(TermsVersion::getVersionCode).orElse(null);
+        // Someone who already accepted what is being asked is not at the gate: nothing to decline.
+        boolean alreadyAccepted = asked != null && repo.findById(userId)
+                .map(u -> asked.equals(u.getAcceptedTermsVersion())).orElse(false);
+        if (!alreadyAccepted) {
+            termsLog.rejected(userId, asked);
+        }
+    }
+
+    /**
+     * The caller's own ACCEPTED/REVOKED/CANCELLED history, newest first (DEC-T13/T14).
      *
      * @param userId the user whose history is read
      * @param pageable paging parameters
@@ -830,7 +846,7 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public Page<TermsAcceptance> myTermsHistory(UUID userId, Pageable pageable) {
-        return termsAcceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(userId, pageable);
+        return termsLog.history(userId, pageable);
     }
 
     /**

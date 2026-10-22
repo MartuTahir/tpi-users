@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
@@ -34,6 +35,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Autowired OrganizationRepository organizations;
     @Autowired WebApplicationContext context;
     @Autowired TermsVersionRepository terms;
+    @Autowired TermsAcceptanceRepository acceptances;
 
     /** Reads the live version dynamically; see RegistrationIT for why. */
     private String currentTermsVersion() {
@@ -133,6 +135,14 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                 .andReturn();
         assertThat(verified.getResponse().getHeaders("Set-Cookie"))
                 .anyMatch(header -> header.startsWith("fu_at="));
+
+        // The acceptance that let the person in is in their own terms log (DEC-T13).
+        User created = users.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+        var log = acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
+                created.getId(), org.springframework.data.domain.PageRequest.of(0, 10)).getContent();
+        assertThat(log).hasSize(1);
+        assertThat(log.get(0).getVersionCode()).isEqualTo(currentTermsVersion());
+        assertThat(log.get(0).getEventType().name()).isEqualTo("ACCEPTED");
     }
 
     @Test

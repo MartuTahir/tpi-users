@@ -64,10 +64,11 @@ public class TermsVersionEventPublisher {
      * already sent for this version.
      *
      * @param version the version whose SCHEDULED state was just cancelled
+     * @param cancelledCode the code the launch went out under; the draft no longer holds it
      */
-    public void publishScheduleCancelled(TermsVersion version) {
+    public void publishScheduleCancelled(TermsVersion version, String cancelledCode) {
         publish(version, "TERMS_VERSION_SCHEDULE_CANCELLED",
-                new TermsVersionScheduleCancelledPayload(version.getVersionCode()));
+                new TermsVersionScheduleCancelledPayload(cancelledCode));
     }
 
     /**

@@ -109,6 +109,9 @@ public class RegistrationService {
     /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
     private final TermsVersionService termsVersions;
 
+    /** Logs the acceptance the new account signs up with (DEC-T13). */
+    private final TermsAcceptanceRecorder termsLog;
+
     /** Public URL of the frontend, used in the activation links. */
     private final String frontUrl;
 
@@ -153,6 +156,7 @@ public class RegistrationService {
      * @param originProperties trusted organization source for Courses
      * @param registrationProperties registration settings (invitation code TTL)
      * @param transactionManager opens the activation transaction after the roster lookup
+     * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -169,7 +173,8 @@ public class RegistrationService {
                             UserEmailScopeGuard scopeGuard,
                             CourseOriginProperties originProperties,
                             RegistrationProperties registrationProperties,
-                            PlatformTransactionManager transactionManager) {
+                            PlatformTransactionManager transactionManager,
+                            TermsAcceptanceRecorder termsAcceptanceRecorder) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -180,6 +185,7 @@ public class RegistrationService {
         this.rate = rateLimitProperties;
         this.institutionalEmail = emailPolicy;
         this.termsVersions = termsVersionService;
+        this.termsLog = termsAcceptanceRecorder;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
         this.emailScopeGuard = scopeGuard;
@@ -286,6 +292,7 @@ public class RegistrationService {
             // legajo index can be selected as a deadlock victim by MySQL.
             throw ApiException.duplicateLegajo();
         }
+        termsLog.recordSignUp(u);
         // The invitation code is NOT persisted in users: it is Courses' data.
         // It lives ephemerally in Redis until the account is activated and
         // travels in the event.

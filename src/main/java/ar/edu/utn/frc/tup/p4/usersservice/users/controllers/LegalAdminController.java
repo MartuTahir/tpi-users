@@ -27,9 +27,15 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.TermsAuditPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.TermsAuditQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAuditQueryService;
 
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -64,13 +70,35 @@ public class LegalAdminController {
     /** Manages the single settings row. */
     private final LegalSettingsService settings;
 
+    /** Reads the audit log. */
+    private final TermsAuditQueryService audit;
+
     /**
      * @param termsVersionService manages the version lifecycle
      * @param legalSettingsService manages the single settings row
+     * @param auditQueryService reads the audit log
      */
-    public LegalAdminController(TermsVersionService termsVersionService, LegalSettingsService legalSettingsService) {
+    public LegalAdminController(TermsVersionService termsVersionService, LegalSettingsService legalSettingsService,
+                                TermsAuditQueryService auditQueryService) {
         this.termsVersions = termsVersionService;
         this.settings = legalSettingsService;
+        this.audit = auditQueryService;
+    }
+
+    /**
+     * The audit log of the terms: what admins did with versions and what people did with their
+     * acceptance. Read-only on purpose: there is no way to change or remove a row.
+     *
+     * @param parameters optional filters: {@code action} (comma separated), {@code version}, {@code user},
+     *        {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
+     * @return the requested page, newest first
+     */
+    @Operation(summary = "Reads the terms audit log (ADMIN)")
+    @ApiResponse(responseCode = OK, description = "A page of the audit log, newest first.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. An unknown filter or a bad value.")
+    @GetMapping("/terms-audit")
+    public TermsAuditPageResponse termsAudit(@RequestParam MultiValueMap<String, String> parameters) {
+        return audit.search(TermsAuditQuery.from(parameters));
     }
 
     /**
@@ -119,7 +147,8 @@ public class LegalAdminController {
      * Schedules a DRAFT: DRAFT -> SCHEDULED.
      *
      * @param id the draft to schedule
-     * @param r the effective-from date and the optional enforcement date
+     * @param r the version code (when the draft has none), the effective-from date and the
+     *          optional enforcement date
      */
     @Operation(summary = "Schedules a terms-version draft (ADMIN)")
     @ApiResponse(responseCode = OK, description = "Scheduled.")
@@ -129,7 +158,7 @@ public class LegalAdminController {
             `terms-version-already-scheduled`, or `terms-version-not-draft`.""")
     @PostMapping("/terms-versions/{id}/schedule")
     public void schedule(@PathVariable UUID id, @Valid @RequestBody ScheduleTermsVersionRequest r) {
-        termsVersions.schedule(id, r.effectiveFrom(), r.enforcementDate());
+        termsVersions.schedule(id, r.versionCode(), r.effectiveFrom(), r.enforcementDate());
     }
 
     /**
@@ -200,6 +229,6 @@ public class LegalAdminController {
         }
         return new TermsVersionAdminResponse(version.getId().toString(), version.getVersionCode(),
                 version.getStatus(), version.getEffectiveFrom(), version.getEnforcementDate(),
-                version.getRetiredAt(), sections, summaries);
+                version.getRetiredAt(), version.getCreatedAt(), version.getUpdatedAt(), sections, summaries);
     }
 }

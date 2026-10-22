@@ -9,9 +9,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -66,6 +69,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Autowired TestRosterStub roster;
     @Autowired WebApplicationContext context;
     @Autowired TermsVersionRepository terms;
+    @Autowired TermsAcceptanceRepository acceptances;
 
     @BeforeEach
     void resetRosterStub() {
@@ -186,6 +190,20 @@ class RegistrationIT extends AbstractIntegrationTest {
         String otherOrganizationAddress = "other-" + UUID.randomUUID() + "@other.edu.ar";
         assertDomainRejected(ubaId, otherOrganizationAddress);
         assertRegistrationPassedDomainCheck(otherId, otherOrganizationAddress);
+    }
+
+    @Test
+    void student_registration_leaves_its_acceptance_in_the_persons_own_terms_log() {
+        String email = uniqueEmail("terms-log");
+        registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+
+        User created = repo.findByEmailAndDeletedAtIsNull(email).orElseThrow();
+        var log = acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
+                created.getId(), PageRequest.of(0, 10)).getContent();
+        assertThat(log).hasSize(1);
+        assertThat(log.get(0).getVersionCode()).isEqualTo(currentTermsVersion());
+        assertThat(log.get(0).getEventType()).isEqualTo(TermsAcceptanceEventType.ACCEPTED);
     }
 
     @Test
