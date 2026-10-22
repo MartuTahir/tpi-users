@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
-import java.util.HashSet;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -52,12 +51,12 @@ class FactoryPackTest {
 
     @Test
     void rolePacksHaveTheRuntimeMatrixSizes() {
-        assertThat(FactoryPack.STUDENT.permissions()).hasSize(41).contains(
+        assertThat(FactoryPack.STUDENT.permissions()).hasSize(45).contains(
                 "engine-challenge.attempt.read", "engine-challenge.attempt.write", "engine-challenge.grade.read",
                 "engine-challenge.my-attempt.read", "engine-challenge.node-attempt.read",
                 "engine-challenge.progress.read", "practical-challenge.attempt.read",
                 "practical-challenge.workspace.write");
-        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(92).contains(
+        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(100).contains(
                 "users.users.read", "users.whitelist-requests.write",
                 "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
                 "backoffice.reports.read", "engine-challenge.marketplace.read",
@@ -69,7 +68,7 @@ class FactoryPackTest {
 
     @Test
     void gestorGetsTheHandoffPermissionsIncludingMarketplaceRead() {
-        assertThat(FactoryPack.GESTOR.permissions()).hasSize(50).contains(
+        assertThat(FactoryPack.GESTOR.permissions()).hasSize(61).contains(
                 "users.users.read", "users.users.write", "users.roles.write",
                 "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
                 "engine-challenge.marketplace.read", "notifications.moderation.read",
@@ -79,7 +78,7 @@ class FactoryPackTest {
 
     @Test
     void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(110)
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(116)
                 .contains("users.organization.read", "users.organization.write")
                 .contains("backoffice.alerts.write", "backoffice.ingestion.read", "backoffice.parameter.read",
                         "engine-challenge.outbox.purge", "notifications.incident.write",
@@ -90,22 +89,35 @@ class FactoryPackTest {
     }
 
     @Test
-    void gestorKeepsItsCourseAttendancePermissionsWithoutAdminOnlyAccess() {
-        Set<String> gestorWithoutAttendance = new HashSet<>(FactoryPack.GESTOR.permissions());
-        gestorWithoutAttendance.removeAll(Set.of("course.attendance.read", "course.attendance.write"));
-
-        assertThat(gestorWithoutAttendance).isSubsetOf(FactoryPack.ADMIN.permissions());
+    void coursePermissionsMatchThePackageMatrixForEveryPack() {
+        assertThat(coursePermissions(FactoryPack.STUDENT)).containsExactlyInAnyOrder(
+                "course.attendance.self", "course.cohort.read", "course.content.read",
+                "course.enrollment.self", "course.progress.self");
+        assertThat(coursePermissions(FactoryPack.PROFESSOR)).containsExactlyInAnyOrder(
+                "course.attendance.read", "course.attendance.write", "course.cohort.configure",
+                "course.cohort.read", "course.content.read", "course.content.write",
+                "course.course-base.read", "course.enrollment.write", "course.enrollments.read",
+                "course.groups.write");
+        assertThat(coursePermissions(FactoryPack.GESTOR)).containsExactlyInAnyOrder(
+                "course.attendance.read", "course.attendance.write", "course.cohort.configure",
+                "course.cohort.read", "course.cohort.write", "course.content.read", "course.content.write",
+                "course.course-base.read", "course.course-base.write", "course.enrollment.write",
+                "course.enrollments.read", "course.groups.write", "course.institution.write");
+        assertThat(coursePermissions(FactoryPack.ADMIN)).containsExactlyInAnyOrder(
+                "course.cohort.read", "course.cohort.write", "course.course-base.read",
+                "course.course-base.write", "course.enrollments.read", "course.institution.write");
+        assertThat(coursePermissions(FactoryPack.ORG_ADMIN)).isEqualTo(coursePermissions(FactoryPack.ADMIN));
+        assertThat(coursePermissions(FactoryPack.PLATFORM_SUPER_ADMIN)).isEmpty();
         assertThat(FactoryPack.GESTOR.permissions())
-                .contains("course.attendance.read", "course.attendance.write")
-                .doesNotContain("users.users.create", "users.invitations.write", "users.access-history.read",
-                        "users.audit.read", "users.whitelist-requests.write");
+                .doesNotContain("course.enrollment.read", "users.users.create", "users.invitations.write",
+                        "users.access-history.read", "users.audit.read", "users.whitelist-requests.write");
     }
 
     @Test
     void orgAdminDoesEverythingAdminDoesAndAdministersTheOrganization() {
         assertThat(FactoryPack.ORG_ADMIN.permissions()).isEqualTo(FactoryPack.ADMIN.permissions())
                 .contains("users.organization.write", "users.pack.write", "users.access.write")
-                .hasSize(110);
+                .hasSize(116);
     }
 
     @Test
@@ -126,5 +138,9 @@ class FactoryPackTest {
         assertThatThrownBy(() -> FactoryPack.forRole("PLATFORM_SUPER_ADMIN"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> FactoryPack.forRole("NOBODY")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static Set<String> coursePermissions(FactoryPack pack) {
+        return Set.copyOf(pack.permissions().stream().filter(code -> code.startsWith("course.")).toList());
     }
 }

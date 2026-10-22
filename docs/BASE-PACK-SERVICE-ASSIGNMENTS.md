@@ -69,6 +69,22 @@ ADMIN superset.
 | `course.attendance.read` | PROFESSOR, GESTOR |
 | `course.attendance.self` | STUDENT |
 | `course.attendance.write` | PROFESSOR, GESTOR |
+| `course.cohort.configure` | PROFESSOR, GESTOR |
+| `course.cohort.read` | STUDENT, PROFESSOR, GESTOR, ADMIN |
+| `course.cohort.write` | GESTOR, ADMIN |
+| `course.content.read` | STUDENT, PROFESSOR, GESTOR |
+| `course.content.write` | PROFESSOR, GESTOR |
+| `course.course-base.read` | PROFESSOR, GESTOR, ADMIN |
+| `course.course-base.write` | GESTOR, ADMIN |
+| `course.enrollments.read` | PROFESSOR, GESTOR, ADMIN |
+| `course.enrollment.self` | STUDENT |
+| `course.enrollment.write` | PROFESSOR, GESTOR |
+| `course.groups.write` | PROFESSOR, GESTOR |
+| `course.institution.write` | GESTOR, ADMIN |
+| `course.progress.self` | STUDENT |
+
+`course.enrollments.read` is the person permission. The M2M scope
+`course.enrollment.read` retains its existing name.
 
 ## Sandbox
 
@@ -84,12 +100,11 @@ renames old pack items and direct grants while retaining each user's pack
 assignment rows and preserving DENY when old and new grant rows both exist. The
 M2M scope `backoffice.parameters.read` remains plural and unchanged.
 
-The Compose snapshot contains 157 person permissions. It has no code collision
-between any of those permissions and the 37 distinct M2M scopes in
-`registry/services.yml`.
+The Compose snapshot contains 170 person permissions. The person permission
+`course.enrollments.read` is distinct from the M2M scope
+`course.enrollment.read` in `registry/services.yml`.
 
-Migration V182 adds the Course attendance and Sandbox assignments to packs that
-already exist. The resulting Java factory pack counts, including the existing
-Users permissions and the three organization-scoped Backoffice writes, are
-STUDENT 41, PROFESSOR 92, GESTOR 50, ADMIN 110, ORG_ADMIN 110, and
-PLATFORM_SUPER_ADMIN 17.
+Migration V182 added Course attendance and Sandbox assignments. Migration V183
+adds the remaining Courses assignments. The resulting Java factory pack counts,
+including existing Users and Backoffice permissions, are STUDENT 45,
+PROFESSOR 100, GESTOR 61, ADMIN 116, ORG_ADMIN 116, and PLATFORM_SUPER_ADMIN 17.
