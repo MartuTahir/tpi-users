@@ -377,6 +377,9 @@ public class TermsVersionService {
      * @return the code it will go out under: the requested one, else the one it already has
      */
     private static String codeToScheduleUnder(TermsVersion draft, String requested) {
+        if (draft.getStatus() != TermsVersionStatus.DRAFT) {
+            throw ApiException.termsVersionNotDraft();
+        }
         if (requested == null || requested.isBlank()) {
             // The code the draft already has was checked when it was set (or predates the rule).
             if (draft.getVersionCode() == null) {

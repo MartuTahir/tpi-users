@@ -12,6 +12,7 @@ import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,9 +35,6 @@ public class TermsAuditQueryService {
 
     /** Escape character of the {@code LIKE} patterns built from what the admin typed. */
     private static final char ESCAPE = '!';
-
-    /** The most people one text filter can resolve to; more would be a vague search anyway. */
-    private static final int MAX_PEOPLE = 200;
 
     /** Attribute of the log rows that holds when they happened. */
     private static final String OCCURRED_AT = "occurredAt";
@@ -62,23 +60,24 @@ public class TermsAuditQueryService {
      */
     @Transactional(readOnly = true)
     public TermsAuditPageResponse search(TermsAuditQuery query) {
-        List<UUID> people = query.user() == null ? null : findPeople(query.user());
-        if (people != null && people.isEmpty()) {
-            return new TermsAuditPageResponse(List.of(), query.page(), query.size(), 0, 0);
-        }
         CriteriaBuilder cb = entityManager.getCriteriaBuilder();
 
         CriteriaQuery<Long> count = cb.createQuery(Long.class);
         Root<TermsAuditEvent> countRoot = count.from(TermsAuditEvent.class);
-        count.select(cb.count(countRoot)).where(predicates(cb, countRoot, query, people));
+        count.select(cb.count(countRoot)).where(predicates(cb, count, countRoot, query));
         long total = entityManager.createQuery(count).getSingleResult();
 
         CriteriaQuery<TermsAuditEvent> rows = cb.createQuery(TermsAuditEvent.class);
         Root<TermsAuditEvent> root = rows.from(TermsAuditEvent.class);
-        rows.select(root).where(predicates(cb, root, query, people))
+        rows.select(root).where(predicates(cb, rows, root, query))
                 .orderBy(cb.desc(root.get(OCCURRED_AT)), cb.desc(root.get("id")));
+        long offset = (long) query.page() * query.size();
+        if (offset >= total) {
+            return new TermsAuditPageResponse(List.of(), query.page(), query.size(), total,
+                    (int) ((total + query.size() - 1) / query.size()));
+        }
         List<TermsAuditEvent> page = entityManager.createQuery(rows)
-                .setFirstResult(query.page() * query.size())
+                .setFirstResult((int) offset)
                 .setMaxResults(query.size())
                 .getResultList();
 
@@ -88,8 +87,8 @@ public class TermsAuditQueryService {
         return new TermsAuditPageResponse(content, query.page(), query.size(), total, pages);
     }
 
-    private static Predicate[] predicates(CriteriaBuilder cb, Root<TermsAuditEvent> root,
-                                          TermsAuditQuery query, List<UUID> people) {
+    private static Predicate[] predicates(CriteriaBuilder cb, CriteriaQuery<?> cq, Root<TermsAuditEvent> root,
+                                          TermsAuditQuery query) {
         List<Predicate> all = new ArrayList<>();
         all.add(cb.isNull(root.get("deletedAt")));
         if (!query.actions().isEmpty()) {
@@ -98,8 +97,17 @@ public class TermsAuditQueryService {
         if (query.versionCode() != null) {
             all.add(cb.like(cb.lower(root.get("versionCode")), like(query.versionCode()), ESCAPE));
         }
-        if (people != null) {
-            all.add(cb.or(root.get("actorUserId").in(people), root.get("targetUserId").in(people)));
+        if (query.user() != null) {
+            Subquery<UUID> matching = cq.subquery(UUID.class);
+            Root<User> person = matching.from(User.class);
+            String pattern = like(query.user());
+            matching.select(person.get("id")).where(cb.or(
+                    cb.like(cb.lower(person.get("email")), pattern, ESCAPE),
+                    cb.like(cb.lower(person.get("firstNames")), pattern, ESCAPE),
+                    cb.like(cb.lower(person.get("lastNames")), pattern, ESCAPE),
+                    cb.like(cb.lower(cb.concat(cb.concat(person.get("firstNames"), " "), person.get("lastNames"))),
+                            pattern, ESCAPE)));
+            all.add(cb.or(root.get("actorUserId").in(matching), root.get("targetUserId").in(matching)));
         }
         if (query.from() != null) {
             all.add(cb.greaterThanOrEqualTo(root.get(OCCURRED_AT), query.from()));
@@ -108,19 +116,6 @@ public class TermsAuditQueryService {
             all.add(cb.lessThan(root.get(OCCURRED_AT), query.to()));
         }
         return all.toArray(new Predicate[0]);
-    }
-
-    private List<UUID> findPeople(String text) {
-        String pattern = like(text);
-        return entityManager.createQuery(
-                        "select u.id from User u where lower(u.email) like :q escape '!'"
-                                + " or lower(u.firstNames) like :q escape '!'"
-                                + " or lower(u.lastNames) like :q escape '!'"
-                                + " or lower(concat(u.firstNames, ' ', u.lastNames)) like :q escape '!'",
-                        UUID.class)
-                .setParameter("q", pattern)
-                .setMaxResults(MAX_PEOPLE)
-                .getResultList();
     }
 
     private static String like(String text) {

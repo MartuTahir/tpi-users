@@ -98,9 +98,10 @@ class TermsAcceptanceRecorderTest {
 
         recorder.voided(List.of(ana, beto), "v1.0.4");
 
-        ArgumentCaptor<TermsAcceptance> saved = ArgumentCaptor.forClass(TermsAcceptance.class);
-        verify(acceptances, org.mockito.Mockito.times(2)).save(saved.capture());
-        assertThat(saved.getAllValues()).allSatisfy(row -> {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Iterable<TermsAcceptance>> saved = ArgumentCaptor.forClass(Iterable.class);
+        verify(acceptances).saveAll(saved.capture());
+        assertThat(saved.getValue()).hasSize(2).allSatisfy(row -> {
             assertThat(row.getEventType()).isEqualTo(TermsAcceptanceEventType.CANCELLED);
             assertThat(row.getVersionCode()).isEqualTo("v1.0.4");
             assertThat(row.getOccurredAt()).isEqualTo(NOW);

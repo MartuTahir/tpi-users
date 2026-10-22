@@ -9,6 +9,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.UUID;
 
@@ -93,8 +94,10 @@ public class TermsAcceptanceRecorder {
      * @param versionCode the version whose launch was cancelled
      */
     public void voided(Collection<User> preAccepted, String versionCode) {
+        Instant now = clock.instant();
+        acceptances.saveAll(preAccepted.stream()
+                .map(user -> TermsAcceptance.cancelled(user.getId(), versionCode, now)).toList());
         for (User user : preAccepted) {
-            acceptances.save(TermsAcceptance.cancelled(user.getId(), versionCode, clock.instant()));
             audit.recordForUser(TermsAuditAction.EARLY_ACCEPTANCE_VOIDED, user.getId(), versionCode, null);
         }
     }

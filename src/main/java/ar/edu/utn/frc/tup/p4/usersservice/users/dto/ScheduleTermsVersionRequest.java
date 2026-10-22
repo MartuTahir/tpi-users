@@ -17,7 +17,7 @@ import java.time.Instant;
 public record ScheduleTermsVersionRequest(
         @NotNull @JsonProperty("effective_from") Instant effectiveFrom,
         @JsonProperty("enforcement_date") Instant enforcementDate,
-        @Pattern(regexp = "^v\\d\\.\\d\\.\\d{1,2}$", message = "versionCode must be in the vX.Y.Z format")
+        @Pattern(regexp = "^$|^v\\d\\.\\d\\.\\d{1,2}$", message = "versionCode must be in the vX.Y.Z format")
         @JsonProperty("version_code") String versionCode) {
 
     /**

@@ -672,7 +672,12 @@ public class UserService {
     @Transactional
     public void rejectTerms(UUID userId) {
         String asked = termsVersions.getActiveVersion().map(TermsVersion::getVersionCode).orElse(null);
-        termsLog.rejected(userId, asked);
+        // Someone who already accepted what is being asked is not at the gate: nothing to decline.
+        boolean alreadyAccepted = asked != null && repo.findById(userId)
+                .map(u -> asked.equals(u.getAcceptedTermsVersion())).orElse(false);
+        if (!alreadyAccepted) {
+            termsLog.rejected(userId, asked);
+        }
     }
 
     /**
