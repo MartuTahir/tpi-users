@@ -22,7 +22,7 @@ class FactoryPackMatrixMigrationTest {
     void migrationContainsEveryMatrixPermissionMissingFromThePreviousFactoryPacks() throws IOException {
         JsonNode matrix;
         try (InputStream resource = FactoryPackMatrixMigrationTest.class.getResourceAsStream(
-                "/permission-catalog/factory-packs-compose-matrix.json")) {
+                "/permission-catalog/factory-packs-compose-matrix-v162.json")) {
             matrix = new ObjectMapper().readTree(resource);
         }
 

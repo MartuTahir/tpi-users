@@ -24,7 +24,9 @@ before allocating each new version.
 | `V138`–`V141` | Local organization and permissions integration | Organization email domains and audit, branding, platform permission packs and role defaults |
 | `V150`–`V158` | Open PR #186 | Organization and permission integration migrations |
 | `V159` | Permissions front | Rename the Backoffice person permission and preserve existing pack and grant assignments |
-| `V160` onward | Available | Future migrations; check `origin/develop` and open PRs before allocating a version |
+| `V160`–`V162` | Local integration | Platform notification packs, organization admin configuration permissions, and factory-pack matrix alignment |
+| `V163` | Permissions front | Rename the LLM calibration person permission and preserve existing pack and grant assignments |
+| `V164` onward | Available | Future migrations; check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by

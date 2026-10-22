@@ -57,7 +57,8 @@ class FactoryPackCatalogueTest {
         assertThat(catalogue.codes()).contains(
                 "backoffice.parameter.read", "engine-challenge.marketplace.read",
                 "notifications.incident.write", "notifications.retention.write",
-                "practical-challenge.review-mark.write");
+                "practical-challenge.review-mark.write", "llm.calibrations.read");
+        assertThat(catalogue.find("llm.calibration.read")).isEmpty();
     }
 
     @Test
