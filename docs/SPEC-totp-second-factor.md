@@ -171,10 +171,10 @@ One affected row → accepted. Zero rows → treat exactly as a wrong code (`inv
 **Rate limiting.** There is no stored code with an attempts counter here (the OTP engine's budget does not apply), so use the existing progressive lockout:
 
 - **Two buckets, not one.** `totp-login` covers the checks that need no session (`/2fa/verify` and the step-ups through `EphemeralTokenService`); `totp-manage` covers the signed-in operations (`setup`, `confirm`, `disable`, `regenerate`). Whoever only knows the password can spend the first one, and that must not stop the owner from managing their enrolment. (The login bucket can still lock the owner's *login*, as any lockout does.)
-- Before every TOTP or recovery verification: `tokens.checkRateLimit(<bucket>, userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)`. If it returns a duration → `ApiException.tooManyAttempts(remaining)` (429).
-- On success: `tokens.clearRateLimit(<bucket>, userId.toString())`.
+- Before every TOTP or recovery verification: `tokens.checkRateLimit(<bucket>, userId.toString(), <window>, <max>, true)`, with `rate.loginWindow()` and `rate.loginMaxFailures()` for `totp-login` and `rate.manageWindow()` and `rate.manageMaxFailures()` for `totp-manage`. If it returns a duration → `ApiException.tooManyAttempts(remaining)` (429).
+- On success: `tokens.clearRateLimit(<bucket>, userId.toString())`. `setup` is the exception: it counts as an attempt and does not clear `totp-manage`, so repeating it cannot reset the count of `confirm`; `confirm`, `disable` and `regenerate` clear it when they succeed.
 - Read the `checkRateLimit` / `clearRateLimit` contract in `TokenStore` before relying on this: `login()` uses the same shape and is the model.
-- Reuse the login window/max values. Add no new rate-limit property unless a test shows they do not fit.
+- `totp-login` reuses the login window/max values. `totp-manage` has its own `users.ratelimit.manage-max-failures` and `users.ratelimit.manage-window` (default 5 and `PT15M`, the login's), so that the two buckets can be tuned without touching each other.
 
 ## Stage 5. Login changes (`AuthService`, DTOs)
 

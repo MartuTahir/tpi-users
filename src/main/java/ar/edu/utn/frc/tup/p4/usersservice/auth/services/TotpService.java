@@ -134,7 +134,9 @@ public class TotpService {
      * too: with a stolen session an attacker could enrol their own app and lock
      * the owner out. The secret stays pending until a code proves it, and a
      * repeated setup before that replaces it. This is the only time it leaves
-     * the server.
+     * the server. A setup counts as an attempt of the signed-in operations and
+     * does not clear them: only a confirm, a disable or a regeneration that
+     * succeeds does, so repeating the setup cannot reset the count of confirms.
      *
      * @param userId the signed-in user
      * @param password the current password
@@ -164,7 +166,6 @@ public class TotpService {
                 current.replaceSecret(sealed, now);
                 totps.saveAndFlush(current);
             }
-            throttle.clear(userId, Bucket.MANAGE);
             String encoded = TotpGenerator.base32(secret);
             return new Enrolment(encoded, TotpGenerator.otpauthUri(props.issuer(), accountLabel(userId), encoded));
         } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {

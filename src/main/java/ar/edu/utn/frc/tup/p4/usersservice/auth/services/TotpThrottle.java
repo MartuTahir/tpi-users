@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.UUID;
 
 /**
@@ -33,7 +34,7 @@ public class TotpThrottle {
     /** Lockout counter. */
     private final TokenStore store;
 
-    /** Lockout limits, shared with the login. */
+    /** Lockout limits: the login's for the LOGIN bucket, its own for MANAGE. */
     private final RateLimitProperties rate;
 
     /**
@@ -55,7 +56,10 @@ public class TotpThrottle {
      * @throws ApiException {@code too-many-attempts} while the lock lasts
      */
     public void check(UUID userId, Bucket bucket) {
-        store.checkRateLimit(bucket.key, userId.toString(), rate.loginWindow(), rate.loginMaxFailures(), true)
+        boolean manage = bucket == Bucket.MANAGE;
+        Duration window = manage ? rate.manageWindow() : rate.loginWindow();
+        int max = manage ? rate.manageMaxFailures() : rate.loginMaxFailures();
+        store.checkRateLimit(bucket.key, userId.toString(), window, max, true)
                 .ifPresent(remaining -> {
                     throw ApiException.tooManyAttempts(remaining);
                 });

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.boot.context.properties.bind.Name;
 
 import java.time.Duration;
@@ -16,8 +17,10 @@ import java.time.Duration;
  * @param twoFactorWindow time window for {@code twoFactorMaxChallenges}
  * @param activationMaxRequests max activation link resends in the window
  * @param activationWindow time window for {@code activationMaxRequests}
+ * @param manageMaxFailures max attempts of the signed-in TOTP operations before the lock
+ * @param manageWindow time window for {@code manageMaxFailures}
  */
-// 8 components need 8 @param tags; the 6-line Javadoc cap cannot fit them.
+// 10 components need 10 @param tags; the 6-line Javadoc cap cannot fit them.
 @SuppressWarnings("PMD.CommentSize")
 @ConfigurationProperties(prefix = "users.ratelimit")
 public record RateLimitProperties(
@@ -28,7 +31,9 @@ public record RateLimitProperties(
         @Name("twofactor-max-challenges") int twoFactorMaxChallenges,
         @Name("twofactor-window") Duration twoFactorWindow,
         @Name("activation-max-requests") int activationMaxRequests,
-        @Name("activation-window") Duration activationWindow) {
+        @Name("activation-window") Duration activationWindow,
+        @Name("manage-max-failures") @DefaultValue("5") int manageMaxFailures,
+        @Name("manage-window") @DefaultValue("PT15M") Duration manageWindow) {
 
     // DEC-42 - counted by e-mail. The gateway limits by IP; the keys differ,
     // so the two limits cannot be triggered by the same condition.
@@ -44,4 +49,8 @@ public record RateLimitProperties(
     //     - it is the other public endpoint that sends mail on demand, and
     //     it counts ATTEMPTS because its response is constant whether or
     //     not the account exists.
+    //   - manage-*: attempts of the signed-in TOTP operations (setup, confirm,
+    //     disable, regenerate). Apart from login-* so that whoever only knows
+    //     the password cannot lock the owner out of managing the enrolment, and
+    //     the other way round.
 }
