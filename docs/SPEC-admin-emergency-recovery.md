@@ -136,12 +136,15 @@ The existing poller preserves the envelope `event_id` across publication retries
 
 Durable rejections distinguish installation-secret, eligibility, admitted login-factor
 and infrastructure categories without supplied credentials or arbitrary input.
-Durable login rejection work starts only after resolving password proof and passing
-the existing account budget. Missing/unreadable challenges and refused/unavailable
-budgets do not create SQL/outbox rows. Instead, the existing Micrometer registry
-provides `users.auth.emergency.rejections` with only the `reason` tag and three fixed
-values: `MISSING_PASSWORD_CHALLENGE`, `CHALLENGE_LOOKUP_FAILURE`, and
-`LOGIN_BUDGET_REJECTED`. No account, challenge, supplied code or other untrusted
+Durable login rejection work starts only after resolving password proof, confirming
+that its owner holds the ADMIN role, and passing the existing account budget.
+Missing/unreadable challenges, owners without the ADMIN role and refused/unavailable
+budgets do not create SQL/outbox rows and an owner without the role spends no budget.
+An administrator whose state changed after the password proof (deactivated, deleted)
+still gets the durable rejection. Instead, the existing Micrometer registry provides
+`users.auth.emergency.rejections` with only the `reason` tag and four fixed values:
+`MISSING_PASSWORD_CHALLENGE`, `CHALLENGE_LOOKUP_FAILURE`, `LOGIN_BUDGET_REJECTED` and
+`NOT_AN_ADMINISTRATOR`. No account, challenge, supplied code or other untrusted
 value becomes a metric label. Counters are process-local, non-durable observations;
 their retention requires the existing metrics scraping infrastructure. Existing
 request status logs remain unchanged. There is no anonymous/global shared lockout.

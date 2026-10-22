@@ -114,12 +114,14 @@ public final class AdminEmergencyRecoveryService {
 
     /**
      * Commits consumption and mandatory evidence before any session is created.
+     * An owner that is not an administrator is refused first, without audit or budget.
      * @param challengeId existing password-authenticated challenge
      * @param code supplied emergency factor
      * @return the authenticated owner
      */
     public UUID consume(String challengeId, String code) {
         UUID userId = challengeOwner(challengeId);
+        requireAdministrator(userId);
         checkLoginBudget(userId);
         try {
             audit.commit(status -> {
@@ -162,6 +164,19 @@ public final class AdminEmergencyRecoveryService {
             throw ApiException.invalidCode();
         }
         return userId;
+    }
+
+    /**
+     * Answers an account that does not hold the ADMIN role like any wrong code, with no rejection
+     * event and without spending its login budget; a metric counts it. An administrator whose
+     * state changed after the password proof goes on to the durable rejection, as before.
+     * @param userId password-authenticated owner
+     */
+    private void requireAdministrator(UUID userId) {
+        if (!credentials.hasAdministratorRole(userId)) {
+            audit.observeRejection(TransientRejection.NOT_AN_ADMINISTRATOR);
+            throw ApiException.invalidCode();
+        }
     }
 
     /**
