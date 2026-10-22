@@ -69,8 +69,8 @@ class ClientCredentialsIT extends AbstractIntegrationTest {
 
         assertThat(signedLifetime).isEqualTo(jwtProperties.serviceTtl().toSeconds());
         assertThat((long) controller.token(new ClientCredentialsRequest(
-                        CLIENT_ID, CLIENT_SECRET, "client_credentials",
-                        "users.profile.read", "users-service")).get("expires_in"))
+                CLIENT_ID, CLIENT_SECRET, "client_credentials", "users.profile.read", "users-service", null))
+                .get("expires_in"))
                 .isEqualTo(signedLifetime);
     }
 
@@ -78,7 +78,7 @@ class ClientCredentialsIT extends AbstractIntegrationTest {
     void the_token_response_uses_exactly_the_snake_case_keys() {
         var response = controller.token(new ClientCredentialsRequest(
                 CLIENT_ID, CLIENT_SECRET, "client_credentials",
-                "users.profile.read", "users-service"));
+                "users.profile.read", "users-service", null));
 
         assertThat(response.keySet())
                 .containsExactlyInAnyOrder("access_token", "token_type", "expires_in");
