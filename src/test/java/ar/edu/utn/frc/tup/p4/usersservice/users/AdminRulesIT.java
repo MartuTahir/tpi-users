@@ -9,10 +9,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -58,6 +63,8 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
     @Autowired UserService users;
     @Autowired UserRepository repo;
+    @Autowired PermissionPackRepository permissionPacks;
+    @Autowired UserPackAssignmentRepository packAssignments;
     @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired SecondFactorProvider secondFactor;
@@ -387,14 +394,22 @@ class AdminRulesIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_GESTOR_can_move_accounts_between_PROFESSOR_and_GESTOR() {
+    void a_GESTOR_can_move_accounts_between_PROFESSOR_and_GESTOR_without_replacing_the_pack() {
         User manager = withRole(Role.GESTOR, "manager-role-ok@utn.edu.ar");
         User professor = withRole(Role.PROFESSOR, "target-role-ok@utn.edu.ar");
+        UUID professorPack = permissionPacks.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(
+                FactoryPack.PROFESSOR.name()).orElseThrow().getId();
+        List<UUID> assignedPacks = packAssignments.findByUserId(professor.getId()).stream()
+                .map(UserPackAssignment::getPackId).toList();
+
+        assertThat(assignedPacks).containsExactly(professorPack);
 
         users.changeRole(manager.getId(), professor.getId(), Role.GESTOR);
 
         assertThat(repo.findById(professor.getId()))
                 .get().extracting(User::getRole).isEqualTo(Role.GESTOR);
+        assertThat(packAssignments.findByUserId(professor.getId()).stream()
+                .map(UserPackAssignment::getPackId).toList()).containsExactlyElementsOf(assignedPacks);
     }
 
     @Test
