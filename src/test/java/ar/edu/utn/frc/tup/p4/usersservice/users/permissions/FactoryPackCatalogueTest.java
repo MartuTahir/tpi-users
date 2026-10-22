@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -9,6 +11,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -54,6 +58,21 @@ class FactoryPackCatalogueTest {
                 "backoffice.parameter.read", "engine-challenge.marketplace.read",
                 "notifications.incident.write", "notifications.retention.write",
                 "practical-challenge.review-mark.write");
+    }
+
+    @Test
+    void everyFactoryPackMatchesTheComposePermissionsInThePackageMatrix() throws IOException {
+        JsonNode matrix;
+        try (InputStream in = FactoryPackCatalogueTest.class.getResourceAsStream(
+                "/permission-catalog/factory-packs-compose-matrix.json")) {
+            matrix = new ObjectMapper().readTree(in);
+        }
+
+        for (FactoryPack pack : FactoryPack.values()) {
+            List<String> expected = new ArrayList<>();
+            matrix.path("packs").path(pack.name()).forEach(code -> expected.add(code.asText()));
+            assertThat(pack.permissions()).as(pack.name()).containsExactlyInAnyOrderElementsOf(expected);
+        }
     }
 
     @Test

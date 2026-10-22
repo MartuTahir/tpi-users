@@ -1,81 +1,41 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.Set;
 
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ACCESS_HISTORY_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ACCESS_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ACCESS_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.AUDIT_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.INVITATIONS_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ORGANIZATION_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ORGANIZATION_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PACK_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PACK_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCESS_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCESS_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCOUNT_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ACCOUNT_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_PACK_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_SUPPORT_ACCESS;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.PLATFORM_SUPPORT_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.ROLES_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.STAFF_INVITATIONS_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.USERS_CREATE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.USERS_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.USERS_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.WHITELIST_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.WHITELIST_REQUESTS_READ;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.WHITELIST_REQUESTS_RESOLVE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.WHITELIST_REQUESTS_WRITE;
-import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions.WHITELIST_WRITE;
-
 /**
- * The six system packs every organization starts with. The four role packs
- * preserve their earlier role access, with organization settings available to
- * {@code ADMIN}; {@code ORG_ADMIN} adds pack and access administration and
- * {@code PLATFORM_SUPER_ADMIN} operates the platform. They are definitions:
- * seeding them and assigning accounts is a separate task.
+ * The six system pack definitions. The four organization role packs
+ * follow the organization package matrix. {@code ORG_ADMIN} shares the unified
+ * {@code ADMIN} permission set and remains a distinct system marker for the
+ * last-organization-administrator invariant. The platform pack is separate.
  */
 public enum FactoryPack {
 
     /** Students. */
-    STUDENT(AccountKind.ORGANIZATION, studentServicePermissions(), "Estudiante", "Student",
+    STUDENT(AccountKind.ORGANIZATION, studentPermissions(), "Estudiante", "Student",
             "Consulta y entrega sus intentos y progreso.", "Reads and submits attempts and progress."),
 
     /** Professors. */
-    PROFESSOR(AccountKind.ORGANIZATION, union(Set.of(USERS_READ, WHITELIST_REQUESTS_WRITE),
-            professorServicePermissions()), "Profesor", "Professor",
+    PROFESSOR(AccountKind.ORGANIZATION, professorPermissions(), "Profesor", "Professor",
             "Consulta usuarios y gestiona capacidades docentes.", "Can read users and use professor capabilities."),
 
     /** Managers. */
-    GESTOR(AccountKind.ORGANIZATION, union(Set.of(USERS_READ, USERS_WRITE, ROLES_WRITE, WHITELIST_READ,
-            WHITELIST_WRITE, WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE),
-            gestorServicePermissions()),
-            "Gestor", "Manager", "Gestiona usuarios docentes, roles e inclusiones.",
+    GESTOR(AccountKind.ORGANIZATION, gestorPermissions(), "Gestor", "Manager",
+            "Gestiona usuarios docentes, roles e inclusiones.",
             "Manages staff accounts, roles, and whitelist entries."),
 
-    /** Administrators, as the role was. */
-    ADMIN(AccountKind.ORGANIZATION, adminPackagePermissions(), "Administrador", "Administrator",
+    /** Organization administrators. */
+    ADMIN(AccountKind.ORGANIZATION, adminPermissions(), "Administrador", "Administrator",
             "Administra las cuentas y la configuración de la organización.",
             "Manages organization accounts and settings."),
 
-    /** Administers an organization: all of ADMIN plus packs and access. */
-    ORG_ADMIN(AccountKind.ORGANIZATION, union(adminPackagePermissions(), Set.of(ORGANIZATION_READ, ORGANIZATION_WRITE,
-            PACK_READ, PACK_WRITE, ACCESS_READ, ACCESS_WRITE)), "Administrador de organización", "Organization admin",
+    /** The administrator marker used by the last-administrator invariant. */
+    ORG_ADMIN(AccountKind.ORGANIZATION, adminPermissions(), "Administrador de organización", "Organization admin",
             "Administra la organización y sus permisos de acceso.",
             "Manages the organization and its access permissions."),
 
     /** Operates the platform; held by platform accounts only. */
-    PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_READ, PLATFORM_ORGANIZATION_WRITE,
-            PLATFORM_ORGANIZATION_SUSPEND, PLATFORM_SUPPORT_ACCESS,
-            PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE,
-            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE, PLATFORM_PACK_WRITE, "backoffice.audit.read",
-            "notifications.categories.write", "notifications.templates.write", "notifications.triggers.write",
-            "sandbox.grading-profile.write"),
+    PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, platformPermissions(),
             "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
             "Manages platform organizations and accounts.");
@@ -128,68 +88,276 @@ public enum FactoryPack {
         return englishDescription;
     }
 
-    private static Set<String> adminPermissions() {
-        // Not WHITELIST_REQUESTS_WRITE: only PROFESSOR could ask for a whitelisting.
-        return Set.of(USERS_READ, USERS_WRITE, USERS_CREATE, ORGANIZATION_READ, ORGANIZATION_WRITE,
-                ROLES_WRITE, WHITELIST_READ, WHITELIST_WRITE,
-                WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE, INVITATIONS_WRITE,
-                ACCESS_HISTORY_READ, AUDIT_READ);
+    private static Set<String> studentPermissions() {
+        return union(commonOrganizationPermissions(), Set.of(
+                "accounting.coins.read",
+                "accounting.inventory.read",
+                "accounting.inventory.write",
+                "accounting.lives.read",
+                "engine-challenge.attempt.read",
+                "engine-challenge.attempt.write",
+                "engine-challenge.my-attempt.read",
+                "engine-challenge.progress.read",
+                "llm.conversation.read",
+                "llm.conversation.write",
+                "llm.evaluation.appeal",
+                "practical-challenge.attempt.read",
+                "practical-challenge.attempt.write",
+                "practical-challenge.challenge.read",
+                "practical-challenge.correction.read",
+                "practical-challenge.sokoban-move.write",
+                "practical-challenge.sokoban.read",
+                "practical-challenge.tutor.read",
+                "practical-challenge.tutor.write",
+                "practical-challenge.workspace.read",
+                "practical-challenge.workspace.write"));
     }
 
-    private static Set<String> professorServicePermissions() {
-        return union(commonEngineReadPermissions(), Set.of(
-                "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
+    private static Set<String> professorPermissions() {
+        return union(commonOrganizationPermissions(), Set.of(
+                "backoffice.alerts.read",
+                "backoffice.csat.read",
+                "backoffice.parameter.read",
                 "backoffice.reports.read",
-                "engine-challenge.attempt-queue.read", "engine-challenge.attempt.annul",
-                "engine-challenge.attempt.grade", "engine-challenge.attempt.read",
-                "engine-challenge.attempt.reverse", "engine-challenge.challenge.copy",
-                "engine-challenge.challenge.read", "engine-challenge.challenge.write",
-                "engine-challenge.course-attempt.read", "engine-challenge.grade-roster.read",
-                "engine-challenge.marketplace.read", "engine-challenge.marketplace.share",
-                "engine-challenge.progress.read", "notifications.moderation.read",
-                "practical-challenge.review-mark.write"));
+                "community.content.moderate",
+                "community.forum.write",
+                "community.moderator.read",
+                "community.moderator.write",
+                "engine-challenge.attempt-queue.read",
+                "engine-challenge.attempt.annul",
+                "engine-challenge.attempt.grade",
+                "engine-challenge.attempt.read",
+                "engine-challenge.attempt.reverse",
+                "engine-challenge.challenge.copy",
+                "engine-challenge.challenge.read",
+                "engine-challenge.challenge.write",
+                "engine-challenge.course-attempt.read",
+                "engine-challenge.grade-roster.read",
+                "engine-challenge.marketplace.read",
+                "engine-challenge.marketplace.share",
+                "engine-challenge.progress.read",
+                "llm.budget.write",
+                "llm.calibration.read",
+                "llm.calibration.write",
+                "llm.conversation.read",
+                "llm.conversation.write",
+                "llm.evaluation.write",
+                "llm.generation.read",
+                "llm.generation.write",
+                "llm.golden-set.read",
+                "llm.golden-set.write",
+                "llm.moderation.read",
+                "llm.moderation.write",
+                "llm.provider-credential.read",
+                "llm.provider-credential.write",
+                "llm.rag.write",
+                "llm.rubric.read",
+                "llm.rubric.write",
+                "llm.skill.read",
+                "llm.skill.write",
+                "notifications.appeals.resolve",
+                "notifications.broadcast.write",
+                "notifications.ia-governance.acknowledge",
+                "notifications.ia-governance.read",
+                "notifications.moderation.read",
+                "practical-challenge.assessment-evidence.read",
+                "practical-challenge.attempt.read",
+                "practical-challenge.challenge.read",
+                "practical-challenge.challenge.write",
+                "practical-challenge.correction.read",
+                "practical-challenge.reference-solution.read",
+                "practical-challenge.reference-solution.write",
+                "practical-challenge.review-mark.write",
+                "practical-challenge.rubric.read",
+                "practical-challenge.rubric.write",
+                "practical-challenge.sokoban-level.write",
+                "practical-challenge.sokoban.read",
+                "practical-challenge.workspace.read",
+                "roadmap.badge.read",
+                "roadmap.badge.write",
+                "roadmap.challenge.read",
+                "roadmap.graph.write",
+                "roadmap.progress.read",
+                "sandbox.dry-run.read",
+                "sandbox.dry-run.write",
+                "sandbox.grading-config.read",
+                "sandbox.grading-profile.read",
+                "users.users.read",
+                "users.whitelist-requests.write"));
     }
 
-    private static Set<String> gestorServicePermissions() {
-        return union(commonEngineReadPermissions(), Set.of(
-                "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
-                "engine-challenge.attempt-queue.read", "engine-challenge.challenge.read",
-                "engine-challenge.challenge.write", "engine-challenge.grade-roster.read",
-                "engine-challenge.marketplace.read", "notifications.moderation.read"));
+    private static Set<String> gestorPermissions() {
+        return union(commonOrganizationPermissions(), Set.of(
+                "backoffice.alerts.read",
+                "backoffice.reports.read",
+                "backoffice.reports.write",
+                "community.content.moderate",
+                "community.forum.write",
+                "community.moderator.read",
+                "community.moderator.write",
+                "engine-challenge.attempt-queue.read",
+                "engine-challenge.challenge.read",
+                "engine-challenge.challenge.write",
+                "engine-challenge.grade-roster.read",
+                "engine-challenge.marketplace.read",
+                "llm.calibration.read",
+                "llm.golden-set.read",
+                "llm.moderation.read",
+                "llm.rubric.read",
+                "llm.skill.read",
+                "notifications.moderation.read",
+                "roadmap.challenge.read",
+                "roadmap.graph.write",
+                "roadmap.progress.read",
+                "users.roles.write",
+                "users.staff-invitations.write",
+                "users.users.read",
+                "users.users.write",
+                "users.whitelist-requests.read",
+                "users.whitelist-requests.resolve",
+                "users.whitelist.read",
+                "users.whitelist.write"));
     }
 
-    private static Set<String> adminPackagePermissions() {
-        return union(adminPermissions(), union(commonEngineReadPermissions(), Set.of(
-                "backoffice.alerts.read", "backoffice.alerts.write", "backoffice.csat.read",
-                "backoffice.ingestion.read", "backoffice.llm.write", "backoffice.parameter.read",
-                "backoffice.parameters.write", "backoffice.reports.read", "backoffice.reports.write",
+    private static Set<String> adminPermissions() {
+        return union(commonOrganizationPermissions(), Set.of(
+                "accounting.audit.read",
+                "accounting.coins.read",
+                "accounting.coins.reverse",
+                "accounting.inventory.read",
+                "accounting.lives.read",
+                "accounting.reconciliation.read",
+                "backoffice.alerts.read",
+                "backoffice.alerts.write",
+                "backoffice.csat.read",
+                "backoffice.ingestion.read",
+                "backoffice.llm.write",
+                "backoffice.parameter.read",
+                "backoffice.parameters.write",
+                "backoffice.reports.read",
+                "backoffice.reports.write",
                 "backoffice.settings.write",
-                "engine-challenge.attempt-queue.read", "engine-challenge.attempt.annul",
-                "engine-challenge.attempt.grade", "engine-challenge.attempt.read",
-                "engine-challenge.attempt.reverse", "engine-challenge.challenge.copy",
-                "engine-challenge.challenge.read", "engine-challenge.challenge.write",
-                "engine-challenge.course-attempt.read", "engine-challenge.grade-roster.read",
-                "engine-challenge.marketplace.read", "engine-challenge.marketplace.share",
-                "engine-challenge.outbox.purge", "engine-challenge.outbox.read",
-                "engine-challenge.progress.read", "notifications.incident.write",
-                "notifications.moderation.read", "notifications.retention.write",
-                "practical-challenge.review-mark.write")));
+                "community.content.moderate",
+                "community.forum.write",
+                "community.moderator.read",
+                "community.moderator.write",
+                "engine-challenge.attempt-queue.read",
+                "engine-challenge.attempt.annul",
+                "engine-challenge.attempt.grade",
+                "engine-challenge.attempt.read",
+                "engine-challenge.attempt.reverse",
+                "engine-challenge.challenge.copy",
+                "engine-challenge.challenge.read",
+                "engine-challenge.challenge.write",
+                "engine-challenge.course-attempt.read",
+                "engine-challenge.grade-roster.read",
+                "engine-challenge.marketplace.read",
+                "engine-challenge.marketplace.share",
+                "engine-challenge.outbox.purge",
+                "engine-challenge.outbox.read",
+                "engine-challenge.progress.read",
+                "llm.budget.write",
+                "llm.calibration.read",
+                "llm.calibration.write",
+                "llm.conversation.read",
+                "llm.conversation.write",
+                "llm.evaluation.write",
+                "llm.generation.read",
+                "llm.generation.write",
+                "llm.golden-set.read",
+                "llm.golden-set.write",
+                "llm.moderation.read",
+                "llm.moderation.write",
+                "llm.provider-credential.read",
+                "llm.provider-credential.write",
+                "llm.rag.write",
+                "llm.rubric.read",
+                "llm.rubric.write",
+                "llm.skill.read",
+                "llm.skill.write",
+                "notifications.appeals.resolve",
+                "notifications.broadcast.write",
+                "notifications.directory.read",
+                "notifications.ia-governance.acknowledge",
+                "notifications.ia-governance.read",
+                "notifications.incident.write",
+                "notifications.moderation.read",
+                "notifications.retention.write",
+                "notifications.support.manage",
+                "practical-challenge.assessment-evidence.erase",
+                "practical-challenge.review-mark.write",
+                "roadmap.badge.read",
+                "roadmap.badge.write",
+                "roadmap.challenge.read",
+                "roadmap.graph.write",
+                "roadmap.progress.read",
+                "sandbox.dry-run.read",
+                "users.access-history.read",
+                "users.access.read",
+                "users.access.write",
+                "users.audit.read",
+                "users.invitations.write",
+                "users.organization.read",
+                "users.organization.write",
+                "users.pack.read",
+                "users.pack.write",
+                "users.roles.write",
+                "users.staff-invitations.write",
+                "users.users.create",
+                "users.users.read",
+                "users.users.write",
+                "users.whitelist-requests.read",
+                "users.whitelist-requests.resolve",
+                "users.whitelist.read",
+                "users.whitelist.write"));
     }
 
-    private static Set<String> studentServicePermissions() {
-        return union(commonEngineReadPermissions(), Set.of(
-                "engine-challenge.attempt.read", "engine-challenge.attempt.write",
-                "engine-challenge.my-attempt.read", "engine-challenge.progress.read"));
+    private static Set<String> platformPermissions() {
+        return Set.of(
+                "backoffice.audit.read",
+                "notifications.categories.write",
+                "notifications.templates.write",
+                "notifications.triggers.write",
+                "platform.access.read",
+                "platform.access.write",
+                "platform.account.read",
+                "platform.account.write",
+                "platform.organization.read",
+                "platform.organization.suspend",
+                "platform.organization.write",
+                "platform.pack.write",
+                "platform.support.access",
+                "platform.support.write",
+                "sandbox.grading-profile.write");
     }
 
-    private static Set<String> commonEngineReadPermissions() {
-        return Set.of("engine-challenge.grade.read", "engine-challenge.node-attempt.read");
+    private static Set<String> commonOrganizationPermissions() {
+        return Set.of(
+                "accounting.accounts.read",
+                "community.answer.write",
+                "community.author.read",
+                "community.cohort.read",
+                "community.comment.write",
+                "community.content.hide",
+                "community.post.read",
+                "community.post.write",
+                "community.report.read",
+                "community.report.resolve",
+                "community.report.write",
+                "community.vote.write",
+                "engine-challenge.grade.read",
+                "engine-challenge.node-attempt.read",
+                "llm.budget.read",
+                "llm.evaluation.read",
+                "llm.rag.read",
+                "roadmap.graph.read",
+                "roadmap.ranking.read");
     }
 
-    private static Set<String> union(Set<String> first, Set<String> second) {
-        Set<String> all = new LinkedHashSet<>(first);
-        all.addAll(second);
-        return all;
+    private static Set<String> union(Set<String> shared, Set<String> specific) {
+        Set<String> permissions = new HashSet<>(shared);
+        permissions.addAll(specific);
+        return Set.copyOf(permissions);
     }
 
     /**
@@ -212,10 +380,10 @@ public enum FactoryPack {
     }
 
     /**
-     * Returns the pack that gives the access a role had.
+     * Returns the pack selected by an organization role label.
      *
      * @param role the role name: STUDENT, PROFESSOR, GESTOR or ADMIN
-     * @return the matching pack
+     * @return the matching role pack
      * @throws IllegalArgumentException for any other name
      */
     public static FactoryPack forRole(String role) {
