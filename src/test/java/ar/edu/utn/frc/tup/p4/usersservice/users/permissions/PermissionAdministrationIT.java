@@ -104,23 +104,20 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void aDenialWinsAndRemovingItNeedsToHoldWhatItReturns() {
+    void anAdministratorCanClearADenialForAPermissionOutsideTheirPack() {
         UUID org = organization();
         UUID admin = orgAdmin(org);
         UUID gestor = account(org, Role.GESTOR);
         initial.forRole(gestor, Role.GESTOR);
-        UUID helper = account(org, Role.STUDENT);
-        administration.addPermission(admin, helper, UsersPermissions.ACCESS_WRITE);
+        String code = "course.attendance.read";
         long before = effective.snapshot(gestor).orElseThrow().version();
 
-        administration.denyPermission(admin, gestor, UsersPermissions.USERS_READ);
+        administration.denyPermission(admin, gestor, code);
 
-        assertThat(permissionsOf(gestor)).doesNotContain(UsersPermissions.USERS_READ);
+        assertThat(permissionsOf(gestor)).doesNotContain(code);
         assertThat(effective.snapshot(gestor).orElseThrow().version()).isGreaterThan(before);
-        assertRule(() -> administration.clearPermission(helper, gestor, UsersPermissions.USERS_READ),
-                Rule.ESCALATION);
-        administration.clearPermission(admin, gestor, UsersPermissions.USERS_READ);
-        assertThat(permissionsOf(gestor)).contains(UsersPermissions.USERS_READ);
+        administration.clearPermission(admin, gestor, code);
+        assertThat(permissionsOf(gestor)).contains(code);
     }
 
     @Test

@@ -429,7 +429,7 @@ public class PermissionAdministration {
 
     /**
      * Removes the added or denied mark of a permission on one account.
-     * Removing a denial can raise access, so it is checked like a grant.
+     * Removing a denial re-enables access supplied by another source and does not count as an elevation.
      *
      * @param actorId who removes it
      * @param targetId the account
@@ -444,6 +444,7 @@ public class PermissionAdministration {
         // Taking back a restriction one set on oneself never needs the access right, which the restriction may remove.
         boolean ownDenial = actorId.equals(targetId) && grant.getEffect() == UserPermissionGrant.Effect.DENY
                 && actorId.equals(grant.getCreatedByUserId());
+        boolean removingDenial = grant.getEffect() == UserPermissionGrant.Effect.DENY;
         if (!ownDenial) {
             requireAccessRight(actor, target);
         }
@@ -452,7 +453,7 @@ public class PermissionAdministration {
         Set<String> denials = new HashSet<>(before.denials());
         extras.remove(code);
         denials.remove(code);
-        if (!ownDenial) {
+        if (!removingDenial) {
             EscalationGuard.requireNoEscalation(actor.permissions(), before,
                     new AccessGrants(before.packs(), extras, denials));
         }

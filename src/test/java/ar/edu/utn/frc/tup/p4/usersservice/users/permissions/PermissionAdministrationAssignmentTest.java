@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 import ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
@@ -20,12 +21,15 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -108,5 +112,24 @@ class PermissionAdministrationAssignmentTest {
 
         verify(grants, never()).save(any());
         verify(versions, never()).advance(any());
+    }
+
+    @Test
+    void anActorCanClearADenialForAPermissionTheyDoNotHold() {
+        String code = "course.attendance.read";
+        UserPermissionGrant denial = UserPermissionGrant.of(target.getId(), code,
+                UserPermissionGrant.Effect.DENY, actorId, Instant.now());
+        when(grants.findByUserIdAndPermissionCode(target.getId(), code)).thenReturn(Optional.of(denial));
+        when(effective.grantsOf(target.getId())).thenReturn(new AccessGrants(
+                List.of(Set.of(code)), Set.of(), Set.of(code)));
+        doAnswer(invocation -> {
+            invocation.getArgument(1, Runnable.class).run();
+            return null;
+        }).when(administrators).run(eq(organizationId), any(Runnable.class));
+
+        administration.clearPermission(actorId, target.getId(), code);
+
+        verify(grants).delete(denial);
+        verify(versions).advance(List.of(target.getId()));
     }
 }
