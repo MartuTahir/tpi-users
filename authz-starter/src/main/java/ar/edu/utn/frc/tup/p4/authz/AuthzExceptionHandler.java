@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.authz;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public final class AuthzExceptionHandler {
     private final AuthzErrorResponder errors;
 
+    @Autowired
     public AuthzExceptionHandler(AuthzProblemFactory problems) {
         this(new ProblemDetailAuthzErrorResponder(problems));
     }
