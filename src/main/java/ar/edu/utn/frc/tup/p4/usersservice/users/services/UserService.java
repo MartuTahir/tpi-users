@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.RoleChangedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.TourCompletedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminContactResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissCancelledTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
@@ -306,6 +307,19 @@ public class UserService {
                 .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
                         u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
                         u.getAccountStatus(), u.getCreatedAt()))
+                .toList();
+    }
+
+    /**
+     * Other active administrators, for the staff chat (DEC-57). Names only.
+     *
+     * @param callerId the account asking, never part of the answer
+     * @return the active administrators except the caller, by last and first names
+     */
+    @Transactional(readOnly = true)
+    public List<AdminContactResponse> adminContacts(UUID callerId) {
+        return repo.adminContacts(callerId).stream()
+                .map(u -> new AdminContactResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames()))
                 .toList();
     }
 
