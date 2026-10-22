@@ -38,6 +38,14 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     Optional<User> lockEmergencyAdministrator(@Param("userId") UUID userId);
 
     /**
+     * Tells, without locking, whether an account holds the ADMIN role, whatever its state.
+     * @param userId target account
+     * @return whether the account exists with the ADMIN role
+     */
+    @Query("select count(u) > 0 from User u where u.id = :userId and u.role = ADMIN")
+    boolean hasAdministratorRole(@Param("userId") UUID userId);
+
+    /**
      * Resolves security-alert recipients without exposing account entities to auth.
      * @param userId recovered account to exclude
      * @param organizationId organization scope, or null for platform accounts

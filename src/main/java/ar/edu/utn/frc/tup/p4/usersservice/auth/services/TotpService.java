@@ -134,7 +134,9 @@ public class TotpService {
      * too: with a stolen session an attacker could enrol their own app and lock
      * the owner out. The secret stays pending until a code proves it, and a
      * repeated setup before that replaces it. This is the only time it leaves
-     * the server.
+     * the server. A setup counts as an attempt of the signed-in operations and
+     * does not clear them: only a confirm, a disable or a regeneration that
+     * succeeds does, so repeating the setup cannot reset the count of confirms.
      *
      * @param userId the signed-in user
      * @param password the current password
@@ -164,7 +166,6 @@ public class TotpService {
                 current.replaceSecret(sealed, now);
                 totps.saveAndFlush(current);
             }
-            throttle.clear(userId, Bucket.MANAGE);
             String encoded = TotpGenerator.base32(secret);
             return new Enrolment(encoded, TotpGenerator.otpauthUri(props.issuer(), accountLabel(userId), encoded));
         } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {
@@ -213,6 +214,7 @@ public class TotpService {
         throttle.check(userId, Bucket.LOGIN);
         acceptAnyCode(active, code);
         throttle.clear(userId, Bucket.LOGIN);
+        throttle.clear(userId, Bucket.REPLAY);
     }
 
     /**
@@ -240,6 +242,7 @@ public class TotpService {
         flushOrConflict(active);
         recoveryCodes.retireUnused(userId, now);
         throttle.clear(userId, Bucket.MANAGE);
+        throttle.clear(userId, Bucket.REPLAY);
     }
 
     /**
@@ -258,6 +261,7 @@ public class TotpService {
         acceptAppCode(active, code);
         List<String> codes = recoveryCodes.issue(userId);
         throttle.clear(userId, Bucket.MANAGE);
+        throttle.clear(userId, Bucket.REPLAY);
         return codes;
     }
 
@@ -299,10 +303,13 @@ public class TotpService {
     // lock them out. The answer is the same as for a wrong code, so nothing is
     // told about which codes were used. The update below stays the authority:
     // if two requests race with the same fresh code, the loser fails there.
+    // The check decrypts the secret and computes several HMACs, so it passes a
+    // budget of its own first: looser than the login's, and a success clears it.
     private void rejectReplay(UserTotp totp, String code) {
         if (!TotpGenerator.isSixDigits(code)) {
             return;
         }
+        throttle.check(totp.getUserId(), Bucket.REPLAY);
         byte[] secret = cipher.decrypt(totp.getUserId(), totp.sealed());
         OptionalLong step;
         try {

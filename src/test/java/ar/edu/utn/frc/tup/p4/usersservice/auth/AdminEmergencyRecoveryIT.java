@@ -604,7 +604,7 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
         }
         assertThat(totalOutboxEvents()).isEqualTo(before);
         assertThat(transientRejections("MISSING_PASSWORD_CHALLENGE")).isEqualTo(rejected + 32);
-        assertThat(meters.find("users.auth.emergency.rejections").counters()).hasSize(3).allSatisfy(counter ->
+        assertThat(meters.find("users.auth.emergency.rejections").counters()).hasSize(4).allSatisfy(counter ->
                 assertThat(counter.getId().getTags()).hasSize(1).allSatisfy(tag -> assertThat(tag.getKey()).isEqualTo("reason")));
         assertThat(verify(validChallenge, issued.code()).statusCode()).isEqualTo(200);
         assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_ISSUED")).isEqualTo(1);

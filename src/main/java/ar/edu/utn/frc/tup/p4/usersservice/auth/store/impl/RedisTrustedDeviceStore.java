@@ -143,10 +143,10 @@ public class RedisTrustedDeviceStore implements TrustedDeviceStore {
 
     /** {@inheritDoc} */
     @Override
-    public boolean rename(UUID userId, String deviceId, String name) {
-        Long done = redis.execute(TrustedDeviceScripts.RENAME, List.of(deviceKey(userId, deviceId)),
+    public Optional<TrustedDeviceData> rename(UUID userId, String deviceId, String name) {
+        String reply = redis.execute(TrustedDeviceScripts.RENAME, List.of(deviceKey(userId, deviceId)),
                 name == null ? "" : name);
-        return done != null && done > 0;
+        return reply == null || reply.isEmpty() ? Optional.empty() : Optional.of(read(reply));
     }
 
     /** {@inheritDoc} */

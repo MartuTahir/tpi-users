@@ -35,7 +35,9 @@ public final class AdminEmergencyAudit {
         /** Challenge storage is unreadable or contains invalid ownership data. */
         CHALLENGE_LOOKUP_FAILURE,
         /** The existing account budget refused the request or could not be checked. */
-        LOGIN_BUDGET_REJECTED
+        LOGIN_BUDGET_REJECTED,
+        /** The challenge belongs to an account that does not hold the ADMIN role. */
+        NOT_AN_ADMINISTRATOR
     }
 
     /** Existing durable audit publisher. */
