@@ -142,41 +142,37 @@ budget, cancellation, retry and expiry protections apply to admin discovery.
 
 ## Compact Notes presentation
 
-Notes use a compact horizontal track with circular kit avatars, two-line speech
-bubbles and concise names. Quiet kit controls replace outlined item frames.
-The bubble overlaps the avatar's upper edge, with the bubble/tail layered above
-the avatar and the name below. Preview typography uses extended-grapheme length:
-up to 20 uses `--fs-ui`, 21–40 uses `--fs-small`, and 41–80 uses `--fs-micro`
-(currently approximately 14/13/12 px). The two-line visual clamp does not alter
-the text passed to the full viewer. The same size classification selects minimum
-bubble heights of 32/44/48 px and avatar overlaps of 4/10/16 px, using only kit
-spacing tokens. Long text wraps anywhere inside the two-line preview.
-The heading, lifetime badge, self caption, visibility explanations and counters
-are removed. The inline viewer offers new-note replacement and conditional
-deletion for the owner; editor/viewer dismissal uses the normal translated close
-icon or Escape, preserving the existing draft-discard confirmation. Lifecycle
-timestamps and the dedicated close-note action are not rendered. Required
-validation, mutation errors and explicit retry remain available.
+Notes use a compact horizontal track with circular kit avatars, fixed three-line
+speech-bubble previews in `--fs-micro`, and concise names. The bubble overlaps the
+avatar's upper edge; the full note remains available in the inline viewer.
+Avatars use the public kit `md` variant; no kit internals are overridden.
+The strip reveals ten notes at a time using horizontal continuation and an
+accessible load-more control, with bounded server windows rather than totals.
 
-Tiles are 67.2 px wide instead of 96 px (30% narrower at the current token scale).
-Avatars use the public kit `md` variant (34 px), replacing `lg` (56 px); no kit
-internals are overridden. Track gap and tile padding are 2.8 px instead of 4 px;
-the name gap is 4 px instead of 8 px. Combined track/section vertical padding is
-16 px instead of 32 px. A CSS box-model estimate gives roughly 110–125 px instead
-of 160–170 px for the closed strip, depending on text and theme metrics: about a
-30% reduction. These are source-derived estimates, not browser measurements.
-Preview font sizes remain unchanged. Tile controls have a 44 px minimum height;
-the explicit load-more and Open chat controls use the kit's 44 px large size.
+The first activation of an own tile opens a focused editor immediately, prefilled
+with the confirmed text or empty for a new note. Publish/Update and conditional
+Delete share that editor. Enter or Shift+Enter submits once, except during IME
+composition; pending mutations are single-flight. Escape or the translated close
+icon immediately discards an unsubmitted draft, restores tile focus and preserves
+the parent Chat panel. Pending requests cannot be concealed by dismissal. No
+discard confirmation, separate Edit step, lifecycle timestamp or extra own viewer
+is rendered. Deletion is immediate, as explicitly accepted for this feature.
 
-An external pointer single click opens the viewer after a 280 ms disambiguation
-window. Double click cancels that selection and requests Chat with the note's
-current author identity. Native keyboard activation reads immediately, and the
-external viewer exposes a translated, author-labelled Open chat button for
-keyboard/touch use. Own notes never expose a self-chat action. Timers are cleared
-on destruction or interaction-scope/busy changes, and delayed selection rechecks
-the current account slot, note identity and scope.
+The frontend normalizes pasted whitespace and extracts visible text from inert
+markup before sending the mutation. The counter and validation use the same
+effective text and 1–80 extended-grapheme bound, retaining the 4096-code-unit raw
+guard. Invalid interaction uses the kit's error border and compact counter;
+server/network failures retain the draft and localized feedback. Backend
+validation remains authoritative: its existing markup regex can reject ambiguous
+letter comparisons such as `a < b > c`, which the frontend preserves as text.
 
-Both Chat gestures emit through the smart Notes container to the panel's existing
+An external tile's first native activation immediately reads it. A second
+activation of that same selected live note requests Chat, with no timing window,
+double-click handler or delayed selection. Keyboard/touch use the same sequence.
+Own notes never expose a self-chat action. Expiry and current identity/scope are
+rechecked at interaction time; the strip has no background polling timer.
+
+The external Chat action emits through the smart Notes container to the panel's existing
 `openResult` / `ChatPanelDataService.openWith` path. Known conversations are reused
 without a create request; otherwise the existing server-authorized get-or-create
 command is used. There is no Notes-specific Chat endpoint or copied authorization
@@ -184,6 +180,19 @@ policy. Opening is single-flight; changing account, canonical role, cohort,
 filter, panel/list visibility, search or appeals invalidates the pending scope,
 cancels the subscription and prevents late navigation/errors. Server denials use
 the existing translated Chat error and leave the Notes viewer available.
+
+### Wire-contract compatibility
+
+GET returns the raw bounded `Feed` object (`notes`, `visibility_partial`,
+`server_time`, optional `authors` and `next_cursor`); PUT returns a raw `Note`;
+DELETE returns 204 without a body, including stale/expired identifiers. The
+frontend's shared case interceptor maps wire snake_case to application camelCase.
+This is a known variance from the frontend's generic `ApiResponse<T>` /
+`PaginatedResponse<T>` convention, not an assertion of compliance with it. Both
+sides retain the same accepted cursor contract: wrapping just one side or
+inventing page totals would break compatibility. Errors remain the shared typed
+`application/problem+json` contract; all Notes responses are `no-store`. OpenAPI
+explicitly documents 200/204, 429 with `Retry-After`, and typed 503 responses.
 
 ## Ephemeral storage and failures
 

@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.notes.Note;
 import ar.edu.utn.frc.tup.p4.usersservice.users.notes.NoteText;
 import ar.edu.utn.frc.tup.p4.usersservice.users.notes.NotesService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -29,6 +33,14 @@ import java.util.UUID;
 @RequestMapping("${app.api.private-path}/notes")
 @PreAuthorize("principal.isPerson()")
 @Tag(name = "Ephemeral notes")
+@ApiResponse(responseCode = "429", description = "Notes request budget exhausted; type rate-limited.",
+        headers = @Header(name = "Retry-After", description = "Seconds before retrying.",
+                schema = @Schema(type = "integer", example = "60")),
+        content = @Content(mediaType = "application/problem+json",
+                schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
+@ApiResponse(responseCode = "503", description = "Notes storage unavailable; type notes-unavailable.",
+        content = @Content(mediaType = "application/problem+json",
+                schema = @Schema(ref = "#/components/schemas/ProblemDetail")))
 public class NotesController {
     /** Notes use cases. */
     private final NotesService notes;
@@ -49,7 +61,9 @@ public class NotesController {
             description = "Optional cohort_id and at most 20 peer_ids are candidates, never authority. "
                      + "Administrators use author_role (ALL or an account role) and an optional after UUID. "
                      + "Each administrator window inspects at most 20 active accounts; next_cursor continues discovery. "
-                     + "The current database role authorizes administrator access. Partial academic failures are flagged.")
+                      + "The current database role authorizes administrator access. Partial academic failures are flagged.")
+    @ApiResponse(responseCode = "200", description = "Bounded live-note window, not a page-number envelope.",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = NotesService.Feed.class)))
     @GetMapping
     public NotesService.Feed feed(@AuthenticationPrincipal GatewayPrincipal principal,
                                  @RequestParam(name = "cohort_id", required = false) UUID cohort,
@@ -64,6 +78,8 @@ public class NotesController {
      * @return a fresh replacement with exactly 24 hours of life
      */
     @Operation(summary = "Replace my note (1–80 Unicode graphemes; 24-hour TTL)")
+    @ApiResponse(responseCode = "200", description = "Server-confirmed replacement note.",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = Note.class)))
     @PutMapping("/me")
     public Note publish(@AuthenticationPrincipal GatewayPrincipal principal, @Valid @RequestBody Publication request) {
         return notes.publish(principal.id(), request.text());
@@ -74,6 +90,8 @@ public class NotesController {
      * @return idempotent no-content result, including stale and expired ids
      */
     @Operation(summary = "Delete my note only if its replacement id still matches")
+    @ApiResponse(responseCode = "204", description = "Deleted, already expired, absent or replaced; no response body.",
+            content = @Content)
     @DeleteMapping("/me/{noteId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal GatewayPrincipal principal, @PathVariable UUID noteId) {
         notes.delete(principal.id(), noteId);

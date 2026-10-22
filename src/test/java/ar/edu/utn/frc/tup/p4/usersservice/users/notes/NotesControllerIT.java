@@ -10,12 +10,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.ObjectMapper;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 import java.util.UUID;
 import java.util.HashSet;
@@ -33,6 +36,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class NotesControllerIT extends AbstractIntegrationTest {
     private static final String BASE = "/api/users/notes";
+    // Global author discovery needs its own committed fixtures, not other suites' accounts.
+    // Like the shared integration containers, this database lives until JVM/Ryuk cleanup.
+    @ServiceConnection
+    private static final MySQLContainer<?> NOTES_MYSQL = new MySQLContainer<>(DockerImageName.parse("mysql:8.4"))
+            .withDatabaseName("notes")
+            .withTmpFs(java.util.Map.of("/var/lib/mysql", "rw"))
+            .withStartupTimeout(java.time.Duration.ofMinutes(3))
+            .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci",
+                    "--default-time-zone=+00:00");
+
+    static {
+        NOTES_MYSQL.start();
+    }
+
     @Autowired private WebApplicationContext context;
     @Autowired private UserRepository users;
     @Autowired private ObjectMapper mapper;
@@ -43,6 +60,31 @@ class NotesControllerIT extends AbstractIntegrationTest {
     void setup() {
         mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean(NotesCacheFilter.class)).apply(springSecurity()).build();
+    }
+
+    @Test
+    void generatedContractMatchesNotesWireBodiesAndNoContentDeletion() throws Exception {
+        String body = mvc.perform(get("/api/users/public/v3/api-docs"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var spec = mapper.readTree(body);
+        var paths = spec.path("paths");
+        var feed = paths.path(BASE).path("get").path("responses");
+        var publish = paths.path(BASE + "/me").path("put").path("responses");
+        var deletion = paths.path(BASE + "/me/{noteId}").path("delete").path("responses");
+        String feedRef = feed.path("200").path("content").path("application/json")
+                .path("schema").path("$ref").asString();
+        assertThat(spec.at(feedRef.replace("#", "")).path("properties").has("visibility_partial")).isTrue();
+        String noteRef = publish.path("200").path("content").path("application/json")
+                .path("schema").path("$ref").asString();
+        assertThat(spec.at(noteRef.replace("#", "")).path("properties").has("expires_at")).isTrue();
+        assertThat(deletion.has("204")).isTrue();
+        assertThat(deletion.has("200")).isFalse();
+        assertThat(deletion.path("204").has("content")).isFalse();
+        for (var responses : java.util.List.of(feed, publish, deletion)) {
+            assertThat(responses.path("429").path("headers").has("Retry-After")).isTrue();
+            assertThat(responses.path("503").path("content").has("application/problem+json")).isTrue();
+            assertThat(responses.path("403").path("content").has("application/problem+json")).isTrue();
+        }
     }
 
     @Test
