@@ -27,6 +27,9 @@ import java.util.regex.Pattern;
 @SuppressWarnings("PMD.CommentSize")
 public class NotificationEventPublisher {
 
+    /** Organization whose mail keeps the legacy platform brand because it has no organization branding. */
+    private static final UUID LEGACY_MAIL_ORGANIZATION_ID =
+            UUID.fromString("00000000-0000-4000-8000-000000000001");
     /** Pattern guarding display names loaded from persisted organization rows. */
     private static final Pattern DISPLAY_NAME_PATTERN = Pattern.compile(OrganizationBranding.DISPLAY_NAME_PATTERN);
     /** Pattern allowing only the validated HTTPS logo URLs used by organization branding. */
@@ -180,7 +183,7 @@ public class NotificationEventPublisher {
     }
 
     private MailOrganizationBranding organizationBranding(UUID organizationId) {
-        if (organizationId == null) {
+        if (organizationId == null || LEGACY_MAIL_ORGANIZATION_ID.equals(organizationId)) {
             return null;
         }
         Organization organization = organizations.findById(organizationId)

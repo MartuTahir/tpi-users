@@ -153,6 +153,23 @@ class NotificationEventPublisherTest {
     }
 
     @Test
+    void the_legacy_tup_organization_keeps_the_platform_mail_brand() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID tupId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        when(outbox.userOrganization(userId)).thenReturn(tupId);
+
+        publisher().send(EmailType.TWO_FACTOR_CODE, userId, "ana@frc.utn.edu.ar",
+                Map.of("firstNames", "Ana", "code", "123456"));
+
+        verify(outbox).publishSerialized(eq("notifications.events"), eq(userId.toString()),
+                envelopeCaptor.capture(), eq("user"), eq(userId), jsonCaptor.capture());
+
+        JsonNode root = NOTIFICATIONS_MIRROR.readTree(jsonCaptor.getValue());
+        assertThat(root.path("organization_id").asText()).isEqualTo(tupId.toString());
+        assertThat(root.path("payload").has("organization")).isFalse();
+    }
+
+    @Test
     void invalid_persisted_logo_and_color_are_omitted() throws Exception {
         UUID userId = UUID.randomUUID();
         Organization organization = Organization.create("uba", "Universidad de Buenos Aires");
