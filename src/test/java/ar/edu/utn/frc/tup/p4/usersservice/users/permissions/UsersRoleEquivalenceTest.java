@@ -170,7 +170,7 @@ class UsersRoleEquivalenceTest {
     }
 
     @Test
-    void theFourRolePacksHoldNothingNoEndpointNeeds() {
+    void theFourRolePacksKeepOnlyUsersPermissionsNeededByEndpoints() {
         Set<String> needed = new HashSet<>(PERMISSION_OF.values());
         // Organization-domain handlers enforce these permissions in the service layer.
         needed.add(UsersPermissions.ORGANIZATION_READ);
@@ -178,6 +178,8 @@ class UsersRoleEquivalenceTest {
         List<FactoryPack> rolePacks = List.of(FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR,
                 FactoryPack.ADMIN);
 
-        rolePacks.forEach(pack -> assertThat(needed).containsAll(pack.permissions()));
+        rolePacks.forEach(pack -> assertThat(pack.permissions().stream()
+                .filter(permission -> permission.startsWith("users.")))
+                .allMatch(needed::contains));
     }
 }

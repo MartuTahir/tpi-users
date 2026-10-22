@@ -1,0 +1,73 @@
+# Base pack service assignments
+
+This integration batch adds the service permissions below to the existing
+system packs. The labels map to the package source as follows: ESTUDIANTE is
+STUDENT, PROFESOR is PROFESSOR, GESTOR is GESTOR, and ADMIN is ADMIN. The
+explicit ORG_ADMIN system pack inherits ADMIN's permissions plus its existing
+organization administration permissions.
+
+## Engine Challenge
+
+| Permission | Packs |
+|---|---|
+| `engine-challenge.attempt-queue.read` | PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.attempt.annul` | PROFESSOR, ADMIN |
+| `engine-challenge.attempt.grade` | PROFESSOR, ADMIN |
+| `engine-challenge.attempt.read` | STUDENT, PROFESSOR, ADMIN |
+| `engine-challenge.attempt.reverse` | PROFESSOR, ADMIN |
+| `engine-challenge.attempt.write` | STUDENT |
+| `engine-challenge.challenge.copy` | PROFESSOR, ADMIN |
+| `engine-challenge.challenge.read` | PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.challenge.write` | PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.course-attempt.read` | PROFESSOR, ADMIN |
+| `engine-challenge.grade-roster.read` | PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.grade.read` | STUDENT, PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.marketplace.read` | PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.marketplace.share` | PROFESSOR, ADMIN |
+| `engine-challenge.my-attempt.read` | STUDENT |
+| `engine-challenge.node-attempt.read` | STUDENT, PROFESSOR, GESTOR, ADMIN |
+| `engine-challenge.outbox.purge` | ADMIN |
+| `engine-challenge.outbox.read` | ADMIN |
+| `engine-challenge.progress.read` | STUDENT, PROFESSOR, ADMIN |
+
+## Backoffice
+
+| Permission | Packs |
+|---|---|
+| `backoffice.alerts.read` | PROFESSOR, GESTOR, ADMIN |
+| `backoffice.alerts.write` | ADMIN |
+| `backoffice.audit.read` | PLATFORM_SUPER_ADMIN |
+| `backoffice.csat.read` | PROFESSOR, ADMIN |
+| `backoffice.ingestion.read` | ADMIN |
+| `backoffice.parameter.read` | PROFESSOR, ADMIN |
+| `backoffice.reports.read` | PROFESSOR, GESTOR, ADMIN |
+| `backoffice.reports.write` | GESTOR, ADMIN |
+
+These Backoffice permissions remain unassigned while their package destination
+is unresolved: `backoffice.git.write`,
+`backoffice.global-parameters.read`, `backoffice.llm.write`,
+`backoffice.parameters.write`, and `backoffice.settings.write`. The last three
+have organization scope in the current Compose catalogue; the handoff does not
+settle their role assignment. The first two keep their platform scope, with no
+destination decided.
+
+## Notifications and Practical Challenge
+
+- `notifications.moderation.read` remains in PROFESSOR, GESTOR, and ADMIN, as
+  specified by the base package matrix.
+- `notifications.incident.write` and `notifications.retention.write` are in
+  ADMIN.
+- `practical-challenge.review-mark.write` is in PROFESSOR and ADMIN.
+
+The `backoffice.parameter.read` person permission is singular. Migration V159
+renames old pack items and direct grants while retaining each user's pack
+assignment rows and preserving DENY when old and new grant rows both exist. The
+M2M scope `backoffice.parameters.read` remains plural and unchanged.
+
+The Compose snapshot contains 150 person permissions. It has no code collision
+between any of those permissions and the 37 distinct M2M scopes in
+`registry/services.yml`.
+
+Current Java factory pack counts for this integration batch, including the
+existing Users permissions, are STUDENT 6, PROFESSOR 23, GESTOR 19, ADMIN 42,
+ORG_ADMIN 46, and PLATFORM_SUPER_ADMIN 11.

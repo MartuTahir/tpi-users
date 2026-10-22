@@ -40,20 +40,38 @@ class FactoryPackTest {
     void aPackOnlyHoldsTheScopeOfItsKind(FactoryPack pack) {
         boolean platform = pack.kind() == AccountKind.PLATFORM;
 
-        assertThat(pack.permissions()).allMatch(code -> code.startsWith("platform.") == platform);
+        assertThat(pack.permissions()).allMatch(code ->
+                (code.startsWith("platform.") || code.equals("backoffice.audit.read")) == platform);
     }
 
     @Test
-    void studentGetsNothingAndProfessorOnlyWhatItHadBefore() {
-        assertThat(FactoryPack.STUDENT.permissions()).isEmpty();
-        assertThat(FactoryPack.PROFESSOR.permissions()).containsExactlyInAnyOrder(
-                "users.users.read", "users.whitelist-requests.write");
+    void studentGetsTheSixEnginePermissionsAndProfessorGetsTheHandoffPermissions() {
+        assertThat(FactoryPack.STUDENT.permissions()).hasSize(6).containsExactlyInAnyOrder(
+                "engine-challenge.attempt.read", "engine-challenge.attempt.write", "engine-challenge.grade.read",
+                "engine-challenge.my-attempt.read", "engine-challenge.node-attempt.read",
+                "engine-challenge.progress.read");
+        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(23).contains(
+                "users.users.read", "users.whitelist-requests.write",
+                "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
+                "backoffice.reports.read", "engine-challenge.marketplace.read",
+                "notifications.moderation.read", "practical-challenge.review-mark.write");
+    }
+
+    @Test
+    void gestorGetsTheHandoffPermissionsIncludingMarketplaceRead() {
+        assertThat(FactoryPack.GESTOR.permissions()).hasSize(19).contains(
+                "users.users.read", "users.users.write", "users.roles.write",
+                "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
+                "engine-challenge.marketplace.read", "notifications.moderation.read");
     }
 
     @Test
     void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(14)
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(42)
                 .contains("users.organization.read", "users.organization.write")
+                .contains("backoffice.alerts.write", "backoffice.ingestion.read", "backoffice.parameter.read",
+                        "engine-challenge.outbox.purge", "notifications.incident.write",
+                        "notifications.retention.write", "practical-challenge.review-mark.write")
                 .doesNotContain("users.whitelist-requests.write");
     }
 
@@ -68,7 +86,7 @@ class FactoryPackTest {
     void orgAdminDoesEverythingAdminDoesAndAdministersTheOrganization() {
         assertThat(FactoryPack.ORG_ADMIN.permissions()).containsAll(FactoryPack.ADMIN.permissions())
                 .contains("users.organization.write", "users.pack.write", "users.access.write")
-                .hasSize(18);
+                .hasSize(46);
     }
 
     @Test
@@ -77,7 +95,7 @@ class FactoryPackTest {
                 "platform.organization.read", "platform.organization.write", "platform.organization.suspend",
                 "platform.support.access", "platform.support.write",
                 "platform.access.read", "platform.access.write", "platform.account.read", "platform.account.write",
-                "platform.pack.write");
+                "platform.pack.write", "backoffice.audit.read");
     }
 
     @Test

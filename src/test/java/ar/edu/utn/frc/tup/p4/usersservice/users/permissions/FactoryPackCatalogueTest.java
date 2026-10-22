@@ -20,7 +20,7 @@ class FactoryPackCatalogueTest {
     @BeforeAll
     static void load() throws IOException {
         try (InputStream in = FactoryPackCatalogueTest.class.getResourceAsStream(
-                "/permission-catalog/users-catalogue.json")) {
+                "/permission-catalog/compose-catalogue.json")) {
             catalogue = PermissionCatalog.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
         }
     }
@@ -45,5 +45,14 @@ class FactoryPackCatalogueTest {
                 .filter(code -> !held.contains(code)).toList();
 
         assertThat(usersOwned).isEmpty();
+    }
+
+    @Test
+    void theComposeSnapshotContainsTheServiceHandoffPermissions() {
+        assertThat(catalogue.size()).isEqualTo(150);
+        assertThat(catalogue.codes()).contains(
+                "backoffice.parameter.read", "engine-challenge.marketplace.read",
+                "notifications.incident.write", "notifications.retention.write",
+                "practical-challenge.review-mark.write");
     }
 }

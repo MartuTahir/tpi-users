@@ -2,22 +2,29 @@
 
 ## Flyway allocation
 
-The integrated Users stream contains the untouched `origin/develop` migrations
-through `V124`, followed by the organization and permission migrations at
-`V125` through `V141`. Their contents are unchanged from the integration
-branch; only their Flyway versions moved to follow develop. The versions are
-unique. Keep versions unique across dotted and underscored Flyway version
-components (for example, `V3_1` is version `3.1`).
+The local integration worktree carries the organization and permission
+migrations at `V125` through `V141`. A fresh `origin/develop` now contains
+terms migrations through `V128`, and open PR #186 reserves `V150` through
+`V158` for its integration. This task uses `V159` for the Backoffice person
+permission rename. The older local `V125` through `V128` filenames still need
+reconciliation against the fresh develop history before the integration branch
+is merged; do not renumber them independently.
+
+Keep versions unique across dotted and underscored Flyway version components
+(for example, `V3_1` is version `3.1`). Recheck `origin/develop` and open PRs
+before allocating each new version.
 
 | Versions | Owner | Scope |
 |---|---|---|
 | `V1`–`V105` | Existing Users baseline | Existing Users schema and history |
-| `V106`–`V124` | `origin/develop` | Emergency recovery, trusted devices, legal settings and terms lifecycle, platform settings, outbox index, and reconciliation state |
-| `V125`–`V129` | Organization front | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
-| `V130`–`V132` | Permissions front | Permission packs, direct grants/denials, and permission audit |
-| `V133`–`V137` | Organization events and support front | Temporary support grants, append-only grant audit, outbox correlation metadata, platform organization provisioning, and audited support-grant permission checks |
-| `V138`–`V141` | Organization and permissions fronts | Organization email domains and audit, branding, platform permission packs and role defaults |
-| `V142` onward | Available | Future migrations; check `origin/develop` before allocating a version |
+| `V106`–`V128` | `origin/develop` (fresh fetch, 2026-10-22) | Emergency recovery, trusted devices, legal settings and terms lifecycle, platform settings, outbox index, reconciliation state, and terms audit |
+| `V125`–`V129` | Local organization integration (V125–V128 collide with fresh upstream names) | Organization table and seed, account and identity scoping, whitelist/invitation scoping, platform email exclusion, and supporting indexes |
+| `V130`–`V132` | Local permissions integration | Permission packs, direct grants/denials, and permission audit |
+| `V133`–`V137` | Local organization events and support integration | Temporary support grants, append-only grant audit, outbox correlation metadata, platform organization provisioning, and audited support-grant permission checks |
+| `V138`–`V141` | Local organization and permissions integration | Organization email domains and audit, branding, platform permission packs and role defaults |
+| `V150`–`V158` | Open PR #186 | Organization and permission integration migrations |
+| `V159` | Permissions front | Rename the Backoffice person permission and preserve existing pack and grant assignments |
+| `V160` onward | Available | Future migrations; check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`
 identifies a platform account; the initial `tup` organization is seeded by

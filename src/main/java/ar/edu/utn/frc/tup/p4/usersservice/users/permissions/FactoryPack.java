@@ -42,27 +42,29 @@ import static ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissi
  */
 public enum FactoryPack {
 
-    /** Students: nothing in this service. */
-    STUDENT(AccountKind.ORGANIZATION, Set.of(), "Estudiante", "Student",
-            "Sin permisos adicionales.", "No additional permissions."),
+    /** Students. */
+    STUDENT(AccountKind.ORGANIZATION, studentServicePermissions(), "Estudiante", "Student",
+            "Consulta y entrega sus intentos y progreso.", "Reads and submits attempts and progress."),
 
     /** Professors. */
-    PROFESSOR(AccountKind.ORGANIZATION, Set.of(USERS_READ, WHITELIST_REQUESTS_WRITE), "Profesor", "Professor",
-            "Consulta usuarios y crea solicitudes de inclusión.", "Can read users and create whitelist requests."),
+    PROFESSOR(AccountKind.ORGANIZATION, union(Set.of(USERS_READ, WHITELIST_REQUESTS_WRITE),
+            professorServicePermissions()), "Profesor", "Professor",
+            "Consulta usuarios y gestiona capacidades docentes.", "Can read users and use professor capabilities."),
 
     /** Managers. */
-    GESTOR(AccountKind.ORGANIZATION, Set.of(USERS_READ, USERS_WRITE, ROLES_WRITE, WHITELIST_READ,
+    GESTOR(AccountKind.ORGANIZATION, union(Set.of(USERS_READ, USERS_WRITE, ROLES_WRITE, WHITELIST_READ,
             WHITELIST_WRITE, WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE),
+            gestorServicePermissions()),
             "Gestor", "Manager", "Gestiona usuarios docentes, roles e inclusiones.",
             "Manages staff accounts, roles, and whitelist entries."),
 
     /** Administrators, as the role was. */
-    ADMIN(AccountKind.ORGANIZATION, adminPermissions(), "Administrador", "Administrator",
+    ADMIN(AccountKind.ORGANIZATION, adminPackagePermissions(), "Administrador", "Administrator",
             "Administra las cuentas y la configuración de la organización.",
             "Manages organization accounts and settings."),
 
     /** Administers an organization: all of ADMIN plus packs and access. */
-    ORG_ADMIN(AccountKind.ORGANIZATION, union(adminPermissions(), Set.of(ORGANIZATION_READ, ORGANIZATION_WRITE,
+    ORG_ADMIN(AccountKind.ORGANIZATION, union(adminPackagePermissions(), Set.of(ORGANIZATION_READ, ORGANIZATION_WRITE,
             PACK_READ, PACK_WRITE, ACCESS_READ, ACCESS_WRITE)), "Administrador de organización", "Organization admin",
             "Administra la organización y sus permisos de acceso.",
             "Manages the organization and its access permissions."),
@@ -71,7 +73,7 @@ public enum FactoryPack {
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_READ, PLATFORM_ORGANIZATION_WRITE,
             PLATFORM_ORGANIZATION_SUSPEND, PLATFORM_SUPPORT_ACCESS,
             PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE,
-            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE, PLATFORM_PACK_WRITE),
+            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE, PLATFORM_PACK_WRITE, "backoffice.audit.read"),
             "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
             "Manages platform organizations and accounts.");
@@ -130,6 +132,55 @@ public enum FactoryPack {
                 ROLES_WRITE, WHITELIST_READ, WHITELIST_WRITE,
                 WHITELIST_REQUESTS_READ, WHITELIST_REQUESTS_RESOLVE, STAFF_INVITATIONS_WRITE, INVITATIONS_WRITE,
                 ACCESS_HISTORY_READ, AUDIT_READ);
+    }
+
+    private static Set<String> professorServicePermissions() {
+        return union(commonEngineReadPermissions(), Set.of(
+                "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
+                "backoffice.reports.read",
+                "engine-challenge.attempt-queue.read", "engine-challenge.attempt.annul",
+                "engine-challenge.attempt.grade", "engine-challenge.attempt.read",
+                "engine-challenge.attempt.reverse", "engine-challenge.challenge.copy",
+                "engine-challenge.challenge.read", "engine-challenge.challenge.write",
+                "engine-challenge.course-attempt.read", "engine-challenge.grade-roster.read",
+                "engine-challenge.marketplace.read", "engine-challenge.marketplace.share",
+                "engine-challenge.progress.read", "notifications.moderation.read",
+                "practical-challenge.review-mark.write"));
+    }
+
+    private static Set<String> gestorServicePermissions() {
+        return union(commonEngineReadPermissions(), Set.of(
+                "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
+                "engine-challenge.attempt-queue.read", "engine-challenge.challenge.read",
+                "engine-challenge.challenge.write", "engine-challenge.grade-roster.read",
+                "engine-challenge.marketplace.read", "notifications.moderation.read"));
+    }
+
+    private static Set<String> adminPackagePermissions() {
+        return union(adminPermissions(), union(commonEngineReadPermissions(), Set.of(
+                "backoffice.alerts.read", "backoffice.alerts.write", "backoffice.csat.read",
+                "backoffice.ingestion.read", "backoffice.parameter.read", "backoffice.reports.read",
+                "backoffice.reports.write",
+                "engine-challenge.attempt-queue.read", "engine-challenge.attempt.annul",
+                "engine-challenge.attempt.grade", "engine-challenge.attempt.read",
+                "engine-challenge.attempt.reverse", "engine-challenge.challenge.copy",
+                "engine-challenge.challenge.read", "engine-challenge.challenge.write",
+                "engine-challenge.course-attempt.read", "engine-challenge.grade-roster.read",
+                "engine-challenge.marketplace.read", "engine-challenge.marketplace.share",
+                "engine-challenge.outbox.purge", "engine-challenge.outbox.read",
+                "engine-challenge.progress.read", "notifications.incident.write",
+                "notifications.moderation.read", "notifications.retention.write",
+                "practical-challenge.review-mark.write")));
+    }
+
+    private static Set<String> studentServicePermissions() {
+        return union(commonEngineReadPermissions(), Set.of(
+                "engine-challenge.attempt.read", "engine-challenge.attempt.write",
+                "engine-challenge.my-attempt.read", "engine-challenge.progress.read"));
+    }
+
+    private static Set<String> commonEngineReadPermissions() {
+        return Set.of("engine-challenge.grade.read", "engine-challenge.node-attempt.read");
     }
 
     private static Set<String> union(Set<String> first, Set<String> second) {
