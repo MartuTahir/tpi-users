@@ -228,6 +228,24 @@ public class LegalController {
     }
 
     /**
+     * Leaves the trace of a person declining the terms at the gate. Declining itself is ending the
+     * session, which the client does; this is only so admins can tell who said no.
+     *
+     * @param p the authenticated caller
+     */
+    @Operation(summary = "Records that I declined the terms")
+    @ApiResponse(responseCode = NO_CONTENT, description = "Recorded.")
+    @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+    @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
+                      SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
+    @PreAuthorize(PERSON_ONLY)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PostMapping("${app.api.private-path}/me/terms/reject")
+    public void reject(@AuthenticationPrincipal GatewayPrincipal p) {
+        users.rejectTerms(p.id());
+    }
+
+    /**
      * Voluntarily withdraws the caller's acceptance and ends their session
      * immediately (DEC-T10).
      *

@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,8 @@ public class StaffInvitationHandler {
     private final NotificationEventPublisher mails;
     /** Reads the live ACTIVE terms version, never a fixed property (DEC-T01/T05). */
     private final TermsVersionService termsVersions;
+    /** Logs the acceptance the new account signs up with (DEC-T13). */
+    private final TermsAcceptanceRecorder termsLog;
 
     /**
      * @param userRepository user accounts
@@ -65,6 +68,7 @@ public class StaffInvitationHandler {
      * @param invitationTokenService token and OTP operations
      * @param notificationPublisher notification outbox writer
      * @param termsVersionService reads the current ACTIVE terms version
+     * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      */
     public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
                                   UserRepository userRepository,
@@ -72,7 +76,8 @@ public class StaffInvitationHandler {
                                   StaffInvitationProperties invitationProperties,
                                   PasswordEncoder passwordEncoder,
                                   NotificationEventPublisher notificationPublisher,
-                                  TermsVersionService termsVersionService) {
+                                  TermsVersionService termsVersionService,
+                                  TermsAcceptanceRecorder termsAcceptanceRecorder) {
         this.tokens = invitationTokenService;
         this.users = userRepository;
         this.emailPolicy = institutionalEmailPolicy;
@@ -80,6 +85,7 @@ public class StaffInvitationHandler {
         this.encoder = passwordEncoder;
         this.mails = notificationPublisher;
         this.termsVersions = termsVersionService;
+        this.termsLog = termsAcceptanceRecorder;
     }
 
     /**
@@ -181,6 +187,7 @@ public class StaffInvitationHandler {
                 stage.passwordHash(), invitation.getRole(), stage.termsVersion());
         created.activate();
         users.saveAndFlush(created);
+        termsLog.recordSignUp(created);
         return created.getId();
     }
 

@@ -87,13 +87,13 @@ public class TermsVersion extends BaseSoftDeletableEntity {
      * matching {@link TermsVersionSection}/{@link TermsVersionSummary} rows
      * alongside it.
      *
-     * @param versionCode the admin-chosen public identifier
+     * @param versionCode the public identifier, or {@code null}: it can be given when scheduling
      * @return the new draft, not yet persisted
      */
     public static TermsVersion draft(String versionCode) {
         TermsVersion v = new TermsVersion();
         v.setId(UUID.randomUUID());
-        v.versionCode = Objects.requireNonNull(versionCode, "versionCode is required");
+        v.versionCode = versionCode;
         v.status = TermsVersionStatus.DRAFT;
         Instant now = Instant.now();
         v.setCreatedAt(now);
@@ -133,9 +133,33 @@ public class TermsVersion extends BaseSoftDeletableEntity {
     }
 
     /**
-     * SCHEDULED -> DRAFT, clearing the dates it was scheduled with and
-     * recording when, so a dangling pre-acceptance or notice can explain
-     * itself later (DEC-T24).
+     * Gives this draft the code it will go out under, when it is scheduled.
+     *
+     * @param code the version code, `vX.Y.Z`
+     * @throws IllegalStateException if this version is not a DRAFT
+     */
+    public void assignVersionCode(String code) {
+        requireStatus(TermsVersionStatus.DRAFT);
+        this.versionCode = Objects.requireNonNull(code, "versionCode is required");
+        setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Records that the draft's content was edited, so it can be told apart from its siblings.
+     *
+     * @param now instant of the edit
+     * @throws IllegalStateException if this version is not a DRAFT
+     */
+    public void markEdited(Instant now) {
+        requireStatus(TermsVersionStatus.DRAFT);
+        setUpdatedAt(Objects.requireNonNull(now, NOW_REQUIRED));
+    }
+
+    /**
+     * SCHEDULED -> DRAFT, clearing the dates and the version code it was scheduled
+     * with, and recording when, so a dangling pre-acceptance or notice can explain
+     * itself later (DEC-T24). The code goes back to the pool: a draft only holds one
+     * from the moment it is scheduled.
      *
      * @param now instant of the cancellation
      * @throws IllegalStateException if this version is not SCHEDULED
@@ -147,6 +171,7 @@ public class TermsVersion extends BaseSoftDeletableEntity {
         // PMD NullAssignment: intentional - back to DRAFT means no schedule dates.
         this.effectiveFrom = null;
         this.enforcementDate = null;
+        this.versionCode = null;
         this.cancelledAt = Objects.requireNonNull(now, NOW_REQUIRED);
         setUpdatedAt(now);
     }

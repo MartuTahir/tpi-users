@@ -204,6 +204,45 @@ end to end.
   behalf was considered and discarded, because a consent the user never gave is
   a legal decision, not a technical one.
 
+- **DEC-T26 - A draft gets its version code when it is scheduled.** Giving
+  the code at creation let drafts reserve numbers between them and leave gaps in
+  the sequence. `terms_versions.version_code` is nullable (V125) and
+  `POST /admin/legal/terms-versions/{id}/schedule` takes the code
+  (`version_code`). The code must be `vX.Y.Z` with X and Y a single digit and
+  Z up to two, unused, higher than every version that went out
+  (ACTIVE, SCHEDULED or RETIRED, else 409 `terms-version-code-regressive`) and
+  at most one major ahead of it. Creating a draft with a code is still accepted
+  (the older clients did), and a draft that has one can be scheduled without
+  sending it. **Cancelling a launch gives the code back:** `cancelSchedule`
+  clears it, so another draft (or the same one) can take it, and V126 released
+  the codes the drafts of that time still held. The notices, the dangling
+  pre-acceptances and the cancellation event keep naming the launch by the code
+  it went out with.
+- **DEC-T27 - A cancelled launch voids the early acceptances, and says so.**
+  Clearing a pre-acceptance (DEC-T17) used to leave no trace, so an account that
+  accepted the version again later looked like it had accepted it twice. It now
+  writes a `CANCELLED` event in the account's own log (V127), shown in the
+  profile history.
+- **DEC-T28 - The terms audit log.** `terms_audit_log` (V127) is an
+  append-only record of what admins do with versions (draft created, edited,
+  deleted, scheduled, schedule cancelled) and the platform does (activated,
+  retired), and of what people do with their acceptance (accepted, accepted
+  early, revoked, early acceptance withdrawn or voided, rejected at the gate).
+  Editing a draft is only recorded when its content really changed. It is
+  written through `TermsAuditRecorder` (admin actions) and
+  `TermsAcceptanceRecorder` (acceptances, which also feeds the person's own
+  log), in the transaction of what it records. It cannot be changed from
+  anywhere: its repository only offers `save`, the only endpoint is a `GET`, and
+  there is no update or delete path. Admins read it with
+  `GET /admin/legal/terms-audit`, filtered by `action` (comma separated),
+  `version`, `user` (name or email of the actor or the person concerned),
+  `from`/`to` and paged (10 by default, at most 50). V128 backfilled the
+  acceptances and revocations that existed (`details = 'backfill'`); what
+  admins did with versions before the audit was never recorded anywhere.
+  *Rejecting* the terms is ending the session on the client (DEC-T03), so
+  `POST /me/terms/reject` exists only to leave the trace; it is exempt from the
+  gates like the other exits.
+
 ## 3. Data model
 
 | Table | Purpose |
@@ -212,7 +251,8 @@ end to end.
 | `terms_versions_audit` | Standard `*_audit` mirror, written automatically by `AuditHibernateListener` on every update. |
 | `terms_version_sections` | One row per `(terms_version_id, role, locale)`: the legal text itself. |
 | `terms_version_summaries` | One row per `(terms_version_id, locale)`: the short change summary (DEC-T09). |
-| `terms_acceptances` | Append-only `ACCEPTED`/`REVOKED` event log, one row per user action. |
+| `terms_acceptances` | Append-only `ACCEPTED`/`REVOKED`/`CANCELLED` event log (the person's own), one row per user action (DEC-T27). |
+| `terms_audit_log` | Append-only audit that admins read: what was done with versions and with acceptances, by whom (DEC-T28). |
 | `legal_settings` | Single configurable row (`min_days_between_versions`, `fallback_locale`). |
 | `legal_settings_audit` | Standard `*_audit` mirror. |
 | `users.terms_version_accepted` / `terms_accepted_at` | The account's current acceptance, unchanged columns from before this feature (widened to `VARCHAR(50)` in V117 to match `version_code`). |
@@ -274,14 +314,15 @@ See the plan's §6 for the full contract. In short:
   one specific version, and the retired-versions history - all resolved to a
   requested `locale` with server-side fallback (DEC-T16).
 - **Persona** (`${app.api.private-path}/me/terms/*`): `accept`,
-  `dismiss-notice`, `revoke`, and the caller's own paginated history.
+  `dismiss-notice`, `revoke`, `reject` (DEC-T28), and the caller's own paginated history.
   `GET /me` carries the notice state (DEC-T25): `newer_terms_available`,
   `scheduled_terms_version`, `scheduled_terms_revision`,
   `terms_last_seen_version`, `pre_accepted_terms_version` and
   `cancelled_terms_version`.
 - **Admin** (`${app.api.private-path}/admin/legal/*`): the full version
-  lifecycle (create/edit/schedule/cancel/delete a draft) and the
-  cooldown/fallback-locale settings.
+  lifecycle (create/edit/schedule/cancel/delete a draft; the code is given when
+  scheduling, DEC-T26), the read-only audit (`GET /terms-audit`, DEC-T28) and
+  the cooldown/fallback-locale settings.
 
 ## 7. Testing
 

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAuditAction;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
@@ -50,6 +51,9 @@ public class TermsVersionActivationJob {
     /** Writes the DEC-T15 domain events to the outbox. */
     private final TermsVersionEventPublisher events;
 
+    /** The audit log admins read. */
+    private final TermsAuditRecorder audit;
+
     /** One transaction per tick. */
     private final TransactionTemplate tx;
 
@@ -61,6 +65,7 @@ public class TermsVersionActivationJob {
      * @param userRepository promotes pre-accepted users once their version goes ACTIVE
      * @param acceptanceRepository logs the ACCEPTED event for each promotion
      * @param eventPublisher writes the DEC-T15 domain events to the outbox
+     * @param auditRecorder the audit log admins read
      * @param transactionManager one transaction per tick
      * @param systemClock clock used for every "now" comparison
      */
@@ -68,12 +73,14 @@ public class TermsVersionActivationJob {
                                      UserRepository userRepository,
                                      TermsAcceptanceRepository acceptanceRepository,
                                      TermsVersionEventPublisher eventPublisher,
+                                     TermsAuditRecorder auditRecorder,
                                      PlatformTransactionManager transactionManager,
                                      Clock systemClock) {
         this.versions = versionRepository;
         this.users = userRepository;
         this.acceptances = acceptanceRepository;
         this.events = eventPublisher;
+        this.audit = auditRecorder;
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = systemClock;
     }
@@ -112,11 +119,16 @@ public class TermsVersionActivationJob {
 
             liveNow.stream()
                     .filter(v -> v.getStatus() == TermsVersionStatus.ACTIVE)
-                    .forEach(previous -> previous.retire(now));
+                    .forEach(previous -> {
+                        previous.retire(now);
+                        audit.bySystem(TermsAuditAction.VERSION_RETIRED, TermsAuditRecorder.subject(previous),
+                                "replaced by " + due.get().getVersionCode());
+                    });
 
             TermsVersion activated = due.get();
             activated.activate();
             promotePreAcceptances(activated.getVersionCode(), now);
+            audit.bySystem(TermsAuditAction.VERSION_ACTIVATED, TermsAuditRecorder.subject(activated), null);
 
             events.publishPublished(activated);
         });
