@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,6 +13,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class FactoryPackTest {
 
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
+    private static final Set<String> PLATFORM_SCOPED_SERVICE_PERMISSIONS = Set.of(
+            "backoffice.audit.read", "notifications.categories.write", "notifications.templates.write",
+            "notifications.triggers.write", "sandbox.grading-profile.write");
 
     @Test
     void thereAreSixPacksAndTheRoleOnesAreTheFourRoles() {
@@ -41,7 +45,7 @@ class FactoryPackTest {
         boolean platform = pack.kind() == AccountKind.PLATFORM;
 
         assertThat(pack.permissions()).allMatch(code ->
-                (code.startsWith("platform.") || code.equals("backoffice.audit.read")) == platform);
+                (code.startsWith("platform.") || PLATFORM_SCOPED_SERVICE_PERMISSIONS.contains(code)) == platform);
     }
 
     @Test
@@ -91,11 +95,12 @@ class FactoryPackTest {
 
     @Test
     void theSuperAdminHoldsOnlyPlatformPermissions() {
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).containsExactlyInAnyOrder(
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(15).containsExactlyInAnyOrder(
                 "platform.organization.read", "platform.organization.write", "platform.organization.suspend",
                 "platform.support.access", "platform.support.write",
                 "platform.access.read", "platform.access.write", "platform.account.read", "platform.account.write",
-                "platform.pack.write", "backoffice.audit.read");
+                "platform.pack.write", "backoffice.audit.read", "notifications.categories.write",
+                "notifications.templates.write", "notifications.triggers.write", "sandbox.grading-profile.write");
     }
 
     @Test

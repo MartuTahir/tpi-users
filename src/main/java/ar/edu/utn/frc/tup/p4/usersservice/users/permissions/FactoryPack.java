@@ -73,7 +73,9 @@ public enum FactoryPack {
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, Set.of(PLATFORM_ORGANIZATION_READ, PLATFORM_ORGANIZATION_WRITE,
             PLATFORM_ORGANIZATION_SUSPEND, PLATFORM_SUPPORT_ACCESS,
             PLATFORM_SUPPORT_WRITE, PLATFORM_ACCESS_READ, PLATFORM_ACCESS_WRITE,
-            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE, PLATFORM_PACK_WRITE, "backoffice.audit.read"),
+            PLATFORM_ACCOUNT_READ, PLATFORM_ACCOUNT_WRITE, PLATFORM_PACK_WRITE, "backoffice.audit.read",
+            "notifications.categories.write", "notifications.templates.write", "notifications.triggers.write",
+            "sandbox.grading-profile.write"),
             "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
             "Manages platform organizations and accounts.");
