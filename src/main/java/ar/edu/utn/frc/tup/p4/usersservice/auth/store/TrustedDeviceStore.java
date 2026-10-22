@@ -110,9 +110,9 @@ public interface TrustedDeviceStore {
      * @param userId the owner
      * @param deviceId the device id
      * @param name the label, or {@code null} to clear it
-     * @return whether the device existed
+     * @return the device as it is now, or empty when it does not exist
      */
-    boolean rename(UUID userId, String deviceId, String name);
+    Optional<TrustedDeviceData> rename(UUID userId, String deviceId, String name);
 
     /**
      * Removes one device and its token.
