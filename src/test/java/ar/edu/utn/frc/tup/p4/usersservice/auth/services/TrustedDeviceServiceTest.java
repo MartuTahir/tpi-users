@@ -16,6 +16,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -31,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -53,6 +57,7 @@ class TrustedDeviceServiceTest {
 
     private TrustedDeviceStore store;
     private TrustedDeviceAudit audit;
+    private PlatformTransactionManager transactions;
     private TrustedDeviceService service;
     private FakeTransport transport;
 
@@ -60,10 +65,11 @@ class TrustedDeviceServiceTest {
     void setUp() {
         store = mock(TrustedDeviceStore.class);
         audit = mock(TrustedDeviceAudit.class);
+        transactions = mock(PlatformTransactionManager.class);
         GeoLocator geo = mock(GeoLocator.class);
         when(geo.locate(anyString())).thenReturn(new GeoLocation("AR", "Cordoba"));
         service = new TrustedDeviceService(store, cookies, limit, audit, geo,
-                Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC), transactions);
         transport = new FakeTransport();
     }
 
@@ -199,6 +205,62 @@ class TrustedDeviceServiceTest {
         assertThat(service.tryConsume(user, transport, client)).isFalse();
     }
 
+    @Test
+    void an_audit_that_fails_does_not_break_the_login_and_the_theft_is_still_handled() {
+        presentValidCookie();
+        when(store.rotate(eq(user), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new Rotation.Reused("d1"));
+        when(store.revokeAll(user)).thenReturn(List.of("d1"));
+        doThrow(new IllegalStateException("outbox down")).when(audit).theftDetected(user, "d1", 1);
+        doThrow(new IllegalStateException("outbox down")).when(audit).removed(user, "d1", RemovalReason.SECURITY);
+
+        assertThat(service.tryConsume(user, transport, client)).isFalse();
+
+        verify(store).revokeAll(user);
+        assertThat(transport.cleared).isTrue();
+    }
+
+    @Test
+    void an_audit_that_fails_does_not_stop_a_rotated_device_from_logging_in() {
+        presentValidCookie();
+        TrustedDeviceData previous = device("d1", "h");
+        when(store.rotate(eq(user), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new Rotation.Rotated(previous, previous));
+        when(store.trim(user, 5)).thenReturn(List.of("old"));
+        doThrow(new IllegalStateException("outbox down")).when(audit).removed(user, "old", RemovalReason.LIMIT_REDUCED);
+
+        assertThat(service.tryConsume(user, transport, client)).isTrue();
+
+        assertThat(transport.written).isNotNull();
+    }
+
+    @Test
+    void the_audit_of_the_login_path_is_written_in_a_transaction_of_its_own() {
+        presentValidCookie();
+        when(store.rotate(eq(user), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new Rotation.Dropped("d9"));
+
+        service.tryConsume(user, transport, client);
+
+        ArgumentCaptor<TransactionDefinition> definition = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(transactions).getTransaction(definition.capture());
+        assertThat(definition.getValue().getPropagationBehavior())
+                .isEqualTo(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        verify(audit).removed(user, "d9", RemovalReason.LIMIT_REDUCED);
+    }
+
+    @Test
+    void a_failure_that_is_not_the_stores_is_not_hidden_as_a_redis_failure() {
+        presentValidCookie();
+        TrustedDeviceData previous = device("d1", "h");
+        when(store.rotate(eq(user), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new Rotation.Rotated(previous, previous));
+        transport.failOnWrite = true;
+
+        assertThatThrownBy(() -> service.tryConsume(user, transport, client))
+                .isInstanceOf(IllegalStateException.class).hasMessage("cookie write failed");
+    }
+
     // ---- remembering after the second factor ----
 
     @Test
@@ -253,6 +315,15 @@ class TrustedDeviceServiceTest {
         assertThat(service.remember(user, transport, client)).isFalse();
     }
 
+    @Test
+    void remember_still_trusts_the_device_when_its_audit_fails() {
+        doThrow(new IllegalStateException("outbox down")).when(audit).added(eq(user), any(TrustedDeviceData.class));
+
+        assertThat(service.remember(user, transport, client)).isTrue();
+
+        assertThat(TrustedDeviceCookieService.wellFormed(transport.written)).isTrue();
+    }
+
     // ---- list / revoke ----
 
     @Test
@@ -268,6 +339,27 @@ class TrustedDeviceServiceTest {
         assertThat(response.items()).extracting("id", "current").containsExactly(
                 org.assertj.core.groups.Tuple.tuple("d1", true), org.assertj.core.groups.Tuple.tuple("d2", false));
         verify(audit).removed(user, "gone", RemovalReason.LIMIT_REDUCED);
+    }
+
+    @Test
+    void renaming_answers_with_the_device_the_store_returned_without_a_second_read() {
+        String id = UUID.randomUUID().toString();
+        when(store.rename(eq(user), eq(id), any())).thenReturn(java.util.Optional.of(device(id, "h")));
+
+        assertThat(service.rename(user, id, "Casa", transport).id()).isEqualTo(id);
+
+        verify(store, never()).find(any(), anyString());
+    }
+
+    @Test
+    void listing_does_not_depend_on_the_audit_of_what_it_trimmed() {
+        when(store.trim(user, 5)).thenReturn(List.of("gone"));
+        when(store.list(user)).thenReturn(List.of());
+        doThrow(new IllegalStateException("outbox down")).when(audit).removed(user, "gone", RemovalReason.LIMIT_REDUCED);
+
+        TrustedDeviceListResponse response = service.list(user, transport);
+
+        assertThat(response.trimmed()).isEqualTo(1);
     }
 
     @Test
@@ -333,8 +425,7 @@ class TrustedDeviceServiceTest {
 
     private String renameTo(String id, String name) {
         var captor = org.mockito.ArgumentCaptor.forClass(String.class);
-        when(store.rename(eq(user), eq(id), any())).thenReturn(true);
-        when(store.find(user, id)).thenReturn(java.util.Optional.of(device(id, "h")));
+        when(store.rename(eq(user), eq(id), any())).thenReturn(java.util.Optional.of(device(id, "h")));
         service.rename(user, id, name, transport);
         verify(store).rename(eq(user), eq(id), captor.capture());
         return captor.getValue();
@@ -350,8 +441,7 @@ class TrustedDeviceServiceTest {
     void null_empty_or_blank_removes_the_label() {
         String id = UUID.randomUUID().toString();
         for (String blank : new String[] {null, "", "   "}) {
-            when(store.rename(eq(user), eq(id), any())).thenReturn(true);
-            when(store.find(user, id)).thenReturn(java.util.Optional.of(device(id, "h")));
+            when(store.rename(eq(user), eq(id), any())).thenReturn(java.util.Optional.of(device(id, "h")));
             service.rename(user, id, blank, transport);
         }
         verify(store, org.mockito.Mockito.times(3)).rename(user, id, null);
@@ -379,7 +469,7 @@ class TrustedDeviceServiceTest {
     @Test
     void renaming_a_malformed_missing_or_vanished_device_answers_the_same_404() {
         String id = UUID.randomUUID().toString();
-        when(store.rename(user, id, "x")).thenReturn(false);
+        when(store.rename(user, id, "x")).thenReturn(java.util.Optional.empty());
 
         for (String target : new String[] {"nope", id}) {
             assertThatThrownBy(() -> service.rename(user, target, "x", transport))
@@ -399,6 +489,7 @@ class TrustedDeviceServiceTest {
         private String cookie;
         private String written;
         private boolean cleared;
+        private boolean failOnWrite;
         private final List<UUID> askedFor = new ArrayList<>();
 
         @Override
@@ -409,6 +500,9 @@ class TrustedDeviceServiceTest {
 
         @Override
         public void write(UUID userId, String token) {
+            if (failOnWrite) {
+                throw new IllegalStateException("cookie write failed");
+            }
             written = token;
         }
 

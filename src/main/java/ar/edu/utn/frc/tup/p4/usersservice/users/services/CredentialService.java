@@ -30,6 +30,13 @@ public interface CredentialService {
     boolean lockEmergencyAdministrator(UUID userId);
 
     /**
+     * Tells whether an account holds the ADMIN role, whatever its state, without locking it.
+     * @param userId target account
+     * @return whether the account exists with the ADMIN role
+     */
+    boolean hasAdministratorRole(UUID userId);
+
+    /**
      * Snapshots other ACTIVE, non-deleted administrators for a security alert.
      * @param userId recovered account to exclude
      * @return recipient identifiers and stored mailboxes

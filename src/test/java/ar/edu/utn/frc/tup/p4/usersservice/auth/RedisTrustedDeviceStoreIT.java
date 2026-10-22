@@ -248,6 +248,30 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_device_registered_in_the_same_millisecond_as_the_last_revocation_survives_its_first_rotation() {
+        UUID user = UUID.randomUUID();
+        long moment = System.currentTimeMillis();
+        redis.opsForValue().set("trusted_devices_revoked_at:" + user, String.valueOf(moment));
+        TrustedDeviceData device = device(hash(), moment);
+        store.register(user, device, 5);
+
+        assertThat(store.rotate(user, device.tokenHash(), hash(), "Windows", 5)).isInstanceOf(Rotation.Rotated.class);
+        assertThat(store.find(user, device.id())).isPresent();
+    }
+
+    @Test
+    void a_device_registered_one_millisecond_before_the_last_revocation_is_still_void() {
+        UUID user = UUID.randomUUID();
+        long moment = System.currentTimeMillis();
+        redis.opsForValue().set("trusted_devices_revoked_at:" + user, String.valueOf(moment));
+        TrustedDeviceData device = device(hash(), moment - 1);
+        store.register(user, device, 5);
+
+        assertThat(store.rotate(user, device.tokenHash(), hash(), "Windows", 5)).isInstanceOf(Rotation.Unknown.class);
+        assertThat(store.find(user, device.id())).isEmpty();
+    }
+
+    @Test
     void deleting_a_device_removes_it_once() {
         UUID user = UUID.randomUUID();
         TrustedDeviceData device = register(user, 5);
@@ -268,14 +292,19 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
         String key = "trusted_device:" + user + ":" + older.id();
         redis.expire(key, 3, TimeUnit.DAYS);
 
-        assertThat(store.rename(user, older.id(), "Notebook")).isTrue();
+        assertThat(store.rename(user, older.id(), "Notebook")).hasValueSatisfying(renamed -> {
+            assertThat(renamed.name()).isEqualTo("Notebook");
+            assertThat(renamed.id()).isEqualTo(older.id());
+            assertThat(renamed.tokenHash()).isEqualTo(older.tokenHash());
+        });
 
         assertThat(store.find(user, older.id()).orElseThrow().name()).isEqualTo("Notebook");
         assertThat(redis.getExpire(key, TimeUnit.DAYS)).isBetween(2L, 3L);
         assertThat(store.list(user)).extracting(TrustedDeviceData::id).containsExactly(newer.id(), older.id());
         assertThat(store.rotate(user, older.tokenHash(), hash(), "Windows", 5)).isInstanceOf(Rotation.Rotated.class);
         assertThat(store.find(user, older.id()).orElseThrow().name()).isEqualTo("Notebook");
-        assertThat(store.rename(user, older.id(), null)).isTrue();
+        assertThat(store.rename(user, older.id(), null)).hasValueSatisfying(cleared ->
+                assertThat(cleared.name()).isNull());
         assertThat(store.find(user, older.id()).orElseThrow().name()).isNull();
     }
 
@@ -284,8 +313,8 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
         UUID owner = UUID.randomUUID();
         TrustedDeviceData device = register(owner, 5);
 
-        assertThat(store.rename(UUID.randomUUID(), device.id(), "x")).isFalse();
-        assertThat(store.rename(owner, UUID.randomUUID().toString(), "x")).isFalse();
+        assertThat(store.rename(UUID.randomUUID(), device.id(), "x")).isEmpty();
+        assertThat(store.rename(owner, UUID.randomUUID().toString(), "x")).isEmpty();
         assertThat(store.find(owner, device.id()).orElseThrow().name()).isNull();
     }
 

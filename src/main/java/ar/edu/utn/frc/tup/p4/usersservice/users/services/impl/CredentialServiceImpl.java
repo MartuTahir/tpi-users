@@ -79,6 +79,13 @@ public class CredentialServiceImpl implements CredentialService {
         return repo.lockEmergencyAdministrator(userId).isPresent();
     }
 
+    /** Reads the role, so an account that is not an administrator is told apart before any durable work. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasAdministratorRole(UUID userId) {
+        return repo.hasAdministratorRole(userId);
+    }
+
     /** Snapshots eligible recipients in the caller's transaction. */
     @Override
     @Transactional(readOnly = true)
