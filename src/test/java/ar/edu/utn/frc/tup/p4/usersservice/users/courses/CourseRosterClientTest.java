@@ -153,7 +153,7 @@ class CourseRosterClientTest {
     }
 
     @Test
-    void the_query_carries_only_the_roster_lookup_fields_and_an_encoded_email() {
+    void an_unscoped_lookup_carries_only_the_roster_fields_and_an_encoded_email() {
         client.check("K7M2P9QX4R", "ana+test@frc.utn.edu.ar");
 
         String query = requestUri.get().getRawQuery();
@@ -161,6 +161,13 @@ class CourseRosterClientTest {
         assertThat(query).doesNotContain("organization_id");
         assertThat(query).doesNotContain("ana+test");
         assertThat(URLDecoder.decode(query, StandardCharsets.UTF_8)).contains("email=ana+test@frc.utn.edu.ar");
+    }
+
+    @Test
+    void a_scoped_lookup_sends_the_organization_id_required_by_Courses() {
+        client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID);
+
+        assertThat(requestUri.get().getRawQuery()).contains("organization_id=" + TUP_ID);
     }
 
     @Test

@@ -23,7 +23,8 @@ import java.util.UUID;
 
 /**
  * Asks Courses whether an email is on the roster behind an invitation code,
- * through the gateway and with this service's own token. Never throws: any
+ * through the gateway and with this service's own token. Scoped lookups send
+ * the trusted organization as {@code organization_id}. Never throws: any
  * answer other than 200 or 404 is {@link RosterMembership#UNAVAILABLE}, and the
  * caller falls back to the asynchronous STUDENT_REGISTERED path.
  */
@@ -92,19 +93,21 @@ public class CourseRosterClient {
     /** Looks up a roster with trusted context and captures an optional source id.
      * @param invitationCode the code the student registered with
      * @param email the student's institutional email
-     * @param organizationId server or Courses event source; never request data
+     * @param organizationId trusted organization scope; never request data
      * @return membership and an organization id when Courses supplied it
      */
     public CourseRosterCheck checkScoped(String invitationCode, String email, UUID organizationId) {
-        URI uri = UriComponentsBuilder.fromUriString(props.baseUrl() + props.rosterMembershipPath())
+        UriComponentsBuilder uriBuilder = UriComponentsBuilder
+                .fromUriString(props.baseUrl() + props.rosterMembershipPath())
                 // Template variables, not literal values: only expanded
                 // variables are strictly encoded, and a literal '+' left in the
                 // query is read back by Courses as a space.
                 .queryParam("invitationCode", "{invitationCode}")
-                .queryParam("email", "{email}")
-                .encode()
-                .buildAndExpand(invitationCode, email)
-                .toUri();
+                .queryParam("email", "{email}");
+        if (organizationId != null) {
+            uriBuilder.queryParam("organization_id", organizationId.toString());
+        }
+        URI uri = uriBuilder.encode().buildAndExpand(invitationCode, email).toUri();
         try (MDCTraceContext.Scope ignored = MDCTraceContext.open(MDC.get("traceparent"), requestId())) {
             return rest.get()
                     .uri(uri)

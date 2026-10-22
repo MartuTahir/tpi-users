@@ -39,17 +39,20 @@ organization administration permissions.
 | `backoffice.audit.read` | PLATFORM_SUPER_ADMIN |
 | `backoffice.csat.read` | PROFESSOR, ADMIN |
 | `backoffice.ingestion.read` | ADMIN |
+| `backoffice.llm.write` | ADMIN |
 | `backoffice.parameter.read` | PROFESSOR, ADMIN |
+| `backoffice.parameters.write` | ADMIN |
 | `backoffice.reports.read` | PROFESSOR, GESTOR, ADMIN |
 | `backoffice.reports.write` | GESTOR, ADMIN |
+| `backoffice.settings.write` | ADMIN |
 
 These Backoffice permissions remain unassigned while their package destination
-is unresolved: `backoffice.git.write`,
-`backoffice.global-parameters.read`, `backoffice.llm.write`,
-`backoffice.parameters.write`, and `backoffice.settings.write`. The last three
-have organization scope in the current Compose catalogue; the handoff does not
-settle their role assignment. The first two keep their platform scope, with no
-destination decided.
+is unresolved: `backoffice.git.write` and
+`backoffice.global-parameters.read`. Both keep their platform scope, with no
+destination decided. The organization-scoped configuration writes
+`backoffice.parameters.write`, `backoffice.settings.write`, and
+`backoffice.llm.write` belong to ADMIN; ORG_ADMIN inherits them as the explicit
+ADMIN superset.
 
 ## Notifications and Practical Challenge
 
@@ -69,5 +72,6 @@ between any of those permissions and the 37 distinct M2M scopes in
 `registry/services.yml`.
 
 Current Java factory pack counts for this integration batch, including the
-existing Users permissions, are STUDENT 6, PROFESSOR 23, GESTOR 19, ADMIN 42,
-ORG_ADMIN 46, and PLATFORM_SUPER_ADMIN 11.
+existing Users permissions and the three organization-scoped Backoffice writes,
+are STUDENT 6, PROFESSOR 23, GESTOR 19, ADMIN 45, ORG_ADMIN 49, and
+PLATFORM_SUPER_ADMIN 11.

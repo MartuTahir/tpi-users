@@ -55,4 +55,18 @@ class FactoryPackCatalogueTest {
                 "notifications.incident.write", "notifications.retention.write",
                 "practical-challenge.review-mark.write");
     }
+
+    @Test
+    void organizationBackofficeConfigurationWritesBelongToAdministrators() {
+        var configurationWrites = java.util.Set.of(
+                "backoffice.parameters.write", "backoffice.settings.write", "backoffice.llm.write");
+
+        assertThat(FactoryPack.ADMIN.permissions()).containsAll(configurationWrites);
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).containsAll(configurationWrites);
+        for (FactoryPack pack : FactoryPack.values()) {
+            if (pack != FactoryPack.ADMIN && pack != FactoryPack.ORG_ADMIN) {
+                assertThat(pack.permissions()).doesNotContainAnyElementsOf(configurationWrites);
+            }
+        }
+    }
 }

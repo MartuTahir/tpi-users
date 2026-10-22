@@ -161,8 +161,9 @@ public enum FactoryPack {
     private static Set<String> adminPackagePermissions() {
         return union(adminPermissions(), union(commonEngineReadPermissions(), Set.of(
                 "backoffice.alerts.read", "backoffice.alerts.write", "backoffice.csat.read",
-                "backoffice.ingestion.read", "backoffice.parameter.read", "backoffice.reports.read",
-                "backoffice.reports.write",
+                "backoffice.ingestion.read", "backoffice.llm.write", "backoffice.parameter.read",
+                "backoffice.parameters.write", "backoffice.reports.read", "backoffice.reports.write",
+                "backoffice.settings.write",
                 "engine-challenge.attempt-queue.read", "engine-challenge.attempt.annul",
                 "engine-challenge.attempt.grade", "engine-challenge.attempt.read",
                 "engine-challenge.attempt.reverse", "engine-challenge.challenge.copy",
