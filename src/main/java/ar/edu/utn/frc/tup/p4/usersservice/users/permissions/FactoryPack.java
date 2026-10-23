@@ -241,7 +241,7 @@ public enum FactoryPack {
                 "sandbox.grading-profile.read",
                 "sandbox.target-assignment.read",
                 "sandbox.target-assignment.write",
-                "users.users.read",
+                "users.directory.read",
                 "users.whitelist-requests.write"));
     }
 
@@ -293,6 +293,7 @@ public enum FactoryPack {
                 "roadmap.challenge.read",
                 "roadmap.graph.write",
                 "roadmap.progress.read",
+                "users.directory.read",
                 "users.roles.write",
                 "users.staff-invitations.write",
                 "users.users.read",
@@ -408,6 +409,7 @@ public enum FactoryPack {
                 "users.access.read",
                 "users.access.write",
                 "users.audit.read",
+                "users.directory.read",
                 "users.invitations.write",
                 "users.organization.read",
                 "users.organization.write",

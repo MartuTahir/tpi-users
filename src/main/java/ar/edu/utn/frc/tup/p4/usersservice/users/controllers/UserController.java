@@ -238,12 +238,14 @@ public class UserController {
                         `total_elements`, and `total_pages`. `q` matches first/last name, e-mail,
                         or legajo, case-insensitively; each item includes name, e-mail, role, and
                         account status. `page` is zero-based and `size` is 1..100.
-                        The existing `users.users.read` permission and role scope apply in either form.""")
+                        `users.users.read` or `users.directory.read` is required; a holder of only
+                        the directory permission sees PROFESSOR and GESTOR rows. The role scope
+                        applies in either form.""")
     @ApiResponse(responseCode = OK, description = "Legacy array or a page when search/paging is requested.",
             content = @Content(schema = @Schema(oneOf = {UserListPageResponse.class,
                     UserListItemResponse[].class})))
     @GetMapping
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.read')")
+    @PreAuthorize("@usersAuthorization.allowedAny(authentication, 'users.users.read', 'users.directory.read')")
     public Object list(@AuthenticationPrincipal GatewayPrincipal p,
                        @RequestParam(required = false) String q,
                        @RequestParam(required = false) Integer page,

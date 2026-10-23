@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
+import java.util.Arrays;
 import java.util.UUID;
 
 /**
@@ -61,6 +62,32 @@ public class ActorPermissions {
             throw ApiException.accessDenied();
         }
         return snapshot;
+    }
+
+    /**
+     * Requires at least one of the given permissions, failing closed.
+     * @param actorId the acting account
+     * @param permissions the accepted permission codes
+     * @throws ApiException access denied when none of them is effective
+     */
+    public void requireAny(UUID actorId, String... permissions) {
+        boolean allowed = effectivePermissions.snapshot(actorId)
+                .map(snapshot -> Arrays.stream(permissions).anyMatch(snapshot.permissions()::contains))
+                .orElse(false);
+        if (!allowed) {
+            throw ApiException.accessDenied();
+        }
+    }
+
+    /**
+     * Tells whether the account sees accounts of every role when it reads the directory: it holds
+     * {@code users.users.read} and manages every role. A holder of only {@code users.directory.read}
+     * sees the staff alone, whatever else it holds.
+     * @param actorId the acting account
+     * @return {@code true} for the full account directory
+     */
+    public boolean readsEveryRole(UUID actorId) {
+        return has(actorId, UsersPermissions.USERS_READ) && managesEveryRole(actorId);
     }
 
     /**

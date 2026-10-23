@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "f6f5e77074b482e45eb70f0bfb3cd3256dcce6d0898097a2d944199443050c73",
+  "compose_permissions_revision": "9ba6c8aeaece886bf4fdaad6b03eed6a9f9b8111e05f75f1dfc9ecafcd92a5ce",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -192,7 +192,7 @@
       "theoretical-challenge.item.write",
       "theoretical-challenge.marketplace.read",
       "theoretical-challenge.marketplace.write",
-      "users.users.read",
+      "users.directory.read",
       "users.whitelist-requests.write"
     ],
     "GESTOR": [
@@ -261,6 +261,7 @@
       "roadmap.graph.write",
       "roadmap.progress.read",
       "roadmap.ranking.read",
+      "users.directory.read",
       "users.roles.write",
       "users.staff-invitations.write",
       "users.users.read",
@@ -393,6 +394,7 @@
       "users.access.read",
       "users.access.write",
       "users.audit.read",
+      "users.directory.read",
       "users.invitations.write",
       "users.organization.read",
       "users.organization.write",
@@ -531,6 +533,7 @@
       "users.access.read",
       "users.access.write",
       "users.audit.read",
+      "users.directory.read",
       "users.invitations.write",
       "users.organization.read",
       "users.organization.write",

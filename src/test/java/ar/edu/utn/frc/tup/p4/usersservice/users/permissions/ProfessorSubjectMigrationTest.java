@@ -22,7 +22,7 @@ class ProfessorSubjectMigrationTest {
     @Test
     void migrationContainsExactlyThePermissionsAddedAfterV184() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v184.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v186.json");
         Set<String> expectedAdded = new HashSet<>();
         Set<String> expectedRetired = new HashSet<>();
 

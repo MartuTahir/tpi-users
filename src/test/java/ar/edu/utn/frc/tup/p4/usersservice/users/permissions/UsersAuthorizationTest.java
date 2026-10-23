@@ -50,6 +50,35 @@ class UsersAuthorizationTest {
     }
 
     @Test
+    void directoryPermissionOpensTheDirectoryEndpointButNotAccountAdministration() {
+        UUID userId = UUID.randomUUID();
+        EffectivePermissionService effective = mock(EffectivePermissionService.class);
+        when(effective.snapshot(userId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
+                userId, UUID.randomUUID(), 1, Set.of(UsersPermissions.DIRECTORY_READ))));
+        UsersAuthorization authorization = new UsersAuthorization(effective);
+
+        assertThat(authorization.allowedAny(person(userId, "ROLE_PROFESSOR"),
+                UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ)).isTrue();
+        assertThat(authorization.allowed(person(userId, "ROLE_PROFESSOR"), USER_READ)).isFalse();
+    }
+
+    @Test
+    void anyOfDeniesWhenNeitherPermissionIsEffectiveOrTheSnapshotIsMissing() {
+        UUID userId = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+        EffectivePermissionService effective = mock(EffectivePermissionService.class);
+        when(effective.snapshot(userId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
+                userId, UUID.randomUUID(), 1, Set.of("users.whitelist.read"))));
+        when(effective.snapshot(missing)).thenReturn(Optional.empty());
+        UsersAuthorization authorization = new UsersAuthorization(effective);
+
+        assertThat(authorization.allowedAny(person(userId, "ROLE_ADMIN"),
+                UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ)).isFalse();
+        assertThat(authorization.allowedAny(person(missing, "ROLE_ADMIN"),
+                UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ)).isFalse();
+    }
+
+    @Test
     void servicePrincipalsCannotUsePersonPermissions() {
         EffectivePermissionService effective = mock(EffectivePermissionService.class);
         Authentication service = UsernamePasswordAuthenticationToken.authenticated(

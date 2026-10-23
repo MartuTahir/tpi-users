@@ -111,6 +111,9 @@ adds the remaining Courses assignments. Migration V184 adds Market, LLM,
 Theoretical Challenge, Community audit, and Notifications mail-log permissions.
 Migration V186 adds `course.course-base.write` to PROFESSOR so professors can create
 subjects, adds the Notifications chat and moderation-history codes, and retires two
-Notifications codes. The resulting Java factory pack counts, including existing Users
-and Backoffice permissions, are STUDENT 59, PROFESSOR 122, GESTOR 73, ADMIN 136,
-ORG_ADMIN 136, and PLATFORM_SUPER_ADMIN 25.
+Notifications codes. Migration V187 adds `users.directory.read` (staff lookup in
+`GET /users` and public profiles) to PROFESSOR, GESTOR, ADMIN and ORG_ADMIN, and takes
+`users.users.read` (account administration) out of PROFESSOR; organization overrides,
+custom packs and grants are left as they are. The resulting Java factory pack counts,
+including existing Users and Backoffice permissions, are STUDENT 59, PROFESSOR 122,
+GESTOR 74, ADMIN 137, ORG_ADMIN 137, and PLATFORM_SUPER_ADMIN 25.

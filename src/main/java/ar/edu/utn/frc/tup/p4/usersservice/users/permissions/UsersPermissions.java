@@ -6,8 +6,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
  */
 public final class UsersPermissions {
 
-    /** List people. */
+    /** List and manage every account of the organization. */
     public static final String USERS_READ = "users.users.read";
+
+    /** Look up staff and read public profiles, without account administration. */
+    public static final String DIRECTORY_READ = "users.directory.read";
 
     /** Deactivate people. */
     public static final String USERS_WRITE = "users.users.write";

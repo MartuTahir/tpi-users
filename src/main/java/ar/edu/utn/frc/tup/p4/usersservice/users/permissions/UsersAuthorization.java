@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
+import java.util.Arrays;
+
 /** Evaluates user endpoint access using the current effective permissions. */
 @Component("usersAuthorization")
 public class UsersAuthorization {
@@ -33,6 +35,23 @@ public class UsersAuthorization {
         }
         return effectivePermissions.snapshot(principal.id())
                 .map(snapshot -> snapshot.permissions().contains(permission))
+                .orElse(false);
+    }
+
+    /**
+     * Checks that one of the permissions is effective; invalid accounts fail closed.
+     * @param authentication trusted gateway identity
+     * @param permissions accepted permission codes
+     * @return whether the person may call the endpoint
+     */
+    public boolean allowedAny(Authentication authentication, String... permissions) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof GatewayPrincipal principal)
+                || !principal.isPerson() || principal.id() == null) {
+            return false;
+        }
+        return effectivePermissions.snapshot(principal.id())
+                .map(snapshot -> Arrays.stream(permissions).anyMatch(snapshot.permissions()::contains))
                 .orElse(false);
     }
 

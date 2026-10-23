@@ -318,10 +318,10 @@ public class UserService {
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo, UUID organizationId) {
         if (actorId != null) {
-            permissions.require(actorId, UsersPermissions.USERS_READ);
+            permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
         }
         User u = findInOrganization(organizationId, id);
-        boolean isAdmin = actorId != null && permissions.managesEveryRole(actorId);
+        boolean isAdmin = actorId != null && permissions.readsEveryRole(actorId);
         boolean canReadLegajo = isAdmin || (actorId == null && serviceCanReadLegajo);
         return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
@@ -352,9 +352,9 @@ public class UserService {
     }
 
     /**
- * Active accounts, newest first. Whoever manages every role sees every account;
- * any other holder of {@code users.users.read} sees only PROFESSOR and GESTOR.
- * Without that permission the call is denied.
+ * Active accounts, newest first. Whoever reads and manages every role sees every account;
+ * any other holder of {@code users.users.read} or {@code users.directory.read} sees only
+ * PROFESSOR and GESTOR. Without either permission the call is denied.
  *
  * @param actorId the id of the operator requesting the list
  * @return the directory rows, newest first
@@ -371,8 +371,8 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public List<UserListItemResponse> list(UUID actorId, UUID organizationId) {
-        permissions.require(actorId, UsersPermissions.USERS_READ);
-        List<User> users = permissions.managesEveryRole(actorId)
+        permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
+        List<User> users = permissions.readsEveryRole(actorId)
                 ? repo.findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(organizationId)
                 : repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
                         organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
@@ -393,7 +393,7 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public UserListPageResponse searchDirectory(UUID actorId, UUID organizationId, String query, int page, int size) {
-        permissions.require(actorId, UsersPermissions.USERS_READ);
+        permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
         if (page < 0 || size < 1 || size > MAX_DIRECTORY_PAGE_SIZE
                 || (long) page * size > Integer.MAX_VALUE) {
             throw ApiException.validation("Page must be non-negative and page size must be between 1 and 100.");
@@ -403,7 +403,7 @@ public class UserService {
         if (term != null && term.length() > MAX_DIRECTORY_SEARCH_TERM_LENGTH) {
             throw ApiException.validation("Search term must be at most 100 characters.");
         }
-        List<Role> visibleRoles = permissions.managesEveryRole(actorId)
+        List<Role> visibleRoles = permissions.readsEveryRole(actorId)
                 ? List.of(Role.values()) : List.of(Role.PROFESSOR, Role.GESTOR);
         Page<User> result = repo.searchOrganizationDirectory(organizationId, visibleRoles, term,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("email"))));
