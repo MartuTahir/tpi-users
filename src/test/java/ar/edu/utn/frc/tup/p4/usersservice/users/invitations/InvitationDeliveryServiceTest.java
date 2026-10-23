@@ -14,8 +14,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -48,15 +48,27 @@ class InvitationDeliveryServiceTest {
 
     @Test
     void a_redelivered_event_id_is_a_no_op() {
+        when(tokens.knowsMail(MAIL_EVENT_ID)).thenReturn(true);
         when(processed.claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT")).thenReturn(false);
 
         service.handle(EVENT_ID, payload("SENT"));
 
-        verifyNoInteractions(tokens);
+        verify(tokens, never()).applyDelivery(any(), any(), any(), any(), anyString());
+    }
+
+    @Test
+    void a_result_for_a_mail_this_service_never_queued_is_not_claimed() {
+        when(tokens.knowsMail(MAIL_EVENT_ID)).thenReturn(false);
+
+        service.handle(EVENT_ID, payload("SENT"));
+
+        verify(processed, never()).claim(anyString(), anyString());
+        verify(tokens, never()).applyDelivery(any(), any(), any(), any(), anyString());
     }
 
     @Test
     void a_fresh_event_id_applies_the_parsed_status() {
+        when(tokens.knowsMail(MAIL_EVENT_ID)).thenReturn(true);
         when(processed.claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT")).thenReturn(true);
         when(tokens.applyDelivery(any(), any(), any(), any(), anyString()))
                 .thenReturn(InvitationDeliveryOutcome.APPLIED);
@@ -69,6 +81,7 @@ class InvitationDeliveryServiceTest {
 
     @Test
     void a_discarded_result_does_not_throw_so_the_claim_stays_committed() {
+        when(tokens.knowsMail(MAIL_EVENT_ID)).thenReturn(true);
         when(processed.claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT")).thenReturn(true);
         when(tokens.applyDelivery(any(), any(), any(), any(), anyString()))
                 .thenReturn(InvitationDeliveryOutcome.UNKNOWN);
@@ -84,11 +97,12 @@ class InvitationDeliveryServiceTest {
         MailDeliveryContractProperties overridden =
                 new MailDeliveryContractProperties("MAIL_DELIVERY_RESULT_V2", 2, "tema-11-social-notifications");
         InvitationDeliveryService custom = new InvitationDeliveryService(processed, tokens, overridden);
+        when(tokens.knowsMail(MAIL_EVENT_ID)).thenReturn(true);
         when(processed.claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT_V2")).thenReturn(false);
 
         custom.handle(EVENT_ID, payload("SENT"));
 
         verify(processed).claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT_V2");
-        verifyNoInteractions(tokens);
+        verify(tokens, never()).applyDelivery(any(), any(), any(), any(), anyString());
     }
 }

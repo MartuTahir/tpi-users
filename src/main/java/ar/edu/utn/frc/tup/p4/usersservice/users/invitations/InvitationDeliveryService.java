@@ -12,8 +12,11 @@ import java.util.UUID;
 
 /**
  * Applies one delivery result (E5) to the invitation token its mail carries.
- * The claim on the event id makes it at-most-once: a redelivery returns before
- * touching Redis, so it changes neither the state nor the claim row.
+ * A result for a mail this service never queued returns before the claim: the
+ * shared topic also carries every other service's mail results. The claim on
+ * the event id then makes the applied result at-most-once: a redelivery
+ * returns before touching Redis, so it changes neither the state nor the claim
+ * row.
  *
  * <p>The claim is a MySQL row and the token lives in Redis, which does not
  * join that transaction: a Redis failure before the commit rolls the claim
@@ -60,6 +63,14 @@ public class InvitationDeliveryService {
      */
     @Transactional
     public void handle(UUID eventId, MailDeliveryResultPayload result) {
+        if (!tokens.knowsMail(result.mailEventId())) {
+            // notifications.events carries every service's mail results. A
+            // claim for a mail this service never queued would only grow
+            // processed_events: there is nothing to apply.
+            LOG.debug("MAIL_DELIVERY_RESULT_FOREIGN eventId={} mailEventId={}",
+                    eventId, result.mailEventId());
+            return;
+        }
         if (!processedEvents.claim(eventId.toString(), eventType)) {
             LOG.debug("KAFKA_EVENT_DUPLICATE eventId={}", eventId);
             return;
