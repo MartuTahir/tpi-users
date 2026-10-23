@@ -71,7 +71,7 @@ class AutoConfigurationTest {
     }
 
     @Test void localAuthorizationWorksWithoutJacksonAndWithKafkaDisabled() {
-        runner.withClassLoader(new FilteredClassLoader("tools.jackson"))
+        runner.withClassLoader(new FilteredClassLoader(JacksonSupport.PACKAGE))
                 .withPropertyValues("authz.mode=on", "authz.kafka.enabled=false")
                 .withUserConfiguration(LocalConfig.class).run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(PermissionCache.class)
@@ -85,12 +85,12 @@ class AutoConfigurationTest {
     }
 
     @Test void configuredHttpSourceRequiresJacksonExplicitly() {
-        runner.withClassLoader(new FilteredClassLoader("tools.jackson"))
+        runner.withClassLoader(new FilteredClassLoader(JacksonSupport.PACKAGE))
                 .withPropertyValues("authz.mode=on", "authz.users-base-url=http://users.test")
                 .withBean(ServiceTokenProvider.class, () -> () -> "test-service-token")
                 .run(context -> {
                     assertThat(context).hasFailed();
-                    assertThat(context.getStartupFailure()).hasRootCauseMessage("The HTTP permission source requires Jackson 3 JsonMapper");
+                    assertThat(context.getStartupFailure()).hasRootCauseMessage(JacksonSupport.REQUIRED_MESSAGE);
                 });
     }
 

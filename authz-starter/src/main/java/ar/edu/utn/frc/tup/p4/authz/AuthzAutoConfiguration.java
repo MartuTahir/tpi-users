@@ -28,9 +28,9 @@ public class AuthzAutoConfiguration {
             }
             return userId -> { throw new UsersUnavailableException(); };
         }
-        if (!org.springframework.util.ClassUtils.isPresent("tools.jackson.databind.json.JsonMapper",
+        if (!org.springframework.util.ClassUtils.isPresent(JacksonSupport.MAPPER_CLASS,
                 resources.getClassLoader())) {
-            throw new IllegalStateException("The HTTP permission source requires Jackson 3 JsonMapper");
+            throw new IllegalStateException(JacksonSupport.REQUIRED_MESSAGE);
         }
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(properties.getConnectTimeout());

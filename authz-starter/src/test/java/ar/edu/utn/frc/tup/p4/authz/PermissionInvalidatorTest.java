@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import tools.jackson.databind.json.JsonMapper;
 
 class PermissionInvalidatorTest {
     final PermissionCache cache = new PermissionCache(TestFixtures::snapshot, new MutableClock(), new AuthzProperties.Cache());
@@ -58,7 +57,7 @@ class PermissionInvalidatorTest {
     }
     @Test void standalonePayloadStillSupportsSelectiveInvalidation() {
         prime();
-        invalidator.acceptPayload(JsonMapper.builder().build().readTree("{\"scope\":\"user\",\"user_id\":\"" + USER + "\"}"));
+        invalidator.acceptPayload(TestJson.userScopePayload(USER));
         assertThat(cache.size()).isEqualTo(1);
         assertThat(cache.get(OTHER_USER, ORG).source()).isEqualTo("cache");
     }
