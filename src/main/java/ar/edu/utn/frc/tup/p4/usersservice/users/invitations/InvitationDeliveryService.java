@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.MailDeliveryContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.MailDeliveryResultPayload;
 import org.slf4j.Logger;
@@ -12,9 +13,13 @@ import java.util.UUID;
 /**
  * Applies one delivery result (E5) to the invitation token its mail carries.
  * The claim on the event id makes it at-most-once: a redelivery returns before
- * touching Redis, so it changes neither the state nor the audit trail. The claim
- * and the Redis write share a transaction, so a Redis failure rolls the claim
- * back and Kafka retries instead of losing the result.
+ * touching Redis, so it changes neither the state nor the claim row.
+ *
+ * <p>The claim is a MySQL row and the token lives in Redis, which does not
+ * join that transaction: a Redis failure before the commit rolls the claim
+ * back, so Kafka redelivers, but a commit failure after the Redis write leaves
+ * the token updated. That is safe because the update is monotone and
+ * idempotent, so the redelivery finds nothing left to apply.
  */
 @SuppressWarnings("PMD.CommentSize") // Constructor @param tags push past 6 lines.
 @Service
@@ -23,23 +28,26 @@ public class InvitationDeliveryService {
     /** Logs applied results; never a token, a link or an address (rule 7). */
     private static final Logger LOG = LoggerFactory.getLogger(InvitationDeliveryService.class);
 
-    /** E5, as validated by the listener and recorded with the claim. */
-    private static final String EVENT_TYPE = "MAIL_DELIVERY_RESULT";
-
     /** Idempotency guard: records every processed event id (DEC-13). */
     private final ProcessedEventRepository processedEvents;
 
     /** Applies the result to the token, joined by the mail-request event id. */
     private final InvitationTokenService tokens;
 
+    /** Type recorded with the claim; the listener matches the same configured value. */
+    private final String eventType;
+
     /**
      * @param processedEventRepository idempotency guard (DEC-13)
      * @param invitationTokenService token state and delivery transitions
+     * @param contract expected delivery-result contract
      */
     public InvitationDeliveryService(ProcessedEventRepository processedEventRepository,
-                                     InvitationTokenService invitationTokenService) {
+                                     InvitationTokenService invitationTokenService,
+                                     MailDeliveryContractProperties contract) {
         this.processedEvents = processedEventRepository;
         this.tokens = invitationTokenService;
+        this.eventType = contract.eventType();
     }
 
     /**
@@ -52,7 +60,7 @@ public class InvitationDeliveryService {
      */
     @Transactional
     public void handle(UUID eventId, MailDeliveryResultPayload result) {
-        if (!processedEvents.claim(eventId.toString(), EVENT_TYPE)) {
+        if (!processedEvents.claim(eventId.toString(), eventType)) {
             LOG.debug("KAFKA_EVENT_DUPLICATE eventId={}", eventId);
             return;
         }

@@ -3,15 +3,15 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The monotone delivery ladder shared with Cursos: statuses only move forward,
- * a late result is discarded by its timestamp, and the provider reason is
- * stored truncated so it cannot bloat the token value.
+ * the provider's clock never decides control flow (only the stored stamp, which
+ * never moves back), and the provider reason is stored truncated so it cannot
+ * bloat the token value.
  */
 class InvitationDeliveryTransitionsTest {
 
@@ -21,7 +21,7 @@ class InvitationDeliveryTransitionsTest {
         return new InvitationTokenState(InvitationTokenState.CURRENT_VERSION, InvitationKind.NEW,
                 UUID.randomUUID(), UUID.randomUUID(),
                 "ana@utn.edu.ar", "Programacion IV", T0.plusSeconds(604800),
-                status, updatedAt, null);
+                status, updatedAt, null, null);
     }
 
     @Test
@@ -63,12 +63,20 @@ class InvitationDeliveryTransitionsTest {
     }
 
     @Test
-    void a_result_older_than_the_last_applied_one_is_discarded() {
-        Optional<InvitationTokenState> stale = InvitationDeliveryTransitions.apply(
-                state(InvitationDeliveryStatus.SENT, T0), InvitationDeliveryStatus.FAILED,
-                T0.minusSeconds(1), "stale");
+    void a_bounce_with_an_earlier_provider_clock_still_applies_without_rewinding_the_stamp() {
+        InvitationTokenState bounced = InvitationDeliveryTransitions.apply(
+                state(InvitationDeliveryStatus.SENT, T0), InvitationDeliveryStatus.BOUNCED,
+                T0.minusSeconds(30), "relay clock skew").orElseThrow();
 
-        assertThat(stale).isEmpty();
+        assertThat(bounced.deliveryStatus()).isEqualTo(InvitationDeliveryStatus.BOUNCED);
+        assertThat(bounced.deliveryUpdatedAt()).isEqualTo(T0);
+    }
+
+    @Test
+    void a_late_sent_never_undoes_a_bounce_even_with_a_later_stamp() {
+        assertThat(InvitationDeliveryTransitions.apply(
+                state(InvitationDeliveryStatus.BOUNCED, T0), InvitationDeliveryStatus.SENT,
+                T0.plusSeconds(3600), null)).isEmpty();
     }
 
     @Test
@@ -83,7 +91,7 @@ class InvitationDeliveryTransitionsTest {
     }
 
     @Test
-    void an_upgrade_from_version_one_rewrites_the_current_version() {
+    void a_state_written_before_the_delivery_fields_keeps_version_one() {
         InvitationTokenState legacy = new InvitationTokenState(1, InvitationKind.NEW,
                 UUID.randomUUID(), UUID.randomUUID(),
                 "ana@utn.edu.ar", "Programacion IV", T0.plusSeconds(604800));
@@ -92,7 +100,7 @@ class InvitationDeliveryTransitionsTest {
                 InvitationDeliveryStatus.SENT, T0, null).orElseThrow();
 
         assertThat(legacy.deliveryStatus()).isEqualTo(InvitationDeliveryStatus.QUEUED);
-        assertThat(sent.version()).isEqualTo(2);
+        assertThat(sent.version()).isEqualTo(InvitationTokenState.CURRENT_VERSION);
         assertThat(sent.deliveryStatus()).isEqualTo(InvitationDeliveryStatus.SENT);
     }
 }

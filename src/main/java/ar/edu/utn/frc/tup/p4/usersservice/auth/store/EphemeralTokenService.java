@@ -40,6 +40,16 @@ public interface EphemeralTokenService {
     Optional<String> find(String key);
 
     /**
+     * Replaces the value only while it is exactly {@code expected}, keeping
+     * its remaining TTL; never recreates a consumed or revoked key.
+     * @param key the storage key
+     * @param expected the value the caller read
+     * @param value the new value
+     * @return whether the value was replaced
+     */
+    boolean replaceIfUnchanged(String key, String expected, String value);
+
+    /**
      * Verifies and CONSUMES {@code userId}'s single-use second factor, throwing if
      * it does not match. The strategy (e-mail OTP, TOTP later) stays private to
      * {@code auth/}; {@code users/} never learns which one is in play.

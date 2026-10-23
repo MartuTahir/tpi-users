@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.MailDeliveryContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.MailDeliveryResultPayload;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,12 +20,15 @@ import static org.mockito.Mockito.when;
 
 /**
  * The claim is the idempotency boundary of E5: a redelivered event id must not
- * touch the token, and a fresh one delegates with the parsed status.
+ * touch the token, and a fresh one delegates with the parsed status. The type
+ * recorded with the claim is the configured contract, never a hardcoded copy.
  */
 class InvitationDeliveryServiceTest {
 
     private static final UUID EVENT_ID = UUID.fromString("aaaa1111-bbbb-2222-cccc-333344445555");
     private static final UUID MAIL_EVENT_ID = UUID.fromString("bbbb1111-cccc-2222-dddd-333344445555");
+    private static final MailDeliveryContractProperties CONTRACT =
+            new MailDeliveryContractProperties("MAIL_DELIVERY_RESULT", 1, "tema-11-social-notifications");
 
     private ProcessedEventRepository processed;
     private InvitationTokenService tokens;
@@ -34,7 +38,7 @@ class InvitationDeliveryServiceTest {
     void setUp() {
         processed = mock(ProcessedEventRepository.class);
         tokens = mock(InvitationTokenService.class);
-        service = new InvitationDeliveryService(processed, tokens);
+        service = new InvitationDeliveryService(processed, tokens, CONTRACT);
     }
 
     private MailDeliveryResultPayload payload(String status) {
@@ -73,5 +77,18 @@ class InvitationDeliveryServiceTest {
 
         verify(tokens).applyDelivery(eq(MAIL_EVENT_ID), eq(InvitationDeliveryStatus.SENT),
                 any(), isNull(), eq("ana@utn.edu.ar"));
+    }
+
+    @Test
+    void the_claim_uses_the_configured_event_type() {
+        MailDeliveryContractProperties overridden =
+                new MailDeliveryContractProperties("MAIL_DELIVERY_RESULT_V2", 2, "tema-11-social-notifications");
+        InvitationDeliveryService custom = new InvitationDeliveryService(processed, tokens, overridden);
+        when(processed.claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT_V2")).thenReturn(false);
+
+        custom.handle(EVENT_ID, payload("SENT"));
+
+        verify(processed).claim(EVENT_ID.toString(), "MAIL_DELIVERY_RESULT_V2");
+        verifyNoInteractions(tokens);
     }
 }

@@ -53,6 +53,21 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
             """,
             Long.class);
 
+    /**
+     * Compare-and-set that never resurrects a deleted entry and never moves
+     * its expiry: GET and SET run in one script, and KEEPTTL keeps the TTL the
+     * key already had (a plain SET would drop it or re-apply a stale one).
+     */
+    private static final DefaultRedisScript<Long> REPLACE_IF_UNCHANGED = new DefaultRedisScript<>(
+            """
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+              return 0
+            end
+            redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+            return 1
+            """,
+            Long.class);
+
     /** Redis-backed storage for ephemeral values and counters. */
     private final StringRedisTemplate redis;
 
@@ -114,6 +129,21 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
     @Override
     public Optional<String> find(String key) {
         return Optional.ofNullable(redis.opsForValue().get(key));
+    }
+
+    /**
+     * Replaces the value only while it is unchanged, keeping its TTL.
+     *
+     * @param key the Redis key
+     * @param expected the value the caller read
+     * @param value the new value
+     * @return whether the value was replaced
+     */
+    @SuppressWarnings("PMD.CommentSize") // Three @param entries push past the cap.
+    @Override
+    public boolean replaceIfUnchanged(String key, String expected, String value) {
+        Long replaced = redis.execute(REPLACE_IF_UNCHANGED, List.of(key), expected, value);
+        return replaced != null && replaced == 1L;
     }
 
     /**

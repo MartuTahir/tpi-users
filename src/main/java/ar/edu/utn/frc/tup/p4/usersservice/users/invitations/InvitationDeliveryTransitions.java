@@ -12,6 +12,12 @@ import java.util.Set;
  * moves forward and never back, and a result that does not apply changes
  * nothing. The table mirrors the Cursos consumer ({@code InvitationTransitions})
  * so both services tell the same story.
+ *
+ * <p>The provider's clock is not trusted for control flow: a real bounce whose
+ * {@code occurredAt} is a few seconds behind the stored {@code SENT} still
+ * applies, because the forward-only table already makes it impossible for a
+ * late {@code SENT} to undo it. Only the stored timestamp is kept
+ * non-decreasing.
  */
 @SuppressWarnings("PMD.CommentSize") // One @param per argument exceeds the cap.
 public final class InvitationDeliveryTransitions {
@@ -47,23 +53,14 @@ public final class InvitationDeliveryTransitions {
     public static Optional<InvitationTokenState> apply(InvitationTokenState state,
                                                        InvitationDeliveryStatus status,
                                                        Instant occurredAt, String reason) {
-        Instant when = occurredAt != null ? occurredAt : Instant.now();
-        if (!isMonotoneInTime(state, when) || !isAllowed(state.deliveryStatus(), status)) {
+        if (!isAllowed(state.deliveryStatus(), status)) {
             return Optional.empty();
         }
-        return Optional.of(state.withDelivery(status, when, truncate(reason)));
-    }
-
-    /**
-     * A report older than the last applied one belongs to an earlier moment and
-     * must not rewind the state, even when the transition itself would be legal.
-     *
-     * @param state current token state
-     * @param when moment of the incoming result
-     * @return whether the incoming result is not older than the stored one
-     */
-    private static boolean isMonotoneInTime(InvitationTokenState state, Instant when) {
-        return state.deliveryUpdatedAt() == null || !when.isBefore(state.deliveryUpdatedAt());
+        Instant when = occurredAt != null ? occurredAt : Instant.now();
+        Instant stamp = state.deliveryUpdatedAt() != null && state.deliveryUpdatedAt().isAfter(when)
+                ? state.deliveryUpdatedAt()
+                : when;
+        return Optional.of(state.withDelivery(status, stamp, truncate(reason)));
     }
 
     /**

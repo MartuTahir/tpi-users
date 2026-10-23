@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -18,21 +19,28 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 
 /**
  * E5 acceptance end to end, without a broker: a real E1 batch issues the link
  * and queues E4, and the delivery-result listener is invoked directly with the
  * id of that E4. Covers the applied result, the redelivery, a bounce after the
- * relay accepted the mail, and the joins that must discard a result (rotated,
- * revoked, other recipient). The listener IT context has no broker and the
+ * relay accepted the mail, the joins that must discard a result (rotated,
+ * revoked, other recipient), and the three races in which the link is consumed,
+ * revoked or rotated between the read and the compare-and-set: none of them may
+ * bring a single-use link back. The listener IT context has no broker and the
  * shared database is never cleaned, so every assertion is scoped to its own
  * cohort or roster entry.
  */
@@ -47,6 +55,8 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
     @Autowired ProcessedEventRepository processedEvents;
     @Autowired InvitationTokenService tokens;
     @Autowired ObjectMapper mapper;
+    @Autowired StringRedisTemplate redis;
+    @MockitoSpyBean EphemeralTokenService ephemeral;
 
     /** One issued invitation: the link, and the E4 the delivery result answers. */
     private record Issued(UUID mailEventId, UUID cohort, UUID entry, String email, String token) { }
@@ -115,6 +125,32 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
         return tokens.peek(token).orElseThrow();
     }
 
+    private String mailKey(UUID mailEventId) {
+        return "invit:mail:" + mailEventId;
+    }
+
+    /** Key of the token the mail index points at. */
+    private String tokenKey(Issued issued) {
+        String hash = ephemeral.find(mailKey(issued.mailEventId())).orElseThrow();
+        return "invit:token:" + hash;
+    }
+
+    /**
+     * Arms one interleaving: the listener reads the token, then {@code winner}
+     * runs (redeem, revoke, rotation) before the compare-and-set. Only the
+     * first read is armed, so a retry sees the real, already-changed key.
+     */
+    private void letTheWinnerRunAfterTheRead(String tokenKey, Runnable winner) {
+        AtomicBoolean armed = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            Object value = invocation.callRealMethod();
+            if (armed.compareAndSet(true, false)) {
+                winner.run();
+            }
+            return value;
+        }).when(ephemeral).find(tokenKey);
+    }
+
     @Test
     void sent_is_applied_and_the_link_stays_redeemable() {
         Issued issued = issue("sent");
@@ -126,7 +162,8 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
         InvitationTokenState applied = state(issued.token());
         assertThat(applied.deliveryStatus()).isEqualTo(InvitationDeliveryStatus.SENT);
         assertThat(applied.deliveryUpdatedAt()).isEqualTo(occurredAt);
-        assertThat(applied.version()).isEqualTo(2);
+        assertThat(applied.version()).isEqualTo(InvitationTokenState.CURRENT_VERSION);
+        assertThat(applied.mailEventId()).isEqualTo(issued.mailEventId());
         assertThat(processedEvents.existsById(eventId.toString())).isTrue();
     }
 
@@ -162,6 +199,23 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_bounce_reported_with_a_clock_behind_the_previous_one_still_applies() {
+        Issued issued = issue("skew");
+        Instant sentAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "SENT", sentAt));
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "BOUNCED", sentAt.minus(30, ChronoUnit.SECONDS)));
+
+        InvitationTokenState applied = state(issued.token());
+        assertThat(applied.deliveryStatus()).isEqualTo(InvitationDeliveryStatus.BOUNCED);
+        // The stamp never moves back, so a later result is never "older" than a
+        // real bounce just because the relay's clock drifted.
+        assertThat(applied.deliveryUpdatedAt()).isEqualTo(sentAt);
+    }
+
+    @Test
     void a_result_for_a_rotated_link_is_discarded_and_the_new_link_stays_queued() {
         Issued issued = issue("rotated");
 
@@ -186,6 +240,7 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
                 "FAILED", Instant.now()));
 
         assertThat(tokens.peek(issued.token())).isEmpty();
+        assertThat(ephemeral.find(mailKey(issued.mailEventId()))).isEmpty();
     }
 
     @Test
@@ -198,5 +253,89 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
         InvitationTokenState unchanged = state(issued.token());
         assertThat(unchanged.deliveryStatus()).isEqualTo(InvitationDeliveryStatus.QUEUED);
         assertThat(unchanged.deliveryReason()).isNull();
+    }
+
+    @Test
+    void redeeming_the_link_drops_the_mail_index_instead_of_leaving_it_until_its_ttl() {
+        Issued issued = issue("redeem-index");
+
+        assertThat(tokens.consume(issued.token())).isPresent();
+
+        assertThat(ephemeral.find(mailKey(issued.mailEventId()))).isEmpty();
+    }
+
+    @Test
+    void a_consume_that_wins_the_race_between_read_and_write_is_never_resurrected() {
+        Issued issued = issue("race-consume");
+        String tokenKey = tokenKey(issued);
+        letTheWinnerRunAfterTheRead(tokenKey, () -> ephemeral.consume(tokenKey));
+
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "SENT", Instant.now()));
+
+        assertThat(ephemeral.find(tokenKey)).isEmpty();
+        assertThat(tokens.peek(issued.token())).isEmpty();
+        assertThat(ephemeral.find(mailKey(issued.mailEventId()))).isEmpty();
+    }
+
+    @Test
+    void a_revocation_that_wins_the_race_is_never_undone_by_a_result() {
+        Issued issued = issue("race-revoke");
+        String tokenKey = tokenKey(issued);
+        letTheWinnerRunAfterTheRead(tokenKey, () -> tokens.revokeCohort(issued.cohort()));
+
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "BOUNCED", Instant.now()));
+
+        assertThat(ephemeral.find(tokenKey)).isEmpty();
+        assertThat(tokens.peek(issued.token())).isEmpty();
+        assertThat(ephemeral.find(mailKey(issued.mailEventId()))).isEmpty();
+    }
+
+    @Test
+    void a_rotation_that_wins_the_race_leaves_the_new_link_queued() {
+        Issued issued = issue("race-resend");
+        String oldKey = tokenKey(issued);
+        letTheWinnerRunAfterTheRead(oldKey, () -> invitations.consume(
+                requested(issued.cohort(), true, issued.entry(), issued.email())));
+
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "SENT", Instant.now()));
+
+        OutboxEvent newMail = queuedMails(issued.entry()).get(1);
+        assertThat(ephemeral.find(oldKey)).isEmpty();
+        assertThat(tokens.peek(issued.token())).isEmpty();
+        assertThat(state(linkToken(newMail)).deliveryStatus())
+                .isEqualTo(InvitationDeliveryStatus.QUEUED);
+    }
+
+    @Test
+    void the_compare_and_set_never_recreates_a_deleted_key() {
+        String key = "test:cas:" + UUID.randomUUID();
+        ephemeral.save(key, "read-value", Duration.ofMinutes(5));
+
+        assertThat(ephemeral.replaceIfUnchanged(key, "stale-value", "new")).isFalse();
+        assertThat(ephemeral.find(key)).contains("read-value");
+
+        assertThat(ephemeral.replaceIfUnchanged(key, "read-value", "new")).isTrue();
+        assertThat(ephemeral.find(key)).contains("new");
+
+        ephemeral.delete(key);
+        assertThat(ephemeral.replaceIfUnchanged(key, "new", "zombie")).isFalse();
+        assertThat(ephemeral.find(key)).isEmpty();
+    }
+
+    @Test
+    void the_compare_and_set_keeps_the_ttl_the_key_already_had() {
+        String key = "test:cas-ttl:" + UUID.randomUUID();
+        ephemeral.save(key, "v1", Duration.ofMinutes(10));
+        Long before = redis.getExpire(key);
+
+        assertThat(ephemeral.replaceIfUnchanged(key, "v1", "v2")).isTrue();
+        Long after = redis.getExpire(key);
+
+        assertThat(after).isNotNull().isPositive().isLessThanOrEqualTo(before);
+        assertThat(redis.getExpire(key)).isGreaterThan(Duration.ofMinutes(8).toSeconds());
+        ephemeral.delete(key);
     }
 }

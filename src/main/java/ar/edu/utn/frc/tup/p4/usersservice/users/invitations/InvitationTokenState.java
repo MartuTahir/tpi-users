@@ -12,12 +12,13 @@ import java.util.UUID;
  * nor a log line. It carries everything the flow needs to recover: the
  * classification at issue time (using the link re-classifies), the roster
  * entry, the cohort, the normalized e-mail, the course name shown by
- * {@code peek}, the real expiry reported to Cursos in E2 and the delivery
- * result of the mail that carries it.
+ * {@code peek}, the real expiry reported to Cursos in E2, the delivery result
+ * of the mail that carries it and the id of that mail.
  *
- * <p>Version 2 adds the delivery fields. Version 1 values, written before E5
- * was consumed, are still read with {@code deliveryStatus = QUEUED}; applying
- * a result rewrites them as version 2.
+ * <p>The stored format stays version 1: the delivery fields are additive and a
+ * pod still running the previous release ignores them, so a rolling deploy
+ * never turns a live link into a corrupt one. Version 2 is still READ because
+ * a pre-release build wrote it, but this service never writes it.
  *
  * @param version format version of the stored JSON, serialized as {@code v}
  * @param kind classification at issue time
@@ -29,6 +30,7 @@ import java.util.UUID;
  * @param deliveryStatus delivery state of the mail, never null
  * @param deliveryUpdatedAt moment of the last applied result, null while queued
  * @param deliveryReason provider reason of the last applied result, nullable
+ * @param mailEventId {@code event_id} of the E4 mail carrying this link, nullable
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record InvitationTokenState(
@@ -41,17 +43,24 @@ public record InvitationTokenState(
         Instant expiresAt,
         InvitationDeliveryStatus deliveryStatus,
         Instant deliveryUpdatedAt,
-        String deliveryReason) {
+        String deliveryReason,
+        UUID mailEventId) {
 
-    /** Version this service writes today. */
-    public static final int CURRENT_VERSION = 2;
+    /**
+     * Version this service writes today. Adding fields does not bump it: the
+     * previous release must keep reading a state written by this one.
+     */
+    public static final int CURRENT_VERSION = 1;
 
     /** Oldest version this service still reads. */
     private static final int OLDEST_SUPPORTED_VERSION = 1;
 
+    /** Newest version this service still reads, for values of a pre-release build. */
+    private static final int MAX_READABLE_VERSION = 2;
+
     /** Validates every component so a malformed stored value cannot leak in. */
     public InvitationTokenState {
-        if (version < OLDEST_SUPPORTED_VERSION || version > CURRENT_VERSION) {
+        if (version < OLDEST_SUPPORTED_VERSION || version > MAX_READABLE_VERSION) {
             throw new IllegalArgumentException("Unsupported invitation token version: " + version);
         }
         Objects.requireNonNull(kind, "kind is required");
@@ -61,7 +70,8 @@ public record InvitationTokenState(
         Objects.requireNonNull(courseName, "courseName is required");
         Objects.requireNonNull(expiresAt, "expiresAt is required");
         if (deliveryStatus == null) {
-            // Version 1 has no delivery fields: its mail is queued by definition.
+            // A state written before E5 was consumed has no delivery fields:
+            // its mail is queued by definition.
             deliveryStatus = InvitationDeliveryStatus.QUEUED;
         }
     }
@@ -81,7 +91,7 @@ public record InvitationTokenState(
     public InvitationTokenState(int formatVersion, InvitationKind classification, UUID entryId,
                                 UUID cohortId, String address, String name, Instant expiry) {
         this(formatVersion, classification, entryId, cohortId, address, name, expiry,
-                InvitationDeliveryStatus.QUEUED, null, null);
+                InvitationDeliveryStatus.QUEUED, null, null, null);
     }
 
     /**
@@ -93,8 +103,8 @@ public record InvitationTokenState(
     }
 
     /**
-     * Returns a copy with the next delivery state, always written as the
-     * current version so a version-1 value is upgraded on its first result.
+     * Returns a copy with the next delivery state. The stored version is kept
+     * as it is, so this write stays readable by the previous release.
      *
      * @param status new delivery status
      * @param occurredAt moment of the applied result
@@ -102,7 +112,19 @@ public record InvitationTokenState(
      * @return the updated state
      */
     public InvitationTokenState withDelivery(InvitationDeliveryStatus status, Instant occurredAt, String reason) {
-        return new InvitationTokenState(CURRENT_VERSION, kind, rosterEntryId, courseCohortId, email,
-                courseName, expiresAt, status, occurredAt, reason);
+        return new InvitationTokenState(version, kind, rosterEntryId, courseCohortId, email,
+                courseName, expiresAt, status, occurredAt, reason, mailEventId);
+    }
+
+    /**
+     * Returns a copy that remembers which mail request carries this link, so
+     * deleting the link can also delete its delivery-result index.
+     *
+     * @param eventId {@code event_id} of the E4 mail request
+     * @return the updated state
+     */
+    public InvitationTokenState withMail(UUID eventId) {
+        return new InvitationTokenState(version, kind, rosterEntryId, courseCohortId, email,
+                courseName, expiresAt, deliveryStatus, deliveryUpdatedAt, deliveryReason, eventId);
     }
 }

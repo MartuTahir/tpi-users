@@ -14,6 +14,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -64,6 +65,13 @@ public class InvitationTokenService {
 
     /** Random bytes behind a token: 256 bits, as the contract fixes. */
     private static final int TOKEN_BYTES = 32;
+
+    /**
+     * Times the delivery update re-reads the token when another writer won the
+     * compare-and-set. Contention needs two results for the same mail or a
+     * concurrent rewrite; exhausting it is transient, so the listener retries.
+     */
+    private static final int MAX_CAS_ATTEMPTS = 3;
 
     /** Floor applied to the TTL Cursos asks for. */
     private static final Duration MIN_TTL = Duration.ofHours(1);
@@ -152,24 +160,34 @@ public class InvitationTokenService {
 
     /**
      * Remembers which token an outgoing mail carries, so the delivery result
-     * (E5) can find it by {@code mail_event_id}. Called in the same transaction
-     * that queues the mail; the index is deleted if that transaction rolls
-     * back, like the token itself (DEC-47).
+     * (E5) can find it by {@code mail_event_id}, and records that id on the
+     * token so deleting the link also drops the index. Called in the same
+     * transaction that queues the mail; both writes are deleted if that
+     * transaction rolls back, like the token itself (DEC-47).
      *
      * @param secret plaintext token embedded in the mail link
      * @param mailEventId {@code event_id} of the mail request (E4)
      * @param ttl effective TTL of the link, so the index dies with it
      */
     public void rememberMail(String secret, UUID mailEventId, Duration ttl) {
+        String hash = TokenHashing.sha256Base64Url(secret);
         String key = mailKey(mailEventId);
-        ephemeral.save(key, TokenHashing.sha256Base64Url(secret), ttl);
+        ephemeral.save(key, hash, ttl);
         OnRollback.run(() -> ephemeral.delete(key));
+        // A compare-and-set, not a save: an ADMIN may revoke the link while
+        // the mail is being queued, and this write must not bring it back.
+        String tokenKey = tokenKey(hash);
+        Optional<String> raw = ephemeral.find(tokenKey);
+        raw.flatMap(this::read).ifPresent(state ->
+                ephemeral.replaceIfUnchanged(tokenKey, raw.get(), write(state.withMail(mailEventId))));
     }
 
     /**
      * Applies one delivery result to the token its mail carries. The join is
      * the mail index: a result for a rotated, redeemed, revoked or expired link
-     * resolves to nothing and changes nothing.
+     * resolves to nothing and changes nothing. The write is a compare-and-set
+     * on the value just read, so a link consumed or revoked in between is never
+     * recreated: a single-use link cannot come back from the dead.
      *
      * @param mailEventId {@code event_id} of the mail request the result is about
      * @param status reported delivery status
@@ -186,30 +204,86 @@ public class InvitationTokenService {
         if (hash.isEmpty()) {
             return InvitationDeliveryOutcome.UNKNOWN;
         }
-        Optional<InvitationTokenState> found = findState(tokenKey(hash.get()));
-        if (found.isEmpty()) {
+        String tokenKey = tokenKey(hash.get());
+        for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+            Optional<LiveToken> live = readLive(mailKey, tokenKey);
+            if (live.isEmpty()) {
+                return InvitationDeliveryOutcome.UNKNOWN;
+            }
+            LiveToken token = live.get();
+            Optional<InvitationDeliveryOutcome> rejected =
+                    rejection(mailEventId, mailKey, token.state(), recipient);
+            if (rejected.isPresent()) {
+                return rejected.get();
+            }
+            Optional<InvitationTokenState> updated =
+                    InvitationDeliveryTransitions.apply(token.state(), status, occurredAt, reason);
+            if (updated.isEmpty()) {
+                return InvitationDeliveryOutcome.IGNORED;
+            }
+            if (ephemeral.replaceIfUnchanged(tokenKey, token.raw(), write(updated.get()))) {
+                return InvitationDeliveryOutcome.APPLIED;
+            }
+        }
+        // Losing the race repeatedly is transient: the claim rolls back and
+        // Kafka redelivers, so the result is applied on the next attempt.
+        throw new IllegalStateException("INVITATION_DELIVERY_CONTENDED mailEventId=" + mailEventId);
+    }
+
+    /**
+     * Reads the link a mail index points at, dropping the index when the link
+     * is gone or unreadable: nothing will ever resolve it again.
+     *
+     * @param mailKey index of the mail event
+     * @param tokenKey key of the token the index points at
+     * @return the raw and parsed state, or empty when the link no longer exists
+     */
+    private Optional<LiveToken> readLive(String mailKey, String tokenKey) {
+        Optional<String> raw = ephemeral.find(tokenKey);
+        if (raw.isEmpty()) {
             // Rotated, redeemed or revoked: the mail index will never resolve.
             ephemeral.delete(mailKey);
-            return InvitationDeliveryOutcome.UNKNOWN;
+            return Optional.empty();
         }
-        Instant now = Instant.now();
-        InvitationTokenState state = found.get();
-        if (state.isExpired(now)) {
+        Optional<InvitationTokenState> parsed = read(raw.get());
+        if (parsed.isEmpty()) {
             ephemeral.delete(mailKey);
-            return InvitationDeliveryOutcome.EXPIRED;
+            return Optional.empty();
         }
-        if (!state.email().equalsIgnoreCase(recipient)) {
+        return Optional.of(new LiveToken(raw.get(), parsed.get()));
+    }
+
+    /**
+     * Decides whether the event may not be applied to this link at all,
+     * independent of the delivery ladder.
+     *
+     * @param mailEventId event being applied, for the log line
+     * @param mailKey index of the mail event
+     * @param state state the link currently holds
+     * @param recipient address Notifications reported
+     * @return the outcome to answer, or empty when the event may be applied
+     */
+    private Optional<InvitationDeliveryOutcome> rejection(UUID mailEventId, String mailKey,
+                                                          InvitationTokenState state, String recipient) {
+        if (state.isExpired(Instant.now())) {
+            ephemeral.delete(mailKey);
+            return Optional.of(InvitationDeliveryOutcome.EXPIRED);
+        }
+        if (recipient == null || !state.email().equalsIgnoreCase(recipient)) {
             LOG.warn("INVITATION_DELIVERY_RECIPIENT_MISMATCH mailEventId={}", mailEventId);
-            return InvitationDeliveryOutcome.IGNORED;
+            return Optional.of(InvitationDeliveryOutcome.IGNORED);
         }
-        Optional<InvitationTokenState> updated =
-                InvitationDeliveryTransitions.apply(state, status, occurredAt, reason);
-        if (updated.isEmpty()) {
-            return InvitationDeliveryOutcome.IGNORED;
-        }
-        Duration remaining = Duration.between(now, state.expiresAt());
-        ephemeral.save(tokenKey(hash.get()), write(updated.get()), remaining);
-        return InvitationDeliveryOutcome.APPLIED;
+        return Optional.empty();
+    }
+
+    /**
+     * A token as read for a compare-and-set: the exact bytes to compare and
+     * their parsed state.
+     *
+     * @param raw stored value
+     * @param state parsed value
+     */
+    private record LiveToken(String raw, InvitationTokenState state) {
     }
 
     /**
@@ -255,7 +329,7 @@ public class InvitationTokenService {
      * @param hash hash of the token to discard
      */
     private void discardIssuedToken(UUID courseCohortId, String indexKey, String hash) {
-        ephemeral.delete(tokenKey(hash));
+        deleteLink(hash);
         if (ephemeral.find(indexKey).filter(hash::equals).isPresent()) {
             ephemeral.delete(indexKey);
         }
@@ -286,8 +360,9 @@ public class InvitationTokenService {
 
     /**
      * Puts a consumed token back after a MySQL rollback (DEC-47). Only a still
-     * valid token is restored; an expired one stays dead. Restoring the index
-     * too keeps the pair consistent even when a rotation consumed it.
+     * valid token is restored; an expired one stays dead. The live-token index
+     * and the delivery-result index are restored with it, so a rolled-back
+     * redeem does not leave a link that no result can reach.
      *
      * @param token the plaintext token that was consumed
      * @param state the state that was consumed
@@ -300,6 +375,9 @@ public class InvitationTokenService {
         String hash = TokenHashing.sha256Base64Url(token);
         ephemeral.save(tokenKey(hash), write(state), remaining);
         ephemeral.save(indexKey(state.courseCohortId(), state.email()), hash, remaining);
+        if (state.mailEventId() != null) {
+            ephemeral.save(mailKey(state.mailEventId()), hash, remaining);
+        }
         ephemeral.addToSet(cohortKey(state.courseCohortId()), hash, properties.maxLinkTtl());
     }
 
@@ -352,7 +430,7 @@ public class InvitationTokenService {
     public void revoke(UUID courseCohortId, String email) {
         String indexKey = indexKey(courseCohortId, email);
         ephemeral.consume(indexKey).ifPresent(hash -> {
-            ephemeral.delete(tokenKey(hash));
+            deleteLink(hash);
             ephemeral.removeFromSet(cohortKey(courseCohortId), hash);
         });
     }
@@ -371,9 +449,8 @@ public class InvitationTokenService {
         Set<String> hashes = ephemeral.members(cohortKey(courseCohortId));
         int revoked = 0;
         for (String hash : hashes) {
-            Optional<InvitationTokenState> state = findState(tokenKey(hash));
+            Optional<InvitationTokenState> state = deleteLink(hash);
             if (state.isPresent()) {
-                ephemeral.delete(tokenKey(hash));
                 ephemeral.delete(indexKey(courseCohortId, state.get().email()));
                 revoked++;
             }
@@ -391,7 +468,7 @@ public class InvitationTokenService {
 
     private void invalidate(String indexKey, UUID courseCohortId) {
         ephemeral.consume(indexKey).ifPresent(hash -> {
-            ephemeral.delete(tokenKey(hash));
+            deleteLink(hash);
             ephemeral.removeFromSet(cohortKey(courseCohortId), hash);
         });
     }
@@ -439,8 +516,41 @@ public class InvitationTokenService {
         return ephemeral.find(key).flatMap(this::read);
     }
 
+    /**
+     * Consumes the token and drops the delivery-result index its state points
+     * at, so a redeemed link leaves no key behind. The index would otherwise
+     * live until the link's TTL, and nothing would ever resolve it again.
+     *
+     * @param key the token key
+     * @return the consumed state, or empty when the token was already gone
+     */
     private Optional<InvitationTokenState> consumeState(String key) {
-        return ephemeral.consume(key).flatMap(this::read);
+        return ephemeral.consume(key).flatMap(json -> {
+            Optional<InvitationTokenState> state = read(json);
+            state.map(InvitationTokenState::mailEventId)
+                    .filter(Objects::nonNull)
+                    .ifPresent(mailEventId -> ephemeral.delete(mailKey(mailEventId)));
+            return state;
+        });
+    }
+
+    /**
+     * Deletes a link, its delivery-result index and (for callers that need it)
+     * its membership of the cohort set. The state is read first so the index
+     * can be dropped: the token key alone does not say which mail carried it.
+     *
+     * @param hash hash of the token to delete
+     * @return the state that was deleted, or empty when it was already gone
+     */
+    private Optional<InvitationTokenState> deleteLink(String hash) {
+        String key = tokenKey(hash);
+        Optional<String> raw = ephemeral.find(key);
+        Optional<InvitationTokenState> state = raw.flatMap(this::read);
+        ephemeral.delete(key);
+        state.map(InvitationTokenState::mailEventId)
+                .filter(Objects::nonNull)
+                .ifPresent(mailEventId -> ephemeral.delete(mailKey(mailEventId)));
+        return state;
     }
 
     private static int parse(String value) {
