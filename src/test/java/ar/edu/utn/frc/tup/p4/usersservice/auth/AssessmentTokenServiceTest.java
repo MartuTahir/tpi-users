@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenAudit;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AssessmentTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.AssessmentRevocationStore;
@@ -42,6 +43,7 @@ class AssessmentTokenServiceTest {
     private TokenService tokens;
     private AssessmentRevocationStore revocations;
     private AssessmentTokenService service;
+    private AssessmentTokenAudit audit;
 
     @BeforeEach
     void setUp() {
@@ -52,8 +54,9 @@ class AssessmentTokenServiceTest {
                 "assessment.ingest:ingest-service,assessment.git:git-service,assessment.ai:ingest-service");
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
                 Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+        audit = mock(AssessmentTokenAudit.class);
         service = new AssessmentTokenService(repository, tokens, catalog, jwt, revocations,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), audit);
         when(repository.findByClientIdAndDeletedAtIsNull(CLIENT_ID))
                 .thenReturn(java.util.Optional.of(ServiceClient.create(CLIENT_ID, "hash", "test",
                         Set.of("assessment.ingest", "assessment.git", "assessment.submit"),
@@ -104,7 +107,7 @@ class AssessmentTokenServiceTest {
                 Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
         AssessmentTokenService fractionalClockService = new AssessmentTokenService(repository, tokens,
                 catalog, jwt, revocations,
-                Clock.fixed(NOW.plusMillis(500), ZoneOffset.UTC));
+                Clock.fixed(NOW.plusMillis(500), ZoneOffset.UTC), mock(AssessmentTokenAudit.class));
 
         assertThatThrownBy(() -> fractionalClockService.issue(CLIENT_ID, STUDENT_ID, ATTEMPT_ID,
                 NOW.plusSeconds(1), "ingest-service", Set.of("assessment.ingest")))
@@ -132,6 +135,15 @@ class AssessmentTokenServiceTest {
     }
 
     @Test
+    void revokeReportsTheServiceAndTheAttemptBeforeItRevokes() {
+        service.revoke(CLIENT_ID, ATTEMPT_ID);
+
+        var order = inOrder(audit, revocations);
+        order.verify(audit).revoked(CLIENT_ID, ATTEMPT_ID, NOW);
+        order.verify(revocations).revoke(ATTEMPT_ID);
+    }
+
+    @Test
     void revokeRequiresPersistedAssessmentGrant() {
         when(repository.findByClientIdAndDeletedAtIsNull("other-service"))
                 .thenReturn(java.util.Optional.of(ServiceClient.create("other-service", "hash", "test",
@@ -141,6 +153,7 @@ class AssessmentTokenServiceTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
         verify(revocations, never()).revoke(any());
+        verify(audit, never()).revoked(any(), any(), any());
     }
 
     @Test

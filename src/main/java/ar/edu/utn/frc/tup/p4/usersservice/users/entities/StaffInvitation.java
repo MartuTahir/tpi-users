@@ -314,4 +314,22 @@ public class StaffInvitation extends BaseAuditableEntity {
     public Instant getExpiresAt() {
         return expiresAt;
     }
+
+    /**
+     * Returns when the invitation was accepted.
+     *
+     * @return the acceptance instant, or {@code null} while it is pending
+     */
+    public Instant getAcceptedAt() {
+        return acceptedAt;
+    }
+
+    /**
+     * Returns when the invitation was revoked.
+     *
+     * @return the revocation instant, or {@code null} while it is not revoked
+     */
+    public Instant getRevokedAt() {
+        return revokedAt;
+    }
 }

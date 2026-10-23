@@ -188,6 +188,26 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRevocationIsReportedOnTheAuditTopicWithTheServiceAndTheAttemptButNoToken() throws Exception {
+        UUID attempt = UUID.randomUUID();
+        assertProblem(revoke(UNAUTHORIZED_CLIENT, "users.assessment.issue", attempt.toString()),
+                403, "access-denied");
+        // A refused revocation changes nothing, so it reports nothing.
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED")).isZero();
+
+        assertThat(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", attempt.toString()).statusCode())
+                .isEqualTo(204);
+
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED", AUDIT_TOPIC)).isEqualTo(1);
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED", USERS_TOPIC)).isZero();
+        JsonNode payload = outboxPayload(findOutboxEvent(attempt, "ASSESSMENT_TOKEN_REVOKED", AUDIT_TOPIC));
+        assertThat(payload.get("client_id").asText()).isEqualTo(AUTHORIZED_CLIENT);
+        assertThat(payload.get("attempt_id").asText()).isEqualTo(attempt.toString());
+        assertThat(payload.fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("client_id", "attempt_id", "occurred_at");
+    }
+
+    @Test
     void revokeIsIdempotentAndUsesTheIssuanceAuthorization() throws Exception {
         Instant expiresAt = Instant.now().plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(expiresAt)).statusCode())

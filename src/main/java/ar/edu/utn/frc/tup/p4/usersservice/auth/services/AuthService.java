@@ -95,6 +95,9 @@ public class AuthService {
     /** DEC-56: trusted devices that skip the second factor; it holds all of that logic. */
     private final TrustedDeviceService trustedDevices;
 
+    /** Audit evidence of an account locked by failed logins. */
+    private final LoginLockAudit lockAudit;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -113,6 +116,7 @@ public class AuthService {
      * @param transactionTemplate ordinary login transaction boundary
      * @param deviceHistoryService remembers which browser each login came from
      * @param trustedDeviceService trusted devices that skip the second factor
+     * @param loginLockAudit audit evidence of an account locked by failed logins
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
@@ -121,7 +125,8 @@ public class AuthService {
                        OtpProperties otpProperties, GeoLocator geoLocator,
                        GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
                        AdminEmergencyRecoveryService adminEmergencyRecoveryService, TransactionTemplate transactionTemplate,
-                       DeviceHistoryService deviceHistoryService, TrustedDeviceService trustedDeviceService) {
+                       DeviceHistoryService deviceHistoryService, TrustedDeviceService trustedDeviceService,
+                       LoginLockAudit loginLockAudit) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -137,6 +142,7 @@ public class AuthService {
         this.emergencyRecovery = adminEmergencyRecoveryService;
         this.verificationTransaction = transactionTemplate;
         this.trustedDevices = trustedDeviceService;
+        this.lockAudit = loginLockAudit;
     }
 
     /**
@@ -175,6 +181,7 @@ public class AuthService {
         // the right password, and a success clears everything anyway.
         store.checkRateLimit("login", key, rate.loginWindow(), rate.loginMaxFailures(), true)
                 .ifPresent(remaining -> {
+                    lockAudit.locked(key, remaining);
                     throw ApiException.tooManyAttempts(remaining);
                 });
 

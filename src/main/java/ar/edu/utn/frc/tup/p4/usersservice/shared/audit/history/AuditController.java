@@ -71,8 +71,12 @@ public class AuditController {
                                schema = @Schema(type = "string", format = "uuid"))
                },
                description = """
-                        Every entry is the state an audited record had right before one of its
-                        updates, together with who wrote that state and when. Newest first.
+                        Every entry is a state of an audited record, together with who wrote that
+                        state and when. Newest first. The older entries of a record are the states
+                        it had right before each of its updates; its newest entry (`current` is
+                        true, `version` is null) is the state it has now. `changed_fields` names
+                        the snapshot columns whose value differs from the previous state of the
+                        same record, and is null for the first state of a record.
 
                         All filters are optional and combine with AND. `entity` may be repeated
                         (`entity=USER&entity=SERVICE_CLIENT`) or comma-separated; an entry matches
@@ -83,8 +87,8 @@ public class AuditController {
                         exclusive.""")
     @ApiResponse(responseCode = "200", description = """
             Page with `items`, `page`, `size` and `total`. Each item contains `entity_type`,
-            `entity_id`, `version`, `changed_at`, `actor_user`, `actor_service`, `trace_id` and
-            `snapshot`.""")
+            `entity_id`, `version`, `changed_at`, `actor_user`, `actor_service`, `trace_id`,
+            `snapshot`, `current` and `changed_fields`.""")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Bad paging or date range.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping

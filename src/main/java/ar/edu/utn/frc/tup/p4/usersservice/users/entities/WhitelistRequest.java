@@ -202,4 +202,13 @@ public class WhitelistRequest extends BaseAuditableEntity {
     public String getRejectionReason() {
         return rejectionReason;
     }
+
+    /**
+     * Returns the administrator who resolved the request.
+     *
+     * @return the administrator id, or {@code null} while it is pending
+     */
+    public UUID getResolvedBy() {
+        return resolvedBy;
+    }
 }

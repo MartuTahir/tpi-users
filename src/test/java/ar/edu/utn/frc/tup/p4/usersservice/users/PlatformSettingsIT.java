@@ -66,7 +66,11 @@ class PlatformSettingsIT extends AbstractIntegrationTest {
 
         List<AuditEntryResponse> entries = history();
         assertThat(entries).hasSize(before + 1);
-        assertThat(entries.get(0).snapshot()).containsEntry("git_link_required", true);
+        // The newest entry is the row as it is now; the one behind it keeps the previous value.
+        assertThat(entries.get(0).current()).isTrue();
+        assertThat(entries.get(0).snapshot()).containsEntry("git_link_required", false);
+        assertThat(entries.get(0).changedFields()).containsExactly("git_link_required");
+        assertThat(entries.get(1).snapshot()).containsEntry("git_link_required", true);
     }
 
     @Test
