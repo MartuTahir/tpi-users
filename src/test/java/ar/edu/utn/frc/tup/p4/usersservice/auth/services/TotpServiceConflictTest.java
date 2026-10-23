@@ -44,7 +44,8 @@ class TotpServiceConflictTest {
     private final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
     private final UUID user = UUID.randomUUID();
     private final TotpService service = new TotpService(totps, recoveryCodes, cipher,
-            new TotpProperties(null, "UTN FRC TUP", 1), mock(TotpThrottle.class), credentials, clock);
+            new TotpProperties(null, "UTN FRC TUP", 1), mock(TotpThrottle.class), credentials, clock,
+            mock(TotpAudit.class));
 
     private String code() {
         return TotpGenerator.code(SECRET, TotpGenerator.step(clock.instant()));

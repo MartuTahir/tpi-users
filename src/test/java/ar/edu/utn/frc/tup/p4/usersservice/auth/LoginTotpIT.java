@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The login over real HTTP for a user who answers with an authenticator app:
@@ -319,5 +321,63 @@ class LoginTotpIT extends AbstractIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void turningTheSecondFactorOnIsReportedOnTheAuditTopicWithoutSecrets() {
+        User user = newUser();
+        totp.setup(user.getId(), PASSWORD);
+        // A secret that no code has proven is not a second factor yet.
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED", AUDIT_TOPIC)).isZero();
+
+        List<String> codes = totp.confirm(user.getId(), codeNow(user.getId()));
+
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED", AUDIT_TOPIC)).isEqualTo(1);
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED", USERS_TOPIC)).isZero();
+        var event = findOutboxEvent(user.getId(), "TOTP_ENABLED", AUDIT_TOPIC);
+        JsonNode payload = outboxPayload(event);
+        assertThat(payload.get("user_id").asText()).isEqualTo(user.getId().toString());
+        assertThat(Instant.parse(payload.get("occurred_at").asText())).isEqualTo(clock.instant());
+        // Exact field set: neither the secret nor a recovery code can ride along.
+        assertThat(payload.fieldNames()).toIterable().containsExactlyInAnyOrder("user_id", "occurred_at");
+        assertThat(outboxEnvelope(event).toString()).doesNotContain(codes);
+    }
+
+    @Test
+    void turningTheSecondFactorOffIsReportedOnTheAuditTopic() {
+        Enrolled enrolled = userWithTotp();
+        UUID id = enrolled.user().getId();
+
+        totp.disable(id, PASSWORD, codeNow(id));
+
+        assertThat(countOutboxEvents(id, "TOTP_DISABLED", AUDIT_TOPIC)).isEqualTo(1);
+        JsonNode payload = outboxPayload(findOutboxEvent(id, "TOTP_DISABLED", AUDIT_TOPIC));
+        assertThat(payload.get("user_id").asText()).isEqualTo(id.toString());
+        assertThat(payload.fieldNames()).toIterable().containsExactlyInAnyOrder("user_id", "occurred_at");
+    }
+
+    @Test
+    void replacingTheRecoveryCodesIsReportedAndNeitherTheOldNorTheNewOnesAreInIt() {
+        Enrolled enrolled = userWithTotp();
+        UUID id = enrolled.user().getId();
+
+        List<String> fresh = totp.regenerateRecoveryCodes(id, codeNow(id));
+
+        assertThat(countOutboxEvents(id, "TOTP_RECOVERY_CODES_REGENERATED", AUDIT_TOPIC)).isEqualTo(1);
+        var event = findOutboxEvent(id, "TOTP_RECOVERY_CODES_REGENERATED", AUDIT_TOPIC);
+        assertThat(outboxPayload(event).fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("user_id", "occurred_at");
+        assertThat(outboxEnvelope(event).toString())
+                .doesNotContain(fresh).doesNotContain(enrolled.recoveryCodes());
+    }
+
+    @Test
+    void aRejectedConfirmReportsNothing() {
+        User user = newUser();
+        totp.setup(user.getId(), PASSWORD);
+
+        assertThatThrownBy(() -> totp.confirm(user.getId(), "000000")).isInstanceOf(ApiException.class);
+
+        assertThat(countOutboxEvents(user.getId(), "TOTP_ENABLED")).isZero();
     }
 }

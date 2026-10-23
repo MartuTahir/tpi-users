@@ -7,11 +7,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import java.time.Instant;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -125,9 +127,78 @@ class RateLimitLoginIT extends AbstractIntegrationTest {
                 });
     }
 
-    private void createUser(String email) {
+    @Test
+    void theFirstRefusalOfALockIsReportedOnTheAuditTopicAndTheRestOfThatLockAreNot() {
+        User user = createUser("rl7" + SUF);
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> auth.login("rl7" + SUF, "verywrong1234")).isInstanceOf(ApiException.class);
+        }
+        // Nothing is written for the failures that did not lock the account.
+        assertThat(countOutboxEvents(user.getId(), "LOGIN_LOCKED")).isZero();
+
+        // The sixth attempt locks it and the two after it are refused by the same lock.
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(() -> auth.login("rl7" + SUF, "verywrong1234"))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getStatus().value()).isEqualTo(429);
+        }
+
+        assertThat(countOutboxEvents(user.getId(), "LOGIN_LOCKED", AUDIT_TOPIC)).isEqualTo(1);
+        assertThat(countOutboxEvents(user.getId(), "LOGIN_LOCKED", USERS_TOPIC)).isZero();
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "LOGIN_LOCKED", AUDIT_TOPIC));
+        assertThat(payload.get("user_id").asText()).isEqualTo(user.getId().toString());
+        assertThat(payload.get("lock_seconds").asLong()).isPositive();
+        assertThat(Instant.parse(payload.get("occurred_at").asText())).isNotNull();
+        // Exact field set: neither the address nor the password rides along.
+        assertThat(payload.fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("user_id", "occurred_at", "lock_seconds");
+    }
+
+    @Test
+    void aNewLockAfterTheFirstOneExpiredIsReportedAgain() throws InterruptedException {
+        User user = createUser("rl8" + SUF);
+        for (int i = 0; i < 6; i++) {
+            try {
+                auth.login("rl8" + SUF, "verywrong1234");
+            } catch (ApiException ignored) {
+                // The first five are plain 401s; the sixth locks.
+            }
+        }
+        assertThat(countOutboxEvents(user.getId(), "LOGIN_LOCKED", AUDIT_TOPIC)).isEqualTo(1);
+        Thread.sleep(1200);   // outlast the 1s base lockout
+
+        // Lock it again: the budget is back, so five more failures and a refusal.
+        for (int i = 0; i < 6; i++) {
+            try {
+                auth.login("rl8" + SUF, "verywrong1234");
+            } catch (ApiException ignored) {
+                // Plain 401s until the budget is spent, then the 429.
+            }
+        }
+
+        assertThat(countOutboxEvents(user.getId(), "LOGIN_LOCKED", AUDIT_TOPIC)).isEqualTo(2);
+    }
+
+    @Test
+    void anAddressWithoutAnAccountLeavesNoLockEvent() {
+        String ghost = "ghost" + SUF;
+        long before = countOutboxEventsOfType("LOGIN_LOCKED");
+
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> auth.login(ghost, "verywrong1234"))
+                    .isInstanceOf(ApiException.class)
+                    .extracting(e -> ((ApiException) e).getStatus().value()).isEqualTo(401);
+        }
+        assertThatThrownBy(() -> auth.login(ghost, "verywrong1234"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getStatus().value()).isEqualTo(429);
+
+        assertThat(countOutboxEventsOfType("LOGIN_LOCKED")).isEqualTo(before);
+    }
+
+    private User createUser(String email) {
         User user = User.create("A", "A", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(user);
+        return repo.saveAndFlush(user);
     }
 }

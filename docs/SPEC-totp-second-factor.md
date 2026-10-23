@@ -233,6 +233,24 @@ Never log the secret, the `otpauth` URI, a TOTP code, a recovery code, or the en
 2. **Issuer name** shown inside the authenticator app. Property `users.totp.issuer`, default `UTN FRC TUP`. Confirm the product name.
 3. **Window size.** `users.totp.window-steps`, default `1` (current step ± 1). Keep unless a clock-drift test says otherwise.
 
+## Audit trail
+
+Turning the second factor on or off and replacing the recovery codes are written to the audit
+topic (`identity.audit.events`) in the same transaction as the change:
+
+| Action | Event |
+|---|---|
+| `confirm`, first code accepted | `TOTP_ENABLED` |
+| `disable` | `TOTP_DISABLED` |
+| `regenerateRecoveryCodes` | `TOTP_RECOVERY_CODES_REGENERATED` |
+
+The payload is `user_id` and `occurred_at`: never a secret, a code or a recovery code. `setup`
+and rejected requests publish nothing, and nobody is notified by mail. `user_totp` is deliberately
+not an `@AuditedTable` (its ciphertext would be copied into a history table), so these events are
+the only trace of the enrolment. Contracts: `KAFKA-EVENT-CONTRACTS.md`. Tests: `LoginTotpIT` (event
+and exact field set, nothing written by `setup` or by a rejected confirm) and
+`TotpServiceThrottleTest`.
+
 ## Tests
 
 Unit (no Spring):

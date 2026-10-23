@@ -54,6 +54,16 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     List<User> emergencyAlertRecipients(@Param("userId") UUID userId);
 
     /**
+     * Staff chat contacts (DEC-57): other active administrators, by name.
+     * @param callerId account to exclude (the caller)
+     * @return active ADMINs except the caller, ordered by last, first names, id
+     */
+    @Query("select u from User u where u.id <> :callerId and u.role = ADMIN"
+            + " and u.accountStatus = ACTIVE and u.deletedAt is null"
+            + " order by u.lastNames, u.firstNames, u.id")
+    List<User> adminContacts(@Param("callerId") UUID callerId);
+
+    /**
      * Active account by email, for login and duplicate-email checks.
      * @param email the email to look up
      * @return the matching active account, if any

@@ -190,6 +190,61 @@ public abstract class AbstractIntegrationTest {
                 .count();
     }
 
+    /** Topic of the user lifecycle events, as the test profile names it. */
+    protected static final String USERS_TOPIC = "users.events";
+
+    /** Topic of the identity audit events, as the test profile names it. */
+    protected static final String AUDIT_TOPIC = "identity.audit.events";
+
+    /**
+     * Like {@link #findOutboxEvent(UUID, String)}, but only among the rows bound for one topic:
+     * some facts are published twice, once for the services that react to them and once for
+     * the audit trail.
+     *
+     * @param aggregateId the aggregate id the event was published against
+     * @param eventType   the event type to look for
+     * @param topic       the destination topic
+     * @return the matching outbox row
+     */
+    protected OutboxEvent findOutboxEvent(UUID aggregateId, String eventType, String topic) {
+        return outboxRepository.findAll().stream()
+                .filter(e -> aggregateId.equals(e.getAggregateId()))
+                .filter(e -> eventType.equals(e.getEventType()))
+                .filter(e -> topic.equals(e.getDestinationTopic()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError(
+                        "No " + eventType + " event was written to the outbox for " + topic));
+    }
+
+    /**
+     * Like {@link #countOutboxEvents(UUID, String)}, but only among the rows bound for one topic.
+     *
+     * @param aggregateId the aggregate id to match
+     * @param eventType   the event type to match
+     * @param topic       the destination topic
+     * @return the number of matching outbox rows
+     */
+    protected long countOutboxEvents(UUID aggregateId, String eventType, String topic) {
+        return outboxRepository.findAll().stream()
+                .filter(e -> aggregateId.equals(e.getAggregateId()))
+                .filter(e -> eventType.equals(e.getEventType()))
+                .filter(e -> topic.equals(e.getDestinationTopic()))
+                .count();
+    }
+
+    /**
+     * Counts the outbox rows of one event type whatever their aggregate, for asserting that an
+     * operation with no aggregate to filter by wrote none.
+     *
+     * @param eventType the event type to match
+     * @return the number of matching outbox rows
+     */
+    protected long countOutboxEventsOfType(String eventType) {
+        return outboxRepository.findAll().stream()
+                .filter(e -> eventType.equals(e.getEventType()))
+                .count();
+    }
+
     /**
      * Total rows currently in the outbox table, for asserting that a failed
      * operation left no new row behind (there is no aggregate id to filter by
