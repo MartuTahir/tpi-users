@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.MailDeliveryContractProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.KafkaEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.MailDeliveryResultPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventWire;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationDeliveryService;
@@ -20,11 +21,13 @@ import java.util.UUID;
  * invalid producer or payload and delegates to {@link InvitationDeliveryService},
  * which claims the event id and applies the result to the invitation token.
  *
- * <p>Its own consumer group keeps it from competing with the invitation-batch
- * listener: both read different topics here, and each contract owns its poison
- * decision. Unknown types and unreadable records are ignored: the topic is
- * shared by every service's mail requests and results, and a record this
- * consumer cannot attribute is not its poison to park.
+ * <p>Its own consumer group keeps this contract's offsets and dead-letter
+ * decisions apart on the shared listener factory: the group that reads
+ * {@code courses.events} must not commit positions for this topic, and a record
+ * is parked by the owner of the contract it belongs to. Unknown types and
+ * unreadable records are ignored: the topic is shared by every service's mail
+ * requests and results, and a record this consumer cannot attribute is not its
+ * poison to park.
  */
 @SuppressWarnings("PMD.CommentSize") // The shared-topic rationale needs the lines.
 @Component
@@ -35,21 +38,6 @@ public class MailDeliveryResultListener {
 
     /** Consumer group of the delivery-result listener. */
     private static final String GROUP_ID = "users-service-invitation-delivery";
-
-    /** Envelope field holding the event id, in the topic's snake_case wire. */
-    private static final String EVENT_ID = "event_id";
-
-    /** Envelope field holding the event type. */
-    private static final String EVENT_TYPE = "event_type";
-
-    /** Envelope field holding the contract version. */
-    private static final String EVENT_VERSION = "event_version";
-
-    /** Envelope field holding the producer name. */
-    private static final String PRODUCER = "producer";
-
-    /** Envelope field holding the payload object. */
-    private static final String PAYLOAD = "payload";
 
     /** The only statuses Notifications publishes. */
     private static final Set<String> PUBLISHED_STATUSES = Set.of("SENT", "FAILED", "BOUNCED");
@@ -93,27 +81,31 @@ public class MailDeliveryResultListener {
             LOG.warn("KAFKA_EVENT_NOT_PARSED topic=notifications.events");
             return;
         }
-        if (!contract.eventType().equals(text(root.get(EVENT_TYPE)))) {
+        if (!contract.eventType().equals(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)))) {
             // Every E4 this service publishes comes back on this topic: INFO
             // would turn the log into a mirror of the mail outbox.
             LOG.debug("KAFKA_EVENT_UNKNOWN eventId={} eventType={}",
-                    text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)));
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)));
             return;
         }
-        if (!isConfiguredVersion(root)) {
+        if (!KafkaEnvelope.isVersion(root, contract.eventVersion())) {
             LOG.warn("KAFKA_EVENT_VERSION_UNSUPPORTED eventId={} eventType={} eventVersion={}",
-                    text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)),
-                    root.path(EVENT_VERSION).asText(null));
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)),
+                    root.path(KafkaEnvelope.EVENT_VERSION).asText(null));
             return;
         }
-        if (!contract.producer().equals(text(root.get(PRODUCER)))) {
+        if (!contract.producer().equals(KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)))) {
             LOG.error("KAFKA_EVENT_PRODUCER_INVALID eventId={} eventType={} producer={}",
-                    text(root.get(EVENT_ID)), text(root.get(EVENT_TYPE)), text(root.get(PRODUCER)));
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_TYPE)),
+                    KafkaEnvelope.text(root.get(KafkaEnvelope.PRODUCER)));
             throw new MailDeliveryResultPoisonException("Delivery-result producer does not match the contract");
         }
 
         UUID eventId = readEventId(root);
-        deliveries.handle(eventId, readPayload(root.get(PAYLOAD)));
+        deliveries.handle(eventId, readPayload(root.get(KafkaEnvelope.PAYLOAD)));
     }
 
     /**
@@ -121,9 +113,9 @@ public class MailDeliveryResultListener {
      * @return the event id
      */
     private UUID readEventId(JsonNode root) {
-        UUID eventId = parseUuid(text(root.get(EVENT_ID)));
+        UUID eventId = KafkaEnvelope.uuid(KafkaEnvelope.text(root.get(KafkaEnvelope.EVENT_ID)));
         if (eventId == null) {
-            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={}", EVENT_ID);
+            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={}", KafkaEnvelope.EVENT_ID);
             throw new MailDeliveryResultPoisonException("Delivery-result eventId is missing or not a UUID");
         }
         return eventId;
@@ -147,7 +139,7 @@ public class MailDeliveryResultListener {
         try {
             result = wire.readPayload(payload, MailDeliveryResultPayload.class);
         } catch (JsonProcessingException exception) {
-            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={} cause={}", PAYLOAD,
+            LOG.error("KAFKA_EVENT_PAYLOAD_INVALID field={} cause={}", KafkaEnvelope.PAYLOAD,
                     exception.getClass().getSimpleName());
             throw new MailDeliveryResultPoisonException("Delivery-result payload cannot be read");
         }
@@ -159,38 +151,8 @@ public class MailDeliveryResultListener {
         return result;
     }
 
-    /**
-     * @param root parsed event
-     * @return whether {@code eventVersion} is the configured one
-     */
-    private boolean isConfiguredVersion(JsonNode root) {
-        JsonNode version = root.get(EVENT_VERSION);
-        return version != null
-                && version.isIntegralNumber()
-                && version.intValue() == contract.eventVersion();
-    }
-
     private static MailDeliveryResultPoisonException invalidPayload(String reason) {
         LOG.error("KAFKA_EVENT_PAYLOAD_INVALID reason={}", reason);
         return new MailDeliveryResultPoisonException("Delivery result " + reason);
-    }
-
-    private static UUID parseUuid(String value) {
-        try {
-            return value == null ? null : UUID.fromString(value);
-        } catch (IllegalArgumentException exception) {
-            return null;
-        }
-    }
-
-    /**
-     * @param node a JSON field
-     * @return its text, or null when the field is missing or not text
-     */
-    private static String text(JsonNode node) {
-        if (node == null || !node.isTextual()) {
-            return null;
-        }
-        return node.textValue();
     }
 }
