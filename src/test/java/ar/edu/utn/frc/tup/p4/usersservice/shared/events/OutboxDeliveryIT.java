@@ -552,7 +552,7 @@ class OutboxDeliveryIT {
     private OutboxEvent save(String key) {
         UUID eventId = UUID.randomUUID();
         return outbox.saveAndFlush(OutboxEvent.pending(eventId, "TEST_EVENT", "user", UUID.randomUUID(),
-                "test-events", key, "{\"eventId\":\"" + eventId + "\"}"));
+                "test-events", key, "{\"event_id\":\"" + eventId + "\"}"));
     }
 
     private List<OutboxEvent> eligibleAt(Instant instant) {

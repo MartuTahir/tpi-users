@@ -7,6 +7,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxPoller;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminRecoveryCommand;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyRecoveryService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -16,8 +19,10 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -34,6 +39,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** RF-ROL-04 - break-glass records reach Kafka through the outbox poller. */
+@SpringBootTest(properties = "users.admin-emergency-recovery.notifications-enabled=true")
 class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
 
     private static final String SECRET = "the-installation-secret";
@@ -54,6 +60,9 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
     @Autowired private UserRepository users;
     @Autowired private OutboxDeliveryStore deliveryStore;
     @Autowired private ObjectMapper mapper;
+    @Autowired private AdminEmergencyRecoveryService emergency;
+    @Autowired private AuthService auth;
+    @Autowired private JdbcTemplate jdbc;
 
     @Test
     void recoveryEventsArePublishedToKafka() throws Exception {
@@ -78,6 +87,54 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
             assertThat(alert.get("payload").get("to").asText()).isEqualTo(existingEmail);
             assertThat(alert.get("payload").get("variables").get("adminId").asText())
                     .isEqualTo(recoveredId.toString());
+        }
+    }
+
+    @Test
+    void emergencyConsumptionReachesKafkaWithAStableEventIdAndNoCredentials() throws Exception {
+        User admin = User.createAdmin("Existing", "Admin", "emergency-kafka-" + UUID.randomUUID() + "@utn.edu.ar",
+                new BCryptPasswordEncoder(4).encode("validpassword1"), "v1");
+        admin.forceStatusForTest(AccountStatus.ACTIVE);
+        users.saveAndFlush(admin);
+        User recipient = User.createAdmin("Other", "Admin", "emergency-recipient-" + UUID.randomUUID() + "@utn.edu.ar",
+                "encoded-password", "v1");
+        recipient.forceStatusForTest(AccountStatus.ACTIVE);
+        users.saveAndFlush(recipient);
+        try (KafkaConsumer<String, String> consumer = consumer()) {
+            consumer.subscribe(List.of("identity.audit.events", "notifications.events"));
+            waitForAssignment(consumer);
+            var issued = emergency.issue(admin.getId(), SECRET);
+            auth.verifyTwoFactor(auth.login(admin.getEmail(), "validpassword1").challengeId(), issued.code());
+            var committed = findOutboxEvent(admin.getId(), "ADMIN_MFA_EMERGENCY_USED");
+            var mailIntent = findOutboxEvent(recipient.getId(), "EMAIL_ADMIN_MFA_EMERGENCY_USED");
+            publishPendingEvents();
+            List<ConsumerRecord<String, String>> records = new ArrayList<>();
+            long deadline = System.currentTimeMillis() + Duration.ofSeconds(20).toMillis();
+            while (System.currentTimeMillis() < deadline
+                    && (find(records, admin.getId(), "ADMIN_MFA_EMERGENCY_USED") == null
+                    || find(records, recipient.getId(), "EMAIL_ADMIN_MFA_EMERGENCY_USED") == null)) {
+                consumer.poll(Duration.ofMillis(200)).forEach(records::add);
+            }
+            var used = envelope(records, admin.getId(), "ADMIN_MFA_EMERGENCY_USED");
+            assertThat(used.path("event_id").asText()).isEqualTo(committed.getEventId().toString());
+            assertThat(used.path("payload").path("recovery_reference").asText()).isEqualTo(issued.reference().toString());
+            assertThat(used.toString()).doesNotContain(issued.code(), SECRET, "code_hash", "password");
+            var alertRecord = find(records, recipient.getId(), "EMAIL_ADMIN_MFA_EMERGENCY_USED");
+            assertThat(alertRecord).isNotNull();
+            assertThat(alertRecord.topic()).isEqualTo("notifications.events");
+            assertThat(alertRecord.value()).isEqualTo(mailIntent.getPayload());
+            var alert = envelope(records, recipient.getId(), "EMAIL_ADMIN_MFA_EMERGENCY_USED");
+            assertThat(alert.path("event_id").asText()).isEqualTo(mailIntent.getEventId().toString());
+            assertThat(alert.path("event_version").asInt()).isEqualTo(1);
+            assertThat(alert.path("payload").path("to").asText()).isEqualTo(recipient.getEmail());
+            assertThat(alert.path("payload").path("correlation_id").asText()).isEqualTo(issued.reference().toString());
+            assertThat(alert.path("payload").path("variables").path("adminId").asText()).isEqualTo(admin.getId().toString());
+            assertThat(alert.toString()).doesNotContain(issued.code(), SECRET, "code_hash", "password");
+        } finally {
+            jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
+                    admin.getId().toString());
+            jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP, account_status = 'DEACTIVATED' WHERE id = ?",
+                    recipient.getId().toString());
         }
     }
 
@@ -153,14 +210,12 @@ class AdminRecoveryKafkaIT extends AbstractIntegrationTest {
     }
 
     /**
-     * Reads the event type of either wire: audit events stay camelCase and the
-     * break-glass mail request travels snake_case (tpi-notifications reads the
-     * topic with Jackson SNAKE_CASE).
+     * Reads the event type of the envelope. Every wire of this service is
+     * snake_case, so a camelCase {@code eventType} must not be present.
      */
     private String eventTypeOf(ConsumerRecord<String, String> record) throws Exception {
         JsonNode envelope = mapper.readTree(record.value());
-        return envelope.has("eventType")
-                ? envelope.path("eventType").asText()
-                : envelope.path("event_type").asText();
+        assertThat(envelope.has("eventType")).isFalse();
+        return envelope.path("event_type").asText();
     }
 }

@@ -42,6 +42,8 @@ public final class ErrorTypes {
     public static final URI ONBOARDING_PENDING     = URI.create(BASE + "onboarding-pending");
     /** The email address is not authorized for registration. */
     public static final URI EMAIL_NOT_WHITELISTED      = URI.create(BASE + "email-not-whitelisted");
+    /** The route used to exist and no longer accepts requests. */
+    public static final URI ENDPOINT_REMOVED           = URI.create(BASE + "endpoint-removed");
     /** The authenticated identity cannot perform the operation. */
     public static final URI ACCESS_DENIED          = URI.create(BASE + "access-denied");
     /** The operation would remove the last active administrator. */
@@ -50,6 +52,10 @@ public final class ErrorTypes {
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */
     public static final URI DUPLICATE_EMAIL          = URI.create(BASE + "duplicate-email");
+    /** The email already belongs to an account with the role being invited. */
+    public static final URI ALREADY_REGISTERED       = URI.create(BASE + "already-registered");
+    /** The email already belongs to an account with a different role. */
+    public static final URI ALREADY_REGISTERED_OTHER_ROLE = URI.create(BASE + "already-registered-other-role");
     /** The legajo is already assigned to an active record. */
     public static final URI DUPLICATE_LEGAJO         = URI.create(BASE + "duplicate-legajo");
     /** The supplied one-time code is invalid or expired. */
@@ -97,6 +103,12 @@ public final class ErrorTypes {
     public static final URI AVATAR_NOT_UPLOADED      = URI.create(BASE + "avatar-not-uploaded");
     /** Another avatar change for the same user was saved first. */
     public static final URI AVATAR_CONFLICT          = URI.create(BASE + "avatar-conflict");
+    /** The banner content type, size or bytes are not allowed. */
+    public static final URI INVALID_BANNER           = URI.create(BASE + "invalid-banner");
+    /** The banner object was never uploaded (or the upload URL expired). */
+    public static final URI BANNER_NOT_UPLOADED      = URI.create(BASE + "banner-not-uploaded");
+    /** Another banner change for the same user was saved first. */
+    public static final URI BANNER_CONFLICT          = URI.create(BASE + "banner-conflict");
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
     /** The asset type or size is not allowed, or its bytes do not match. */
@@ -105,6 +117,8 @@ public final class ErrorTypes {
     public static final URI ASSET_NOT_UPLOADED       = URI.create(BASE + "asset-not-uploaded");
     /** No asset exists for the requested hash. */
     public static final URI ASSET_NOT_FOUND          = URI.create(BASE + "asset-not-found");
+    /** No non-deleted account exists for the requested user id. */
+    public static final URI USER_NOT_FOUND           = URI.create(BASE + "user-not-found");
     /** Every confirm slot of this instance is taken; retry shortly. */
     public static final URI ASSET_BUSY               = URI.create(BASE + "asset-busy");
     /** The asset bucket quota is exhausted. */
@@ -130,6 +144,8 @@ public final class ErrorTypes {
     public static final URI SECONDARY_NOT_FOUND      = URI.create(BASE + "secondary-not-found");
     /** The confirm address is not the one waiting for the code. */
     public static final URI PENDING_MISMATCH         = URI.create(BASE + "pending-mismatch");
+    /** The trusted device does not exist, is not the caller's or has expired. */
+    public static final URI TRUSTED_DEVICE_NOT_FOUND = URI.create(BASE + "trusted-device-not-found");
     /** A login code was asked for on a backup address that is not verified. */
     public static final URI SECONDARY_NOT_VERIFIED   = URI.create(BASE + "secondary-not-verified");
 
@@ -149,6 +165,46 @@ public final class ErrorTypes {
     public static final URI GOOGLE_EMAIL_UNUSABLE    = URI.create(BASE + "google-email-unusable");
     /** Google sign-in is not configured. */
     public static final URI GOOGLE_UNAVAILABLE       = URI.create(BASE + "google-unavailable");
+    /** TOTP was asked for on an account that already has it active. */
+    public static final URI TOTP_ALREADY_ACTIVE      = URI.create(BASE + "totp-already-active");
+    /** A TOTP action was asked for on an account that does not have it active. */
+    public static final URI TOTP_NOT_ACTIVE          = URI.create(BASE + "totp-not-active");
+    /** A TOTP code was confirmed but no setup is waiting for it. */
+    public static final URI TOTP_SETUP_REQUIRED      = URI.create(BASE + "totp-setup-required");
+    /** Two setups of the same account raced and this one lost. */
+    public static final URI TOTP_SETUP_CONFLICT      = URI.create(BASE + "totp-setup-conflict");
+    /** The password given to confirm an identity-sensitive action is wrong. */
+    public static final URI INVALID_PASSWORD         = URI.create(BASE + "invalid-password");
+
+    /** DEC-T05: publishing a new version before the configured cooldown elapsed. */
+    public static final URI TERMS_COOLDOWN_NOT_ELAPSED   = URI.create(BASE + "terms-cooldown-not-elapsed");
+    /** DEC-T05 scenario 7c: another version is already SCHEDULED. */
+    public static final URI TERMS_VERSION_ALREADY_SCHEDULED = URI.create(BASE + "terms-version-already-scheduled");
+    /** A non-DRAFT version cannot be deleted (DEC-T14). */
+    public static final URI TERMS_VERSION_NOT_DELETABLE  = URI.create(BASE + "terms-version-not-deletable");
+    /** The contract's own literal type for the TERMS gate (section 6). */
+    public static final URI TERMS_PENDING                = URI.create(BASE + "terms-pending");
+    /** No live terms version exists for the given id or versionCode. */
+    public static final URI TERMS_VERSION_NOT_FOUND      = URI.create(BASE + "terms-version-not-found");
+    /** The version is not a DRAFT, so it cannot be scheduled. */
+    public static final URI TERMS_VERSION_NOT_DRAFT      = URI.create(BASE + "terms-version-not-draft");
+    /** The version is not SCHEDULED, so its schedule cannot be cancelled. */
+    public static final URI TERMS_VERSION_NOT_SCHEDULED  = URI.create(BASE + "terms-version-not-scheduled");
+    /** The draft's own code is not higher than the currently ACTIVE version's. */
+    public static final URI TERMS_VERSION_CODE_REGRESSIVE = URI.create(BASE + "terms-version-code-regressive");
+    /** Only an ACTIVE or SCHEDULED version can be accepted. */
+    public static final URI TERMS_VERSION_NOT_ACCEPTABLE = URI.create(BASE + "terms-version-not-acceptable");
+
+    /** The request {@code Accept} header cannot be satisfied (406). */
+    public static final URI NOT_ACCEPTABLE           = URI.create(BASE + "not-acceptable");
+    /** A write conflicts with existing data and is neither an e-mail nor a legajo. */
+    public static final URI CONFLICT                 = URI.create(BASE + "conflict");
+    /** Unexpected failure; the body carries no internal detail. */
+    public static final URI INTERNAL_ERROR           = URI.create(BASE + "internal-error");
+    /** A dependency of this service did not answer (generic 503). */
+    public static final URI SERVICE_UNAVAILABLE      = URI.create(BASE + "service-unavailable");
+    /** A dependency of this service answered something unusable (generic 502). */
+    public static final URI BAD_GATEWAY              = URI.create(BASE + "bad-gateway");
 
     private ErrorTypes() { }
 }

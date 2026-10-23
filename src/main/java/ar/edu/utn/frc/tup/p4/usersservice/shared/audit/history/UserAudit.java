@@ -80,6 +80,10 @@ public class UserAudit extends AuditRecord {
     @Column(name = "avatar_ref")
     private String avatarRef;
 
+    /** Reference to the profile banner. */
+    @Column(name = "banner_ref")
+    private String bannerRef;
+
     /** Whether the user had not logged in yet. */
     @Column(name = "first_login")
     private boolean firstLogin;
@@ -95,6 +99,10 @@ public class UserAudit extends AuditRecord {
     /** Instant the terms were accepted. */
     @Column(name = "terms_accepted_at")
     private Instant termsAcceptedAt;
+
+    /** SCHEDULED version accepted ahead of its effective date, if any. */
+    @Column(name = "pre_accepted_terms_version")
+    private String preAcceptedTermsVersion;
 
     /** Instant of the last password change. */
     @Column(name = "password_changed_at")
@@ -235,6 +243,15 @@ public class UserAudit extends AuditRecord {
      */
     public String getAvatarRef() {
         return avatarRef;
+    }
+
+    /**
+     * Returns the profile banner reference.
+     *
+     * @return the reference, or {@code null} when there was none
+     */
+    public String getBannerRef() {
+        return bannerRef;
     }
 
     /**

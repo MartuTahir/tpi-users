@@ -42,6 +42,26 @@ the legacy `FRONT_URL` and finally to `https://app.tpi.utn.frc`.
 `.env.example`), not `FRONT_URL`: a link that points at the wrong host means
 checking that variable in the deployment before touching any code.
 
+## Invitation peek response
+
+`POST /api/users/public/invitations/peek` reads a link without consuming it and
+re-classifies the account for the current screen. Its `200` response includes
+the cohort that owns the invitation as `course_cohort_id`, alongside the
+existing fields:
+
+```json
+{
+  "kind": "NEW",
+  "email": "ana@utn.edu.ar",
+  "course_name": "Programacion IV",
+  "course_cohort_id": "11111111-2222-3333-4444-555555555555",
+  "next_step": "REGISTER"
+}
+```
+
+`kind` and `next_step` reflect the account's current state; `course_cohort_id`
+continues to identify the cohort the invitation belongs to.
+
 ## Revoke a leaked or wrong link
 
 `DELETE /api/users/invitations` (ADMIN session required), idempotent, always 204:
@@ -169,3 +189,43 @@ redis-cli TTL 'invit:index:<cohort>:<email>'      # remaining link lifetime
 Never copy a full value: `invit:token:` holds the link state and
 `invit:otp:` would reveal a login code. Revoking through the endpoint (which
 audits) is always preferable to deleting keys by hand.
+
+## Staff invitation flow
+
+Staff invitations are stored in MySQL in `staff_invitations`; MySQL is the
+source of truth for token status, generation, and expiry. The token column holds
+only a 43-character SHA-256 Base64url hash. The link token is sent only as the
+`enlace` variable in the transactional invitation mail request. The six-digit
+mailbox code and staged registration hash are held in Redis with the configured
+OTP and invitation TTLs:
+
+| State | Place | Key / retention |
+|---|---|---|
+| Invitation state and token hash | MySQL `staff_invitations` | Retained as audit history; revoke/expire changes state |
+| Mailbox OTP | Redis | `invit:staff:otp:{whitelistEntryId}`, `users.otp.activation-ttl` |
+| Staged names, terms, and password hash | Redis | `invit:staff:stage:{invitationId}`, staff invitation TTL |
+
+Peek, registration, OTP verification, and OTP resend are public POST routes
+under `/api/users/public/staff-invitations/**`. A successful OTP verification
+activates the account and returns the user to ordinary login; it creates no
+session. The normal login 2FA and account gates still apply. Invalid, expired,
+consumed, revoked, or otherwise unusable links answer the same
+`invalid-invitation` problem response.
+
+To revoke an individual staff invitation, use
+`DELETE /api/users/staff-invitations/{id}`. A whitelist removal also revokes
+its live invitation in the same transaction. The endpoint applies the same
+ADMIN/GESTOR hierarchy as whitelist removal; a GESTOR cannot see, revoke, or
+remove an ADMIN entry. Cache cleanup runs after the MySQL transaction commits.
+
+To reissue an expired invitation link, use
+`POST /api/users/staff-invitations/{id}/resend`. Resending rotates the token hash
+and increments the generation on the same row. The invitation id and OTP
+attempt lineage remain stable. Do not include a raw token, OTP, email, or link
+in log messages or support tickets. Staged registration data is never written
+to the audit table; the token hash and password hash are excluded from audit.
+
+Wait about four seconds after a successful login before using the session at the
+gateway; its session cache may still hold the previous session id during that
+window. A correct invitation flow does not bypass the ordinary login or the
+mandatory login 2FA.

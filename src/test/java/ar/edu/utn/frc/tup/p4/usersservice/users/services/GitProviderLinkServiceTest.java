@@ -34,7 +34,11 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,6 +48,7 @@ class GitProviderLinkServiceTest {
     @Mock GitProviderLinkRepository links;
     @Mock UserRepository users;
     @Mock AccountEventPublisher events;
+    @Mock PlatformSettingsService settings;
 
     User user;
 
@@ -51,6 +56,7 @@ class GitProviderLinkServiceTest {
     void setUp() {
         user = User.create("Ana", "P", "ana-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
+        lenient().when(settings.gitLinkRequired()).thenReturn(true);
     }
 
     private UUID id() { return user.getId(); }
@@ -61,6 +67,20 @@ class GitProviderLinkServiceTest {
         @Override public URI authorizationUrl(String state) { return URI.create("https://github.test/" + state); }
         @Override public GitProviderIdentity exchange(String code) { return new GitProviderIdentity("1", "octocat"); }
     };
+
+    private static final GitProviderClient GITLAB_ADAPTER = new GitProviderClient() {
+        @Override public GitProvider provider() { return GitProvider.GITLAB; }
+        @Override public URI authorizationUrl(String state) { return URI.create("https://gitlab.test/" + state); }
+        @Override public GitProviderIdentity exchange(String code) {
+            return new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar");
+        }
+    };
+
+    /** A service whose registry holds exactly these adapters. */
+    private GitProviderLinkService serviceWith(boolean requireEmailMatch, GitProviderClient... adapters) {
+        return new GitProviderLinkService(links, users, new GitProviderClientRegistry(List.of(adapters)),
+                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch), settings);
+    }
 
     private static final KafkaTopicsProperties TOPICS =
             new KafkaTopicsProperties("users.events", "notifications.events", "identity.audit.events", "courses.events");
@@ -73,7 +93,7 @@ class GitProviderLinkServiceTest {
     private GitProviderLinkService service(boolean githubEnabled, boolean requireEmailMatch) {
         List<GitProviderClient> adapters = githubEnabled ? List.of(GITHUB_ADAPTER) : List.of();
         return new GitProviderLinkService(links, users, new GitProviderClientRegistry(adapters),
-                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch));
+                events, TOPICS, new GitProviderLinkProperties(requireEmailMatch), settings);
     }
 
     /** Nothing registered: no provider can produce a link, so the tour alone closes onboarding. */
@@ -226,17 +246,39 @@ class GitProviderLinkServiceTest {
         verify(links).saveAndFlush(any());
     }
 
-    /** The owner's rule is written for GitHub; Bitbucket links stay as they were. */
     @Test
-    void the_email_rule_does_not_apply_to_bitbucket_links() {
+    void a_bitbucket_email_that_differs_from_the_account_is_refused() {
         stubActiveUser();
         when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
                 .thenReturn(Optional.empty());
         when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.BITBUCKET, "{uuid}"))
                 .thenReturn(Optional.empty());
 
-        service(true, true).link(id(), GitProvider.BITBUCKET,
-                new GitProviderIdentity("{uuid}", "nick", "personal@example.test"));
+        assertThatThrownBy(() -> service(true, true).link(id(), GitProvider.BITBUCKET,
+                new GitProviderIdentity("{uuid}", "nick", "personal@example.test")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.GITHUB_EMAIL_MISMATCH);
+                    assertThat(api.getExtras())
+                            .containsEntry("provider", "BITBUCKET")
+                            .containsEntry("provider_username", "nick")
+                            .doesNotContainValue("personal@example.test");
+                });
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void a_matching_bitbucket_email_links_despite_case_and_padding() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.BITBUCKET))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.BITBUCKET, "{uuid}"))
+                .thenReturn(Optional.empty());
+
+        serviceWith(true, GITHUB_ADAPTER).link(id(), GitProvider.BITBUCKET,
+                new GitProviderIdentity("{uuid}", "nick", "  " + user.getEmail().toUpperCase() + " "));
 
         verify(links).saveAndFlush(any());
     }
@@ -340,6 +382,49 @@ class GitProviderLinkServiceTest {
         serviceWithoutAdapter().closeOnboardingIfReady(ready);
 
         assertThat(ready.isFirstLogin()).isFalse();
+    }
+
+    @Test
+    void the_link_is_required_only_while_the_setting_is_on_and_a_provider_exists() {
+        assertThat(service(true).isLinkRequired()).isTrue();
+        assertThat(service(false).isLinkRequired()).isFalse();
+
+        when(settings.gitLinkRequired()).thenReturn(false);
+        assertThat(service(true).isLinkRequired()).isFalse();
+    }
+
+    @Test
+    void the_setting_is_read_on_every_call_so_a_change_needs_no_restart() {
+        GitProviderLinkService service = service(true);
+        assertThat(service.isLinkRequired()).isTrue();
+
+        when(settings.gitLinkRequired()).thenReturn(false);
+
+        assertThat(service.isLinkRequired()).isFalse();
+    }
+
+    @Test
+    void an_optional_link_closes_onboarding_with_the_tour_alone_and_publishes_once() {
+        when(settings.gitLinkRequired()).thenReturn(false);
+        user.completeOnboarding(true);
+        GitProviderLinkService service = service(true);
+
+        service.closeOnboardingIfReady(user);
+        service.closeOnboardingIfReady(user);
+
+        assertThat(user.isFirstLogin()).isFalse();
+        verify(events, times(1)).publish(any(), any(), eq("PROFILE_COMPLETED"), anyInt(), any(), any(), any());
+    }
+
+    @Test
+    void a_required_link_keeps_a_linkless_student_pending_and_publishes_nothing() {
+        user.completeOnboarding(true);
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of());
+
+        service(true).closeOnboardingIfReady(user);
+
+        assertThat(user.isFirstLogin()).isTrue();
+        verify(events, never()).publish(any(), any(), any(), anyInt(), any(), any(), any());
     }
 
     @Test
@@ -506,5 +591,270 @@ class GitProviderLinkServiceTest {
         assertThat(bitbucket.getDeletedAt()).isNotNull();
         assertThat(user.getGithubUsername()).isEqualTo("octocat");
         verify(users, never()).save(user);
+    }
+
+    @Test
+    void gitlab_link_stores_the_email_and_does_not_touch_github_username() {
+        stubActiveUser();
+        user.completeOnboarding(true);
+        user.mirrorGithubUsername("octocat");
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(
+                GitProviderLink.create(id(), GitProvider.GITLAB, "4242", "ada", "ada@utn.edu.ar")));
+
+        serviceWith(false, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
+                new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar"));
+
+        ArgumentCaptor<GitProviderLink> captor = ArgumentCaptor.forClass(GitProviderLink.class);
+        verify(links).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getProvider()).isEqualTo(GitProvider.GITLAB);
+        assertThat(captor.getValue().getExternalUserId()).isEqualTo("4242");
+        assertThat(captor.getValue().getUsername()).isEqualTo("ada");
+        assertThat(captor.getValue().getAuthorEmail()).isEqualTo("ada@utn.edu.ar");
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+        assertThat(user.isFirstLogin()).isFalse();
+    }
+
+    @Test
+    void a_gitlab_email_that_differs_from_the_account_is_refused() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> serviceWith(true, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
+                new GitProviderIdentity("4242", "ada", "personal@example.test")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.CONFLICT);
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.GITHUB_EMAIL_MISMATCH);
+                    assertThat(api.getExtras())
+                            .containsEntry("provider", "GITLAB")
+                            .containsEntry("provider_username", "ada")
+                            .doesNotContainValue("personal@example.test");
+                });
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void a_matching_gitlab_email_links_despite_case_and_padding() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+
+        serviceWith(true, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
+                new GitProviderIdentity("4242", "ada", "  " + user.getEmail().toUpperCase() + " "));
+
+        verify(links).saveAndFlush(any());
+    }
+
+    @Test
+    void gitlab_link_fails_when_already_linked() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.of(GitProviderLink.create(id(), GitProvider.GITLAB, "1", "x", "x@example.test")));
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_ALREADY_LINKED));
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void gitlab_link_fails_when_the_gitlab_account_is_taken() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.of(GitProviderLink.create(
+                        UUID.randomUUID(), GitProvider.GITLAB, "4242", "x", "x@example.test")));
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void the_same_external_id_under_another_provider_is_not_a_conflict() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        // The lookup is per provider: a GitHub account with id 4242 does not block GitLab 4242.
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+
+        serviceWith(false, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
+                new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar"));
+
+        verify(links).saveAndFlush(any());
+        verify(links, never()).findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITHUB, "4242");
+    }
+
+    @Test
+    void gitlab_link_requires_an_author_email_before_creating_any_link() {
+        stubActiveUser();
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity("4242", "ada", "  ")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void gitlab_link_requires_an_external_id_and_a_username() {
+        stubActiveUser();
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity(" ", "ada", "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity("4242", null, "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class);
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void gitlab_link_rejects_a_username_that_does_not_fit_the_column() {
+        stubActiveUser();
+        String tooLong = "u".repeat(101);
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity("4242", tooLong, "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_INVALID_IDENTITY));
+        verify(links, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void a_lost_insert_race_on_a_gitlab_link_reports_the_link_conflict() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+        when(links.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException(
+                "Duplicate entry for key 'uq_git_link_active_provider_account'"));
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).link(
+                id(), GitProvider.GITLAB, new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_ACCOUNT_TAKEN));
+    }
+
+    @Test
+    void unlink_gitlab_does_not_clear_github_username_or_reopen_onboarding() {
+        stubActiveUser();
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        user.mirrorGithubUsername("octocat");
+        GitProviderLink link = GitProviderLink.create(
+                id(), GitProvider.GITLAB, "4242", "ada", "ada@utn.edu.ar");
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.of(link));
+
+        serviceWith(false, GITLAB_ADAPTER).unlink(id(), GitProvider.GITLAB);
+
+        assertThat(link.getDeletedAt()).isNotNull();
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+        assertThat(user.isFirstLogin()).isFalse();
+        verify(links).save(link);
+        verify(users, never()).save(user);
+    }
+
+    @Test
+    void unlink_without_an_active_gitlab_link_is_provider_not_linked() {
+        stubActiveUser();
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> serviceWith(false, GITLAB_ADAPTER).unlink(id(), GitProvider.GITLAB))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_NOT_LINKED));
+    }
+
+    @Test
+    void unlink_all_keeps_github_username_when_only_a_gitlab_link_is_released() {
+        when(users.findByIdAndDeletedAtIsNull(id())).thenReturn(Optional.of(user));
+        user.mirrorGithubUsername("octocat");
+        GitProviderLink gitlab = GitProviderLink.create(
+                id(), GitProvider.GITLAB, "4242", "ada", "ada@utn.edu.ar");
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(gitlab));
+
+        serviceWith(false, GITLAB_ADAPTER).unlinkAllActive(id());
+
+        assertThat(gitlab.getDeletedAt()).isNotNull();
+        assertThat(user.getGithubUsername()).isEqualTo("octocat");
+        verify(links).saveAll(List.of(gitlab));
+        verify(users, never()).save(user);
+    }
+
+    @Test
+    void onboarding_closes_with_a_gitlab_link_when_gitlab_is_the_only_adapter() {
+        stubActiveUser();
+        user.completeOnboarding(true);
+        when(links.findByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITLAB))
+                .thenReturn(Optional.empty());
+        when(links.findByProviderAndExternalUserIdAndDeletedAtIsNull(GitProvider.GITLAB, "4242"))
+                .thenReturn(Optional.empty());
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(
+                GitProviderLink.create(id(), GitProvider.GITLAB, "4242", "ada", "ada@utn.edu.ar")));
+
+        serviceWith(false, GITLAB_ADAPTER).link(id(), GitProvider.GITLAB,
+                new GitProviderIdentity("4242", "ada", "ada@utn.edu.ar"));
+
+        assertThat(user.isFirstLogin()).isFalse();
+    }
+
+    @Test
+    void onboarding_stays_open_without_a_link_when_gitlab_is_the_only_adapter() {
+        user.completeOnboarding(true);
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of());
+
+        serviceWith(false, GITLAB_ADAPTER).closeOnboardingIfReady(user);
+
+        assertThat(user.isFirstLogin()).isTrue();
+    }
+
+    @Test
+    void list_active_maps_a_gitlab_link() {
+        stubActiveUser();
+        GitProviderLink link = GitProviderLink.create(
+                id(), GitProvider.GITLAB, "4242", "ada", "ada@utn.edu.ar");
+        when(links.findByUserIdAndDeletedAtIsNull(id())).thenReturn(List.of(link));
+
+        assertThat(serviceWith(false, GITLAB_ADAPTER).listActive(id()))
+                .singleElement()
+                .satisfies(v -> {
+                    assertThat(v.provider()).isEqualTo(GitProvider.GITLAB);
+                    assertThat(v.username()).isEqualTo("ada");
+                });
+    }
+
+    @Test
+    void git_author_ignores_a_gitlab_link() {
+        stubActiveUser();
+        when(links.findFirstByUserIdAndProviderAndDeletedAtIsNull(id(), GitProvider.GITHUB))
+                .thenReturn(Optional.empty());
+
+        GitAuthorResponse author = serviceWith(false, GITLAB_ADAPTER).gitAuthor(id());
+
+        assertThat(author).isEqualTo(new GitAuthorResponse(id().toString(), null, null));
     }
 }

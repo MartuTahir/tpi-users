@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
@@ -25,6 +27,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,6 +54,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
+    @Autowired DeviceHistoryStore devices;
+    @Autowired TokenStore sessions;
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -93,16 +98,24 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().allValues("Set-Cookie"))
+                .hasSize(3)
                 .anySatisfy(c -> assertThat(c).startsWith("fu_at="))
-                .anySatisfy(c -> assertThat(c).startsWith("fu_rt="));
+                .anySatisfy(c -> assertThat(c).startsWith("fu_rt="))
+                .allSatisfy(c -> assertThat(c).contains("HttpOnly", "SameSite=Strict"));
+        String cookie = response.headers().allValues("Set-Cookie").stream()
+                .filter(value -> value.startsWith("fu_did=")).findFirst().orElseThrow();
+        assertThat(cookie).contains("Path=/api/;");
+        String device = cookie.substring("fu_did=".length(), cookie.indexOf(';'));
+        assertThat(devices.devicesOf(u.getId(), Instant.now())).containsOnlyKeys(device);
+        assertThat(sessions.findSessions(u.getId())).hasSize(1);
         assertThat(repo.findById(u.getId()).orElseThrow().getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
 
         List<OutboxEvent> progress = outboxFor("COHORT_INVITATION_PROGRESS", cohort);
         assertThat(progress).hasSize(1);
         JsonNode progressPayload = mapper.readTree(progress.get(0).getPayload()).get("payload");
         assertThat(progressPayload.get("step").asText()).isEqualTo("REDEEMED");
-        assertThat(progressPayload.get("userId").asText()).isEqualTo(u.getId().toString());
-        assertThat(progressPayload.get("rosterEntryId").asText()).isEqualTo(entry.toString());
+        assertThat(progressPayload.get("user_id").asText()).isEqualTo(u.getId().toString());
+        assertThat(progressPayload.get("roster_entry_id").asText()).isEqualTo(entry.toString());
         assertThat(outboxFor("INVITATION_SESSION_ISSUED", u.getId())).hasSize(1);
         List<OutboxEvent> notices = outboxFor(EmailType.LOGIN_NOTICE.eventType(), u.getId());
         assertThat(notices).hasSize(1);
@@ -198,7 +211,7 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         assertThat(locked).hasSize(1);
         JsonNode payload = mapper.readTree(locked.get(0).getPayload()).get("payload");
         assertThat(payload.get("step").asText()).isEqualTo("LOCKED");
-        assertThat(payload.get("rosterEntryId").asText()).isEqualTo(entry.toString());
+        assertThat(payload.get("roster_entry_id").asText()).isEqualTo(entry.toString());
         assertThat(outboxFor("INVITATION_TOKEN_LOCKED", cohort)).hasSize(1);
     }
 }

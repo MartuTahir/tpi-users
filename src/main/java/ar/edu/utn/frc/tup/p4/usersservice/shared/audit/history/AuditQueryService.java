@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Read-only search over the five audit history tables, merged into one log
+ * Read-only search over the six audit history tables, merged into one log
  * ordered from newest to oldest.
  */
 @Service
@@ -30,6 +30,9 @@ public class AuditQueryService {
 
     /** Most entries per table one request may read, i.e. {@code (page + 1) * size}. */
     public static final int MAX_WINDOW = 10_000;
+
+    /** Wire name of the page index in an error item. */
+    private static final String FIELD_PAGE = "page";
 
     /**
      * Snapshot key of the logical-deletion instant. Snapshot keys are HTTP
@@ -59,14 +62,18 @@ public class AuditQueryService {
     /** History of {@code user_git_provider_links}. */
     private final GitProviderLinkAuditRepository gitLinks;
 
+    /** History of {@code platform_settings}. */
+    private final PlatformSettingsAuditRepository platformSettings;
+
     /**
-     * Creates the service with the five history repositories.
+     * Creates the service with the six history repositories.
      *
      * @param userHistory history of users
      * @param whitelistHistory history of whitelist entries
      * @param requestHistory history of whitelist requests
      * @param serviceClientHistory history of service clients
      * @param gitLinkHistory history of Git provider links
+     * @param platformSettingsHistory history of the platform settings
      */
     // One @param per collaborator exceeds PMD's 6-line CommentSize cap.
     @SuppressWarnings("PMD.CommentSize")
@@ -74,12 +81,14 @@ public class AuditQueryService {
                              EmailWhitelistAuditRepository whitelistHistory,
                              WhitelistRequestAuditRepository requestHistory,
                              ServiceClientAuditRepository serviceClientHistory,
-                             GitProviderLinkAuditRepository gitLinkHistory) {
+                             GitProviderLinkAuditRepository gitLinkHistory,
+                             PlatformSettingsAuditRepository platformSettingsHistory) {
         this.users = userHistory;
         this.whitelist = whitelistHistory;
         this.requests = requestHistory;
         this.serviceClients = serviceClientHistory;
         this.gitLinks = gitLinkHistory;
+        this.platformSettings = platformSettingsHistory;
     }
 
     /**
@@ -110,6 +119,8 @@ public class AuditQueryService {
                 this::serviceClientSnapshot);
         total += collect(filter, AuditEntityType.GIT_PROVIDER_LINK, gitLinks, window, merged,
                 this::gitLinkSnapshot);
+        total += collect(filter, AuditEntityType.PLATFORM_SETTINGS, platformSettings, window, merged,
+                this::platformSettingsSnapshot);
 
         List<AuditEntryResponse> items = merged.stream()
                 .sorted(NEWEST_FIRST)
@@ -123,7 +134,7 @@ public class AuditQueryService {
                                                  AuditRecordRepository<T> repository,
                                                  PageRequest window, List<AuditEntryResponse> into,
                                                  Function<T, Map<String, Object>> snapshot) {
-        if (filter.entityType() != null && filter.entityType() != type) {
+        if (!filter.includes(type)) {
             return 0;
         }
         Specification<T> spec = matching(filter);
@@ -156,16 +167,17 @@ public class AuditQueryService {
 
     private void validate(AuditFilter filter, int page, int size) {
         if (page < 0) {
-            throw ApiException.validation("page must not be negative");
+            throw ApiException.belowMinimum("page must not be negative", FIELD_PAGE, 0);
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw ApiException.validation("size must be between 1 and " + MAX_PAGE_SIZE);
+            throw ApiException.outOfRange("size must be between 1 and " + MAX_PAGE_SIZE, "size", 1, MAX_PAGE_SIZE);
         }
         if ((page + 1L) * size > MAX_WINDOW) {
-            throw ApiException.validation("(page + 1) * size must not exceed " + MAX_WINDOW);
+            throw ApiException.outOfRange("(page + 1) * size must not exceed " + MAX_WINDOW, FIELD_PAGE, 0,
+                    MAX_WINDOW / size - 1);
         }
         if (filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to())) {
-            throw ApiException.validation("from must be before to");
+            throw ApiException.invalidValue("from must be before to", "from");
         }
     }
 
@@ -209,6 +221,12 @@ public class AuditQueryService {
         m.put("client_id", a.getClientId());
         m.put("description", a.getDescription());
         m.put(DELETED_AT, a.getDeletedAt());
+        return m;
+    }
+
+    private Map<String, Object> platformSettingsSnapshot(PlatformSettingsAudit a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("git_link_required", a.isGitLinkRequired());
         return m;
     }
 

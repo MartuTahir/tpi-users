@@ -7,6 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class EmailTypeTest {
 
+    @org.junit.jupiter.api.Test
+    void staffInvitationUsesTheAgreedNotificationsEventType() {
+        assertThat(EmailType.STAFF_INVITATION.eventType()).isEqualTo("EMAIL_STAFF_INVITATION");
+    }
+
     @ParameterizedTest
     @EnumSource(EmailType.class)
     void eachTypeHasAUniqueEventType(EmailType type) {

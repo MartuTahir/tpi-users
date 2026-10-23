@@ -1,22 +1,22 @@
 {
-  "eventId": "3f1d7a2e-9c44-4c1a-8a2f-6b5d4e3c2b10",
-  "eventType": "COHORT_INVITATIONS_REQUESTED",
-  "eventVersion": 1,
+  "event_id": "3f1d7a2e-9c44-4c1a-8a2f-6b5d4e3c2b10",
+  "event_type": "COHORT_INVITATIONS_REQUESTED",
+  "event_version": 1,
   "timestamp": "2026-10-06T12:00:00Z",
   "producer": "tema-02-cursos-matricula",
   "payload": {
-    "batchId": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
-    "courseCohortId": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
-    "courseName": "Programacion IV",
-    "linkTtlSeconds": 604800,
+    "batch_id": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
+    "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
+    "course_name": "Programacion IV",
+    "link_ttl_seconds": 604800,
     "resend": false,
     "entries": [
       {
-        "rosterEntryId": "11111111-2222-3333-4444-555555555555",
+        "roster_entry_id": "11111111-2222-3333-4444-555555555555",
         "email": "ana@utn.edu.ar"
       },
       {
-        "rosterEntryId": "66666666-7777-8888-9999-000000000000",
+        "roster_entry_id": "66666666-7777-8888-9999-000000000000",
         "email": "bruno@utn.edu.ar"
       }
     ]

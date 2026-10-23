@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import org.slf4j.Logger;
@@ -17,6 +18,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.util.List;
 import java.util.Locale;
@@ -68,6 +70,28 @@ public class CredentialServiceImpl implements CredentialService {
         this.loginHistory = loginHistoryService;
         this.domainPolicy = secondaryDomainPolicy;
         this.googleEvents = googleAccountEvents;
+    }
+
+    /** Locks recovery eligibility in the caller's transaction. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockEmergencyAdministrator(UUID userId) {
+        return repo.lockEmergencyAdministrator(userId).isPresent();
+    }
+
+    /** Reads the role, so an account that is not an administrator is told apart before any durable work. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasAdministratorRole(UUID userId) {
+        return repo.hasAdministratorRole(userId);
+    }
+
+    /** Snapshots eligible recipients in the caller's transaction. */
+    @Override
+    @Transactional(readOnly = true)
+    public List<AlertRecipient> emergencyAlertRecipients(UUID userId) {
+        return repo.emergencyAlertRecipients(userId).stream()
+                .map(user -> new AlertRecipient(user.getId(), user.getEmail())).toList();
     }
 
     /**
@@ -208,17 +232,14 @@ public class CredentialServiceImpl implements CredentialService {
     }
 
     /**
-     * HU #4068 - hands the login to the history writer, which queues it. The
-     * writer never throws, but this is the last line before tokens are issued,
-     * so a surprise here must not fail a login whose challenge is consumed.
+     * HU #4068 & #4076 - records the login access history and, per the policy,
+     * its new-device alert. Best-effort: the history writer swallows failures
+     * internally, so a secondary alert feature can never fail a login whose
+     * second factor is already consumed.
      */
     @Override
-    public void recordLoginHistory(UUID userId, ClientContext client) {
-        try {
-            loginHistory.recordAsync(userId, client);
-        } catch (RuntimeException failure) {
-            LOG.warn("LOGIN_HISTORY_NOT_QUEUED userId={} cause={}", userId, failure.getClass().getSimpleName());
-        }
+    public void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy) {
+        loginHistory.recordLoginHistory(userId, client, policy);
     }
 
     private void retryRecordLogin(UUID userId) {

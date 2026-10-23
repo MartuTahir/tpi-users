@@ -21,10 +21,16 @@ public final class TokenHashing {
      * @return the Base64url SHA-256 of the secret
      */
     public static String sha256Base64Url(String token) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sha256Bytes(token));
+    }
+
+    /**
+     * @param text the plaintext
+     * @return the raw SHA-256 digest of the text
+     */
+    public static byte[] sha256Bytes(String text) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(token.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 must be available", exception);
         }

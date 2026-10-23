@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,7 +23,7 @@ import java.util.UUID;
 // Javadoc kept whole: it carries either one @param per dependency or the
 // decision behind the endpoint, and six lines do not fit it.
 @SuppressWarnings("PMD.CommentSize")
-public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, UUID> {
+public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, UUID>, JpaSpecificationExecutor<EmailWhitelist> {
 
     /**
      * Checks whether an active whitelist row exists for the given e-mail.
@@ -65,6 +66,13 @@ public interface EmailWhitelistRepository extends JpaRepository<EmailWhitelist, 
      * @return the page and totals, excluding soft-deleted rows
      */
     Page<EmailWhitelist> findAllByDeletedAtIsNull(Pageable pageable);
+
+    /**
+     * @param roles roles visible to the actor
+     * @param pageable page bounds and ordering
+     * @return active whitelist rows matching one of the roles
+     */
+    Page<EmailWhitelist> findAllByRoleInAndDeletedAtIsNull(Collection<Role> roles, Pageable pageable);
 
     /**
      * Batch lookup of active whitelisted emails through the generated column.

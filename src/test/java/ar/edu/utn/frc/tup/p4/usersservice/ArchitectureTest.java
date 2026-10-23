@@ -53,7 +53,8 @@ class ArchitectureTest {
 
     private static boolean esPuertaDeclarada(com.tngtech.archunit.core.domain.JavaClass clase) {
         return clase.getName().startsWith(RAIZ + ".users.services.CredentialService")
-                || clase.getName().startsWith(RAIZ + ".users.services.InvitationRedemptionService");
+                || clase.getName().startsWith(RAIZ + ".users.services.InvitationRedemptionService")
+                || clase.getName().startsWith(RAIZ + ".users.services.LoginAlertPolicy");
     }
 
     @Test
@@ -81,6 +82,17 @@ class ArchitectureTest {
                                         && !clase.getName().equals(
                                                 RAIZ + ".auth.store.EphemeralTokenService")));
         regla.check(clases);
+    }
+
+    @Test
+    void staffInvitationFlowUsesDeclaredDoorsOnly() {
+        ArchRule rule = noClasses().that().resideInAPackage(RAIZ + ".users.invitations.staff..")
+                .should().dependOnClassesThat(
+                        com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "resides in auth and is not EphemeralTokenService",
+                                type -> type.getPackageName().startsWith(RAIZ + ".auth")
+                                        && !type.getName().equals(RAIZ + ".auth.store.EphemeralTokenService")));
+        rule.check(clases);
     }
 
     @Test

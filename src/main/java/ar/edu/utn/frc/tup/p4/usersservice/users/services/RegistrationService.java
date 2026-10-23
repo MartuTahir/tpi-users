@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -96,8 +97,11 @@ public class RegistrationService {
     /** Policy for institutional email domains. */
     private final InstitutionalEmailPolicy institutionalEmail;
 
-    /** Terms version currently in force. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
+
+    /** Logs the acceptance the new account signs up with (DEC-T13). */
+    private final TermsAcceptanceRecorder termsLog;
 
     /** Public URL of the frontend, used in the activation links. */
     private final String frontUrl;
@@ -123,11 +127,12 @@ public class RegistrationService {
      * @param kafkaTopics Kafka topics for the published events
      * @param rateLimitProperties per-email rate limit configuration
      * @param emailPolicy policy for institutional email domains
-     * @param termsVersion terms version currently in force
+     * @param termsVersionService reads the current ACTIVE terms version
      * @param frontendUrl public URL of the frontend
      * @param rosterClient asks Courses whether a student is on the roster
      * @param registrationProperties registration settings (invitation code TTL)
      * @param transactionManager opens the activation transaction after the roster lookup
+     * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -138,11 +143,12 @@ public class RegistrationService {
                             KafkaTopicsProperties kafkaTopics,
                             RateLimitProperties rateLimitProperties,
                             InstitutionalEmailPolicy emailPolicy,
-                            @Value("${users.legal.terms-version}") String termsVersion,
+                            TermsVersionService termsVersionService,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
                             CourseRosterClient rosterClient,
                             RegistrationProperties registrationProperties,
-                            PlatformTransactionManager transactionManager) {
+                            PlatformTransactionManager transactionManager,
+                            TermsAcceptanceRecorder termsAcceptanceRecorder) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -152,7 +158,8 @@ public class RegistrationService {
         this.topics = kafkaTopics;
         this.rate = rateLimitProperties;
         this.institutionalEmail = emailPolicy;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
+        this.termsLog = termsAcceptanceRecorder;
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
         this.invitationTtl = registrationProperties.invitationTtl();
@@ -223,6 +230,7 @@ public class RegistrationService {
             // generic handler would answer `duplicate-email` for both.
             throw registrationConflict(raced);
         }
+        termsLog.recordSignUp(u);
         // The invitation code is NOT persisted in users: it is Courses' data.
         // It lives ephemerally in Redis until the account is activated and
         // travels in the event.
@@ -242,14 +250,7 @@ public class RegistrationService {
     @Transactional
     public void registerProfessor(String firstNames, String lastNames, String email,
                                   String password, String termsVersion) {
-        String normalized = email.toLowerCase(Locale.ROOT);
-        if (!whitelist.existsByEmailAndRoleAndDeletedAtIsNull(normalized, Role.PROFESSOR)) {
-            throw ApiException.emailNotWhitelisted(
-                    "The email is not on the whitelist. Ask an ADMIN or GESTOR to add it.");
-        }
-        User u = create(firstNames, lastNames, email, password, Role.PROFESSOR, termsVersion);
-        repo.saveAndFlush(u);
-        sendActivationLink(u);
+        throw ApiException.endpointRemoved();
     }
 
     /**
@@ -264,23 +265,19 @@ public class RegistrationService {
     @Transactional
     public void registerManager(String firstNames, String lastNames, String email,
                                 String password, String termsVersion) {
-        String normalized = email.toLowerCase(Locale.ROOT);
-        if (!whitelist.existsByEmailAndRoleAndDeletedAtIsNull(normalized, Role.GESTOR)) {
-            throw ApiException.emailNotWhitelisted(
-                    "The email is not on the whitelist. Ask an ADMIN or GESTOR to add it.");
-        }
-        User u = create(firstNames, lastNames, email, password, Role.GESTOR, termsVersion);
-        repo.saveAndFlush(u);
-        sendActivationLink(u);
+        throw ApiException.endpointRemoved();
     }
 
     private User create(String firstNames, String lastNames, String email, String password,
                         Role role, String termsVersion) {
-        // DEC-31 / RF-NFR-09: acceptance is required and versioned.
+        // DEC-31 / RF-NFR-09: acceptance is required and versioned. DEC-T01/T05: the
+        // version is read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
         PasswordPolicy.validate(password);
 
@@ -400,6 +397,10 @@ public class RegistrationService {
             throw ApiException.invalidLink();
         }
 
+        if (isUnwhitelistedStaff(u)) {
+            throw ApiException.invalidLink();
+        }
+
         // 3. Compensation (DEC-47): the operation is "official" from here on.
         //    The callback does NOT run at registration: it is bound to the
         //    transaction and evaluated only at its end (afterCompletion on
@@ -456,6 +457,12 @@ public class RegistrationService {
         repo.save(u);
     }
 
+    private boolean isUnwhitelistedStaff(User user) {
+        boolean staffRole = user.getRole() == Role.PROFESSOR || user.getRole() == Role.GESTOR
+                || user.getRole() == Role.ADMIN;
+        return staffRole && !whitelist.existsByEmailAndRoleAndDeletedAtIsNull(user.getEmail(), user.getRole());
+    }
+
     /**
      * Anti-enumeration: the same response whether or not the account exists.
      *
@@ -486,6 +493,9 @@ public class RegistrationService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
+        // Staff accounts created before invitations also sit in PENDING_EMAIL.
+        // They have no invitation row, so this is the only way they can ask for
+        // the activation mail again. New staff signup never leaves this status.
         repo.findByEmailAndDeletedAtIsNull(key)
                 .filter(u -> u.getAccountStatus() == AccountStatus.PENDING_EMAIL)
                 .ifPresent(this::sendActivationLink);
@@ -523,7 +533,8 @@ public class RegistrationService {
     }
 
     /**
-     * Stores the invitation code with the configured invitation TTL.
+     * Stores the invitation code with the configured invitation TTL and a
+     * fresh attempt budget.
      *
      * @param u the user the code belongs to
      * @param code the invitation code from Courses

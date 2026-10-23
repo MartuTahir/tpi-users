@@ -167,11 +167,11 @@ public class GithubProviderClient implements GitProviderClient {
                     .retrieve()
                     .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
                             (req, res) -> {
-                                throw ApiException.providerUnavailable();
+                                throw ApiException.providerUnavailable(GitProvider.GITHUB);
                             })
                     .body(TokenResponse.class);
             if (token == null) {
-                throw ApiException.providerUnavailable();
+                throw ApiException.providerUnavailable(GitProvider.GITHUB);
             }
             // GitHub answers 200 with an `error` body when the code expired or
             // was already spent, which is the commonest failure a person can
@@ -185,18 +185,18 @@ public class GithubProviderClient implements GitProviderClient {
                 throw ApiException.invalidLinkState();
             }
             if (token.access_token() == null || token.access_token().isBlank()) {
-                throw ApiException.providerUnavailable();
+                throw ApiException.providerUnavailable(GitProvider.GITHUB);
             }
             UserResponse me = rest.get().uri(apiBase + USER_PATH)
                     .headers(h -> h.setBearerAuth(token.access_token()))
                     .retrieve()
                     .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
                             (req, res) -> {
-                                throw ApiException.providerUnavailable();
+                                throw ApiException.providerUnavailable(GitProvider.GITHUB);
                             })
                     .body(UserResponse.class);
             if (me == null || me.login() == null || me.login().isBlank()) {
-                throw ApiException.providerUnavailable();
+                throw ApiException.providerUnavailable(GitProvider.GITHUB);
             }
             String authorEmail = primaryVerifiedEmail(token.access_token());
             // DEC-GL-01: the key is the numeric id, never the login.
@@ -208,13 +208,13 @@ public class GithubProviderClient implements GitProviderClient {
             // and nothing else, so it is safe to log, and it is the only clue
             // anyone gets about why a callback failed (§4.5 #4).
             LOG.warn("GitHub is unreachable: {}", e.getMessage());
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.GITHUB);
         } catch (RuntimeException e) {
             // Unreadable body, mapping errors, a null client secret. The
             // message of these can quote the response, which carries the
             // access token, so only the type is logged.
             LOG.warn("GitHub exchange failed: {}", e.getClass().getName());
-            throw ApiException.providerUnavailable();
+            throw ApiException.providerUnavailable(GitProvider.GITHUB);
         }
     }
 
@@ -235,7 +235,7 @@ public class GithubProviderClient implements GitProviderClient {
                             })
                     .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
                             (req, res) -> {
-                                throw ApiException.providerUnavailable();
+                                throw ApiException.providerUnavailable(GitProvider.GITHUB);
                             })
                     .body(EmailResponse[].class);
         if (emails == null) {

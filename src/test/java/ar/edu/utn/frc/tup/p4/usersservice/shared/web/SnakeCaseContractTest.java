@@ -68,8 +68,10 @@ class SnakeCaseContractTest {
                 new ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse(
                         "c-1", "sent", "a****@utn.edu.ar",
                         ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel.INSTITUTIONAL,
-                        false));
-        assertThat(json).contains("\"challenge_id\":\"c-1\"").doesNotContain("challengeId");
+                        false,
+                        ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod.EMAIL));
+        assertThat(json).contains("\"challenge_id\":\"c-1\"").doesNotContain("challengeId")
+                .contains("\"second_factor\":\"EMAIL\"").doesNotContain("secondFactor");
 
         var request = mapper.readValue(
                 "{\"challenge_id\":\"c-1\",\"code\":\"123456\"}",

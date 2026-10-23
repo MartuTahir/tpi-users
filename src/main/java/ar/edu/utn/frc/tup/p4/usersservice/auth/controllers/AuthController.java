@@ -4,17 +4,21 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.GoogleLoginRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetConfirmRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.ResetRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SessionResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyTwoFactorRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.SessionCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceCookieService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContextResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -69,6 +73,10 @@ public class AuthController {
     private final SessionCookieService cookies;
     /** Reads the client IP and user agent of a request. */
     private final ClientContextResolver clientContext;
+    /** Hands the browser its device id on every login. */
+    private final DeviceCookieService deviceCookies;
+    /** DEC-56: reads and writes the per-user trusted-device cookie. */
+    private final TrustedDeviceCookieService trustedCookies;
 
     /**
      * Builds the controller with its collaborators.
@@ -77,13 +85,19 @@ public class AuthController {
      * @param incomingPasswordService the password reset service.
      * @param incomingCookies         the session cookie builder.
      * @param incomingClientContext   reads the client IP and user agent.
+     * @param incomingDeviceCookies   hands the browser its device id.
+     * @param incomingTrustedCookies  the per-user trusted-device cookie.
      */
     public AuthController(AuthService incomingAuth, PasswordService incomingPasswordService,
-                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext) {
+                          SessionCookieService incomingCookies, ClientContextResolver incomingClientContext,
+                          DeviceCookieService incomingDeviceCookies,
+                          TrustedDeviceCookieService incomingTrustedCookies) {
         this.auth = incomingAuth;
         this.passwordService = incomingPasswordService;
         this.cookies = incomingCookies;
         this.clientContext = incomingClientContext;
+        this.deviceCookies = incomingDeviceCookies;
+        this.trustedCookies = incomingTrustedCookies;
     }
 
     /**
@@ -93,25 +107,54 @@ public class AuthController {
      * "credentials first, then 2FA" two-phase contract and the
      * outbox-backed mail delivery used by the stack.
      *
-     * @param req the credentials body (e-mail + password).
-     * @return the {@link LoginResponse} carrying the 2FA challenge id.
+     * @param req the credentials body (e-mail + password, and optionally force_challenge).
+     * @param request the HTTP request, read for the client address and the trusted-device cookie.
+     * @param response the HTTP response used to set the session cookies of a trusted device.
+     * @return the {@code LoginResponse} with the 2FA challenge id, or the session of a trusted device.
      */
     @Operation(summary = "Login phase 1: validates credentials and triggers 2FA",
                 description = """
-                        **Does NOT return tokens.** Returns a `challengeId` and sends a six-digit
-                        code by email; tokens are issued only by `/2fa/verify`.
+                        **Does NOT return tokens.** Returns a `challengeId`; tokens are issued only
+                        by `/2fa/verify`. `second_factor` says how the second step is answered:
 
-                        The stack has no mail server: the code is queued in `outbox_events` and
-                        can be read from the development inbox (`/dev/`).""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Credentials accepted. The code is sent by email.")
+                        - `EMAIL`: a six-digit code was sent by email. `masked_email` and `channel`
+                          say where.
+                        - `TOTP`: the user has an authenticator app, so nothing is sent and
+                          `masked_email` and `channel` are `null`. The code is the six digits the app
+                          shows, or a recovery code.
+
+                        The stack has no mail server: an email code is queued in `outbox_events` and
+                        can be read from the development inbox (`/dev/`).
+
+                        **Trusted device (DEC-56).** The password is always checked first. If the
+                        browser then presents the `fu_td_<id>` cookie of THAT user and it is valid, the
+                        second factor is skipped: the answer is a session (`expires_in`,
+                        `trusted_device: true`, tokens as cookies) instead of a challenge. Send
+                        `force_challenge: true` to ignore the cookie (admin removal, emergency code).
+                        `remember_device_allowed` in the challenge says whether the verification
+                        screen may offer to remember the device.""")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+             Credentials accepted. With `second_factor` `EMAIL` the code is sent by email; with `TOTP`
+             nothing is sent.""")
     @ApiResponse(responseCode = "401", description = "`type`: `invalid-credentials`.")
     @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. Two distinct, separate budgets apply: login failures
              per email and ISSUED 2FA challenges per email. The second prevents a stolen
              password from being used to flood the account owner's inbox.""")
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest req) {
-        return auth.login(req.email(), req.password());
+    public Object login(@Valid @RequestBody LoginRequest req, HttpServletRequest request,
+                        HttpServletResponse response) {
+        ClientContext client = clientContext.resolve(request);
+        LoginResult result = auth.login(req.email(), req.password(), req.forced(),
+                trustedCookies.transport(request, response), client);
+        return switch (result) {
+            case LoginResult.Challenge challenge -> challenge.response();
+            case LoginResult.Session session -> {
+                cookies.writeTo(response, session.tokens());
+                deviceCookies.write(response, client);
+                yield SessionResponse.from(session.tokens(), true);
+            }
+        };
     }
 
     /**
@@ -124,9 +167,13 @@ public class AuthController {
             description = """
                     Does not open a new challenge. `SECONDARY` without a verified backup
                     answers `secondary-not-verified` and does not spend the `2fa` quota.
-                    An unknown challenge answers `invalid-code`.""")
+                    An unknown challenge answers `invalid-code`. So does a challenge of a user
+                    with an authenticator app (`second_factor` `TOTP`): no code is mailed to them,
+                    so there is nothing to send elsewhere.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The new code was sent to the requested mailbox.")
-    @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-code`.")
+    @ApiResponse(responseCode = BAD_REQUEST, description = """
+             `type`: `invalid-code`, for an unknown or expired challenge and for one that is answered
+             with an authenticator app.""")
     @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/alternate")
@@ -147,21 +194,45 @@ public class AuthController {
      * @return the {@link SessionResponse} built from the issued tokens.
      */
     @Operation(summary = "Login phase 2: verifies the code and issues tokens",
-               description = "The only endpoint that issues a person's access and refresh token pair.")
+               description = """
+                       The only endpoint that issues a person's access and refresh token pair.
+
+                       `code` depends on `second_factor` of the login: six digits (the emailed code, or
+                       the one the authenticator app shows), or, for a user with an app only, a recovery
+                       code as `XXXXX-XXXXX`. The hyphen is optional and spaces, case and a trailing
+                       line break are ignored. A recovery code works once. The email code does not
+                       accept an ordinary recovery code. An eligible existing ACTIVE administrator can
+                       instead use an operator-issued `EM-XXXXX-XXXXX-XXXXX-XXXXX` emergency code with
+                       the same password challenge. It expires 15 minutes after issuance, works once,
+                       and is accepted only here; it does not disable the authenticator app.
+
+                       **Remember this device (DEC-56).** With `remember_device: true`, and when the limit is
+                       above 0, the browser becomes a trusted device (`fu_td_<id>` cookie) and the
+                       answer carries `trusted_device: true`. It is best-effort and never fails the
+                       login: if it could not be done, or an emergency code was used, the answer is
+                       `trusted_device: false`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
              `type`: `invalid-code` (or `validation` if the body does not match the schema).
-             The same error is returned for an incorrect code, an expired code, and an unknown
-             email; different errors would create an enumeration oracle (non-negotiable 5).
-             The challenge and code have the same lifetime, so an expired challenge also
-             produces this response.""")
-    @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
+             The same error is returned for an incorrect code, an expired code, a used recovery
+             code and an unknown email; different errors would create an enumeration oracle
+             (non-negotiable 5). An expired challenge also produces this response. An emergency
+             code has its own 15-minute lifetime and still requires a live password challenge.""")
+    @ApiResponse(responseCode = TOO_MANY, description = """
+             `type`: `too-many-attempts`. For an email code the attempts of the challenge are
+             counted. With an authenticator app the failures are counted per user, in a counter
+             shared with the other checks that take a code without a session; the answer carries
+             `retry_after_seconds`. The signed-in `/me/totp` operations have a counter of their
+             own.""")
     @PostMapping("/2fa/verify")
     public SessionResponse verify(@Valid @RequestBody VerifyTwoFactorRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.verifyTwoFactor(req.challengeId(), req.code(), clientContext.resolve(request));
-        cookies.writeTo(response, tokens);
-        return SessionResponse.from(tokens);
+        ClientContext client = clientContext.resolve(request);
+        VerifyResult verified = auth.verifyTwoFactor(req.challengeId(), req.code(), client,
+                req.rememberDevice(), trustedCookies.transport(request, response));
+        cookies.writeTo(response, verified.tokens());
+        deviceCookies.write(response, client);
+        return SessionResponse.from(verified.tokens(), verified.trustedDevice());
     }
 
     /**
@@ -180,6 +251,10 @@ public class AuthController {
                     The session, the cookies and the access history are the same as after a
                     correct `/2fa/verify`.
 
+                    No second factor is asked here, not even when the account has TOTP active:
+                    signing in with Google is its own factor (product decision, see
+                    `docs/SPEC-totp-second-factor.md`).
+
                     If Google reports another address for the same account, the stored address
                     follows it. If that address cannot be used, the answer is `google-email-unusable`,
                     there is no session and the link is kept.""")
@@ -193,8 +268,10 @@ public class AuthController {
     @PostMapping("/google")
     public SessionResponse google(@Valid @RequestBody GoogleLoginRequest req, HttpServletRequest request,
                                   HttpServletResponse response) {
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), clientContext.resolve(request));
+        ClientContext client = clientContext.resolve(request);
+        TokenResponse tokens = auth.loginWithGoogle(req.credential(), client);
         cookies.writeTo(response, tokens);
+        deviceCookies.write(response, client);
         return SessionResponse.from(tokens);
     }
 
@@ -228,7 +305,7 @@ public class AuthController {
             throw ApiException.sessionClosed();
         }
         if (!JTI_PATTERN.matcher(refreshJti).matches()) {
-            throw ApiException.validation("refreshToken must be a UUID");
+            throw ApiException.invalidFormat("refreshToken must be a UUID");
         }
         TokenResponse tokens = auth.refresh(refreshJti);
         cookies.writeTo(response, tokens);
@@ -249,7 +326,9 @@ public class AuthController {
                         **Returns the SAME response whether or not the account exists**
                         (non-negotiable 5). Different responses would create an oracle for
                         discovering which addresses are registered.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Constant response. Does not reveal whether the email exists.")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+            Constant response. Does not reveal whether the email exists. The `message` field is
+            deprecated: the front builds the text itself and the field will be removed.""")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`. Request limit per email.")
     @PostMapping("/password/reset")
     public Map<String, String> requestReset(@Valid @RequestBody ResetRequest req) {

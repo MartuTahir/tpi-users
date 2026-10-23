@@ -29,7 +29,7 @@ public class AccountEventPublisher {
      */
     public AccountEventPublisher(OutboxRepository outboxRepository, ObjectMapper objectMapper) {
         this.outbox = outboxRepository;
-        this.mapper = objectMapper;
+        this.mapper = KafkaEventMapper.snakeCase(objectMapper);
     }
 
     // Subclasses overriding this method must preserve the mandatory transaction
@@ -73,10 +73,10 @@ public class AccountEventPublisher {
 
     /**
      * Stores an already serialized envelope in the caller's transaction. Events
-     * whose consumer pins a different wire format serialize with their own
-     * strategy and hand the JSON in here; {@code notifications.events} is the
-     * case: tpi-notifications reads it with Jackson {@code SNAKE_CASE}, while
-     * the Cursos and audit contracts stay camelCase.
+     * that need a dedicated serializer hand the JSON in here;
+     * {@code notifications.events} is the case, written by
+     * {@code NotificationEventWire}. Every Kafka contract of this service is
+     * snake_case on the wire.
      *
      * @param topic destination Kafka topic
      * @param messageKey broker partitioning key

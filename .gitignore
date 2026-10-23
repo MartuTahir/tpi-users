@@ -33,3 +33,6 @@ build/
 
 ### Geolocation database (HU #4068): downloaded, never committed ###
 geo-data/
+
+### Local development keys (JWT and TOTP): never committed ###
+secrets/

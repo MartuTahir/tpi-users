@@ -27,7 +27,7 @@ class LoginHistoryPurgeJobTest {
 
     private LoginHistoryPurgeJob job(Duration retention, int batchSize) {
         return new LoginHistoryPurgeJob(history,
-                new LoginHistoryProperties(retention, Duration.ofHours(24), batchSize, true), clock);
+                new LoginHistoryProperties(retention, Duration.ofHours(24), batchSize, true, false), clock);
     }
 
     @Test

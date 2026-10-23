@@ -1,30 +1,30 @@
 {
-  "eventId": "a2b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d",
-  "eventType": "COHORT_INVITATIONS_CLASSIFIED",
-  "eventVersion": 1,
+  "event_id": "a2b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d",
+  "event_type": "COHORT_INVITATIONS_CLASSIFIED",
+  "event_version": 1,
   "timestamp": "2026-10-06T12:00:05Z",
   "producer": "tema-01-users-service",
   "payload": {
-    "batchId": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
-    "courseCohortId": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
+    "batch_id": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
+    "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
     "entries": [
       {
-        "rosterEntryId": "11111111-2222-3333-4444-555555555555",
+        "roster_entry_id": "11111111-2222-3333-4444-555555555555",
         "kind": "EXISTING",
         "reason": null,
-        "expiresAt": "2026-10-13T12:00:05Z"
+        "expires_at": "2026-10-13T12:00:05Z"
       },
       {
-        "rosterEntryId": "66666666-7777-8888-9999-000000000000",
+        "roster_entry_id": "66666666-7777-8888-9999-000000000000",
         "kind": "NEW",
         "reason": null,
-        "expiresAt": "2026-10-13T12:00:05Z"
+        "expires_at": "2026-10-13T12:00:05Z"
       },
       {
-        "rosterEntryId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "roster_entry_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         "kind": "SKIPPED",
         "reason": "NOT_A_STUDENT",
-        "expiresAt": null
+        "expires_at": null
       }
     ]
   }

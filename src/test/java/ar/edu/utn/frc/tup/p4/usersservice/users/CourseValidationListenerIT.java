@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,10 +38,10 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
 
     private String envelope(String eventId, UUID userId, String result) {
         return """
-               {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+               {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
-                "payload":{"enrollmentId":"%s","courseCohortId":"%s","studentId":"%s",
-                           "validationType":"%s","enrolledAt":"2026-09-07T11:59:00Z"}}
+                "payload":{"enrollment_id":"%s","course_cohort_id":"%s","student_id":"%s",
+                           "validation_type":"%s","enrolled_at":"2026-09-07T11:59:00Z"}}
                """.formatted(eventId, UUID.randomUUID(), COHORT_ID, userId, result);
     }
 
@@ -72,6 +73,19 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
                 throw new IllegalStateException(ex);
             }
         });
+    }
+
+    @Test
+    void the_event_still_activates_an_account_the_reconciler_gave_up_on() {
+        // #9814: giving up only stops the roster re-checks; STUDENT_ENROLLED still wins.
+        User u = pendingCourse("cv-given-up-" + UUID.randomUUID() + "@utn.edu.ar");
+        u.giveUpReconcile(Instant.parse("2026-10-20T12:00:00Z"));
+        u = repo.saveAndFlush(u);
+
+        listener.consume(envelope(UUID.randomUUID().toString(), u.getId(), "ROSTER_MATCH"));
+
+        assertThat(repo.findById(u.getId()))
+                .get().extracting(User::getAccountStatus).isEqualTo(AccountStatus.ACTIVE);
     }
 
     @Test
@@ -183,10 +197,10 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // may write an Instant as epoch seconds instead of ISO-8601.
         User u = pendingCourse("cv14@utn.edu.ar");
         String numericTimestamp = """
-              {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+              {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                "timestamp":1790000000.123456789,"producer":"tema-02-cursos-matricula",
-               "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"%s",
-                          "enrolledAt":1790000000.0}}
+               "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"%s",
+                          "enrolled_at":1790000000.0}}
               """.formatted(UUID.randomUUID(), u.getId(), COHORT_ID);
 
         listener.consume(numericTimestamp);
@@ -231,11 +245,11 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         // DEC-34: if Courses sends three extra fields, we do not break.
         User u = pendingCourse("cv4@utn.edu.ar");
         String withExtraFields = """
-              {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":1,
+              {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
-               "campoNuevoDeCursos":"loquesea",
-               "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"c-1",
-                          "otroCampoNuevo":42}}
+               "campo_nuevo_de_cursos":"loquesea",
+               "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"c-1",
+                          "otro_campo_nuevo":42}}
               """.formatted(UUID.randomUUID(), u.getId());
 
         listener.consume(withExtraFields);
@@ -260,9 +274,9 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv6@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownEvent = """
-                {"eventId":"%s","eventType":"COURSE_ARCHIVED","eventVersion":1,
+                {"event_id":"%s","event_type":"COURSE_ARCHIVED","event_version":1,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
-                 "payload":{"studentId":"%s","validationType":"ARCHIVED","courseCohortId":"c-1"}}
+                 "payload":{"student_id":"%s","validation_type":"ARCHIVED","course_cohort_id":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());
 
         listener.consume(unknownEvent);
@@ -277,9 +291,9 @@ class CourseValidationListenerIT extends AbstractIntegrationTest {
         User user = pendingCourse("cv7@utn.edu.ar");
         long processedBefore = processedEvents.count();
         String unknownVersion = """
-                {"eventId":"%s","eventType":"STUDENT_ENROLLED","eventVersion":2,
+                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":2,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
-                 "payload":{"studentId":"%s","validationType":"ROSTER_MATCH","courseCohortId":"c-1"}}
+                 "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"c-1"}}
                 """.formatted(UUID.randomUUID(), user.getId());
 
         listener.consume(unknownVersion);

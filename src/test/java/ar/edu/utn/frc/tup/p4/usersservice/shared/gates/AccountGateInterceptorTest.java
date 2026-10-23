@@ -3,9 +3,12 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.gates;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +20,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.method.HandlerMethod;
 
 import java.lang.reflect.Method;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,14 +36,18 @@ import static org.mockito.Mockito.when;
 
 class AccountGateInterceptorTest {
 
+    private static final Instant NOW = Instant.parse("2026-04-01T00:00:00Z");
+
     UserRepository repo = mock(UserRepository.class);
-    AccountGateInterceptor interceptor = new AccountGateInterceptor(repo);
+    TermsVersionRepository termsVersions = mock(TermsVersionRepository.class);
+    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    AccountGateInterceptor interceptor = new AccountGateInterceptor(repo, termsVersions, clock);
     UUID userId = UUID.randomUUID();
 
     static class Handlers {
         public void protectedEndpoint() { }
         @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-                          SkipAccountGate.Gate.ONBOARDING})
+                          SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
         public void me() { }
         /** The same exemptions as POST /api/users/auth/password/change. */
         @SkipAccountGate({SkipAccountGate.Gate.PASSWORD, SkipAccountGate.Gate.ONBOARDING})
@@ -44,6 +55,10 @@ class AccountGateInterceptorTest {
         /** The same exemptions as PATCH /api/users/me/onboarding. */
         @SkipAccountGate({SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.PASSWORD})
         public void onboarding() { }
+        /** The same exemptions as the TERMS-gate exit endpoints (B5). */
+        @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
+                          SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
+        public void acceptTerms() { }
     }
 
     private HandlerMethod handler(String methodName) throws Exception {
@@ -58,7 +73,11 @@ class AccountGateInterceptorTest {
     }
 
     private User user(AccountStatus status, boolean mustChangePassword, boolean firstLogin) {
-        User u = User.create("Ana", "P", "a@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        return user(status, mustChangePassword, firstLogin, "v1");
+    }
+
+    private User user(AccountStatus status, boolean mustChangePassword, boolean firstLogin, String acceptedTermsVersion) {
+        User u = User.create("Ana", "P", "a@utn.edu.ar", "$2a$12$h", Role.STUDENT, acceptedTermsVersion);
         u.forceStatusForTest(status);
         if (mustChangePassword) u.requirePasswordChange();
         if (!firstLogin) {
@@ -66,6 +85,13 @@ class AccountGateInterceptorTest {
             u.clearFirstLogin();
         }
         return u;
+    }
+
+    private TermsVersion activeVersion(String versionCode, Instant enforcementDate) {
+        TermsVersion v = TermsVersion.draft(versionCode);
+        v.schedule(NOW.minus(Duration.ofDays(30)), NOW.minus(Duration.ofDays(30)), enforcementDate);
+        v.activate();
+        return v;
     }
 
     @BeforeEach
@@ -87,11 +113,11 @@ class AccountGateInterceptorTest {
     }
 
     @Test
-    void GET_me_passes_through_all_three_gates() throws Exception {
+    void GET_me_passes_through_all_four_gates() throws Exception {
         // This is how the frontend finds out WHAT the account is missing
         // for the person. If it were also blocked, there would be no way to know.
         when(repo.findByIdAndDeletedAtIsNull(any()))
-                .thenReturn(Optional.of(user(AccountStatus.PENDING_COURSE, true, true)));
+                .thenReturn(Optional.of(user(AccountStatus.PENDING_COURSE, true, true, null)));
 
         assertThat(interceptor.preHandle(
                 new MockHttpServletRequest(), new MockHttpServletResponse(), handler("me"))).isTrue();
@@ -167,5 +193,77 @@ class AccountGateInterceptorTest {
                     assertThat(api.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
                     assertThat(api.getExtras()).containsEntry("account_status", "PENDING_EMAIL");
                 });
+    }
+
+    @Test
+    void terms_gate_blocks_an_account_that_never_accepted_anything() throws Exception {
+        // DEC-T01 - scenario 2a: always blocking, no grace period.
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.ACTIVE, false, false, null)));
+
+        assertThatThrownBy(() -> interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType()).isEqualTo(ErrorTypes.TERMS_PENDING));
+    }
+
+    @Test
+    void terms_gate_does_not_block_a_newer_version_without_an_enforcement_date() throws Exception {
+        // DEC-T01 - scenario 4a: no enforcementDate means it never blocks.
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.ACTIVE, false, false, "v1")));
+        when(termsVersions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE))
+                .thenReturn(Optional.of(activeVersion("v2", null)));
+
+        assertThat(interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint"))).isTrue();
+    }
+
+    @Test
+    void terms_gate_does_not_block_while_the_enforcement_date_is_still_in_the_future() throws Exception {
+        // DEC-T01 - scenario 5a: grace period in progress.
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.ACTIVE, false, false, "v1")));
+        when(termsVersions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE))
+                .thenReturn(Optional.of(activeVersion("v2", NOW.plus(Duration.ofDays(1)))));
+
+        assertThat(interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint"))).isTrue();
+    }
+
+    @Test
+    void terms_gate_blocks_once_the_enforcement_date_is_reached_without_reaccepting() throws Exception {
+        // DEC-T01 - scenario 5b/6: the grace period ended.
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.ACTIVE, false, false, "v1")));
+        when(termsVersions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE))
+                .thenReturn(Optional.of(activeVersion("v2", NOW.minus(Duration.ofSeconds(1)))));
+
+        assertThatThrownBy(() -> interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType()).isEqualTo(ErrorTypes.TERMS_PENDING));
+    }
+
+    @Test
+    void terms_gate_does_not_block_a_user_who_already_accepted_the_active_version() throws Exception {
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.ACTIVE, false, false, "v2")));
+        when(termsVersions.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE))
+                .thenReturn(Optional.of(activeVersion("v2", NOW.minus(Duration.ofSeconds(1)))));
+
+        assertThat(interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint"))).isTrue();
+    }
+
+    @Test
+    void terms_gate_simultaneous_with_onboarding_is_still_resolvable_via_its_own_exit_point() throws Exception {
+        // Both gates pending at once (e.g. a bootstrapped admin, DEC-T08): the
+        // TERMS exit endpoint must not itself be blocked by the sibling gate.
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.ACTIVE, true, true, null)));
+
+        assertThat(interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("acceptTerms"))).isTrue();
     }
 }

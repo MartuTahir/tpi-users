@@ -11,6 +11,11 @@ unavailable, the account must wait in `PENDING_COURSE` until Courses publishes `
 (pending list, notification, approval) lives in Courses and Notifications; see
 `02-courses.md` and `03-courses-to-notifications.md` (shared separately).
 
+## Kafka wire
+
+Wire: snake_case for the envelope and event payload fields. Map keys inside
+payload values, such as mail template variables, keep their contracted names.
+
 ## End-to-end flow
 
 1. Student signs up (`POST /registration/student`) with `invitationCode` and `legajo`. The code is kept in Redis
@@ -21,11 +26,11 @@ unavailable, the account must wait in `PENDING_COURSE` until Courses publishes `
    `CourseRosterClient.check(invitationCode, email)`:
    - `MEMBER` → `activateAfterCourseValidation()` → `ACTIVE`.
    - `NOT_MEMBER` (404) or `UNAVAILABLE` (timeout, 5xx, 401/403) → stays `PENDING_COURSE`.
-3. In every case users publishes `STUDENT_REGISTERED` through the outbox (`userId`, `studentNumber`,
-   `invitationCode`, `institutionalEmail`).
+3. In every case users publishes `STUDENT_REGISTERED` through the outbox (`user_id`, `student_number`,
+   `invitation_code`, `institutional_email`).
 4. Courses consumes it and creates the enrollment: `VALIDATED` (publishes `STUDENT_ENROLLED`) or `PENDING`
    (a professor decides).
-5. When a professor approves, Courses publishes `STUDENT_ENROLLED` with `validationType = MANUAL_TEACHER`.
+5. When a professor approves, Courses publishes `STUDENT_ENROLLED` with `validation_type = MANUAL_TEACHER`.
    `CourseValidationListener` activates the account.
 
 The roster is queried **at email activation** (decision confirmed with Ramiro), not at sign-up. Do not move it.
@@ -64,6 +69,17 @@ Decisions (confirmed with Ramiro):
   and the user keeps waiting for `STUDENT_ENROLLED`. Only `NOT_MEMBER` spends an attempt; `UNAVAILABLE` (Courses
   down or timing out) does not, so an outage cannot exhaust the budget of every pending student.
 - Users without a code in Redis (expired or never saved) are skipped, not failed.
+- **Update (Taiga 9814):** two parts of this design changed.
+  - The attempt counter is now atomic: an attempt is reserved with a single Redis `INCR` before calling Courses, and
+    an `UNAVAILABLE` answer gives it back, so concurrent instances cannot undercount and the outage rule above still
+    holds. Its TTL is fixed from the first attempt instead of renewed on each one. A reservation past the maximum is
+    given back and never decides anything: the last call may still be in flight and be refunded.
+  - The "no migration" decision no longer holds. Once a user has no code left, or the instance holding the last
+    attempt gets a definite "not on the roster", the job sets `users.reconcile_given_up_at` (migration V124) and stops
+    re-reading that user; before, the job re-read such users on every tick for as long as they stayed `PENDING_COURSE`.
+    The marks that need no Courses call are bounded per tick by the batch size. The user stays `PENDING_COURSE` and
+    activates only on `STUDENT_ENROLLED`: no flow gives a `PENDING_COURSE` student a new invitation code, so nothing
+    clears the mark.
 - It re-checks every `PENDING_COURSE` student, not only the `UNAVAILABLE` ones: this also covers a professor uploading
   the roster later. Never throw out of the job; one failing user must not stop the others.
 - Cost for Courses: each pending user adds up to one `roster-membership` call per tick, so keep the batch size bounded
@@ -75,13 +91,13 @@ Keep today's behavior: `InvalidTransitionException` → 3 retries → `courses.e
 
 ### U5 · Tests
 - `RosterActivationIT`: NOT_MEMBER and UNAVAILABLE both leave `PENDING_COURSE`; cause recorded (U1).
-- `CourseValidationListenerIT`: full `MANUAL_TEACHER` path (`PENDING_COURSE` → `ACTIVE`), including redelivery with a new `eventId`.
+- `CourseValidationListenerIT`: full `MANUAL_TEACHER` path (`PENDING_COURSE` → `ACTIVE`), including redelivery with a new `event_id`.
 - New tests for the reconciler (U3: activates on MEMBER, skips users without a code, stops after max attempts, one failure does not stop the batch) and the TTL renewal (U2).
 - Run `mvn test` and `mvn verify` (Testcontainers needs Docker).
 
 ### U6 · Docs
 - `docs/KAFKA-EVENT-CONTRACTS.md`: document the DLT and retry policy, `PENDING_COURSE` behavior, and
-  `institutionalEmail` in `STUDENT_REGISTERED` (today only mentioned in prose).
+  `institutional_email` in `STUDENT_REGISTERED` (today only mentioned in prose).
 - Add a sequence diagram of this flow to `docs/app_doc/diagrams/sequences_diagram.md`.
 
 ## Decisions taken with Ramiro (2026-10-02)

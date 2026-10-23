@@ -3,7 +3,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.AlternateCodeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Reused;
@@ -11,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.R
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Unknown;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
@@ -23,8 +27,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.geo.GeoLocator;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginAlertPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.Locale;
@@ -77,6 +83,18 @@ public class AuthService {
     /** Checks the token Google handed to the browser. */
     private final GoogleIdentityVerifier googleVerifier;
 
+    /** Remembers which browser each login came from. */
+    private final DeviceHistoryService deviceHistory;
+
+    /** Tells whether a user answers the challenge with an authenticator app. */
+    private final TotpService totp;
+    /** Login-only recovery of an existing administrator's second factor. */
+    private final AdminEmergencyRecoveryService emergencyRecovery;
+    /** Ordinary verification and post-emergency login completion, without a suspended outer transaction. */
+    private final TransactionTemplate verificationTransaction;
+    /** DEC-56: trusted devices that skip the second factor; it holds all of that logic. */
+    private final TrustedDeviceService trustedDevices;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -90,13 +108,20 @@ public class AuthService {
      * @param otpProperties the 2FA code settings
      * @param geoLocator IP-to-place lookup shared with access history
      * @param googleIdentityVerifier checks the token Google handed to the browser
+     * @param totpService tells whether a user answers with an authenticator app
+     * @param adminEmergencyRecoveryService isolated emergency login factor
+     * @param transactionTemplate ordinary login transaction boundary
+     * @param deviceHistoryService remembers which browser each login came from
+     * @param trustedDeviceService trusted devices that skip the second factor
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
                        EphemeralTokenService ephemeralTokenService,
                        JwtProperties jwtProperties, RateLimitProperties rateLimitProperties,
                        OtpProperties otpProperties, GeoLocator geoLocator,
-                       GoogleIdentityVerifier googleIdentityVerifier) {
+                       GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
+                       AdminEmergencyRecoveryService adminEmergencyRecoveryService, TransactionTemplate transactionTemplate,
+                       DeviceHistoryService deviceHistoryService, TrustedDeviceService trustedDeviceService) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -107,6 +132,11 @@ public class AuthService {
         this.otpProps = otpProperties;
         this.geo = geoLocator;
         this.googleVerifier = googleIdentityVerifier;
+        this.deviceHistory = deviceHistoryService;
+        this.totp = totpService;
+        this.emergencyRecovery = adminEmergencyRecoveryService;
+        this.verificationTransaction = transactionTemplate;
+        this.trustedDevices = trustedDeviceService;
     }
 
     /**
@@ -118,6 +148,26 @@ public class AuthService {
      */
     @Transactional
     public LoginResponse login(String email, String password) {
+        return ((LoginResult.Challenge) login(email, password, true, TrustedDeviceTransport.NONE,
+                ClientContext.NONE)).response();
+    }
+
+    /**
+     * Phase 1 with the trusted-device cookie (DEC-56): the same credential checks, then either
+     * a second-factor challenge or, when this browser presented a valid cookie of the user, a
+     * session. The cookie is read only after the password was verified; the password is never
+     * skipped.
+     *
+     * @param email the login email, case-insensitive
+     * @param password the plain password
+     * @param forceChallenge ignore the cookie and ask the second factor in live
+     * @param transport this user's trusted-device cookie, in and out
+     * @param client where the request came from
+     * @return the challenge, or the session of a trusted device
+     */
+    @Transactional
+    public LoginResult login(String email, String password, boolean forceChallenge,
+                             TrustedDeviceTransport transport, ClientContext client) {
         String key = email.toLowerCase(Locale.ROOT);
 
         // DEC-42: the limit is checked BEFORE spending a BCrypt (~100 ms).
@@ -151,6 +201,12 @@ public class AuthService {
         // offenses: strikes and any running lock are cleared too.
         store.clearRateLimit("login", key);
 
+        // DEC-56: the password is right and the account may log in; only now may the cookie
+        // of THIS user decide whether a code is asked. force_challenge never reads it.
+        if (!forceChallenge && trustedDevices.tryConsume(verifiedCredentials.userId(), transport, client)) {
+            return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client));
+        }
+
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
@@ -170,11 +226,19 @@ public class AuthService {
                 otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
-        secondFactor.generateChallenge(verifiedCredentials.userId(), verifiedCredentials.email(),
-                verifiedCredentials.firstNames());
+        // The router decides once and says which factor it started. With TOTP it
+        // sent nothing: the code is already on the phone.
+        SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
+                verifiedCredentials.email(), verifiedCredentials.firstNames());
+        if (method == SecondFactorMethod.TOTP) {
+            return new LoginResult.Challenge(new LoginResponse(challengeId,
+                    "Ingresá el código de tu app de autenticación.", null, null, false,
+                    SecondFactorMethod.TOTP, trustedDevices.allowed()));
+        }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
-        return new LoginResponse(challengeId, "Te enviamos un code por email.",
-                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate);
+        return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
+                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
+                SecondFactorMethod.EMAIL, trustedDevices.allowed()));
     }
 
     /**
@@ -190,6 +254,11 @@ public class AuthService {
         UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
+        // No code is mailed to an app user, so there is nothing to send elsewhere.
+        // It answers like an unknown challenge and spends none of the 2fa budget.
+        if (totp.isActive(userId)) {
+            throw ApiException.invalidCode();
+        }
         var backup = credentials.backupMailbox(userId);
         if (backup.accountEmail() == null) {
             throw ApiException.invalidCode();
@@ -216,15 +285,13 @@ public class AuthService {
     /**
      * Phase 2: verifies the code and only then issues tokens.
      *
-     * <p>Transactional on its own, not just through the overload below: calling
-     * that one with {@code this} skips the Spring proxy, so without this the
-     * callers of this form would run outside the transaction.
+     * <p>Both overloads use the same explicit transaction boundaries, including
+     * self-invocation. Emergency admission must not hold an outer JDBC connection.
      *
      * @param challengeId the challenge id returned by {@link #login}
      * @param code the 2FA code the user received
      * @return the new access and refresh tokens
      */
-    @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code) {
         return verifyTwoFactor(challengeId, code, ClientContext.NONE);
     }
@@ -238,21 +305,47 @@ public class AuthService {
      * @param client where the request came from
      * @return the new access and refresh tokens
      */
-    @Transactional
     public TokenResponse verifyTwoFactor(String challengeId, String code, ClientContext client) {
-        UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
-                .map(UUID::fromString)
-                .orElseThrow(ApiException::invalidCode);
+        return verifyTwoFactor(challengeId, code, client, false, TrustedDeviceTransport.NONE).tokens();
+    }
 
-        secondFactor.verify(userId, code);
-        ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
-        ephemeralTokens.consume(channelKey(challengeId));
+    /**
+     * Phase 2 that can also remember the browser (DEC-56). The device is remembered in the
+     * transaction of the verification, best-effort: it never fails the login. An emergency code
+     * never remembers a device.
+     *
+     * @param challengeId the challenge id returned by {@link #login}
+     * @param code the 2FA code the user received
+     * @param client where the request came from
+     * @param remember whether the user asked to remember this browser
+     * @param transport this user's trusted-device cookie, in and out
+     * @return the issued tokens and whether the browser is now a trusted device
+     */
+    public VerifyResult verifyTwoFactor(String challengeId, String code, ClientContext client,
+                                        boolean remember, TrustedDeviceTransport transport) {
+        if (EmergencyCodeFormat.accepts(code)) {
+            UUID userId = emergencyRecovery.consume(challengeId, code);
+            return new VerifyResult(verificationTransaction.execute(status -> completeLogin(userId, client)), false);
+        }
+        return verificationTransaction.execute(status -> {
+            UUID userId = ephemeralTokens.find(CHALLENGE_KEY + challengeId)
+                    .map(UUID::fromString)
+                    .orElseThrow(ApiException::invalidCode);
+            secondFactor.verify(userId, code);
+            ephemeralTokens.consume(CHALLENGE_KEY + challengeId);
+            ephemeralTokens.consume(channelKey(challengeId));
+            TokenResponse issued = completeLogin(userId, client);
+            return new VerifyResult(issued, remember && trustedDevices.remember(userId, transport, client));
+        });
+    }
+
+    private TokenResponse completeLogin(UUID userId, ClientContext client) {
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
         credentials.recordLogin(userId);
-        // HU #4068 - queued, written after this transaction commits.
-        credentials.recordLoginHistory(userId, client);
+        // HU #4068 & #4076 - recorded, with the new-device alert, in this transaction.
+        credentials.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
 
         return issueTokenPair(userId, client);
     }
@@ -262,6 +355,11 @@ public class AuthService {
      * looks the account up by Google's id and never by address, never creates
      * an account and never links one. No code is sent to any mailbox: whoever
      * holds that Google account signs in without a password and without a code.
+     *
+     * <p>A second factor is not asked here either, not even when the account has
+     * TOTP active: signing in with Google is its own factor, by a product
+     * decision (see {@code docs/SPEC-totp-second-factor.md}). Enforcing TOTP
+     * here is a separate change to this method and to the contract of the route.
      *
      * <p>The attempts are counted per Google id, once for every valid token and
      * before the account is looked up. Only a sign-in that issues a session
@@ -296,7 +394,7 @@ public class AuthService {
 
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, identity.subject());
         credentials.recordLogin(account.userId());
-        credentials.recordLoginHistory(account.userId(), client);
+        credentials.recordLoginHistory(account.userId(), client, LoginAlertPolicy.NOTIFY_IF_NEW);
         return issueTokenPair(account.userId(), client);
     }
 
@@ -350,7 +448,11 @@ public class AuthService {
                 client == null ? null : client.userAgent(),
                 client == null ? null : client.ipAddress(),
                 place.country(), place.city(), now, now), jwt.refreshTtl());
-        return issueWithSessionId(userId, sid, familyId);
+        TokenResponse issued = issueWithSessionId(userId, sid, familyId);
+        // After the session is stored: the pair is then never older than its session, which is
+        // how the attendance rules tell a device this login introduced from one already known.
+        deviceHistory.recordLogin(userId, client == null ? null : client.deviceId());
+        return issued;
     }
 
     /**
@@ -363,7 +465,7 @@ public class AuthService {
     @Transactional
     public TokenResponse issueInvitationSession(UUID userId, ClientContext client) {
         credentials.recordLogin(userId);
-        credentials.recordLoginHistory(userId, client);
+        credentials.recordLoginHistory(userId, client, LoginAlertPolicy.RECORD_ONLY);
         return issueTokenPair(userId, client);
     }
 

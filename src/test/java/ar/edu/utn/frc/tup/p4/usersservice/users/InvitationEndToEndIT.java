@@ -90,12 +90,12 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
         UUID existingEntry = UUID.randomUUID();
         UUID newEntry = UUID.randomUUID();
         String envelope = """
-               {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+               {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
-                "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
-                           "linkTtlSeconds":604800,"resend":false,"entries":[
-                             {"rosterEntryId":"%s","email":"%s"},
-                             {"rosterEntryId":"%s","email":"%s"}]}}
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                           "link_ttl_seconds":604800,"resend":false,"entries":[
+                             {"roster_entry_id":"%s","email":"%s"},
+                             {"roster_entry_id":"%s","email":"%s"}]}}
                """.formatted(UUID.randomUUID(), PRODUCER, UUID.randomUUID(), cohort,
                 existingEntry, existingEmail, newEntry, newEmail);
 
@@ -148,8 +148,8 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
             JsonNode progress = envelope(after, cohort.toString(), "COHORT_INVITATION_PROGRESS")
                     .get("payload");
             assertThat(progress.get("step").asText()).isEqualTo("REDEEMED");
-            assertThat(progress.get("userId").asText()).isEqualTo(existing.getId().toString());
-            assertThat(progress.get("rosterEntryId").asText()).isEqualTo(existingEntry.toString());
+            assertThat(progress.get("user_id").asText()).isEqualTo(existing.getId().toString());
+            assertThat(progress.get("roster_entry_id").asText()).isEqualTo(existingEntry.toString());
         }
     }
 
@@ -241,8 +241,8 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
      */
     private String eventTypeOf(ConsumerRecord<String, String> record) throws Exception {
         JsonNode envelope = mapper.readTree(record.value());
-        return envelope.has("eventType")
-                ? envelope.path("eventType").asText()
+        return envelope.has("event_type")
+                ? envelope.path("event_type").asText()
                 : envelope.path("event_type").asText();
     }
 

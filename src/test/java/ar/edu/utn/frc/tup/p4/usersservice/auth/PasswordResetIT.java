@@ -147,12 +147,15 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
 
         JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED"));
-        assertThat(payload.get("userId").asText()).isEqualTo(user.getId().toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(user.getId().toString());
         assertThat(payload.get("trigger").asText()).isEqualTo("USER_CHANGE");
-        assertThat(Instant.parse(payload.get("changedAt").asText())).isNotNull();
+        assertThat(Instant.parse(payload.get("changed_at").asText())).isNotNull();
         // Exact field set: nothing credential-shaped can ride along.
         assertThat(payload.fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("userId", "changedAt", "trigger");
+                .containsExactlyInAnyOrder("user_id", "changed_at", "trigger");
+
+        JsonNode emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_PASSWORD_CHANGED"));
+        assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());
     }
 
     @Test
@@ -163,6 +166,9 @@ class PasswordResetIT extends AbstractIntegrationTest {
 
         JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED"));
         assertThat(payload.get("trigger").asText()).isEqualTo("PASSWORD_RESET");
+        
+        JsonNode emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_PASSWORD_CHANGED"));
+        assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());
     }
 
     @Test

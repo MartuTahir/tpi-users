@@ -3,6 +3,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 import java.util.Optional;
@@ -17,6 +21,44 @@ import java.util.UUID;
 // component, which unavoidably exceeds PMD's 6-line CommentSize cap.
 @SuppressWarnings("PMD.CommentSize")
 public interface CredentialService {
+
+    /**
+     * Locks an eligible emergency-recovery account until the caller commits.
+     * @param userId target account
+     * @return whether it is an ACTIVE, non-deleted ADMIN
+     */
+    boolean lockEmergencyAdministrator(UUID userId);
+
+    /**
+     * Tells whether an account holds the ADMIN role, whatever its state, without locking it.
+     * @param userId target account
+     * @return whether the account exists with the ADMIN role
+     */
+    boolean hasAdministratorRole(UUID userId);
+
+    /**
+     * Snapshots other ACTIVE, non-deleted administrators for a security alert.
+     * @param userId recovered account to exclude
+     * @return recipient identifiers and stored mailboxes
+     */
+    List<AlertRecipient> emergencyAlertRecipients(UUID userId);
+
+    /**
+     * Minimal security-alert destination; validation excludes unusable mailboxes.
+     * @param userId recipient account
+     * @param email stored address, never included in security audit metadata
+     */
+    record AlertRecipient(UUID userId,
+            @NotBlank @Email @Size(max = AlertRecipient.MAX_EMAIL_LENGTH)
+            @Pattern(regexp = "[^\\p{Cntrl}]*") String email) {
+        /** Maximum usable stored mailbox length for an alert request. */
+        private static final int MAX_EMAIL_LENGTH = 254;
+
+        @Override
+        public String toString() {
+            return "AlertRecipient[userId=" + userId + ", email=REDACTED]";
+        }
+    }
 
     /**
      * Result of a successful credential check.
@@ -155,11 +197,13 @@ public interface CredentialService {
     void recordLogin(UUID userId);
 
     /**
-     * HU #4068 - adds the login to the user's access history. Fire-and-forget:
-     * the write happens off the login thread and never throws.
+     * HU #4068 & #4076 - records the login in the user's access history and, per
+     * the policy, queues a new-device/new-place alert. Runs in the caller's
+     * transaction: the history row and the alert succeed or fail together.
      *
      * @param userId the user who just completed a login
      * @param client where the request came from; no IP means nothing is recorded
+     * @param policy whether to evaluate a new device/place or only record history
      */
-    void recordLoginHistory(UUID userId, ClientContext client);
+    void recordLoginHistory(UUID userId, ClientContext client, LoginAlertPolicy policy);
 }

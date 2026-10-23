@@ -1,0 +1,97 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.services;
+
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileByIdResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The profile card any signed-in person may open for another account. It is
+ * not {@link UserService#profile}: that endpoint is closed to a STUDENT on
+ * purpose (CA2 of US #224), and what is open here is a separate, smaller
+ * contract with no field a role could unlock.
+ */
+@Service
+public class MiniProfileService {
+
+    /** User persistence. */
+    private final UserRepository users;
+    /** Extended profile data; the e-mail flag and access dates are never read here. */
+    private final UserProfileDetailsRepository details;
+    /** Presigns the avatar and banner read URLs. */
+    private final ProfileImageStorage images;
+
+    /**
+     * @param userRepository user persistence
+     * @param profileDetailsRepository extended profile data
+     * @param imageStorage profile image storage
+     */
+    public MiniProfileService(UserRepository userRepository,
+                              UserProfileDetailsRepository profileDetailsRepository,
+                              ProfileImageStorage imageStorage) {
+        this.users = userRepository;
+        this.details = profileDetailsRepository;
+        this.images = imageStorage;
+    }
+
+    /**
+     * Returns the card of an active account. A missing, deactivated or not yet
+     * active account all answer the same 404, so the response never reveals
+     * which of them it was.
+     *
+     * @param id the account whose card is requested
+     * @return the card; absent optional fields are null, no links is empty
+     */
+    @Transactional(readOnly = true)
+    public MiniProfileResponse find(UUID id) {
+        User u = users.findByIdAndDeletedAtIsNull(id)
+                .filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE)
+                .orElseThrow(ApiException::routeNotFound);
+        // No extended profile row: an empty, unsaved one gives the defaults.
+        UserProfileDetails extra = details.findByUserIdAndDeletedAtIsNull(id)
+                .orElseGet(() -> UserProfileDetails.create(id));
+        return new MiniProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+                u.getGithubUsername(), images.readUrl(u.getAvatarRef()),
+                images.readUrl(u.getBannerRef()), extra.getDescription(), extra.getCountry(),
+                extra.getCity(), extra.getTimeZone(), extra.getWorkplace(), extra.getSocialLinks());
+    }
+
+    /**
+     * Returns mini profiles for distinct active accounts in request order.
+     * Missing, deleted and non-active accounts all receive the same minimal row.
+     *
+     * @param ids 1 to 200 requested account ids
+     * @return one row per distinct id, preserving the first occurrence order
+     */
+    @Transactional(readOnly = true)
+    public List<MiniProfileByIdResponse> findAll(List<UUID> ids) {
+        Set<UUID> distinct = new LinkedHashSet<>(ids);
+        Map<UUID, User> activeUsers = new HashMap<>();
+        for (User user : users.findByIdInAndDeletedAtIsNull(distinct)) {
+            if (user.getAccountStatus() == AccountStatus.ACTIVE) {
+                activeUsers.put(user.getId(), user);
+            }
+        }
+        return distinct.stream().<MiniProfileByIdResponse>map(id -> {
+            User user = activeUsers.get(id);
+            if (user == null) {
+                return MiniProfileByIdResponse.notFound(id.toString());
+            }
+            return MiniProfileByIdResponse.found(id.toString(), user.getFirstNames(), user.getLastNames(),
+                    user.getGithubUsername(), images.readUrl(user.getAvatarRef()));
+        }).toList();
+    }
+}

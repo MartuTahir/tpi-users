@@ -56,7 +56,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
 
         @Override
         public GitProviderIdentity exchange(String authorizationCode) {
-            if (failExchange.get()) throw ApiException.providerUnavailable();
+            if (failExchange.get()) throw ApiException.providerUnavailable(GitProvider.GITHUB);
             return new GitProviderIdentity("ext-" + authorizationCode, "octocat", authorEmail.get());
         }
 
@@ -249,7 +249,7 @@ class GitProviderLinkIT extends AbstractIntegrationTest {
     @Test
     void unknown_provider_is_400_with_type() throws Exception {
         User u = activeUser("unknownprov");
-        var res = post("/api/users/me/git-links/GITLAB/start", u.getId(), null);
+        var res = post("/api/users/me/git-links/NOPE/start", u.getId(), null);
 
         assertThat(res.statusCode()).isEqualTo(400);
         assertThat(res.body()).contains("provider-not-supported");

@@ -1,24 +1,31 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.WhitelistQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -26,10 +33,12 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.MultiValueMap;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -42,9 +51,20 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
+    /** Roles that can be authorized through the whitelist. */
+    private static final Set<Role> WHITELISTABLE_ROLES = EnumSet.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR);
 
     /** Maximum whitelist page size accepted from any caller. */
-    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_PAGE_SIZE = QueryPaging.LEGACY_SIZES.maximumSize();
+
+    /** Wire name of the role field in an error item. */
+    private static final String FIELD_ROLE = "role";
+
+    /** Wire name of the page index in an error item. */
+    private static final String FIELD_PAGE = "page";
+
+    /** Developer-facing text for a page index beyond the last page. */
+    private static final String DETAIL_PAGE_OUT_OF_RANGE = "Requested page is out of range.";
 
     /** Aggregate type used by invitation mail requests before a user exists. */
     private static final String WHITELIST_AGGREGATE = "whitelist";
@@ -58,6 +78,9 @@ public class WhitelistService {
     /** User repository, used to find the reviewers and the requester. */
     private final UserRepository users;
 
+    /** Shared database-backed reviewer policy. */
+    private final ReviewerAuthorization reviewers;
+
     /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
 
@@ -69,6 +92,21 @@ public class WhitelistService {
 
     /** Shared deadline policy and expiration transitions. */
     private final WhitelistRequestExpirationService expiration;
+
+    /** Stores the staffNotifications value. */
+    private final StaffNotificationPort staffNotifications;
+
+    /** Stores the staffInvitationTokens value. */
+    private final StaffInvitationTokenService staffInvitationTokens;
+
+    /** Stores the staffInvitationPolicy value. */
+    private final StaffInvitationPolicy staffInvitationPolicy;
+
+    /** Stores the staffInvitationProperties value. */
+    private final StaffInvitationProperties staffInvitationProperties;
+
+    /** Stores the institutionalEmailPolicy value. */
+    private final InstitutionalEmailPolicy institutionalEmailPolicy;
 
     /** Public frontend URL used by registration invitation links. */
     private final String frontUrl;
@@ -84,7 +122,14 @@ public class WhitelistService {
      * @param topicProperties Kafka topic properties
      * @param expirationService shared deadline policy and transitions
      * @param frontendUrl public frontend URL used in registration links
+     * @param staffNotificationPort outbox port for request and invitation mail
+     * @param invitationTokenService persisted invitation token operations
+     * @param invitationPolicy actor-to-target role policy
+     * @param invitationConfig invitation configuration
+     * @param emailPolicy institutional address validation
+     * @param reviewerAuthorization persisted ADMIN/GESTOR authorization
      */
+    @Autowired
     public WhitelistService(EmailWhitelistRepository whitelistRepository,
                             WhitelistRequestRepository requestRepository,
                             UserRepository userRepository,
@@ -92,14 +137,26 @@ public class WhitelistService {
                             AccountEventPublisher eventPublisher,
                             KafkaTopicsProperties topicProperties,
                             WhitelistRequestExpirationService expirationService,
+                            StaffNotificationPort staffNotificationPort,
+                            StaffInvitationTokenService invitationTokenService,
+                            StaffInvitationPolicy invitationPolicy,
+                            StaffInvitationProperties invitationConfig,
+                            InstitutionalEmailPolicy emailPolicy,
+                            ReviewerAuthorization reviewerAuthorization,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
+        this.reviewers = reviewerAuthorization;
         this.mails = mailPublisher;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.expiration = expirationService;
+        this.staffNotifications = staffNotificationPort;
+        this.staffInvitationTokens = invitationTokenService;
+        this.staffInvitationPolicy = invitationPolicy;
+        this.staffInvitationProperties = invitationConfig;
+        this.institutionalEmailPolicy = emailPolicy;
         this.frontUrl = frontendUrl;
     }
 
@@ -108,30 +165,40 @@ public class WhitelistService {
      *
      * @param actor the admin performing the change
      * @param email the email to whitelist
-     * @param rawRole PROFESSOR or GESTOR, still raw at the boundary
+     * @param rawRole ADMIN, GESTOR or PROFESSOR, still raw at the boundary
      * @return the id of the created whitelist entry
      */
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
-        requireAdminOrManager(actor);
+        User actorUser = requireAdminOrManager(actor);
         // `rawRole` stays a raw string here, not the enum, for the same reason
         // it stays raw in AddEmailRequest: an invalid enum value at the HTTP
         // boundary would fail Jackson deserialization before Bean Validation
         // runs, producing a generic 400 instead of this explicit message.
         // Parsing it here - not in the controller - enforces the
-        // PROFESSOR/GESTOR restriction for every caller, HTTP or not.
+        // role restriction for every caller, HTTP or not.
         Role effectiveRole = Role.PROFESSOR;
         if (rawRole != null && !rawRole.isBlank()) {
             try {
                 effectiveRole = Role.valueOf(rawRole);
             } catch (IllegalArgumentException ignored) {
-                throw ApiException.validation("Invalid role: '" + rawRole + "'. Must be PROFESSOR or GESTOR.");
+                throw ApiException.invalidValue("Invalid staff role: '" + ApiException.reflected(rawRole) + "'.", FIELD_ROLE,
+                        allowedRoles());
             }
         }
-        if (effectiveRole != Role.PROFESSOR && effectiveRole != Role.GESTOR) {
-            throw ApiException.validation("The whitelist accepts only PROFESSOR or GESTOR.");
+        if (!WHITELISTABLE_ROLES.contains(effectiveRole)) {
+            throw ApiException.invalidValue("The whitelist accepts only ADMIN, GESTOR or PROFESSOR.", FIELD_ROLE,
+                    allowedRoles());
+        }
+        if (!staffInvitationPolicy.canInvite(actorUser.getRole(), effectiveRole,
+                staffInvitationProperties.targetEnabled(actorUser.getRole(), effectiveRole))) {
+            throw ApiException.accessDenied();
+        }
+        if (staffInvitationProperties.institutionalEmailRequired(effectiveRole)) {
+            institutionalEmailPolicy.validate(email);
         }
         String normalized = email.toLowerCase(Locale.ROOT);
+        rejectIfAlreadyRegistered(normalized, effectiveRole);
         if (whitelist.existsByEmailAndDeletedAtIsNull(normalized)) {
             throw ApiException.duplicateEmail();
         }
@@ -142,7 +209,7 @@ public class WhitelistService {
                 new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
                         effectiveRole.name(), actor.toString()));
 
-        queueRegistrationInvitation(created);
+        queueRegistrationInvitation(created, actor);
 
         return created.getId();
     }
@@ -157,8 +224,14 @@ public class WhitelistService {
      */
     @Transactional
     public void remove(UUID actor, UUID id) {
-        requireAdminOrManager(actor);
+        User actorUser = requireAdminOrManager(actor);
         EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id).orElseThrow(ApiException::accessDenied);
+        if (!staffInvitationPolicy.canInvite(actorUser.getRole(), e.getRole())) {
+            throw ApiException.accessDenied();
+        }
+        if (staffInvitationTokens != null) {
+            staffInvitationTokens.revokeByWhitelistEntryId(id);
+        }
         e.remove();
         whitelist.save(e);
 
@@ -177,25 +250,52 @@ public class WhitelistService {
      */
     @Transactional(readOnly = true)
     public WhitelistPageResponse list(UUID actor, int page, int size) {
-        requireAdminOrManager(actor);
+        User actorUser = requireAdminOrManager(actor);
         if (page < 0) {
-            throw ApiException.validation("Page must be zero or greater.");
+            throw ApiException.belowMinimum("Page must be zero or greater.", FIELD_PAGE, 0);
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
-            throw ApiException.validation("Page size must be between 1 and 100.");
+            throw ApiException.outOfRange("Page size must be between 1 and 100.", "size", 1, MAX_PAGE_SIZE);
         }
         // JPA offsets are integers; reject oversized offsets with the normal validation contract.
         if ((long) page * size > Integer.MAX_VALUE) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0, Integer.MAX_VALUE / size);
         }
-        Page<EmailWhitelist> result = whitelist.findAllByDeletedAtIsNull(
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
+        PageRequest pageRequest = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        Page<EmailWhitelist> result = actorUser.getRole() == Role.ADMIN
+                ? whitelist.findAllByDeletedAtIsNull(pageRequest)
+                : whitelist.findAllByRoleInAndDeletedAtIsNull(List.of(Role.GESTOR, Role.PROFESSOR), pageRequest);
         if (page > 0 && page >= result.getTotalPages()) {
-            throw ApiException.validation("Requested page is out of range.");
+            throw ApiException.outOfRange(DETAIL_PAGE_OUT_OF_RANGE, FIELD_PAGE, 0,
+                    Math.max(result.getTotalPages() - 1, 0));
         }
+        return whitelistPage(result);
+    }
+
+    /**
+     * Lists a filtered database page under the unchanged reviewer visibility policy.
+     * @param actor authenticated actor under existing policy
+     * @param parameters bounded filter and page parameters
+     * @return filtered database page
+     */
+    @Transactional(readOnly = true)
+    public WhitelistPageResponse list(UUID actor, MultiValueMap<String, String> parameters) {
+        User actorUser = requireAdminOrManager(actor);
+        WhitelistQuery query = WhitelistQuery.from(parameters, actorUser.getRole());
+        Page<EmailWhitelist> result = whitelist.findAll(query.predicate(), query.page());
+        QueryPaging.requireInRange(result);
+        return whitelistPage(result);
+    }
+
+    private WhitelistPageResponse whitelistPage(Page<EmailWhitelist> result) {
         List<WhitelistEntryResponse> content = result.getContent().stream()
-                .map(e -> new WhitelistEntryResponse(e.getId().toString(), e.getEmail(), e.getRole(),
-                        e.getCreatedAt()))
+                .map(e -> {
+                    var invitation = staffInvitationTokens == null ? null : staffInvitationTokens.findLive(e.getId())
+                            .map(row -> new WhitelistEntryResponse.InvitationMetadata(row.getId().toString(),
+                                    row.getState().name(), row.getExpiresAt())).orElse(null);
+                    return new WhitelistEntryResponse(e.getId().toString(), e.getEmail(), e.getRole(),
+                            e.getCreatedAt(), invitation);
+                })
                 .toList();
         return new WhitelistPageResponse(content, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
@@ -211,11 +311,7 @@ public class WhitelistService {
     public List<WhitelistRequestResponse> listRequests(UUID actor) {
         requireAdminOrManager(actor);
         return requests.findAll(Sort.by(Sort.Direction.DESC, "createdAt")).stream()
-                .map(r -> new WhitelistRequestResponse(r.getId().toString(), r.getRequestedEmail(),
-                        r.getRequestedBy().toString(), r.getStatus(),
-                        r.getReason() == null ? "" : r.getReason(),
-                        r.getRejectionReason() == null ? "" : r.getRejectionReason(),
-                        r.getCreatedAt(), r.getExpiresAt()))
+                .map(WhitelistRequestResponse::from)
                 .toList();
     }
 
@@ -231,6 +327,7 @@ public class WhitelistService {
     public UUID request(UUID professorId, String email, String reason) {
         requireProfessor(professorId);
         String normalized = email.toLowerCase(Locale.ROOT);
+        rejectIfAlreadyRegistered(normalized, Role.PROFESSOR);
         expirePreviousRequest(normalized);
         // The unique key remains the final guard against concurrent submissions.
         WhitelistRequest r = requests.saveAndFlush(
@@ -238,13 +335,7 @@ public class WhitelistService {
 
         // GESTOR now attends the review queue too, so it hears about new
         // requests as well.
-        users.findAll().stream()
-                .filter(u -> (u.getRole() == Role.ADMIN || u.getRole() == Role.GESTOR) && u.getDeletedAt() == null)
-                .forEach(a -> mails.send(
-                        EmailType.WHITELIST_SUBMISSION,
-                        a.getId(),
-                        a.getEmail(),
-                        Map.of("emailSolicitado", r.getRequestedEmail(), "reason", reason)));
+        staffNotifications.requestSubmitted(r.getId(), r.getRequestedEmail(), reason);
         return r.getId();
     }
 
@@ -290,12 +381,9 @@ public class WhitelistService {
                         adminId.toString()));
 
         users.findByIdAndDeletedAtIsNull(r.getRequestedBy()).ifPresent(professor ->
-                mails.send(EmailType.WHITELIST_DECISION, professor.getId(), professor.getEmail(), Map.of(
-                        "firstNames", professor.getFirstNames(),
-                        "emailSolicitado", r.getRequestedEmail(),
-                        "resultado", approve ? RequestStatus.APPROVED.name()
-                                             : RequestStatus.REJECTED.name(),
-                        "reason", rejectionReason == null ? "" : rejectionReason)));
+                staffNotifications.requestResolved(requestId, r.getRequestedEmail(), professor.getFirstNames(),
+                        approve ? RequestStatus.APPROVED : RequestStatus.REJECTED,
+                        rejectionReason, professor.getId()));
     }
 
     private void requireResolvable(WhitelistRequest r, boolean approve, String rejectionReason) {
@@ -304,16 +392,20 @@ public class WhitelistService {
             throw ApiException.whitelistRequestExpired();
         }
         if (r.getStatus() != RequestStatus.PENDING) {
-            throw ApiException.validation("The request has already been resolved.");
+            throw ApiException.whitelistRequestAlreadyResolved("The request has already been resolved.");
         }
         if (!approve && (rejectionReason == null || rejectionReason.isBlank())) {
-            throw ApiException.validation("A rejection reason is required.");
+            throw ApiException.required("A rejection reason is required.", "rejection_reason");
         }
     }
 
     private void approveAndAuthorize(WhitelistRequest r, UUID adminId) {
-        // request() is PROFESSOR-only (a colleague referral), so the role is
-        // always PROFESSOR. The active_email unique key means an email can
+        // A professor request can be filed only before the person finishes signup.
+        // If they register on their own while the request is still pending,
+        // approving it would not change their role, so the only remaining
+        // action is to reject it.
+        rejectIfAlreadyRegistered(r.getRequestedEmail(), Role.PROFESSOR);
+        // The active_email unique key means an email can
         // only be whitelisted for one role at a time: if it is already
         // active under GESTOR (or another role), approving here would mark
         // the request APPROVED without ever inserting a usable PROFESSOR row.
@@ -337,42 +429,118 @@ public class WhitelistService {
             // Another admin whitelisted the same email between the check and the insert.
             throw authorizedInTheMeantime(raced);
         }
-        queueRegistrationInvitation(created);
+        queueRegistrationInvitation(created, adminId);
     }
 
-    private void queueRegistrationInvitation(EmailWhitelist entry) {
-        if (users.findByEmailAndDeletedAtIsNull(entry.getEmail()).isPresent()) {
+    /**
+     * Stops an invite or a professor request when the address already belongs to a
+     * person who already finished signup. A deleted account, and one still waiting
+     * on the activation mail, do not count: that address can still be invited.
+     * The same role and a different role are different errors so the screen can say
+     * which one, and point a role change at user administration.
+     *
+     * @param normalizedEmail address already stored in lowercase
+     * @param requestedRole role the new invite or request is asking for
+     */
+    private void rejectIfAlreadyRegistered(String normalizedEmail, Role requestedRole) {
+        users.findByEmailIn(List.of(normalizedEmail)).stream()
+                .filter(user -> user.getDeletedAt() == null)
+                .filter(user -> user.getAccountStatus() != AccountStatus.PENDING_EMAIL)
+                .max(java.util.Comparator.comparing(User::getCreatedAt))
+                .ifPresent(existing -> {
+                    if (existing.getRole() == requestedRole) {
+                        throw ApiException.alreadyRegistered();
+                    }
+                    throw ApiException.alreadyRegisteredAsOtherRole(existing.getRole().name());
+                });
+    }
+
+    private void queueRegistrationInvitation(EmailWhitelist entry, UUID inviterId) {
+        if (staffInvitationTokens == null) {
             return;
         }
-        mails.send(EmailType.WHITELIST_REGISTRATION_INVITATION,
-                WHITELIST_AGGREGATE, entry.getId(), entry.getEmail(),
-                Map.of("role", entry.getRole().name(), "enlace", frontUrl + "/register"));
+        User existing = users.findByEmailIn(List.of(entry.getEmail())).stream()
+                .filter(user -> user.getDeletedAt() == null)
+                .max(java.util.Comparator.comparing(User::getCreatedAt)).orElse(null);
+        StaffInvitationTokenService.Issued issued = staffInvitationTokens.issue(entry, inviterId, null,
+                existing == null ? null : existing.getId());
+        if (existing != null && existing.getAccountStatus() == AccountStatus.ACTIVE) {
+            staffInvitationTokens.supersede(issued.invitation());
+            return;
+        }
+        String rawLink = frontUrl + "/staff-invitation#token=" + issued.rawToken();
+        staffNotifications.staffInvitationIssued(issued.invitation().getId(), entry.getEmail(), entry.getRole(),
+                existing == null ? "" : existing.getFirstNames(), rawLink, issued.invitation().getExpiresAt());
+    }
+
+    /**
+     * Performs the revokeInvitation operation.
+     * This implementation preserves the contract for subclasses.
+     * @param actorId the actorId value
+     * @param invitationId the invitationId value
+     */
+    @Transactional
+    public void revokeInvitation(UUID actorId, UUID invitationId) {
+        if (staffInvitationTokens == null) {
+            throw ApiException.invalidInvitation();
+        }
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
+                .orElseThrow(ApiException::invalidInvitation);
+        if (!staffInvitationPolicy.canInvite(actor.getRole(), invitation.getRole())) {
+            throw ApiException.accessDenied();
+        }
+        staffInvitationTokens.revokeById(invitationId);
+    }
+
+    /**
+     * Performs the resendInvitation operation.
+     * This implementation preserves the contract for subclasses.
+     * @param actorId the actorId value
+     * @param invitationId the invitationId value
+     */
+    @Transactional
+    public void resendInvitation(UUID actorId, UUID invitationId) {
+        if (staffInvitationTokens == null) {
+            throw ApiException.invalidInvitation();
+        }
+        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
+        var invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
+                .orElseThrow(ApiException::invalidInvitation);
+        if (!staffInvitationPolicy.canInvite(actor.getRole(), invitation.getRole())) {
+            throw ApiException.accessDenied();
+        }
+        StaffInvitationTokenService.Issued issued = staffInvitationTokens.resendById(invitationId);
+        StaffInvitationTokenService.StageRegistration stage = staffInvitationTokens.findRegistration(invitationId)
+                .orElse(null);
+        staffNotifications.staffInvitationIssued(invitationId, invitation.getEmail(), invitation.getRole(),
+                stage == null ? "" : stage.firstNames(), frontUrl + "/staff-invitation#token=" + issued.rawToken(),
+                issued.invitation().getExpiresAt());
     }
 
     private static ApiException authorizedInTheMeantime(DataIntegrityViolationException cause) {
-        ApiException failure = ApiException.validation("The email was authorized in the meantime. Reload and try again.");
+        ApiException failure = ApiException.emailAlreadyWhitelisted(
+                "The email was authorized in the meantime. Reload and try again.");
         failure.initCause(cause);
         return failure;
     }
 
     private static ApiException alreadyAuthorizedUnderAnotherRole() {
-        return ApiException.validation(
+        return ApiException.emailWhitelistedUnderOtherRole(
                 "The email is already authorized under another role. Remove it from the whitelist before approving this request.");
     }
 
+    private static List<String> allowedRoles() {
+        return WHITELISTABLE_ROLES.stream().map(Role::name).toList();
+    }
+
     /**
-     * Same two-layer defense as {@code UserService}: the ADMIN/GESTOR
-     * restriction was until now only an {@code @PreAuthorize} on the
-     * controller, so calling this service directly (a future consumer, a
-     * test, another entry point) skipped it entirely.
-     *
+     * Retains service-level authorization for direct callers as well as HTTP endpoints.
      * @param actorId the id of the caller to check
+     * @return the active persisted user whose role was authorized
      */
-    private void requireAdminOrManager(UUID actorId) {
-        User actor = users.findByIdAndDeletedAtIsNull(actorId).orElseThrow(ApiException::accessDenied);
-        if (actor.getRole() != Role.ADMIN && actor.getRole() != Role.GESTOR) {
-            throw ApiException.accessDenied();
-        }
+    private User requireAdminOrManager(UUID actorId) {
+        return reviewers.requireReviewer(actorId);
     }
 
     /**

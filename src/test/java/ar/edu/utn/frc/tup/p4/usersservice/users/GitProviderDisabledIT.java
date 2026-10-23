@@ -53,4 +53,42 @@ class GitProviderDisabledIT extends AbstractIntegrationTest {
         assertThat(res.statusCode()).isEqualTo(400);
         assertThat(res.body()).contains("provider-not-supported");
     }
+
+    @Test
+    void without_credentials_gitlab_start_is_400() throws Exception {
+        User u = User.create("Ada", "L", "gitdis-gl-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        users.saveAndFlush(u);
+
+        HttpResponse<String> res = CLIENT.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/users/me/git-links/GITLAB/start"))
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", u.getId().toString())
+                .header("X-User-Roles", "STUDENT")
+                .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(res.statusCode()).isEqualTo(400);
+        assertThat(res.body()).contains("provider-not-supported");
+    }
+
+    @Test
+    void without_credentials_bitbucket_start_is_400() throws Exception {
+        User u = User.create("Ada", "L", "gitdis-bb-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        u.forceStatusForTest(AccountStatus.ACTIVE);
+        users.saveAndFlush(u);
+
+        HttpResponse<String> res = CLIENT.send(HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/users/me/git-links/BITBUCKET/start"))
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", u.getId().toString())
+                .header("X-User-Roles", "STUDENT")
+                .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+
+        assertThat(res.statusCode()).isEqualTo(400);
+        assertThat(res.body()).contains("provider-not-supported");
+    }
 }

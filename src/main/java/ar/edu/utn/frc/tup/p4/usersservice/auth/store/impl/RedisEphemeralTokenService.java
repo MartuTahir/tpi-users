@@ -38,6 +38,21 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
             """,
             Long.class);
 
+    /**
+     * DECR only when the counter exists and is positive: a counter that expired
+     * in between is not recreated (DECR on a missing key would leave a -1 with
+     * no expiry), and a non-numeric value is left untouched. DECR keeps the TTL.
+     */
+    private static final DefaultRedisScript<Long> DECR_IF_POSITIVE = new DefaultRedisScript<>(
+            """
+            local n = tonumber(redis.call('GET', KEYS[1]))
+            if n == nil or n <= 0 then
+              return -1
+            end
+            return redis.call('DECR', KEYS[1])
+            """,
+            Long.class);
+
     /** Redis-backed storage for ephemeral values and counters. */
     private final StringRedisTemplate redis;
 
@@ -147,6 +162,21 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
         Long value = redis.execute(INCR_WITH_TTL, List.of(key), String.valueOf(ttl.toSeconds()));
         if (value == null) {
             throw new IllegalStateException("INCR returned no value for " + key);
+        }
+        return value;
+    }
+
+    /**
+     * Atomically decrements an existing positive counter, keeping its TTL.
+     *
+     * @param key the counter key
+     * @return the value AFTER this decrement, or -1 when nothing was decremented
+     */
+    @Override
+    public long decrement(String key) {
+        Long value = redis.execute(DECR_IF_POSITIVE, List.of(key));
+        if (value == null) {
+            throw new IllegalStateException("DECR returned no value for " + key);
         }
         return value;
     }

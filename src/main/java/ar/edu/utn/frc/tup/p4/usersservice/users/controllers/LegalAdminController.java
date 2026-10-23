@@ -1,0 +1,234 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateTermsVersionRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.LegalSettingsResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ScheduleTermsVersionRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.TermsVersionAdminResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.TermsVersionContentRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UpdateLegalSettingsRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LegalSettings;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSection;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSummary;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.TermsAuditPageResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.TermsAuditQuery;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAuditQueryService;
+
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Administers terms-of-service versions and legal settings. ADMIN only
+ * (DEC-T07): GESTOR has no access to this slice at all, not even read.
+ */
+@Tag(name = "Legal Admin", description = "Terms-of-service version management, ADMIN only.")
+@SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+@RestController
+@RequestMapping("${app.api.private-path}/admin/legal")
+@PreAuthorize("hasRole('ADMIN')")
+@SuppressWarnings("PMD.CommentSize")
+public class LegalAdminController {
+
+    /** Successful response code shared by read operations. */
+    private static final String OK = "200";
+    /** Response code for a version that does not exist. */
+    private static final String NOT_FOUND = "404";
+    /** Response code shared by the lifecycle-conflict responses. */
+    private static final String CONFLICT = "409";
+    /** Error-type description shared by every "no such version" response. */
+    private static final String TYPE_VERSION_NOT_FOUND = "`type`: `terms-version-not-found`.";
+
+    /** Manages the version lifecycle. */
+    private final TermsVersionService termsVersions;
+
+    /** Manages the single settings row. */
+    private final LegalSettingsService settings;
+
+    /** Reads the audit log. */
+    private final TermsAuditQueryService audit;
+
+    /**
+     * @param termsVersionService manages the version lifecycle
+     * @param legalSettingsService manages the single settings row
+     * @param auditQueryService reads the audit log
+     */
+    public LegalAdminController(TermsVersionService termsVersionService, LegalSettingsService legalSettingsService,
+                                TermsAuditQueryService auditQueryService) {
+        this.termsVersions = termsVersionService;
+        this.settings = legalSettingsService;
+        this.audit = auditQueryService;
+    }
+
+    /**
+     * The audit log of the terms: what admins did with versions and what people did with their
+     * acceptance. Read-only on purpose: there is no way to change or remove a row.
+     *
+     * @param parameters optional filters: {@code action} (comma separated), {@code version}, {@code user},
+     *        {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
+     * @return the requested page, newest first
+     */
+    @Operation(summary = "Reads the terms audit log (ADMIN)")
+    @ApiResponse(responseCode = OK, description = "A page of the audit log, newest first.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. An unknown filter or a bad value.")
+    @GetMapping("/terms-audit")
+    public TermsAuditPageResponse termsAudit(@RequestParam MultiValueMap<String, String> parameters) {
+        return audit.search(TermsAuditQuery.from(parameters));
+    }
+
+    /**
+     * @return every live version, any status, newest first
+     */
+    @Operation(summary = "Lists every terms version (ADMIN)")
+    @ApiResponse(responseCode = OK, description = "Every live version, including every locale's content.")
+    @GetMapping("/terms-versions")
+    public List<TermsVersionAdminResponse> list() {
+        return termsVersions.listAll().stream().map(this::toAdminResponse).toList();
+    }
+
+    /**
+     * Creates a new DRAFT with its content.
+     *
+     * @param r the version code and its content, every locale at once
+     * @return the id of the new draft
+     */
+    @Operation(summary = "Creates a terms-version draft (ADMIN)")
+    @ApiResponse(responseCode = "201", description = "Draft created; body has `id`.")
+    @ApiResponse(responseCode = "400", description = "`type`: `validation`. Duplicate code or missing fallback locale.")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PostMapping("/terms-versions")
+    public Map<String, String> create(@Valid @RequestBody CreateTermsVersionRequest r) {
+        UUID id = termsVersions.createDraft(r.versionCode(), r.sections(), r.changeSummary());
+        return Map.of("id", id.toString());
+    }
+
+    /**
+     * Replaces a draft's content wholesale.
+     *
+     * @param id the draft to edit
+     * @param r the new content, every locale at once
+     */
+    @Operation(summary = "Edits a terms-version draft (ADMIN)")
+    @ApiResponse(responseCode = "204", description = "Edited.")
+    @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
+    @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-draft`.")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PatchMapping("/terms-versions/{id}")
+    public void edit(@PathVariable UUID id, @Valid @RequestBody TermsVersionContentRequest r) {
+        termsVersions.editDraft(id, r.sections(), r.changeSummary());
+    }
+
+    /**
+     * Schedules a DRAFT: DRAFT -> SCHEDULED.
+     *
+     * @param id the draft to schedule
+     * @param r the version code (when the draft has none), the effective-from date and the
+     *          optional enforcement date
+     */
+    @Operation(summary = "Schedules a terms-version draft (ADMIN)")
+    @ApiResponse(responseCode = OK, description = "Scheduled.")
+    @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
+    @ApiResponse(responseCode = CONFLICT, description = """
+            `type`: `terms-cooldown-not-elapsed` (body has `next_allowed_date`),
+            `terms-version-already-scheduled`, or `terms-version-not-draft`.""")
+    @PostMapping("/terms-versions/{id}/schedule")
+    public void schedule(@PathVariable UUID id, @Valid @RequestBody ScheduleTermsVersionRequest r) {
+        termsVersions.schedule(id, r.versionCode(), r.effectiveFrom(), r.enforcementDate());
+    }
+
+    /**
+     * Cancels a SCHEDULED version: SCHEDULED -> DRAFT.
+     *
+     * @param id the scheduled version to cancel
+     */
+    @Operation(summary = "Cancels a scheduled terms version (ADMIN)")
+    @ApiResponse(responseCode = OK, description = "Cancelled; back to DRAFT.")
+    @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
+    @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-scheduled`.")
+    @PostMapping("/terms-versions/{id}/cancel")
+    public void cancel(@PathVariable UUID id) {
+        termsVersions.cancelSchedule(id);
+    }
+
+    /**
+     * Withdraws a DRAFT that never reached SCHEDULED (DEC-T14: logical, not physical).
+     *
+     * @param id the draft to withdraw
+     */
+    @Operation(summary = "Deletes a terms-version draft (ADMIN)")
+    @ApiResponse(responseCode = "204", description = "Deleted (never scheduled).")
+    @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
+    @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-deletable`.")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @DeleteMapping("/terms-versions/{id}")
+    public void delete(@PathVariable UUID id) {
+        termsVersions.deleteDraft(id);
+    }
+
+    /**
+     * @return the current cooldown and fallback-locale settings
+     */
+    @Operation(summary = "Reads the legal settings (ADMIN)")
+    @ApiResponse(responseCode = OK, description = "The current settings.")
+    @GetMapping("/settings")
+    public LegalSettingsResponse getSettings() {
+        LegalSettings current = settings.current();
+        return new LegalSettingsResponse(current.getMinDaysBetweenVersions(), current.getFallbackLocale());
+    }
+
+    /**
+     * Changes the configured cooldown and fallback locale.
+     *
+     * @param r the new settings
+     */
+    @Operation(summary = "Updates the legal settings (ADMIN)")
+    @ApiResponse(responseCode = "204", description = "Updated.")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PatchMapping("/settings")
+    public void updateSettings(@Valid @RequestBody UpdateLegalSettingsRequest r) {
+        settings.update(r.minDaysBetweenVersions(), r.fallbackLocale());
+    }
+
+    // The per-role map is only ever allocated once per role actually present
+    // (computeIfAbsent), but PMD cannot see that from the loop shape alone.
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
+    private TermsVersionAdminResponse toAdminResponse(TermsVersion version) {
+        Map<Role, Map<String, String>> sections = new EnumMap<>(Role.class);
+        for (TermsVersionSection section : termsVersions.rawSections(version.getId())) {
+            sections.computeIfAbsent(section.getRole(), role -> new LinkedHashMap<>())
+                    .put(section.getLocale(), section.getContent());
+        }
+        Map<String, String> summaries = new LinkedHashMap<>();
+        for (TermsVersionSummary summary : termsVersions.rawSummaries(version.getId())) {
+            summaries.put(summary.getLocale(), summary.getSummary());
+        }
+        return new TermsVersionAdminResponse(version.getId().toString(), version.getVersionCode(),
+                version.getStatus(), version.getEffectiveFrom(), version.getEnforcementDate(),
+                version.getRetiredAt(), version.getCreatedAt(), version.getUpdatedAt(), sections, summaries);
+    }
+}

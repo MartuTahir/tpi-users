@@ -53,14 +53,14 @@ class CohortInvitationListenerTest {
             if (entriesJson.length() > 0) {
                 entriesJson.append(',');
             }
-            entriesJson.append("{\"rosterEntryId\":\"").append(UUID.randomUUID())
+            entriesJson.append("{\"roster_entry_id\":\"").append(UUID.randomUUID())
                     .append("\",\"email\":\"entry").append(i).append("@utn.edu.ar\"}");
         }
         return """
-               {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+               {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
-                "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
-                           "linkTtlSeconds":604800,"resend":false,"entries":[%s]}}
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                           "link_ttl_seconds":604800,"resend":false,"entries":[%s]}}
                """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), entriesJson);
     }
 
@@ -69,6 +69,20 @@ class CohortInvitationListenerTest {
         listener.consume(eventWithEntries(MAX_ENTRIES));
 
         verify(batches).handle(any(), any());
+    }
+
+    @Test
+    void camel_case_envelope_is_ignored_as_an_unknown_event() {
+        String legacyEnvelope = """
+                {"eventId":"%s","eventType":"COHORT_INVITATIONS_REQUESTED","eventVersion":1,
+                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
+                 "payload":{"batchId":"%s","courseCohortId":"%s","courseName":"Programacion IV",
+                            "linkTtlSeconds":604800,"resend":false,"entries":[]}}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+
+        listener.consume(legacyEnvelope);
+
+        verify(batches, never()).handle(any(), any());
     }
 
     @Test

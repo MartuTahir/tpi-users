@@ -21,6 +21,32 @@ class GitProviderClientRegistryTest {
         }
     };
 
+    private static final GitProviderClient GITLAB = new GitProviderClient() {
+        @Override public GitProvider provider() { return GitProvider.GITLAB; }
+        @Override public URI authorizationUrl(String state) { return URI.create("https://gitlab.test/" + state); }
+        @Override public GitProviderIdentity exchange(String code) {
+            return new GitProviderIdentity("4242", "ada");
+        }
+    };
+
+    @Test
+    void resolves_GITLAB_when_an_adapter_is_registered() {
+        GitProviderClientRegistry registry = new GitProviderClientRegistry(List.of(GITHUB, GITLAB));
+        assertThat(registry.supports(GitProvider.GITLAB)).isTrue();
+        assertThat(registry.require(GitProvider.GITLAB)).isSameAs(GITLAB);
+        assertThat(registry.require(GitProvider.GITHUB)).isSameAs(GITHUB);
+    }
+
+    @Test
+    void GITLAB_is_not_supported_when_only_other_adapters_are_registered() {
+        GitProviderClientRegistry registry = new GitProviderClientRegistry(List.of(GITHUB));
+        assertThat(registry.supports(GitProvider.GITLAB)).isFalse();
+        assertThatThrownBy(() -> registry.require(GitProvider.GITLAB))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ErrorTypes.PROVIDER_NOT_SUPPORTED));
+    }
+
     @Test
     void resolves_GITHUB_when_an_adapter_is_registered() {
         GitProviderClientRegistry registry = new GitProviderClientRegistry(List.of(GITHUB));

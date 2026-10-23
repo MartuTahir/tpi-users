@@ -9,6 +9,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistEntryCreatedRespons
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestCreatedResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.WhitelistRequestResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryPaging;
+import ar.edu.utn.frc.tup.p4.usersservice.users.queries.WhitelistQuery;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -17,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -67,15 +71,16 @@ public class WhitelistController {
      * @param r email and optional role to authorize
      * @return the created whitelist-entry identifier
      */
-    @Operation(summary = "Authorizes an email (ADMIN/GESTOR)",
+    @Operation(summary = "Authorizes a staff email (ADMIN/GESTOR)",
                description = """
-                        Direct addition without passing through the request queue. The email can
-                        then self-register as PROFESSOR or GESTOR, according to `role`.
-
-                        `role` is OPTIONAL and defaults to `PROFESSOR`; only `PROFESSOR` and
-                        `GESTOR` are accepted (the whitelist never grants `ADMIN`).""")
+                        Direct addition without passing through the request queue. ADMIN can invite
+                        ADMIN, GESTOR, or PROFESSOR. GESTOR can invite GESTOR or PROFESSOR, never ADMIN.
+                        The default role is `PROFESSOR`; every successful authorization issues a staff invitation.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Authorized. Returns the `id`.")
-    @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`. Already authorized.")
+    @ApiResponse(responseCode = "409", description = """
+            `type`: `duplicate-email` when the email is already authorized.
+            `type`: `already-registered` when an account with that role already exists.
+            `type`: `already-registered-other-role` (with `current_role`) when the account has another role.""")
     @PostMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
     public WhitelistEntryCreatedResponse add(@AuthenticationPrincipal GatewayPrincipal p,
@@ -84,26 +89,35 @@ public class WhitelistController {
     }
 
     /**
-     * Lists one page of currently authorized email addresses.
-     * Subclasses overriding this endpoint must preserve its role authorization.
+     * Lists authorized emails. Overrides must retain role authorization.
      * @param p administrator or manager requesting the list
      * @param page zero-based page index, defaulting to 0
      * @param size page size between 1 and 100, defaulting to 10
+     * @param parameters optional email, creation range and reviewed sort parameters
      * @return authorized whitelist entries and pagination metadata
      */
     @Operation(summary = "Lists authorized emails (ADMIN/GESTOR)", description = """
-            Returns a page ordered by createdAt DESC, id DESC.
+            Returns a page with default ordering createdAt DESC, id DESC.
             The page index is zero-based and defaults to 0. Size defaults to 10, with a minimum of 1
             and a maximum of 100. Invalid parameters and out-of-range pages intentionally return
-            HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.""")
+            HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.
+            Optional email is literal contains across all visible rows, before counting and paging.
+            createdFrom/createdTo are inclusive/exclusive UTC instants. sort accepts createdAt or email;
+            direction accepts asc or desc, with id in the same direction breaking ties.
+            With any of these new keys present, unknown keys and repeated scalar parameters return 400,
+            even for blank filters. Without new keys, extra keys are ignored and legacy page/size binding is preserved.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
     @PreAuthorize(ADMIN_OR_MANAGER)
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
-                                      @RequestParam(defaultValue = "10") int size) {
-        return whitelist.list(p.id(), page, size);
+                                      @RequestParam(defaultValue = QueryPaging.LEGACY_DEFAULT_SIZE_PARAMETER) int size,
+                                      @RequestParam MultiValueMap<String, String> parameters) {
+        if (QueryParameters.isLegacyPaging(parameters, WhitelistQuery.FILTER_KEYS)) {
+            return whitelist.list(p.id(), page, size);
+        }
+        return whitelist.list(p.id(), parameters);
     }
 
     /**
@@ -140,7 +154,9 @@ public class WhitelistController {
                         There can be only ONE pending request per email.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Request created. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = """
-            `type`: `duplicate-email`. A pending request already exists for that email.""")
+            `type`: `duplicate-email`. A pending request already exists for that email.
+            `type`: `already-registered` when that email already belongs to a professor.
+            `type`: `already-registered-other-role` (with `current_role`) when it belongs to another role.""")
     @PostMapping("/requests")
     @PreAuthorize("hasRole('PROFESSOR')")
     public WhitelistRequestCreatedResponse request(@AuthenticationPrincipal GatewayPrincipal p,
@@ -160,7 +176,8 @@ public class WhitelistController {
                         remain visible: without them there is no way to see what was rejected or why.""")
     @ApiResponse(responseCode = HTTP_OK, description = """
             Each row contains `id`, `email`, `requested_by`, `status`, `reason`, `rejection_reason`,
-            `created_at`, and `expires_at`. Status is PENDING, APPROVED, REJECTED, or EXPIRED.""")
+            `created_at`, `expires_at`, and additive nullable `resolved_at` (approval/rejection timestamp).
+            Status is PENDING, APPROVED, REJECTED, or EXPIRED. The response remains a complete array.""")
     @GetMapping("/requests")
     @PreAuthorize(ADMIN_OR_MANAGER)
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {

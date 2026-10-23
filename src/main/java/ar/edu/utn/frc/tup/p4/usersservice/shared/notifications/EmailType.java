@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.notifications;
 
 /**
- * DEC-45c - registry of every supported email and its notifications-service
+ * DEC-45c - registry of email requests and their notifications-service
  * event type. {@code eventType} and each call site's variables are a contract
  * with tpi-notifications' {@code app.mailing.templates} catalog: renaming or
  * dropping one without updating that catalog silently breaks delivery.
@@ -26,21 +26,34 @@ public enum EmailType {
     WHITELISTING_RESOLVED("EMAIL_WHITELIST_REQUEST_RESOLVED"),
     /** Break-glass access alert. Vars: adminId. */
     BREAKGLASS_ALERT("EMAIL_BREAKGLASS_ALERT"),
+    /** Gated proposal; dedicated external catalog/template registration is pending. */
+    ADMIN_MFA_EMERGENCY_USED("EMAIL_ADMIN_MFA_EMERGENCY_USED"),
     /** Whitelist request submitted. Vars: emailSolicitado, reason. */
     WHITELIST_SUBMISSION("EMAIL_WHITELIST_SUBMISSION"),
     /** Invites an authorized staff member to register. Vars: role, enlace. */
     WHITELIST_REGISTRATION_INVITATION("EMAIL_WHITELIST_REGISTRATION_INVITATION"),
+    /** Mandatory staff invitation link. Vars: role, enlace. */
+    STAFF_INVITATION("EMAIL_STAFF_INVITATION"),
     /**
      * Whitelist decision. Vars: firstNames, emailSolicitado, resultado, reason.
      */
     WHITELIST_DECISION("EMAIL_WHITELIST_DECISION"),
     /** Bulk invitation for an existing account. Vars: materia, enlace, vence_en_horas. */
     COURSE_INVITATION_EXISTING("EMAIL_COURSE_INVITATION_EXISTING"),
-    /** Bulk invitation without an account; RESUME uses it too.
-     * Vars: materia, enlace, vence_en_horas. */
+    /**
+     */
     COURSE_INVITATION_NEW("EMAIL_COURSE_INVITATION_NEW"),
     /** Generic "you signed in" notice for a magic link. Vars: firstNames, fecha. */
-    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE");
+    LOGIN_NOTICE("EMAIL_LOGIN_NOTICE"),
+    /**
+     * Suspicious login from an unknown device or place.
+     * Vars: firstNames, fecha, dispositivo, ubicacion.
+     */
+    NEW_DEVICE_LOGIN("EMAIL_NEW_DEVICE_LOGIN"),
+    /** Security notice: password changed. Vars: firstNames. */
+    SECURITY_PASSWORD_CHANGED("EMAIL_PASSWORD_CHANGED"),
+    /** Security notice: session remotely closed. Vars: firstNames. */
+    SECURITY_SESSION_CLOSED("EMAIL_REMOTE_LOGOUT");
 
     /** Outbox event type recorded when this e-mail is requested. */
     private final String outboxEventType;

@@ -10,6 +10,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -31,6 +32,18 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
 
     /** Max length of the description column. */
     public static final int DESCRIPTION_MAX_LENGTH = 250;
+
+    /** Max length of the workplace column. */
+    public static final int WORKPLACE_MAX_LENGTH = 100;
+
+    /** Max length of one social profile URL. */
+    public static final int SOCIAL_LINK_MAX_LENGTH = 300;
+
+    /** How many social profile URLs a profile may store. */
+    public static final int SOCIAL_LINK_LIMIT = 4;
+
+    /** Column width of the newline-separated social link list. */
+    private static final int SOCIAL_LINKS_COLUMN_LENGTH = 2000;
 
     /** Valid ISO-3166-1 alpha-2 country codes, uppercased. */
     private static final Set<String> ISO_COUNTRIES = Set.of(Locale.getISOCountries());
@@ -54,6 +67,17 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
     /** Free-text short bio, or {@code null} until set. */
     @Column(length = DESCRIPTION_MAX_LENGTH)
     private String description;
+
+    /** Free-text workplace, or {@code null} until set. */
+    @Column(length = WORKPLACE_MAX_LENGTH)
+    private String workplace;
+
+    /**
+     * Absolute http(s) profile URLs, at most {@link #SOCIAL_LINK_LIMIT},
+     * one per line. Absent until set.
+     */
+    @Column(name = "social_links", length = SOCIAL_LINKS_COLUMN_LENGTH)
+    private String socialLinks;
 
     /** IANA time zone id, or {@code null} until set. */
     @Column(name = "time_zone")
@@ -125,9 +149,13 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
      * @param newTimeZone IANA id, or {@code null}
      * @param newDescription free-text short bio, or {@code null}
      * @param newEmailVisibleToCourse new visibility preference, or {@code null}
+     * @param newWorkplace free-text workplace, or {@code null}
+     * @param newSocialLinks replacement links, or {@code null} to leave them unchanged.
+     *        An empty list clears them.
      */
     public void updateDetails(String newCountry, String newCity, String newTimeZone,
-                              String newDescription, Boolean newEmailVisibleToCourse) {
+                              String newDescription, Boolean newEmailVisibleToCourse,
+                              String newWorkplace, List<String> newSocialLinks) {
         if (newCountry != null) {
             this.country = newCountry.toUpperCase(Locale.ROOT);
         }
@@ -142,6 +170,12 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
         }
         if (newEmailVisibleToCourse != null) {
             this.emailVisibleToCourse = newEmailVisibleToCourse;
+        }
+        if (newWorkplace != null) {
+            this.workplace = blankToNull(newWorkplace);
+        }
+        if (newSocialLinks != null) {
+            this.socialLinks = SocialLinkListConverter.toColumn(newSocialLinks);
         }
         setUpdatedAt(Instant.now());
     }
@@ -211,6 +245,24 @@ public class UserProfileDetails extends BaseSoftDeletableEntity {
      */
     public String getDescription() {
         return description;
+    }
+
+    /**
+     * Returns the workplace, if set.
+     *
+     * @return the workplace, or {@code null}
+     */
+    public String getWorkplace() {
+        return workplace;
+    }
+
+    /**
+     * Returns the social profile URLs. Never {@code null}.
+     *
+     * @return the stored links, or an empty list
+     */
+    public List<String> getSocialLinks() {
+        return SocialLinkListConverter.fromColumn(socialLinks);
     }
 
     /**

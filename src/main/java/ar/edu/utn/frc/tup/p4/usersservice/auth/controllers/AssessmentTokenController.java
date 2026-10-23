@@ -73,7 +73,7 @@ public class AssessmentTokenController {
                     schema = @Schema(ref = PROBLEM_SCHEMA_REF)))
     @PostMapping("/assessment-tokens")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-            SkipAccountGate.Gate.ONBOARDING})
+            SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     public AssessmentTokenResponse issue(Authentication authentication,
                                         @Valid @RequestBody AssessmentTokenRequest request) {
         GatewayPrincipal principal = requireIssuer(authentication);
@@ -104,7 +104,7 @@ public class AssessmentTokenController {
                     schema = @Schema(ref = PROBLEM_SCHEMA_REF)))
     @DeleteMapping("/assessment-tokens/{attempt_id}")
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
-            SkipAccountGate.Gate.ONBOARDING})
+            SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     public ResponseEntity<Void> revoke(Authentication authentication,
                                         @PathVariable("attempt_id") UUID attemptId) {
         GatewayPrincipal principal = requireIssuer(authentication);

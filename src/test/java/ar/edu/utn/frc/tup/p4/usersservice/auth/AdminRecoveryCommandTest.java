@@ -39,6 +39,10 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
         assertThat(repo.findById(id)).get().satisfies(u -> {
             assertThat(u.getRole()).isEqualTo(Role.ADMIN);
             assertThat(u.mustChangePassword()).isTrue();
+            // DEC-T08: no exception for a break-glass admin - it must fall
+            // into the TERMS gate (scenario 2a) on its first login.
+            assertThat(u.getAcceptedTermsVersion()).isNull();
+            assertThat(u.getTermsAcceptedAt()).isNull();
         });
     }
 
@@ -69,7 +73,7 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode payload = outboxPayload(event);
-        assertThat(payload.get("userId").asText()).isEqualTo(id.toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(id.toString());
         assertThat(payload.get("email").asText()).isEqualTo(email);
     }
 

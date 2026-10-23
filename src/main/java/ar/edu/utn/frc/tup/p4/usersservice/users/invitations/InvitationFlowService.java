@@ -19,12 +19,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationResendOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationVerifyOtpRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
-import org.springframework.beans.factory.annotation.Value;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -43,7 +45,7 @@ import java.util.Map;
  */
 @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveParameterList", "PMD.GodClass"})
 @Service
-public class InvitationFlowService {
+public class InvitationFlowService implements InvitationPurposeHandler {
 
     /** Where the student stands after register or resend-otp. */
     private static final String STATUS_OTP_SENT = "OTP_SENT";
@@ -108,8 +110,17 @@ public class InvitationFlowService {
     /** OTP lifetime. */
     private final OtpProperties otpProperties;
 
-    /** Terms version currently in force. */
-    private final String currentTermsVersion;
+    /** Reads the current ACTIVE terms version (DEC-T01/T05: versionable, not a fixed property). */
+    private final TermsVersionService termsVersions;
+
+    /** Logs the acceptance the new account signs up with (DEC-T13). */
+    private final TermsAcceptanceRecorder termsLog;
+
+    /** This implementation preserves the purpose contract for subclasses. */
+    @Override
+    public InvitationPurpose purpose() {
+        return InvitationPurpose.COHORT;
+    }
 
     /**
      * @param invitationTokenService token state in Redis
@@ -124,7 +135,8 @@ public class InvitationFlowService {
      * @param kafkaTopics topic catalogue
      * @param invitationProperties rate budgets
      * @param otpConfig OTP lifetime
-     * @param termsVersion terms version currently in force
+     * @param termsVersionService reads the current ACTIVE terms version
+     * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      */
     public InvitationFlowService(InvitationTokenService invitationTokenService,
                                  UserRepository userRepository,
@@ -138,7 +150,8 @@ public class InvitationFlowService {
                                  KafkaTopicsProperties kafkaTopics,
                                  InvitationProperties invitationProperties,
                                  OtpProperties otpConfig,
-                                 @Value("${users.legal.terms-version}") String termsVersion) {
+                                 TermsVersionService termsVersionService,
+                                 TermsAcceptanceRecorder termsAcceptanceRecorder) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
         this.classifier = invitationClassifier;
@@ -151,7 +164,8 @@ public class InvitationFlowService {
         this.topics = kafkaTopics;
         this.properties = invitationProperties;
         this.otpProperties = otpConfig;
-        this.currentTermsVersion = termsVersion;
+        this.termsVersions = termsVersionService;
+        this.termsLog = termsAcceptanceRecorder;
     }
 
     /**
@@ -313,6 +327,7 @@ public class InvitationFlowService {
         } catch (DataIntegrityViolationException raced) {
             throw registrationConflict(raced);
         }
+        termsLog.recordSignUp(u);
         sendOtp(u, tokenHash);
     }
 
@@ -346,11 +361,14 @@ public class InvitationFlowService {
     }
 
     private void requireCurrentTerms(String termsVersion) {
-        // DEC-31 / RF-NFR-09: acceptance is required and versioned.
+        // DEC-31 / RF-NFR-09: acceptance is required and versioned. DEC-T01/T05: the
+        // version is read from the live ACTIVE row, never a fixed property.
+        String currentTermsVersion = termsVersions.getActiveVersion()
+                .map(TermsVersion::getVersionCode).orElse(null);
         if (termsVersion == null || !termsVersion.equals(currentTermsVersion)) {
-            throw ApiException.validation(
+            throw ApiException.termsVersionOutdated(
                     "The current Terms and Conditions must be accepted (version "
-                            + currentTermsVersion + ").");
+                            + currentTermsVersion + ").", currentTermsVersion);
         }
     }
 
@@ -362,7 +380,8 @@ public class InvitationFlowService {
     }
 
     private InvitationPeekResponse peek(InvitationTokenState state, InvitationKind kind, String nextStep) {
-        return new InvitationPeekResponse(kind.name(), state.email(), state.courseName(), nextStep);
+        return new InvitationPeekResponse(kind.name(), state.email(), state.courseName(),
+                state.courseCohortId(), nextStep);
     }
 
     /**

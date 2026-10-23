@@ -2,7 +2,16 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.UserTotp;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
+import jakarta.servlet.http.Cookie;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -25,6 +34,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -56,6 +66,12 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     @Autowired UserRepository users;
     @Autowired OutboxRepository outbox;
     @Autowired WebApplicationContext context;
+    @Autowired TotpService totp;
+    @Autowired UserTotpRepository totps;
+    @Autowired SecretCipher cipher;
+    @Autowired DeviceHistoryStore devices;
+    @Autowired TokenStore sessions;
+    @Autowired CookieProperties cookieProperties;
 
     @Test
     void aLinkedAccountSignsInWithTheSameSessionAndNoMailIsSent() {
@@ -75,16 +91,29 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     void theHttpRouteSetsTheSameCookiesAsTheSecondFactor() throws Exception {
         String sub = sub();
         User user = linked("gl-http-" + SUF + "@utn.edu.ar", sub, gmail());
+        String device = UUID.randomUUID().toString();
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        http.perform(post("/api/users/public/auth/google")
+        var response = http.perform(post("/api/users/public/auth/google")
+                        .cookie(new Cookie("fu_did", device))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().stringValues("Set-Cookie",
                         org.hamcrest.Matchers.hasItems(
-                                org.hamcrest.Matchers.startsWith("fu_at="),
-                                org.hamcrest.Matchers.startsWith("fu_rt="))));
+                                 org.hamcrest.Matchers.startsWith("fu_at="),
+                                 org.hamcrest.Matchers.startsWith("fu_rt="),
+                                 org.hamcrest.Matchers.startsWith("fu_did=" + device + ";"))))
+                .andReturn().getResponse();
+        assertThat(response.getCookie("fu_did")).isNotNull().satisfies(cookie -> {
+            assertThat(cookie.isHttpOnly()).isTrue();
+            assertThat(cookie.getSecure()).isEqualTo(cookieProperties.secure());
+            assertThat(cookie.getPath()).isEqualTo("/api/");
+            assertThat(cookie.getAttribute("SameSite")).isEqualTo("Strict");
+        });
+        assertThat(response.getContentAsString()).contains("expires_in").doesNotContain("access_token", "refresh_token");
+        assertThat(devices.devicesOf(user.getId(), Instant.now())).containsOnlyKeys(device);
+        assertThat(sessions.findSessions(user.getId())).hasSize(1);
     }
 
     @Test
@@ -173,8 +202,8 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         assertThat(stored.getSecondaryEmail()).isEqualTo(newGmail);
         assertThat(stored.isSecondaryEmailVerified()).isTrue();
         JsonNode event = payload(latest(user.getId(), UPDATED));
-        assertThat(event.get("googleSub").asText()).isEqualTo(sub);
-        assertThat(event.get("previousEmail").asText()).isEqualTo(oldGmail);
+        assertThat(event.get("google_sub").asText()).isEqualTo(sub);
+        assertThat(event.get("previous_email").asText()).isEqualTo(oldGmail);
         assertThat(event.get("email").asText()).isEqualTo(newGmail);
     }
 
@@ -348,5 +377,27 @@ class GoogleLoginIT extends AbstractIntegrationTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(error -> ((ApiException) error).getType())
                 .isEqualTo(type);
+    }
+
+    /**
+     * A product decision, pinned here on purpose: signing in with Google is its own factor, so
+     * an account with TOTP active still gets its session. If the product wants TOTP enforced on
+     * this route, this test is the one to change, deliberately (see SPEC-totp-second-factor.md).
+     */
+    @Test
+    void anAccountWithTotpActiveStillSignsInWithGoogleByDecision() {
+        String sub = sub();
+        User user = linked("gl-totp-" + SUF + "@utn.edu.ar", sub, gmail());
+        UserTotp enrolment = UserTotp.pending(user.getId(),
+                cipher.encrypt(user.getId(), TotpGenerator.generateSecret()), Instant.now());
+        enrolment.activate(Instant.now());
+        totps.saveAndFlush(enrolment);
+        assertThat(totp.isActive(user.getId())).as("the account really has TOTP on").isTrue();
+
+        TokenResponse tokens = auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmailOf(user)),
+                ClientContext.NONE);
+
+        assertThat(tokens.accessToken()).isNotBlank();
+        assertThat(tokens.refreshToken()).isNotBlank();
     }
 }

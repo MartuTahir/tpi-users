@@ -58,11 +58,11 @@ class AdminBootstrapIT extends AbstractIntegrationTest {
         assertThat(event.getDestinationTopic()).isEqualTo("identity.audit.events");
 
         JsonNode envelope = outboxEnvelope(event);
-        assertThat(envelope.get("eventType").asText()).isEqualTo("ADMIN_BOOTSTRAP_CREATED");
-        assertThat(envelope.get("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.get("event_type").asText()).isEqualTo("ADMIN_BOOTSTRAP_CREATED");
+        assertThat(envelope.get("event_version").asInt()).isEqualTo(1);
 
         JsonNode payload = envelope.get("payload");
-        assertThat(payload.get("userId").asText()).isEqualTo(created.getId().toString());
+        assertThat(payload.get("user_id").asText()).isEqualTo(created.getId().toString());
         assertThat(payload.get("email").asText()).isEqualTo(created.getEmail());
     }
 }

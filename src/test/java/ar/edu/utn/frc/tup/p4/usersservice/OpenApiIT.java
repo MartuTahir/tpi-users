@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * problem+json:
  *
  * <pre>
- *   spring.web.resources.add-mappings: false
- *   spring.mvc.throw-exception-if-no-handler-found: true
+ * spring.web.resources.add-mappings: false
+ * spring.mvc.throw-exception-if-no-handler-found: true
  * </pre>
  *
  * El primero NO es inocente para springdoc: {@code AbstractSwaggerConfigurer.
@@ -80,6 +80,10 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/public/invitations/resend-otp",
             "/api/users/public/invitations/avatar-upload",
             "/api/users/public/invitations/redeem",
+            "/api/users/public/staff-invitations/peek",
+            "/api/users/public/staff-invitations/register",
+            "/api/users/public/staff-invitations/verify-otp",
+            "/api/users/public/staff-invitations/resend-otp",
             "/api/users/public/legal/terms",
             "/api/users/auth/logout",
             "/api/users/auth/password/change",
@@ -94,6 +98,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/me/git-links/{provider}/callback",
             "/api/users/me/onboarding",
             "/api/users/profile/{id}",
+            "/api/users/profile/mini/by-ids",
             "/api/users/profile/{id}/git-author",
             "/api/users",
             "/api/users/{id}",
@@ -103,6 +108,8 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/whitelist/{id}",
             "/api/users/whitelist/requests",
             "/api/users/whitelist/requests/{id}",
+            "/api/users/staff-invitations/{id}",
+            "/api/users/staff-invitations/{id}/resend",
             "/.well-known/jwks.json");
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
@@ -131,6 +138,50 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(operation.path("description").asText()).contains("users.legajo.read");
         assertThat(operation.path("description").asText()).contains("email");
         assertThat(operation.path("description").asText()).contains("account_status");
+    }
+
+    @Test
+    void batch_mini_profile_documents_alternative_security_and_row_variants() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode operation = spec.path("paths").path("/api/users/profile/mini/by-ids").path("post");
+
+        assertThat(operation.isMissingNode()).isFalse();
+
+        JsonNode security = operation.path("security");
+        assertThat(security).hasSize(2);
+        assertThat(security.get(0).size()).isEqualTo(1);
+        assertThat(security.get(1).size()).isEqualTo(1);
+        assertThat(List.of(security.get(0).fieldNames().next(), security.get(1).fieldNames().next()))
+                .containsExactlyInAnyOrder("cookieAuth", "serviceToken");
+
+        JsonNode content = operation.path("responses").path("200").path("content");
+        JsonNode responseSchema = content.elements().next().path("schema");
+        JsonNode rowSchema = responseSchema.path("items");
+        if (rowSchema.has("$ref")) {
+            rowSchema = spec.at(rowSchema.path("$ref").asText().replace("#", ""));
+        }
+        JsonNode variants = rowSchema.path("oneOf");
+        assertThat(variants).as("Expected row oneOf; response schema: %s", responseSchema.toPrettyString()).hasSize(2);
+        List<String> references = List.of(variants.get(0).path("$ref").asText(),
+                variants.get(1).path("$ref").asText());
+        assertThat(references).containsExactlyInAnyOrder("#/components/schemas/MiniProfileFound",
+                "#/components/schemas/MiniProfileNotFound");
+        references.forEach(reference -> assertThat(spec.at(reference.replace("#", "")).isMissingNode()).isFalse());
+        JsonNode schemas = spec.path("components").path("schemas");
+        assertThat(schemas.has("Found")).isFalse();
+        assertThat(schemas.has("NotFound")).isFalse();
+    }
+
+    @Test
+    void publicStaffInvitationDocsStayOnPublicPrefix() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode peek = spec.path("paths").path("/api/users/public/staff-invitations/peek").path("post");
+        assertThat(peek.path("responses").has("404")).isTrue();
+        assertThat(peek.path("requestBody").path("content").path("application/json")
+                .path("schema").path("$ref").asText()).contains("StaffInvitationResendOtpRequest");
+        JsonNode registration = spec.path("paths").path("/api/users/public/staff-invitations/register").path("post");
+        assertThat(registration.path("requestBody").path("content").path("application/json")
+                .path("schema").path("$ref").asText()).contains("StaffInvitationRegisterRequest");
     }
 
     @Test

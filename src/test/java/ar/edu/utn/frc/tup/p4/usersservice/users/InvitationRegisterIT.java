@@ -4,11 +4,14 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.domain.PageRequest;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -43,6 +47,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired TermsAcceptanceRepository acceptances;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
 
@@ -92,7 +97,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         String legajo = uniqueLegajo();
         String token = issue(email, InvitationKind.NEW);
 
-        HttpResponse<String> response = register(body(token, legajo, "v1"));
+        HttpResponse<String> response = register(body(token, legajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(response.body()).get("status").asText()).isEqualTo("OTP_SENT");
@@ -110,12 +115,29 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_NEW_registration_leaves_its_acceptance_in_the_persons_own_terms_log() throws Exception {
+        String email = uniqueEmail("register-terms-log");
+        String token = issue(email, InvitationKind.NEW);
+
+        register(body(token, uniqueLegajo(), "v1.0.0"));
+
+        User created = byEmail(email);
+        List<TermsAcceptance> log = acceptances
+                .findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(created.getId(), PageRequest.of(0, 10))
+                .getContent();
+        assertThat(log).hasSize(1);
+        assertThat(log.get(0).getEventType()).isEqualTo(TermsAcceptanceEventType.ACCEPTED);
+        assertThat(log.get(0).getVersionCode()).isEqualTo("v1.0.0");
+        assertThat(log.get(0).getOccurredAt()).isEqualTo(created.getTermsAcceptedAt());
+    }
+
+    @Test
     void registering_twice_with_the_same_token_does_not_create_a_second_row() throws Exception {
         String email = uniqueEmail("register-twice");
         String token = issue(email, InvitationKind.NEW);
 
-        assertThat(register(body(token, uniqueLegajo(), "v1")).statusCode()).isEqualTo(200);
-        assertThat(register(body(token, uniqueLegajo(), "v1")).statusCode()).isEqualTo(200);
+        assertThat(register(body(token, uniqueLegajo(), "v1.0.0")).statusCode()).isEqualTo(200);
+        assertThat(register(body(token, uniqueLegajo(), "v1.0.0")).statusCode()).isEqualTo(200);
 
         assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
         assertThat(byEmail(email).getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
@@ -131,7 +153,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         repo.saveAndFlush(existing);
         String token = issue(email, InvitationKind.RESUME);
 
-        HttpResponse<String> response = register(body(token, newLegajo, "v1"));
+        HttpResponse<String> response = register(body(token, newLegajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
@@ -183,7 +205,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         String email = uniqueEmail("register-legajo");
         String token = issue(email, InvitationKind.NEW);
 
-        HttpResponse<String> response = register(body(token, takenLegajo, "v1"));
+        HttpResponse<String> response = register(body(token, takenLegajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(409);
         assertThat(response.body()).contains("/errors/duplicate-legajo");

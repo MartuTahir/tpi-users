@@ -7,8 +7,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,6 +48,12 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
     @Autowired UserRepository repo;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
+    @Autowired TermsVersionRepository terms;
+
+    /** Reads the live version dynamically; see RegistrationIT for why. */
+    private String currentTermsVersion() {
+        return terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode();
+    }
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -63,8 +71,9 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
     private String registerNew(String token, String email) throws Exception {
         String body = """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"v1"}
-               """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD);
+                "password":"%s","terms_version":"%s"}
+               """.formatted(token, "L" + UUID.randomUUID().toString().substring(0, 10), PASSWORD,
+                currentTermsVersion());
         assertThat(post(BASE + "/register", body).statusCode()).isEqualTo(200);
         return repo.findByEmailIn(List.of(email)).get(0).getId().toString();
     }
@@ -106,7 +115,7 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
         JsonNode progress = outbox.findAll().stream()
                 .filter(e -> "COHORT_INVITATION_PROGRESS".equals(e.getEventType()))
                 .map(this::payload)
-                .filter(p -> userId.toString().equals(p.path("userId").asText()))
+                .filter(p -> userId.toString().equals(p.path("user_id").asText()))
                 .findFirst().orElseThrow();
         assertThat(progress.path("step").asText()).isEqualTo("REGISTERED");
     }

@@ -146,6 +146,76 @@ class AuditControllerIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_repeated_entity_parameter_keeps_entries_of_any_listed_kind() throws Exception {
+        UUID client = insertServiceClientHistory();
+
+        JsonNode users = json.readTree(get("?entityId=" + target
+                + "&entity=USER&entity=SERVICE_CLIENT", admin, "ADMIN").body());
+        JsonNode clients = json.readTree(get("?entityId=" + client
+                + "&entity=USER&entity=SERVICE_CLIENT", admin, "ADMIN").body());
+        JsonNode neither = json.readTree(get("?entityId=" + target
+                + "&entity=SERVICE_CLIENT&entity=WHITELIST_ENTRY", admin, "ADMIN").body());
+
+        assertThat(users.get("total").asLong()).isEqualTo(2);
+        assertThat(clients.get("total").asLong()).isEqualTo(1);
+        assertThat(clients.get("items").get(0).get("entity_type").asText())
+                .isEqualTo("SERVICE_CLIENT");
+        assertThat(neither.get("total").asLong()).isZero();
+    }
+
+    @Test
+    void a_comma_separated_entity_parameter_behaves_like_a_repeated_one() throws Exception {
+        UUID client = insertServiceClientHistory();
+
+        JsonNode users = json.readTree(get("?entityId=" + target
+                + "&entity=USER,SERVICE_CLIENT", admin, "ADMIN").body());
+        JsonNode clients = json.readTree(get("?entityId=" + client
+                + "&entity=USER,SERVICE_CLIENT", admin, "ADMIN").body());
+
+        assertThat(users.get("total").asLong()).isEqualTo(2);
+        assertThat(clients.get("total").asLong()).isEqualTo(1);
+    }
+
+    @Test
+    void an_unknown_entity_kind_is_rejected() throws Exception {
+        HttpResponse<String> response = get("?entity=USER&entity=NOPE", admin, "ADMIN");
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(json.readTree(response.body()).get("type").asText()).contains("validation");
+    }
+
+    @Test
+    void an_empty_element_in_the_entity_list_is_a_validation_error_not_a_500() throws Exception {
+        for (String query : new String[] {"?entity=USER,", "?entity=,USER", "?entity=USER&entity="}) {
+            HttpResponse<String> response = get(query, admin, "ADMIN");
+
+            assertThat(response.statusCode()).as(query).isEqualTo(400);
+            assertThat(json.readTree(response.body()).get("type").asText())
+                    .as(query).contains("validation");
+        }
+    }
+
+    @Test
+    void a_blank_entity_parameter_means_every_kind() throws Exception {
+        JsonNode body = json.readTree(get("?entityId=" + target + "&entity=", admin, "ADMIN").body());
+
+        assertThat(body.get("total").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    void a_duplicated_entity_kind_does_not_double_count() throws Exception {
+        JsonNode repeated = json.readTree(get("?entityId=" + target
+                + "&entity=USER&entity=USER", admin, "ADMIN").body());
+        JsonNode commaSeparated = json.readTree(get("?entityId=" + target
+                + "&entity=USER,USER", admin, "ADMIN").body());
+
+        assertThat(repeated.get("total").asLong()).isEqualTo(2);
+        assertThat(repeated.get("items")).hasSize(2);
+        assertThat(commaSeparated.get("total").asLong()).isEqualTo(2);
+        assertThat(commaSeparated.get("items")).hasSize(2);
+    }
+
+    @Test
     void the_date_range_filter_applies() throws Exception {
         Instant future = Instant.now().plusSeconds(3600);
 
@@ -358,6 +428,15 @@ class AuditControllerIT extends AbstractIntegrationTest {
         assertThat(snapshot.get("user_id").asText()).isEqualTo(target.toString());
         // The archived state is the link BEFORE its logical deletion.
         assertThat(snapshot.get("deleted_at").isNull()).isTrue();
+    }
+
+    private UUID insertServiceClientHistory() {
+        UUID client = UUID.randomUUID();
+        jdbc.update("INSERT INTO service_clients_audit "
+                        + "(id, client_id, description, created_at, updated_at, lock_version) "
+                        + "VALUES (?, ?, ?, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6), 0)",
+                client.toString(), "client-" + UUID.randomUUID(), "Multi-kind filter test");
+        return client;
     }
 
     private void authenticate(GatewayPrincipal principal) {

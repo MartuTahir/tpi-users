@@ -6,6 +6,27 @@ de la asignatura Programación IV y Metodología de Sistemas II de la carrera
 "Universidad Tecnológica Nacional - Facultad Regional Córdoba".
 
 
+## Required before the service starts: the TOTP encryption key
+
+The authenticator-app second factor stores each secret encrypted, and the service
+**refuses to start without the key**, in every environment, even where nobody uses
+TOTP: a missing key is found at start-up, not on the day someone enrols. There is
+deliberately no default.
+
+| Source (first one found wins) | Meaning |
+|---|---|
+| file `totp-encryption-key` | Vault Config Tree, how production gets it. Secret `secret/tpi/identity/totp`. |
+| `TOTP_ENCRYPTION_KEY` | Environment variable, for a local run or a server without Vault. |
+
+- The value is **base64 of 32 random bytes**. `./scripts/gen-dev-keys.sh` makes one for
+  development in `secrets/totp.key`.
+- Production: it has to be in Vault before this version is released, and
+  `vault-agent-users` has to be recreated. The wiring lives in `tpi-system-compose`
+  (tpi-system-compose#231, tracked in tpi-system-compose#230). This repo's
+  `.compose/docker-compose.yml` is an empty placeholder and holds nothing.
+- Do not rotate it by replacing the value: the stored secrets are encrypted with it and
+  would stop decrypting. See `docs/runbooks/totp-lockout.md`.
+
 ## Access history: location of a login (HU #4068)
 
 Every successful login is recorded in `login_history` (date, IP, user agent).
@@ -85,3 +106,41 @@ only when the request really comes from a trusted proxy, judged by the TCP peer
 Geolocation by [DB-IP](https://db-ip.com), licensed
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Keep this
 attribution in the docs and next to any screen that shows the location.
+
+## Production profile (`SPRING_PROFILES_ACTIVE=prod`)
+
+`application.properties` is the development configuration. The `prod` profile
+(`application-prod.properties`) has **no defaults** for anything that depends on
+the environment, and `ProdConfigurationGuard` stops the service at startup,
+naming the keys, when one is missing or blank.
+
+| Variable | Purpose |
+|---|---|
+| `DB_URL`, `DB_PASSWORD` (or the Vault file `db-password`) | MySQL |
+| `REDIS_HOST` | Redis |
+| `KAFKA_SERVERS` | Kafka bootstrap servers |
+| `EUREKA_URL` | Service registry |
+| `S3_ENDPOINT` | Object storage (`S3_PUBLIC_ENDPOINT` and `ASSETS_UPLOAD_ENDPOINT` default to it) |
+| `JWT_ACTIVE_KID` | Id of the signing key; the matching key files must be mounted |
+| `ADMIN_BOOTSTRAP_EMAIL` | Email of the initial ADMIN, created only when no active ADMIN exists |
+
+Optional, deliberately not enforced by the guard:
+
+| Variable | Default | Note |
+|---|---|---|
+| `DB_USER` | `users_service` | A platform constant: the database user is provisioned with that name in every environment |
+| `ADMIN_BREAKGLASS_SECRET_HASH` | empty | Empty **disables** the break-glass recovery (recreating an ADMIN when none is left). Set it before you need it: if the last ADMIN is deleted and no hash is configured, recovery is not possible |
+
+Off by default in prod: Swagger UI and the OpenAPI spec (`OPENAPI_ENABLED=true`
+switches them on) and the geolocation database download
+(`APP_GEO_AUTO_DOWNLOAD=true`). If `ADMIN_BOOTSTRAP_PASSWORD` is not set, a
+password is generated and logged once; the ADMIN must change it on first login.
+
+### Operator decisions before launch
+
+Not enforced by the guard; each one is a deployment policy, not a default the service picks for you.
+
+- **Storage credentials.** `S3_ENDPOINT` is required, but `S3_ACCESS_KEY` / `S3_SECRET_KEY` (or the Vault files `s3-access-key` / `s3-secret-key`) may stay blank. Without them avatar, banner and asset operations fail at runtime while the service still starts. Set them in every real environment.
+- **Bootstrap password in logs.** With `ADMIN_BOOTSTRAP_PASSWORD` unset, the generated ADMIN password is logged once in clear text. Either set the variable from your secret store, or restrict access to and retention of the first-boot logs and rotate the password at first login.
+- **Signing key id.** The guard only checks that `JWT_ACTIVE_KID` is non-blank, so `dev` would be accepted. Use the id of a production key; rejecting `dev` in the guard is a separate decision.
+- **Break-glass recovery.** See `ADMIN_BREAKGLASS_SECRET_HASH` above: empty means no emergency recovery.

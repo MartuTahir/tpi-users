@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.audit.BaseSoftDeletableEntity;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserAgentNormalizer;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -54,6 +55,17 @@ public class LoginHistory extends BaseSoftDeletableEntity {
     @Column(updatable = false, length = CITY_MAX_LENGTH)
     private String city;
 
+    /** Max length of the browser and OS family columns. */
+    public static final int FAMILY_MAX_LENGTH = 100;
+
+    /** Parsed browser family derived from the user agent, e.g. {@code Chrome}. */
+    @Column(name = "browser_family", updatable = false, length = FAMILY_MAX_LENGTH)
+    private String browserFamily;
+
+    /** Parsed operating-system family derived from the user agent, e.g. {@code Windows}. */
+    @Column(name = "os_family", updatable = false, length = FAMILY_MAX_LENGTH)
+    private String osFamily;
+
     /** JPA only: rows are created through {@link #create}. */
     protected LoginHistory() {
         // Empty: JPA instantiates entities through this constructor.
@@ -81,9 +93,12 @@ public class LoginHistory extends BaseSoftDeletableEntity {
         row.userId = userId;
         row.loggedInAt = loggedInAt;
         row.ipAddress = ipAddress;
-        row.userAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
+        String cutAgent = cut(userAgent, USER_AGENT_MAX_LENGTH);
+        row.userAgent = cutAgent;
         row.country = country;
         row.city = cut(city, CITY_MAX_LENGTH);
+        row.browserFamily = cut(UserAgentNormalizer.getBrowserFamily(cutAgent), FAMILY_MAX_LENGTH);
+        row.osFamily = cut(UserAgentNormalizer.getOsFamily(cutAgent), FAMILY_MAX_LENGTH);
         row.setCreatedAt(now);
         row.setUpdatedAt(now);
         return row;
@@ -124,5 +139,15 @@ public class LoginHistory extends BaseSoftDeletableEntity {
     /** @return the city, or {@code null} */
     public String getCity() {
         return city;
+    }
+
+    /** @return the parsed browser family */
+    public String getBrowserFamily() {
+        return browserFamily;
+    }
+
+    /** @return the parsed operating-system family */
+    public String getOsFamily() {
+        return osFamily;
     }
 }
