@@ -848,16 +848,22 @@ Behavior:
 
 - **Join.** `payload.mail_event_id` resolves to `invit:mail:{mailEventId}`, an
   index from the E4 id to the SHA-256 of the token that mail carried. It is
-  written in the same transaction that queues the mail and dies with the link.
-  An id this service never queued, or one whose link was rotated, redeemed,
-  revoked or expired, is discarded.
-- **State.** The result is stored on the invitation token (`v: 2`,
-  `deliveryStatus`, `deliveryUpdatedAt`, `deliveryReason`). Delivery states
-  only move forward: `QUEUED → SENT|FAILED|BOUNCED`, `SENT → FAILED|BOUNCED`,
-  `FAILED → BOUNCED`. A result older than the last applied one is discarded, so
-  out-of-order delivery cannot rewind the state.
+  written in the same transaction that queues the mail and is deleted with the
+  link (redeem, revoke, rotation, rollback). An id this service never queued, or
+  one whose link was rotated, redeemed, revoked or expired, is discarded.
+- **State.** The result is stored on the invitation token (`v: 1`,
+  `deliveryStatus`, `deliveryUpdatedAt`, `deliveryReason`, `mailEventId`). The
+  new fields are additive, so an older pod keeps reading the value during a
+  rolling deploy. Delivery states only move forward: `QUEUED → SENT|FAILED|BOUNCED`,
+  `SENT → FAILED|BOUNCED`, `FAILED → BOUNCED`. The provider's clock never decides
+  control flow: an out-of-order result is still applied and only the stored
+  stamp is monotonic (`max(stored, occurred_at)`).
+- **Write.** Compare-and-set on the value just read (Lua `GET` + `SET KEEPTTL`),
+  never a save: a link redeemed, revoked or rotated in between fails the write
+  instead of being recreated. Three attempts, then `INVITATION_DELIVERY_CONTENDED`
+  and a Kafka retry with the claim rolled back.
 - **Idempotency.** The event id is claimed in `processed_events` with type
-  `MAIL_DELIVERY_RESULT`; a redelivery is a no-op.
+  `MAIL_DELIVERY_RESULT` (the configured contract type); a redelivery is a no-op.
 - **Poison.** Wrong `producer` or a malformed payload of this type is parked in
   `notifications.events.DLT` without retries (3 retries × 2 s are reserved for
   transient failures). Other types on this shared topic, unsupported versions

@@ -46,12 +46,16 @@ owns templates and delivery, and neither service reads the other's database.
 | Item | Value |
 |---|---|
 | Topic | `notifications.events` (`users.kafka.topics.notifications-events`) |
-| Event type | `MAIL_DELIVERY_RESULT` |
-| Version | `1` |
-| Producer | `tema-11-social-notifications` |
+| Event type | `users.kafka.mail-delivery.event-type` (default `MAIL_DELIVERY_RESULT`) |
+| Version | `users.kafka.mail-delivery.event-version` (default `1`) |
+| Producer | `users.kafka.mail-delivery.producer` (default `tema-11-social-notifications`) |
 | Wire | **snake_case**, the topic's own naming strategy |
 | Consumer group | `users-service-invitation-delivery` |
 | Message key | chosen by Notifications; this service does not rely on it |
+
+The type, version and producer are configuration, not constants in the code: a
+coordinated contract bump is a property change, and the value claimed in
+`processed_events` is the one the listener actually matched.
 
 Payload fields read by this service:
 
@@ -76,34 +80,35 @@ audit contracts are camelCase.
 ## 4. State model
 
 The delivery state lives inside the invitation token state in Redis, next to
-the link it describes. Token state becomes **version 2**:
+the link it describes. The three delivery fields are **additive** and the
+format version stays **1**:
 
 | Field | Notes |
 |---|---|
 | `deliveryStatus` | `QUEUED`, `SENT`, `FAILED` or `BOUNCED` |
 | `deliveryUpdatedAt` | `occurred_at` of the last applied result, null while queued |
 | `deliveryReason` | provider reason of the last applied result, nullable, capped at 200 characters |
+| `mailEventId` | `event_id` of the E4 mail the link was sent in, so deleting the link also drops its index |
 
-The mail id is deliberately **not** stored in the state: the result carries it,
-and the index below is the join. That keeps issue time free of a second Redis
-write and makes the state independent of how many mails a link had.
+Keeping the version is deliberate. The new fields are optional on read and
+only written when a result is applied, so a pod running the previous build
+keeps reading the value during a rolling deploy instead of failing to parse it.
+Version 2 values are still accepted on read (`MAX_READABLE_VERSION`), so
+rolling back after a future bump does not strand links.
 
-Version-1 values (links issued before this change) are still read, with
-`deliveryStatus = QUEUED`. They are rewritten as version 2 the first time a
-result is applied. Nothing else about the token changes: the same key, the same
-TTL and the same revocation rules.
-
-A new index resolves a result to its token:
+The mail id lives in the state only so the index can be dropped when the link
+dies; the join itself is still the index:
 
 ```
 invit:mail:{mailEventId} -> sha256(token)      TTL = the link TTL
 ```
 
 It is written in the same transaction that queues E4 and is removed on
-rollback, like the token itself (DEC-47). When a link is rotated or revoked the
-old token disappears, so a late result for the old mail resolves to nothing and
-is ignored. The orphan index is deleted the first time a result for it arrives,
-or expires with the link's TTL; it never outlives the key it points to.
+rollback, like the token itself (DEC-47). When a link is rotated, redeemed or
+revoked the token disappears, and the index is deleted with it (`consumeState`
+and `deleteLink` read the state first to know which index to drop). A late
+result for the old mail therefore resolves to nothing and is ignored, and no
+`invit:mail:` key is left behind to expire on its own.
 
 ### 4.1 Transitions
 
@@ -117,12 +122,23 @@ tell the same story:
 | `FAILED` | `BOUNCED` |
 | `BOUNCED` | terminal |
 
-A result whose `occurred_at` is older than the last applied one is also
-discarded, so an out-of-order report never rewinds the state.
+A result whose `occurred_at` is older than the last applied one is **still
+applied**: the provider's clock is not a control-flow input. Only the stored
+stamp is monotonic (`max(stored, occurred_at)`), so a real `BOUNCED` reported
+with a clock a few seconds behind is not silently dropped, and the state never
+rewinds.
 
 Any other transition, or a result for a token that no longer exists, is
 **discarded**, not dead-lettered: a redelivery, a late result after rotation or
 a provider out-of-order report are all normal.
+
+The write is a compare-and-set (`GET == expected ? SET ... KEEPTTL : 0` in one
+Lua script), never a save. A link redeemed, revoked or rotated between the read
+and the write makes the compare-and-set fail instead of recreating the key, so
+a single-use link cannot come back from the dead. Losing the race is retried up
+to three times against the fresh value; if all three lose, the listener throws
+`INVITATION_DELIVERY_CONTENDED` and Kafka retries the record, with the claim
+rolled back first.
 
 `BOUNCED` does not revoke the link. The address may be wrong while the link
 is still the student's credential; revocation stays an explicit ADMIN action.
@@ -159,11 +175,17 @@ between the two services is a bug, not a feature.
 - The E5 `event_id` is claimed in `processed_events` (type
   `MAIL_DELIVERY_RESULT`) before touching Redis. A duplicate claim is a no-op
   and changes neither the token nor the audit trail.
-- The claim and the Redis write happen in one listener transaction. If Redis
-  fails, the claim rolls back and Kafka retries, so no result is lost.
+- The claim is a MySQL insert committed with the listener transaction. The
+  Redis write is **not** part of that transaction: if the transaction fails
+  after the write, the claim rolls back and the retry re-applies the same
+  result, which the ladder treats as a no-op. A Redis failure before the commit
+  rolls the claim back, so no result is lost.
 - A wrong producer or a payload that cannot be read for **our** event type is
   poison: it skips the retry budget and goes straight to
   `notifications.events.DLT`.
+- The envelope helpers (`event_id`, `event_type`, `event_version`, `producer`,
+  `payload`) live in `shared/events/KafkaEnvelope`, shared by the E1 and E5
+  listeners so the two parsers cannot drift.
 - An unsupported version is ignored with a log, like E1 does: a future contract
   is not this service's poison to park, and a version bump is coordinated
   before it is published.
@@ -198,12 +220,21 @@ state mutation.
 
 ## 8. Tests that pin this contract
 
-- Transition matrix and derived expiry (`InvitationDeliveryTransitionsTest`).
+- Transition matrix, the provider-clock rule and the non-rewinding stamp
+  (`InvitationDeliveryTransitionsTest`).
 - Listener filtering, poison decisions and payload validation
   (`MailDeliveryResultListenerTest`).
 - Publisher returning the E4 `event_id`, index registration and rollback
   compensation (`InvitationBatchServiceTest`).
-- `SENT`, duplicate redelivery, late `BOUNCED`, rotation and revocation against
-  real MySQL and Redis (`InvitationDeliveryResultIT`).
+- Compare-and-set semantics: lost update, retry against the fresh value, and a
+  link consumed between the read and the write never recreated
+  (`InvitationTokenServiceTest`).
+- `SENT`, duplicate redelivery, a `BOUNCED` with a skewed clock, rotation,
+  revocation, index cleanup on redeem, and the three races (redeem, revoke,
+  rotation winning between read and write) against real MySQL and Redis
+  (`InvitationDeliveryResultIT`). The races are deterministic: a spy runs the
+  winner right after the listener reads the token.
+- The compare-and-set never recreates a deleted key and keeps the TTL it found
+  (`InvitationDeliveryResultIT`).
 - Poison record reaching `notifications.events.DLT` and ignored records not
   reaching it (`CourseValidationDeadLetterIT`).

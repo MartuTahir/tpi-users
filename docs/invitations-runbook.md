@@ -146,6 +146,19 @@ means one of:
 Expired is not a status: it is derived from `expiresAt`, and a result that
 arrives after it is dropped.
 
+The `invit:mail:{mailEventId}` index is deleted with the link: redeeming,
+revoking or rotating drops it in the same flow, so a missing index on a dead
+link is expected and not a leak. A result that finds the token consumed or
+revoked between its read and its write cannot recreate it: the write is a
+compare-and-set. If that race repeats three times the listener logs
+`INVITATION_DELIVERY_CONTENDED` and Kafka retries the record; a handful of
+those lines during a burst of redemptions is normal, a sustained stream is not
+and points to a hot link being rewritten constantly.
+
+A `BOUNCED` or `FAILED` result is applied even when the relay's `occurred_at`
+is a few seconds behind the previous one; the stored `deliveryUpdatedAt` never
+moves back. Do not read that as a clock bug.
+
 ## Courses does not answer the roster check
 
 `redeem` answers `503 course-unavailable` and consumes nothing: neither the
