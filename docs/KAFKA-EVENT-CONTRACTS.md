@@ -926,6 +926,57 @@ Example:
 }
 ```
 
+## Consumed Contract: MAIL_DELIVERY_RESULT
+
+- Domain: Notifications (E5)
+- Topic: `notifications.events`
+- Event Type: `MAIL_DELIVERY_RESULT`
+- Event Version: `1`
+- Producer: `tema-11-social-notifications`
+- Consumer group: `users-service-invitation-delivery`
+- Contract keys: `users.kafka.mail-delivery.{event-type,event-version,producer}`.
+- Wire: snake_case, like the rest of the topic.
+
+This service consumes E5 to close the loop on the invitation mails it queued as
+E4. It is not the source of the panel: Cursos consumes the same event for that.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `payload.mail_event_id` | string UUID | yes | `event_id` of the E4 this result answers. |
+| `payload.correlation_id` | string UUID | no | Echo of the E4 value (`roster_entry_id` for invitations). Informational. |
+| `payload.recipient` | string email | yes | Address the mail was sent to. Checked against the token. |
+| `payload.occurred_at` | string ISO-8601 UTC | yes | Moment the provider reported the outcome. |
+| `payload.status` | string | yes | `SENT`, `FAILED` or `BOUNCED`. There is no `EXPIRED`. |
+| `payload.reason` | string | no | Provider reason, stored truncated to 200 characters. |
+
+Behavior:
+
+- **Join.** `payload.mail_event_id` resolves to `invit:mail:{mailEventId}`, an
+  index from the E4 id to the SHA-256 of the token that mail carried. It is
+  written in the same transaction that queues the mail and is deleted with the
+  link (redeem, revoke, rotation, rollback). An id this service never queued, or
+  one whose link was rotated, redeemed, revoked or expired, is discarded.
+- **State.** The result is stored on the invitation token (`v: 1`,
+  `deliveryStatus`, `deliveryUpdatedAt`, `deliveryReason`, `mailEventId`). The
+  new fields are additive, so an older pod keeps reading the value during a
+  rolling deploy. Delivery states only move forward: `QUEUED → SENT|FAILED|BOUNCED`,
+  `SENT → FAILED|BOUNCED`, `FAILED → BOUNCED`. The provider's clock never decides
+  control flow: an out-of-order result is still applied and only the stored
+  stamp is monotonic (`max(stored, occurred_at)`).
+- **Write.** Compare-and-set on the value just read (Lua `GET` + `SET KEEPTTL`),
+  never a save: a link redeemed, revoked or rotated in between fails the write
+  instead of being recreated. Five attempts, then
+  `InvitationDeliveryContendedException` (retryable, not poison) and a Kafka
+  retry with the claim rolled back.
+- **Idempotency.** The event id is claimed in `processed_events` with type
+  `MAIL_DELIVERY_RESULT` (the configured contract type); a redelivery is a no-op.
+  The index is checked first, so a result for a mail another service queued is
+  ignored without a claim.
+- **Poison.** Wrong `producer` or a malformed payload of this type is parked in
+  `notifications.events.DLT` without retries (3 retries × 2 s are reserved for
+  transient failures). Other types on this shared topic, unsupported versions
+  and unreadable JSON are ignored and never dead-lettered.
+
 ## Consumed Contract: GLOBAL_CONFIGURATION_CHANGED
 
 - Domain: Backoffice

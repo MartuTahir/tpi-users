@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.config.PublicRefProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.TotpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.MiniProfileByIdResponse;
@@ -32,7 +34,9 @@ class MiniProfileServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final UserProfileDetailsRepository details = mock(UserProfileDetailsRepository.class);
     private final ProfileImageStorage images = mock(ProfileImageStorage.class);
-    private final MiniProfileService service = new MiniProfileService(users, details, images);
+    private final PublicRefCodec publicRefs = new PublicRefCodec(
+            new PublicRefProperties("AAECAwQFBgcICQoLDA0ODw=="), new TotpProperties(null, "UTN", 1));
+    private final MiniProfileService service = new MiniProfileService(users, details, images, publicRefs);
 
     @Test
     void maps_every_public_field_and_presigns_both_images() {
@@ -52,7 +56,7 @@ class MiniProfileServiceTest {
 
         MiniProfileResponse result = service.find(user.getId());
 
-        assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), "Ana", "Perez",
+        assertThat(result).isEqualTo(new MiniProfileResponse(user.getId().toString(), publicRefs.encode(user.getId()), "Ana", "Perez",
                 "ana-dev", "https://storage/avatar", "https://storage/banner",
                 "Backend and coffee", "AR", "Cordoba", "America/Argentina/Cordoba", "Techforb",
                 List.of("https://www.linkedin.com/in/anaperez", "https://github.com/anaperez")));

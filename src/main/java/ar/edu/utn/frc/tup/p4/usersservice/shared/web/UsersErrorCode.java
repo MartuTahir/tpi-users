@@ -39,6 +39,8 @@ public enum UsersErrorCode {
     INTERNAL_ERROR(ErrorTypes.INTERNAL_ERROR, HttpStatus.INTERNAL_SERVER_ERROR),
     /** A dependency did not answer; {@code params.dependency} names it. */
     SERVICE_UNAVAILABLE(ErrorTypes.SERVICE_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE),
+    /** Ephemeral Notes storage or throttle is unavailable. */
+    USERS_NOTES_UNAVAILABLE(ErrorTypes.NOTES_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE),
     /** A dependency answered something unusable; {@code params.dependency}. */
     BAD_GATEWAY(ErrorTypes.BAD_GATEWAY, HttpStatus.BAD_GATEWAY),
 

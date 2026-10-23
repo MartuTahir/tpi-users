@@ -33,18 +33,23 @@ public class MiniProfileService {
     private final UserProfileDetailsRepository details;
     /** Presigns the avatar and banner read URLs. */
     private final ProfileImageStorage images;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
 
     /**
      * @param userRepository user persistence
      * @param profileDetailsRepository extended profile data
      * @param imageStorage profile image storage
+     * @param publicRefCodec opaque reference of an account
      */
     public MiniProfileService(UserRepository userRepository,
                               UserProfileDetailsRepository profileDetailsRepository,
-                              ProfileImageStorage imageStorage) {
+                              ProfileImageStorage imageStorage,
+                              PublicRefCodec publicRefCodec) {
         this.users = userRepository;
         this.details = profileDetailsRepository;
         this.images = imageStorage;
+        this.publicRefs = publicRefCodec;
     }
 
     /**
@@ -76,10 +81,34 @@ public class MiniProfileService {
         // No extended profile row: an empty, unsaved one gives the defaults.
         UserProfileDetails extra = details.findByUserIdAndDeletedAtIsNull(id)
                 .orElseGet(() -> UserProfileDetails.create(id));
-        return new MiniProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+        return new MiniProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), images.readUrl(u.getAvatarRef()),
                 images.readUrl(u.getBannerRef()), extra.getDescription(), extra.getCountry(),
                 extra.getCity(), extra.getTimeZone(), extra.getWorkplace(), extra.getSocialLinks());
+    }
+
+    /**
+     * Resolves the account id of an identifier that came from a URL: a UUID or
+     * the opaque public reference of the account.
+     *
+     * @param idOrRef id or public reference of the account
+     * @return the account id
+     */
+    public UUID resolveId(String idOrRef) {
+        return publicRefs.resolve(idOrRef);
+    }
+
+    /**
+     * Same as {@link #find(UUID)}, for an id that came from a URL: a UUID or
+     * the opaque public reference of the account.
+     *
+     * @param idOrRef id or public reference of the account
+     * @return name, GitHub username, avatar, banner and description
+     */
+    @Transactional(readOnly = true)
+    public MiniProfileResponse find(String idOrRef) {
+        return find(publicRefs.resolve(idOrRef));
     }
 
     /**

@@ -127,11 +127,12 @@ public class NotificationEventPublisher {
      * @param userId user the notification belongs to
      * @param to recipient address
      * @param variables template variables
+     * @return the {@code event_id} of the mail request, the id its delivery result quotes back
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
+    public UUID send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
         UUID organizationId = outbox.userOrganization(userId);
-        send(type, "user", userId, organizationId, to, variables);
+        return send(type, "user", userId, organizationId, to, variables);
     }
 
     /**
@@ -145,11 +146,12 @@ public class NotificationEventPublisher {
      * @param organizationId organization read from the aggregate's source row
      * @param to recipient address
      * @param variables template variables
+     * @return the {@code event_id} of the mail request, the id its delivery result quotes back
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, String aggregateType, UUID aggregateId, UUID organizationId,
+    public UUID send(EmailType type, String aggregateType, UUID aggregateId, UUID organizationId,
                      String to, Map<String, Object> variables) {
-        send(type, aggregateType, aggregateId, organizationId, null, to, variables);
+        return send(type, aggregateType, aggregateId, organizationId, null, to, variables);
     }
 
     /**
@@ -164,10 +166,11 @@ public class NotificationEventPublisher {
      * @param correlationId identifier the delivery result will quote back
      * @param to recipient address
      * @param variables template variables
+     * @return the {@code event_id} of the mail request, the id its delivery result quotes back
      */
     @SuppressWarnings("PMD.CommentSize") // 2 @param entries push past the 6-line cap
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, String aggregateType, UUID aggregateId, UUID organizationId,
+    public UUID send(EmailType type, String aggregateType, UUID aggregateId, UUID organizationId,
                      String correlationId,
                      String to, Map<String, Object> variables) {
         EventEnvelope<MailRequestedPayload> envelope = EventEnvelope.create(type.eventType(), 1,
@@ -180,6 +183,7 @@ public class NotificationEventPublisher {
                 aggregateType,
                 aggregateId,
                 wire.serialize(envelope));
+        return envelope.eventId();
     }
 
     private MailOrganizationBranding organizationBranding(UUID organizationId) {

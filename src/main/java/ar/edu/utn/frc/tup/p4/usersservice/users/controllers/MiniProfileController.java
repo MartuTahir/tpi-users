@@ -57,6 +57,8 @@ public class MiniProfileController {
      */
     @Operation(summary = "Another person's profile card",
             description = """
+                    `{id}` is the account id or its `public_ref`, the opaque reference that a public
+                    URL uses so that it does not carry the id.
                     What a signed-in person may see of someone else: name, GitHub username,
                     avatar, banner, the short description and the optional profile data the user
                     filled in (`country`, `city`, `time_zone`, `workplace` and up to four
@@ -75,9 +77,10 @@ public class MiniProfileController {
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
     @GetMapping("/profile/{id}/mini")
     public MiniProfileResponse miniProfile(@AuthenticationPrincipal GatewayPrincipal principal,
-                                           @PathVariable UUID id) {
-        UUID organizationId = organizationGuard.requireReadableTarget(principal, id);
-        return miniProfiles.find(id, organizationId);
+                                           @PathVariable String id) {
+        UUID target = miniProfiles.resolveId(id);
+        UUID organizationId = organizationGuard.requireReadableTarget(principal, target);
+        return miniProfiles.find(target, organizationId);
     }
 
     /**

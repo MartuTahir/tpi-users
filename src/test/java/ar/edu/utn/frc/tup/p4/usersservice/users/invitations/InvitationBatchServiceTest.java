@@ -52,6 +52,9 @@ class InvitationBatchServiceTest {
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final UUID OTHER_ORG_ID = UUID.fromString("00000000-0000-4000-8000-000000000002");
 
+    /** Id the outbox assigns to the queued mail; E5 quotes it back. */
+    private static final UUID MAIL_EVENT_ID = UUID.fromString("6d0f7a51-2c3b-4e8d-9a70-1f2e3d4c5b6a");
+
     private UserRepository repo;
     private OrganizationRepository organizations;
     private ProcessedEventRepository processed;
@@ -70,6 +73,8 @@ class InvitationBatchServiceTest {
         tokens = mock(InvitationTokenService.class);
         events = mock(AccountEventPublisher.class);
         mails = mock(NotificationEventPublisher.class);
+        when(mails.send(any(), anyString(), any(), any(), anyString(), anyString(), any()))
+                .thenReturn(MAIL_EVENT_ID);
         KafkaTopicsProperties topics = new KafkaTopicsProperties(
                 "users.events", "notifications.events", "identity.audit.events", "courses.events");
         // batchSize = 2 so a 3-entry batch proves the chunking.
@@ -97,7 +102,8 @@ class InvitationBatchServiceTest {
     }
 
     private InvitationTokenIssue issued(String email) {
-        return new InvitationTokenIssue(new InvitationTokenState(1, InvitationKind.NEW,
+        return new InvitationTokenIssue(new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW,
                 UUID.randomUUID(), COHORT, email, "Programacion IV", Instant.now().plus(Duration.ofDays(7)), TUP_ID),
                 "secret-" + email, Duration.ofDays(7));
     }
@@ -127,6 +133,7 @@ class InvitationBatchServiceTest {
                 eq("COHORT_INVITATIONS_CLASSIFIED"), eq(1), any(AccountEventPublisher.EventSource.class),
                 any(CohortInvitationsClassifiedPayload.class));
         verify(mails, times(3)).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
+        verify(tokens, times(3)).rememberMail(anyString(), eq(MAIL_EVENT_ID), eq(Duration.ofDays(7)));
     }
 
     @Test
@@ -179,6 +186,7 @@ class InvitationBatchServiceTest {
         assertThat(variables.getValue().get("vence_en_horas"))
                 .as("the contract defines vence_en_horas as a number, not a string")
                 .isInstanceOf(Long.class);
+        verify(tokens).rememberMail("secret-ana@utn.edu.ar", MAIL_EVENT_ID, Duration.ofDays(7));
         verify(events, times(1)).publish(eq("identity.audit.events"), anyString(),
                 eq("INVITATION_TOKEN_ISSUED"), eq(1),
                 argThat(source -> "roster-entry".equals(source.aggregateType())

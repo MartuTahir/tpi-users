@@ -185,6 +185,12 @@ public final class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.VALIDATION_ERROR, TITLE_INVALID_REQUEST, detail);
     }
 
+    /** @return a retryable 503 without disclosing storage details */
+    public static ApiException notesUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, UsersErrorCode.USERS_NOTES_UNAVAILABLE,
+                "Notes unavailable", "Ephemeral notes are unavailable. Try again later.");
+    }
+
     /**
      * @param detail why the request is invalid
      * @param field wire name of the invalid field

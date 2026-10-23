@@ -9,6 +9,8 @@ public final class ErrorTypes {
 
     /** Request validation failed. */
     public static final URI VALIDATION               = URI.create(BASE + "validation");
+    /** Ephemeral Notes storage could not be used safely. */
+    public static final URI NOTES_UNAVAILABLE = URI.create(BASE + "notes-unavailable");
     /** Request Content-Type is not supported by the endpoint. */
     public static final URI UNSUPPORTED_MEDIA_TYPE   = URI.create(BASE + "unsupported-media-type");
     /** A whitelist request has passed its authoritative deadline. */

@@ -32,11 +32,11 @@ public class TestResetSpy extends NotificationEventPublisher {
     }
 
     @Override
-    public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
+    public UUID send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
         if (type == EmailType.RESET_PASSWORD) {
             this.lastLink = (String) variables.get("enlace");
         }
-        super.send(type, userId, to, variables);
+        return super.send(type, userId, to, variables);
     }
 
     /** The token inside the captured link, or null if nothing was captured yet. */

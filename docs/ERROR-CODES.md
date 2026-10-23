@@ -177,6 +177,12 @@ code is answered with its own status and the code of its class, that is,
 `VALIDATION_ERROR` for any other 4xx (`type` `validation`) and `INTERNAL_ERROR`
 for any other 5xx.
 
+### Ephemeral notes (1)
+
+| `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
+|---|---|---|---|---|---|
+| `USERS_NOTES_UNAVAILABLE` | 503 | `notes-unavailable` | — | Ephemeral storage or its rate limiter is unavailable. | Preserve the draft, show a localized Notes error by type, and offer an explicit retry. |
+
 ### Session & account (17)
 
 Authentication, the account gates (three of the 403 gates are also emitted by the gateway) and account-state rules.

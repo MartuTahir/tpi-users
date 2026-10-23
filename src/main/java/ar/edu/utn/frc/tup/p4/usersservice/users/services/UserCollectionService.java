@@ -27,17 +27,21 @@ public class UserCollectionService {
     private final PaginationProperties pagination;
     /** Effective permission source used by endpoint authorization and role visibility. */
     private final ActorPermissions permissions;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
 
     /**
      * @param repository account repository
      * @param properties collection settings
      * @param actorPermissions effective account permissions
+     * @param publicRefCodec opaque reference of an account
      */
     public UserCollectionService(UserRepository repository, PaginationProperties properties,
-                                ActorPermissions actorPermissions) {
+                                 ActorPermissions actorPermissions, PublicRefCodec publicRefCodec) {
         this.users = repository;
         this.pagination = properties;
         this.permissions = actorPermissions;
+        this.publicRefs = publicRefCodec;
     }
 
     /**
@@ -76,11 +80,12 @@ public class UserCollectionService {
         DirectoryQuery query = DirectoryQuery.from(parameters, organizationId,
                 effective.permissions().contains(UsersPermissions.USERS_CREATE), pagination.sizes());
         QueryPaging.preflight(query.page(), () -> users.count(query.predicate()));
-        return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(UserCollectionService::project));
+        return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(this::project));
     }
 
-    private static UserListItemResponse project(User row) {
-        return new UserListItemResponse(row.getId().toString(), row.getFirstNames(), row.getLastNames(), row.getLegajo(),
+    private UserListItemResponse project(User row) {
+        return new UserListItemResponse(row.getId().toString(), publicRefs.encode(row.getId()),
+                row.getFirstNames(), row.getLastNames(), row.getLegajo(),
                 row.getEmail(), row.getRole(), row.getAccountStatus(), row.getCreatedAt());
     }
 }

@@ -94,6 +94,8 @@ public class UserService {
     private final TermsAcceptanceRecorder termsLog;
     /** Clock used to stamp acceptance/revocation events, for testability. */
     private final Clock clock;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
 
     /** Effective permissions of the acting person. */
     private final ActorPermissions permissions;
@@ -130,15 +132,19 @@ public class UserService {
      * @param gitLinkService manages provider links and onboarding
      * @param imageStorage profile image storage
      * @param termsAcceptanceRecorder the terms-acceptance event log
-     * @param systemClock clock used to stamp acceptance and revocation events
+     * @param systemClock clock used to stamp acceptance/revocation events
      * @param actorPermissions effective permissions of the acting person
+     * @param publicRefCodec opaque reference of an account
      */
+    // 13 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
-                       AccountEventPublisher eventPublisher, KafkaTopicsProperties topicProperties,
-                       TermsVersionService termsVersionService, GitProviderLinkService gitLinkService,
-                       ProfileImageStorage imageStorage, TermsAcceptanceRecorder termsAcceptanceRecorder,
-                       Clock systemClock, ActorPermissions actorPermissions) {
+                       AccountEventPublisher eventPublisher,
+                       KafkaTopicsProperties topicProperties,
+                       TermsVersionService termsVersionService,
+                       GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
+                       TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock,
+                       ActorPermissions actorPermissions, PublicRefCodec publicRefCodec) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -151,6 +157,7 @@ public class UserService {
         this.termsLog = termsAcceptanceRecorder;
         this.clock = systemClock;
         this.permissions = actorPermissions;
+        this.publicRefs = publicRefCodec;
     }
 
     /**
@@ -324,18 +331,44 @@ public class UserService {
         User u = findInOrganization(organizationId, id);
         boolean isAdmin = actorId != null && permissions.readsEveryRole(actorId);
         boolean canReadLegajo = isAdmin || (actorId == null && serviceCanReadLegajo);
-        return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+        return new ProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
                 isAdmin ? u.getAccountStatus() : null);
     }
 
     /**
- * Returns the GitHub author identity for a service caller.
- *
- * @param id id of the account whose GitHub author identity is requested
- * @return username and stored GitHub author email, if linked
- */
+     * Resolves the account id of an identifier that came from a URL: the
+     * account's UUID or its opaque public reference.
+     *
+     * @param idOrRef id or public reference of an account
+     * @return the account id
+     */
+    public UUID resolveId(String idOrRef) {
+        return publicRefs.resolve(idOrRef);
+    }
+
+    /**
+     * Same as {@link #profile(UUID, UUID, boolean)}, for an id that came from a URL: it may be the
+     * account's UUID or its opaque public reference.
+     *
+     * @param actorId id of the authenticated person, or {@code null} for a service caller
+     * @param idOrRef id or public reference of the account whose profile is requested
+     * @param serviceCanReadLegajo whether a service caller was granted the legajo scope
+     * @return the profile data, scoped to the caller's role
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse profile(UUID actorId, String idOrRef, boolean serviceCanReadLegajo) {
+        return profile(actorId, publicRefs.resolve(idOrRef), serviceCanReadLegajo);
+    }
+
+    /**
+     * Returns the GitHub author identity for a service caller.
+     *
+     * @param id id of the account whose GitHub author identity is requested
+     * @return username and stored GitHub author email, if linked
+     */
     @Transactional(readOnly = true)
     public GitAuthorResponse gitAuthor(UUID id) {
         return gitLinks.gitAuthor(id);
@@ -378,8 +411,8 @@ public class UserService {
                 : repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
                         organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
         return users.stream()
-                .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
-                        u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
+                .map(u -> new UserListItemResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                        u.getFirstNames(), u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
                         u.getAccountStatus(), u.getCreatedAt()))
                 .toList();
     }
@@ -409,7 +442,8 @@ public class UserService {
         Page<User> result = repo.searchOrganizationDirectory(organizationId, visibleRoles, term,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("email"))));
         List<UserListItemResponse> items = result.getContent().stream()
-                .map(user -> new UserListItemResponse(user.getId().toString(), user.getFirstNames(),
+                .map(user -> new UserListItemResponse(user.getId().toString(),
+                        publicRefs.encode(user.getId()), user.getFirstNames(),
                         user.getLastNames(), user.getLegajo(), user.getEmail(), user.getRole(),
                         user.getAccountStatus(), user.getCreatedAt()))
                 .toList();

@@ -18,6 +18,7 @@
     <suppress files="[\\/]users[\\/]services[\\/]TermsVersionService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]WhitelistService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]invitations[\\/]InvitationBatchService\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]users[\\/]invitations[\\/]InvitationTokenState\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]invitations[\\/]InvitationFlowService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]invitations[\\/]InvitationRevocationService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]invitations[\\/]staff[\\/]StaffInvitationHandler\.java$" checks="ParameterNumber" />

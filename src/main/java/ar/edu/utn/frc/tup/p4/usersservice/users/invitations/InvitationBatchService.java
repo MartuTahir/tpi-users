@@ -220,8 +220,11 @@ public class InvitationBatchService {
                 "materia", batch.courseName(),
                 "enlace", baseUrl + "/o/" + origin.getSlug() + "/invitation#token=" + mail.secret(),
                 "vence_en_horas", mail.ttl().toHours());
-        mails.send(type, ROSTER_AGGREGATE, mail.rosterEntryId(), origin.getId(),
+        UUID mailEventId = mails.send(type, ROSTER_AGGREGATE, mail.rosterEntryId(), origin.getId(),
                 mail.rosterEntryId().toString(), mail.email(), variables);
+        // The delivery result (E5) quotes this id back; without the join the
+        // token could not be found and the result would be discarded.
+        tokens.rememberMail(mail.secret(), mailEventId, mail.ttl());
     }
 
     private static List<String> emailsOf(List<InvitationEntryPayload> chunk) {

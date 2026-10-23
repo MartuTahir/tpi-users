@@ -35,9 +35,14 @@ import java.util.stream.Collectors;
  *       deliberately per (cohort, e-mail) so a resend never hands it back.</li>
  *   <li>{@code invit:cohort:{courseCohortId}} — set of live token hashes, so an
  *       ADMIN can revoke a whole cohort without SCAN or KEYS.</li>
+ *   <li>{@code invit:mail:{mailEventId}} — SHA-256 of the token the mail request
+ *       carries, so a delivery result (E5) finds the link it belongs to without
+ *       scanning. It expires with the link.</li>
  * </ul>
  */
-@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Key catalogue and token lifecycle stay together by contract.
+// The four key families are one piece of state: keeping them together is what
+// makes revocation, rotation and delivery agree.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class InvitationTokenService {
 
@@ -61,8 +66,21 @@ public class InvitationTokenService {
     /** Key prefix of the revocation set, per cohort. */
     private static final String COHORT_PREFIX = "invit:cohort:";
 
+    /** Key prefix of the delivery-result join, per mail-request event id. */
+    private static final String MAIL_PREFIX = "invit:mail:";
+
     /** Random bytes behind a token: 256 bits, as the contract fixes. */
     private static final int TOKEN_BYTES = 32;
+
+    /** Suppression shared by the javadocs that exceed the configured cap. */
+    private static final String COMMENT_SIZE = "PMD.CommentSize";
+
+    /**
+     * Times the delivery update re-reads the token when another writer won the
+     * compare-and-set. Contention needs two results for the same mail or a
+     * concurrent rewrite; exhausting it is transient, so the listener retries.
+     */
+    private static final int MAX_CAS_ATTEMPTS = 5;
 
     /** Floor applied to the TTL Cursos asks for. */
     private static final Duration MIN_TTL = Duration.ofHours(1);
@@ -99,24 +117,24 @@ public class InvitationTokenService {
     }
 
     /**
- * Issues the invitation token of one roster entry, or keeps the live one.
- * With {@code resend=false} and a live token for (cohort, e-mail) no new
- * token is created and no mail is required (contract rule 1). With
- * {@code resend=true} the previous token is invalidated first, so two
- * links are never valid at once. The wrong-code counter is per
- * (cohort, e-mail) and survives the resend (contract rule 2): a fresh link
- * never hands back a spent budget.
- *
- * @param courseCohortId cohort the invitation belongs to
- * @param email normalized destination e-mail
- * @param rosterEntryId roster entry the link belongs to
- * @param kind classification the token is issued for
- * @param courseName course name stored for {@code peek}
- * @param requestedTtl TTL requested by Cursos, clamped to the configured range
- * @param resend whether the caller asks to replace links already sent
- * @return the new or kept token, and whether a mail must be queued
- */
-    @SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveParameterList"})
+     * Issues the invitation token of one roster entry, or keeps the live one.
+     * With {@code resend=false} and a live token for (cohort, e-mail) no new
+     * token is created and no mail is required (contract rule 1). With
+     * {@code resend=true} the previous token is invalidated first, so two
+     * links are never valid at once. The wrong-code counter is per
+     * (cohort, e-mail) and survives the resend (contract rule 2): a fresh link
+     * never hands back a spent budget.
+     *
+     * @param courseCohortId cohort the invitation belongs to
+     * @param email normalized destination e-mail
+     * @param rosterEntryId roster entry the link belongs to
+     * @param kind classification the token is issued for
+     * @param courseName course name stored for {@code peek}
+     * @param requestedTtl TTL requested by Cursos, clamped to the configured range
+     * @param resend whether the caller asks to replace links already sent
+     * @return the new or kept token, and whether a mail must be queued
+     */
+    @SuppressWarnings({COMMENT_SIZE, "PMD.ExcessiveParameterList"})
     public InvitationTokenIssue issueOrReuse(UUID courseCohortId, String email, UUID rosterEntryId,
                                              InvitationKind kind, String courseName,
                                              Duration requestedTtl, boolean resend) {
@@ -177,24 +195,210 @@ public class InvitationTokenService {
     }
 
     /**
- * Re-reads the index after writing token, index and set. E1 batches of one
- * cohort share a partition and a single consumer, so the only way two
- * processes rotate the same link is a rebalance that briefly leaves both
- * reading the partition. This is a bounded mitigation, NOT atomicity: when
- * the re-read shows another hash, this process lost the race, so its token
- * is deleted and the winner's state is returned (no second mail). In the
- * worst interleaving both processes can still finish before the other's
- * write, leaving one token out of the index; it stays redeemable through
- * {@code peek} until it expires or an ADMIN revokes the pair.
- *
- * @param courseCohortId cohort the link belongs to
- * @param indexKey live-token index of the pair
- * @param hash hash of the token this process just wrote
- * @param state state of that token
- * @param token plaintext of that token
- * @param ttl effective TTL of that token
- * @return this token's issue, or the winner's state when the race was lost
- */
+     * Remembers which token an outgoing mail carries, so the delivery result
+     * (E5) can find it by {@code mail_event_id}, and records that id on the
+     * token so deleting the link also drops the index. Called in the same
+     * transaction that queues the mail; both writes are deleted if that
+     * transaction rolls back, like the token itself (DEC-47).
+     *
+     * <p>The index is written only after the token accepted the id: a link
+     * revoked or rotated while the mail was being queued is left without an
+     * index, instead of leaving one that nothing would ever clean. The id is
+     * recorded with the same compare-and-set as a delivery result, so a revoke
+     * that wins the race is not undone. A previous index of the same link (it
+     * was sent twice) is dropped, so the old mail cannot overwrite the new
+     * delivery state.
+     *
+     * @param secret plaintext token embedded in the mail link
+     * @param mailEventId {@code event_id} of the mail request (E4)
+     * @param ttl effective TTL of the link, so the index dies with it
+     */
+    @SuppressWarnings(COMMENT_SIZE)
+    public void rememberMail(String secret, UUID mailEventId, Duration ttl) {
+        String hash = TokenHashing.sha256Base64Url(secret);
+        String tokenKey = tokenKey(hash);
+        for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+            if (rememberMailOnce(tokenKey, hash, mailEventId, ttl)) {
+                return;
+            }
+        }
+        LOG.warn("INVITATION_MAIL_INDEX_CONTENDED mailEventId={}", mailEventId);
+    }
+
+    /**
+     * One attempt at recording the mail id and its index.
+     *
+     * @param tokenKey key of the token the mail carries
+     * @param hash hash of that token, the index value
+     * @param mailEventId {@code event_id} of the mail request
+     * @param ttl effective TTL of the link
+     * @return true when there is nothing left to retry
+     */
+    private boolean rememberMailOnce(String tokenKey, String hash, UUID mailEventId, Duration ttl) {
+        Optional<String> raw = ephemeral.find(tokenKey);
+        Optional<InvitationTokenState> parsed = raw.flatMap(this::read);
+        if (parsed.isEmpty()) {
+            LOG.warn("INVITATION_MAIL_INDEX_SKIPPED mailEventId={}", mailEventId);
+            return true;
+        }
+        InvitationTokenState state = parsed.get();
+        if (!ephemeral.replaceIfUnchanged(tokenKey, raw.get(), write(state.withMail(mailEventId)))) {
+            return false;
+        }
+        dropMailIndex(Optional.of(state));
+        ephemeral.save(mailKey(mailEventId), hash, ttl);
+        OnRollback.run(() -> ephemeral.delete(mailKey(mailEventId)));
+        return true;
+    }
+
+    /**
+     * Says whether this service queued the mail an event id refers to and its
+     * link still exists. The shared notifications topic carries every
+     * service's mail results, so the caller checks this before claiming the
+     * event: a result that is not ours must not grow {@code processed_events}.
+     *
+     * @param mailEventId {@code event_id} of an E4 mail request
+     * @return whether the delivery result has a link to be applied to
+     */
+    public boolean knowsMail(UUID mailEventId) {
+        return ephemeral.find(mailKey(mailEventId)).isPresent();
+    }
+
+    /**
+     * Applies one delivery result to the token its mail carries. The join is
+     * the mail index: a result for a rotated, redeemed, revoked or expired link
+     * resolves to nothing and changes nothing. The write is a compare-and-set
+     * on the value just read, so a link consumed or revoked in between is never
+     * recreated: a single-use link cannot come back from the dead.
+     *
+     * @param mailEventId {@code event_id} of the mail request the result is about
+     * @param status reported delivery status
+     * @param occurredAt moment the provider reported it
+     * @param reason provider reason, nullable
+     * @param recipient address Notifications reported; checked against the token
+     * @return what happened, for the caller's log line
+     */
+    @SuppressWarnings(COMMENT_SIZE) // Six @param entries push past the cap.
+    public InvitationDeliveryOutcome applyDelivery(UUID mailEventId, InvitationDeliveryStatus status,
+                                                   Instant occurredAt, String reason, String recipient) {
+        String mailKey = mailKey(mailEventId);
+        Optional<String> hash = ephemeral.find(mailKey);
+        if (hash.isEmpty()) {
+            return InvitationDeliveryOutcome.UNKNOWN;
+        }
+        String tokenKey = tokenKey(hash.get());
+        for (int attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
+            Optional<LiveToken> live = readLive(mailKey, tokenKey);
+            if (live.isEmpty()) {
+                return InvitationDeliveryOutcome.UNKNOWN;
+            }
+            LiveToken token = live.get();
+            Optional<InvitationDeliveryOutcome> rejected =
+                    rejection(mailEventId, mailKey, token.state(), recipient);
+            if (rejected.isPresent()) {
+                return rejected.get();
+            }
+            Optional<InvitationTokenState> updated =
+                    InvitationDeliveryTransitions.apply(token.state(), status, occurredAt, reason);
+            if (updated.isEmpty()) {
+                return InvitationDeliveryOutcome.IGNORED;
+            }
+            if (ephemeral.replaceIfUnchanged(tokenKey, token.raw(), write(updated.get()))) {
+                return InvitationDeliveryOutcome.APPLIED;
+            }
+        }
+        // Losing the race repeatedly is transient: the claim rolls back and
+        // Kafka redelivers, so the result is applied on the next attempt. The
+        // shared handler gives it three more, then parks it in the DLT.
+        throw new InvitationDeliveryContendedException(
+                "INVITATION_DELIVERY_CONTENDED mailEventId=" + mailEventId);
+    }
+
+    /**
+     * Reads the link a mail index points at, dropping the index when the link
+     * is gone or unreadable: nothing will ever resolve it again.
+     *
+     * @param mailKey index of the mail event
+     * @param tokenKey key of the token the index points at
+     * @return the raw and parsed state, or empty when the link no longer exists
+     */
+    private Optional<LiveToken> readLive(String mailKey, String tokenKey) {
+        Optional<String> raw = ephemeral.find(tokenKey);
+        if (raw.isEmpty()) {
+            // Rotated, redeemed or revoked: the mail index will never resolve.
+            ephemeral.delete(mailKey);
+            return Optional.empty();
+        }
+        Optional<InvitationTokenState> parsed = read(raw.get());
+        if (parsed.isEmpty()) {
+            ephemeral.delete(mailKey);
+            return Optional.empty();
+        }
+        return Optional.of(new LiveToken(raw.get(), parsed.get()));
+    }
+
+    /**
+     * Decides whether the event may not be applied to this link at all,
+     * independent of the delivery ladder. A result for another mail of the
+     * same link (it was sent again) is discarded and its stale index dropped;
+     * an expired link or a different recipient is discarded too.
+     *
+     * @param mailEventId event being applied, for the log line
+     * @param mailKey index of the mail event
+     * @param state state the link currently holds
+     * @param recipient address Notifications reported
+     * @return the outcome to answer, or empty when the event may be applied
+     */
+    private Optional<InvitationDeliveryOutcome> rejection(UUID mailEventId, String mailKey,
+                                                          InvitationTokenState state, String recipient) {
+        if (state.mailEventId() != null && !state.mailEventId().equals(mailEventId)) {
+            // The link was sent again and this result belongs to the old mail.
+            // The index is stale by definition: drop it instead of letting it
+            // live until the link TTL.
+            LOG.debug("INVITATION_DELIVERY_OTHER_MAIL mailEventId={}", mailEventId);
+            ephemeral.delete(mailKey);
+            return Optional.of(InvitationDeliveryOutcome.IGNORED);
+        }
+        if (state.isExpired(Instant.now())) {
+            ephemeral.delete(mailKey);
+            return Optional.of(InvitationDeliveryOutcome.EXPIRED);
+        }
+        if (recipient == null || !state.email().equalsIgnoreCase(recipient)) {
+            LOG.warn("INVITATION_DELIVERY_RECIPIENT_MISMATCH mailEventId={}", mailEventId);
+            return Optional.of(InvitationDeliveryOutcome.IGNORED);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * A token as read for a compare-and-set: the exact bytes to compare and
+     * their parsed state.
+     *
+     * @param raw stored value
+     * @param state parsed value
+     */
+    private record LiveToken(String raw, InvitationTokenState state) {
+    }
+
+    /**
+     * Re-reads the index after writing token, index and set. E1 batches of one
+     * cohort share a partition and a single consumer, so the only way two
+     * processes rotate the same link is a rebalance that briefly leaves both
+     * reading the partition. This is a bounded mitigation, NOT atomicity: when
+     * the re-read shows another hash, this process lost the race, so its token
+     * is deleted and the winner's state is returned (no second mail). In the
+     * worst interleaving both processes can still finish before the other's
+     * write, leaving one token out of the index; it stays redeemable through
+     * {@code peek} until it expires or an ADMIN revokes the pair.
+     *
+     * @param courseCohortId cohort the link belongs to
+     * @param indexKey live-token index of the pair
+     * @param hash hash of the token this process just wrote
+     * @param state state of that token
+     * @param token plaintext of that token
+     * @param ttl effective TTL of that token
+     * @return this token's issue, or the winner's state when the race was lost
+     */
     private InvitationTokenIssue confirmIssued(UUID courseCohortId, String indexKey, String hash,
                                                InvitationTokenState state, String token, Duration ttl) {
         Optional<String> indexed = ephemeral.find(indexKey);
@@ -219,7 +423,7 @@ public class InvitationTokenService {
  * @param hash hash of the token to discard
  */
     private void discardIssuedToken(UUID courseCohortId, String indexKey, String hash) {
-        ephemeral.delete(tokenKey(hash));
+        deleteLink(hash);
         if (ephemeral.find(indexKey).filter(hash::equals).isPresent()) {
             ephemeral.delete(indexKey);
         }
@@ -279,13 +483,14 @@ public class InvitationTokenService {
     }
 
     /**
- * Puts a consumed token back after a MySQL rollback (DEC-47). Only a still
- * valid token is restored; an expired one stays dead. Restoring the index
- * too keeps the pair consistent even when a rotation consumed it.
- *
- * @param token the plaintext token that was consumed
- * @param state the state that was consumed
- */
+     * Puts a consumed token back after a MySQL rollback (DEC-47). Only a still
+     * valid token is restored; an expired one stays dead. The live-token index
+     * and the delivery-result index are restored with it, so a rolled-back
+     * redeem does not leave a link that no result can reach.
+     *
+     * @param token the plaintext token that was consumed
+     * @param state the state that was consumed
+     */
     public void restore(String token, InvitationTokenState state) {
         Duration remaining = Duration.between(Instant.now(), state.expiresAt());
         if (remaining.isZero() || remaining.isNegative()) {
@@ -295,6 +500,9 @@ public class InvitationTokenService {
         persistCohortOrganization(state.courseCohortId(), state.organizationId());
         ephemeral.save(tokenKey(hash), write(state), remaining);
         ephemeral.save(indexKey(state.courseCohortId(), state.email()), hash, remaining);
+        if (state.mailEventId() != null) {
+            ephemeral.save(mailKey(state.mailEventId()), hash, remaining);
+        }
         ephemeral.addToSet(cohortKey(state.courseCohortId()), hash, properties.maxLinkTtl());
     }
 
@@ -347,7 +555,7 @@ public class InvitationTokenService {
     public void revoke(UUID courseCohortId, String email) {
         String indexKey = indexKey(courseCohortId, email);
         ephemeral.consume(indexKey).ifPresent(hash -> {
-            ephemeral.delete(tokenKey(hash));
+            deleteLink(hash);
             ephemeral.removeFromSet(cohortKey(courseCohortId), hash);
         });
     }
@@ -366,9 +574,8 @@ public class InvitationTokenService {
         Set<String> hashes = ephemeral.members(cohortKey(courseCohortId));
         int revoked = 0;
         for (String hash : hashes) {
-            Optional<InvitationTokenState> state = findState(tokenKey(hash));
+            Optional<InvitationTokenState> state = deleteLink(hash);
             if (state.isPresent()) {
-                ephemeral.delete(tokenKey(hash));
                 ephemeral.delete(indexKey(courseCohortId, state.get().email()));
                 revoked++;
             }
@@ -386,7 +593,7 @@ public class InvitationTokenService {
 
     private void invalidate(String indexKey, UUID courseCohortId) {
         ephemeral.consume(indexKey).ifPresent(hash -> {
-            ephemeral.delete(tokenKey(hash));
+            deleteLink(hash);
             ephemeral.removeFromSet(cohortKey(courseCohortId), hash);
         });
     }
@@ -434,8 +641,43 @@ public class InvitationTokenService {
         return ephemeral.find(key).flatMap(this::read);
     }
 
+    /**
+     * Consumes the token and drops the delivery-result index its state points
+     * at, so a redeemed link leaves no key behind. The index would otherwise
+     * live until the link's TTL, and nothing would ever resolve it again.
+     *
+     * @param key the token key
+     * @return the consumed state, or empty when the token was already gone
+     */
     private Optional<InvitationTokenState> consumeState(String key) {
-        return ephemeral.consume(key).flatMap(this::read);
+        Optional<InvitationTokenState> state = ephemeral.consume(key).flatMap(this::read);
+        dropMailIndex(state);
+        return state;
+    }
+
+    /**
+     * Deletes a link and its delivery-result index. Read and delete are one
+     * GETDEL, like {@link #consumeState(String)}: a rewrite that lands in
+     * between cannot leave the index behind with a state the caller never saw.
+     *
+     * @param hash hash of the token to delete
+     * @return the state that was deleted, or empty when it was already gone
+     */
+    private Optional<InvitationTokenState> deleteLink(String hash) {
+        Optional<InvitationTokenState> state = ephemeral.consume(tokenKey(hash)).flatMap(this::read);
+        dropMailIndex(state);
+        return state;
+    }
+
+    /**
+     * Drops the delivery-result index a state points at, so no
+     * {@code invit:mail:} key outlives the link that carried it.
+     *
+     * @param state the state that was just removed, when it was readable
+     */
+    private void dropMailIndex(Optional<InvitationTokenState> state) {
+        state.map(InvitationTokenState::mailEventId)
+                .ifPresent(mailEventId -> ephemeral.delete(mailKey(mailEventId)));
     }
 
     private static int parse(String value) {
@@ -483,5 +725,9 @@ public class InvitationTokenService {
 
     private static String cohortOriginKey(UUID courseCohortId) {
         return COHORT_ORIGIN_PREFIX + courseCohortId;
+    }
+
+    private static String mailKey(UUID mailEventId) {
+        return MAIL_PREFIX + mailEventId;
     }
 }
