@@ -117,11 +117,12 @@ class InvitationTokenServiceTest {
     void resend_true_invalidates_the_index_and_issues_a_new_token() {
         String oldHash = TokenHashing.sha256Base64Url("old-token");
         when(ephemeral.consume("invit:index:" + COHORT + ":" + EMAIL)).thenReturn(Optional.of(oldHash));
+        when(ephemeral.consume("invit:token:" + oldHash)).thenReturn(Optional.empty());
 
         InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
                 "Programacion IV", Duration.ofHours(72), true);
 
-        verify(ephemeral).delete("invit:token:" + oldHash);
+        verify(ephemeral).consume("invit:token:" + oldHash);
         verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, oldHash);
         // Contract rule 2: the wrong-code budget belongs to the pair and must
         // survive a resend.
@@ -150,6 +151,7 @@ class InvitationTokenServiceTest {
                 .thenReturn(Optional.empty(), Optional.of(foreignHash));
         when(ephemeral.find("invit:token:" + foreignHash))
                 .thenReturn(Optional.of(mapper.writeValueAsString(foreign)));
+        when(ephemeral.consume(startsWith("invit:token:"))).thenReturn(Optional.empty());
 
         InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
                 "Programacion IV", Duration.ofHours(72), false);
@@ -160,7 +162,7 @@ class InvitationTokenServiceTest {
         ArgumentCaptor<String> indexWrite = ArgumentCaptor.forClass(String.class);
         verify(ephemeral).save(startsWith("invit:index:"), indexWrite.capture(), any());
         String lostHash = indexWrite.getValue();
-        verify(ephemeral).delete("invit:token:" + lostHash);
+        verify(ephemeral).consume("invit:token:" + lostHash);
         verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, lostHash);
         // The re-read showed the winner's hash, so its index must be untouched.
         verify(ephemeral, never()).delete("invit:index:" + COHORT + ":" + EMAIL);
@@ -216,12 +218,12 @@ class InvitationTokenServiceTest {
         InvitationTokenState state = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
                 COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(1)));
         when(ephemeral.members("invit:cohort:" + COHORT)).thenReturn(Set.of(hash));
-        when(ephemeral.find("invit:token:" + hash))
+        when(ephemeral.consume("invit:token:" + hash))
                 .thenReturn(Optional.of(mapper.writeValueAsString(state)));
 
         assertThat(tokens.revokeCohort(COHORT)).isEqualTo(1);
 
-        verify(ephemeral).delete("invit:token:" + hash);
+        verify(ephemeral).consume("invit:token:" + hash);
         verify(ephemeral).delete("invit:index:" + COHORT + ":" + EMAIL);
         verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, hash);
         // Rule 2: a revocation, like a resend, never returns the budget.
@@ -246,11 +248,67 @@ class InvitationTokenServiceTest {
     }
 
     @Test
-    void remembering_a_mail_indexes_the_token_hash_under_the_mail_event_id() {
+    void remembering_a_mail_indexes_the_token_hash_under_the_mail_event_id() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("the-secret");
+        InvitationTokenState queued = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
+                Instant.now().plus(Duration.ofDays(7)));
+        String stored = mapper.writeValueAsString(queued);
+        when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(stored));
+        when(ephemeral.replaceIfUnchanged(eq("invit:token:" + hash), eq(stored), anyString()))
+                .thenReturn(true);
+
         tokens.rememberMail("the-secret", MAIL_EVENT_ID, Duration.ofDays(7));
 
-        verify(ephemeral).save("invit:mail:" + MAIL_EVENT_ID,
-                TokenHashing.sha256Base64Url("the-secret"), Duration.ofDays(7));
+        verify(ephemeral).save("invit:mail:" + MAIL_EVENT_ID, hash, Duration.ofDays(7));
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(ephemeral).replaceIfUnchanged(eq("invit:token:" + hash), eq(stored), json.capture());
+        assertThat(json.getValue()).contains(MAIL_EVENT_ID.toString());
+    }
+
+    @Test
+    void a_mail_whose_link_died_while_it_was_queued_leaves_no_index() {
+        when(ephemeral.find(startsWith("invit:token:"))).thenReturn(Optional.empty());
+
+        tokens.rememberMail("revoked", MAIL_EVENT_ID, Duration.ofDays(7));
+
+        verify(ephemeral, never()).save(eq("invit:mail:" + MAIL_EVENT_ID), anyString(), any());
+    }
+
+    @Test
+    void a_second_mail_for_the_same_link_drops_the_previous_index() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("twice");
+        UUID previous = UUID.randomUUID();
+        InvitationTokenState first = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
+                Instant.now().plus(Duration.ofDays(7)), InvitationDeliveryStatus.QUEUED, null, null,
+                previous);
+        String stored = mapper.writeValueAsString(first);
+        when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(stored));
+        when(ephemeral.replaceIfUnchanged(eq("invit:token:" + hash), eq(stored), anyString()))
+                .thenReturn(true);
+
+        tokens.rememberMail("twice", MAIL_EVENT_ID, Duration.ofDays(7));
+
+        verify(ephemeral).delete("invit:mail:" + previous);
+        verify(ephemeral).save("invit:mail:" + MAIL_EVENT_ID, hash, Duration.ofDays(7));
+    }
+
+    @Test
+    void a_result_for_another_mail_of_the_same_link_is_ignored() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("resent");
+        InvitationTokenState sent = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
+                Instant.now().plus(Duration.ofDays(7)), InvitationDeliveryStatus.QUEUED, null, null,
+                UUID.randomUUID());
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
+        when(ephemeral.find("invit:token:" + hash))
+                .thenReturn(Optional.of(mapper.writeValueAsString(sent)));
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.BOUNCED,
+                Instant.now(), "old mail", EMAIL)).isEqualTo(InvitationDeliveryOutcome.IGNORED);
+        verify(ephemeral, never()).replaceIfUnchanged(anyString(), anyString(), anyString());
+        verify(ephemeral).delete("invit:mail:" + MAIL_EVENT_ID);
     }
 
     @Test

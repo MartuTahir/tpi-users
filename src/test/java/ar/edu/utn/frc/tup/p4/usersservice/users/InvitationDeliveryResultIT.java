@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.MailDeliveryResultList
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -307,6 +308,36 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
         assertThat(tokens.peek(issued.token())).isEmpty();
         assertThat(state(linkToken(newMail)).deliveryStatus())
                 .isEqualTo(InvitationDeliveryStatus.QUEUED);
+    }
+
+    @Test
+    void a_state_with_fields_this_release_does_not_know_still_applies_the_result() {
+        Issued issued = issue("additive");
+        String key = tokenKey(issued);
+        String stored = ephemeral.find(key).orElseThrow();
+        redis.opsForValue().set(key, stored.replace("}", ",\"futureField\":true}"));
+
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "SENT", Instant.now()));
+
+        assertThat(state(issued.token()).deliveryStatus()).isEqualTo(InvitationDeliveryStatus.SENT);
+    }
+
+    @Test
+    void a_state_written_before_the_delivery_fields_existed_is_read_as_queued() throws Exception {
+        Issued issued = issue("legacy");
+        String key = tokenKey(issued);
+        ObjectNode legacy = (ObjectNode) mapper.readTree(ephemeral.find(key).orElseThrow());
+        legacy.remove("deliveryStatus");
+        legacy.remove("deliveryUpdatedAt");
+        legacy.remove("deliveryReason");
+        legacy.remove("mailEventId");
+        redis.opsForValue().set(key, mapper.writeValueAsString(legacy));
+
+        deliveries.consume(result(UUID.randomUUID(), issued.mailEventId(), issued.email(),
+                "SENT", Instant.now()));
+
+        assertThat(state(issued.token()).deliveryStatus()).isEqualTo(InvitationDeliveryStatus.SENT);
     }
 
     @Test
