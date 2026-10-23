@@ -174,6 +174,9 @@ Example:
   - `trigger`: string, required. `USER_CHANGE` (the user proved the current
     password) or `PASSWORD_RESET` (set through a reset link).
 - The payload never carries the password, its hash, or any link.
+- The same payload is also written to `identity.audit.events` (see
+  [Identity audit](#domain-identity-audit)) for the audit trail. Consumers of this topic are
+  not affected.
 
 Example:
 
@@ -408,8 +411,8 @@ Example:
 ## Domain: Identity audit
 
 - Topic: `identity.audit.events`
-- Message Key: the id of the affected record (`userId`, `entryId`, or
-  `requestId`, depending on the event). It is outside the JSON value.
+- Message Key: the id of the affected record (`userId`, `entryId`,
+  `requestId` or `attemptId`, depending on the event). It is outside the JSON value.
 - Justification: records of who did what must stay ordered for the same
   record, while different records can be distributed across partitions.
 - Every event still has its own unique `event_id`.
@@ -733,6 +736,96 @@ Example:
 - Message Key: `courseCohortId`.
 - Payload fields: `course_cohort_id`, `email` (`null` when the whole cohort was
   revoked), `revoked_by`, `occurred_at`.
+
+### TOTP_ENABLED
+
+- Description: published when a user proves the pending TOTP secret with its first code and the
+  second factor becomes active (`TotpService.confirm`). It is written in the same transaction as
+  the activation, so a rejected confirm publishes nothing. Issuing the secret (`setup`) publishes
+  nothing: a secret that no code has proven is not a second factor yet.
+- Event Type: `TOTP_ENABLED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Message Key: `user_id`.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `occurred_at`: string ISO-8601 instant, required.
+- The payload never carries the secret, a code or a recovery code.
+
+### TOTP_DISABLED
+
+- Description: published when a user turns the TOTP second factor off (`TotpService.disable`),
+  after the password and a code were accepted. Same transaction as the change.
+- Event Type: `TOTP_DISABLED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Message Key: `user_id`.
+- Payload fields: the same as `TOTP_ENABLED`.
+
+### TOTP_RECOVERY_CODES_REGENERATED
+
+- Description: published when a user replaces the recovery codes with new ones
+  (`TotpService.regenerateRecoveryCodes`). The confirm that first issues codes publishes
+  `TOTP_ENABLED` instead.
+- Event Type: `TOTP_RECOVERY_CODES_REGENERATED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; nobody is notified.
+- Message Key: `user_id`.
+- Payload fields: the same as `TOTP_ENABLED`. Neither the old nor the new codes are published.
+
+### PASSWORD_CHANGED (audit copy)
+
+- Description: the `PASSWORD_CHANGED` event of the Users domain, written a second time to this
+  topic in the same transaction, so the audit trail has it without consumers of
+  `users.events` being involved.
+- Event Type: `PASSWORD_CHANGED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Message Key: `user_id`.
+- Payload fields: the same as `PASSWORD_CHANGED` in the Users domain (`user_id`, `changed_at`,
+  `trigger`). It carries no password, hash or link.
+
+### LOGIN_LOCKED
+
+- Description: published when failed logins lock an **existing** account. Failed attempts are not
+  published one by one: that would record every address anyone types, registered or not. Only the
+  first refusal of each lock is published; the refusals during the same lock are not, and an
+  address that has no account publishes nothing. A new lock after the previous one expired is
+  published again.
+- Event Type: `LOGIN_LOCKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only; the account owner is not notified.
+- Message Key: `user_id`.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `occurred_at`: string ISO-8601 instant, required.
+  - `lock_seconds`: integer, required. How long the lock lasts from that refusal.
+- The payload carries neither the address nor the password. It is written in a transaction of its
+  own, because the refused login rolls its own back; if it cannot be written the login still
+  answers `too-many-attempts`.
+
+### ASSESSMENT_TOKEN_REVOKED
+
+- Description: published when a service client revokes the assessment tokens of an attempt
+  (`DELETE /api/users/auth/assessment-tokens/{attempt_id}`). Issuing tokens is routine and high
+  volume and is not published. The event is written before the revocation is applied and rolls
+  back with it, so nothing is reported that did not happen. A refused request publishes nothing.
+- Event Type: `ASSESSMENT_TOKEN_REVOKED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: none. Security audit trail only.
+- Message Key: `attempt_id`.
+- Payload fields:
+  - `client_id`: string, required. The service client that asked for the revocation.
+  - `attempt_id`: string UUID, required.
+  - `occurred_at`: string ISO-8601 instant, required.
+- The revocation is idempotent, so a repeated request publishes another event: the request is
+  idempotent, the evidence is not. No token is ever published.
 
 ## Domain: Notifications
 
