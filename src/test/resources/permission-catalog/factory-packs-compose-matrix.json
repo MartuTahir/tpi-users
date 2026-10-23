@@ -97,6 +97,7 @@
       "course.attendance.write",
       "course.cohort.configure",
       "course.cohort.read",
+      "course.cohort.write",
       "course.content.read",
       "course.content.write",
       "course.course-base.read",

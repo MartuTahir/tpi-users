@@ -153,6 +153,7 @@ public enum FactoryPack {
                 "course.attendance.write",
                 "course.cohort.configure",
                 COURSE_COHORT_READ,
+                "course.cohort.write",
                 "course.content.read",
                 "course.content.write",
                 "course.course-base.read",

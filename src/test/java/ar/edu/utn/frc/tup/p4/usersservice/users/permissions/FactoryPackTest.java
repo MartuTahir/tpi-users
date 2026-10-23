@@ -59,7 +59,7 @@ class FactoryPackTest {
                 "engine-challenge.progress.read", "market.assigned-market.read",
                 "theoretical-challenge.attempt.read", "practical-challenge.attempt.read",
                 "practical-challenge.workspace.write");
-        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(122).contains(
+        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(123).contains(
                 "users.directory.read", "users.whitelist-requests.write",
                 "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
                 "backoffice.reports.read", "engine-challenge.marketplace.read",
@@ -110,7 +110,7 @@ class FactoryPackTest {
                 "course.enrollment.self", "course.progress.self");
         assertThat(coursePermissions(FactoryPack.PROFESSOR)).containsExactlyInAnyOrder(
                 "course.attendance.read", "course.attendance.write", "course.cohort.configure",
-                "course.cohort.read", "course.content.read", "course.content.write",
+                "course.cohort.read", "course.cohort.write", "course.content.read", "course.content.write",
                 "course.course-base.read", "course.course-base.write", "course.enrollment.write", "course.enrollments.read",
                 "course.groups.write");
         assertThat(coursePermissions(FactoryPack.GESTOR)).containsExactlyInAnyOrder(
