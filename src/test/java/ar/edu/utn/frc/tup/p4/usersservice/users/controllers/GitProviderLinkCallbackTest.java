@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GitProviderLinkService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -20,8 +21,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -84,8 +87,26 @@ class GitProviderLinkCallbackTest {
     }
 
     @Test
-    void anUnknownOrAlreadyUsedStateIsInvalid() {
+    void anUnknownStateIsInvalid() {
         assertInvalidState(null);
+    }
+
+    @Test
+    void aStateCanBeRedeemedOnlyOnceAndIsConsumedBeforeTheProviderIsAsked() {
+        when(ephemeral.consume("gitlink:the-state"))
+                .thenReturn(Optional.of(caller + ":github"), Optional.empty());
+        when(client.exchange("auth-code")).thenReturn(identity);
+
+        controller.callback(person, "github", body());
+        assertThatThrownBy(() -> controller.callback(person, "github", body())).isInstanceOfSatisfying(
+                ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidLinkState().getCode()));
+
+        InOrder order = inOrder(ephemeral, client, links);
+        order.verify(ephemeral).consume("gitlink:the-state");
+        order.verify(client).exchange("auth-code");
+        order.verify(links).link(caller, GitProvider.GITHUB, identity);
+        verify(client, times(1)).exchange(any());
+        verify(links, times(1)).link(any(), any(), any());
     }
 
     @Test

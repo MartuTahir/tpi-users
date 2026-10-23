@@ -19,6 +19,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -27,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -276,11 +278,20 @@ class AssetServiceFailureModesTest {
 
     @Test
     void anObjectWithANegativeLengthIsUnavailableAndItsStreamIsClosed() {
-        ByteArrayInputStream stream = new ByteArrayInputStream(new byte[0]);
+        AtomicBoolean closed = new AtomicBoolean();
+        ByteArrayInputStream stream = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() throws IOException {
+                closed.set(true);
+                super.close();
+            }
+        };
         when(s3.getObject(any(GetObjectRequest.class))).thenReturn(new ResponseInputStream<>(
                 GetObjectResponse.builder().contentLength(-1L).build(), stream));
 
         assertCode(() -> service().open(HASH), ApiException.storageUnavailable());
+
+        assertThat(closed).isTrue();
     }
 
     @Test

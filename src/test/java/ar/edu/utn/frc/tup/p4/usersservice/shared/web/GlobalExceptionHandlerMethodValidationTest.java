@@ -24,8 +24,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * A failed {@code @Validated} controller parameter becomes a 400 whose errors use the names
- * the client sent: for a bean argument the wire names of its fields, nested, inherited or
- * indexed; for a plain parameter, the parameter name.
+ * the client sent: for a bean argument the wire names of its fields (annotated, inherited, nested
+ * records, and the position kept on an indexed one); for a plain parameter, the parameter name.
  */
 class GlobalExceptionHandlerMethodValidationTest {
 
@@ -43,7 +43,8 @@ class GlobalExceptionHandlerMethodValidationTest {
         String wireName;
         String plain;
         Child child;
-        List<Child> items;
+        @JsonProperty("tag_list")
+        List<String> tags;
     }
 
     record Child(@JsonProperty("inner_value") String innerValue) { }
@@ -78,14 +79,14 @@ class GlobalExceptionHandlerMethodValidationTest {
                 rejected("inheritedName", "NotBlank"),
                 rejected("plain", "NotBlank"),
                 rejected("child.innerValue", "NotBlank"),
-                rejected("items[0].innerValue", "NotBlank"),
+                rejected("tags[1]", "NotBlank"),
                 rejected("nowhere", "NotBlank")));
 
         assertThat(problem.getStatus()).isEqualTo(400);
         assertThat(problem.getType()).isEqualTo(ErrorTypes.VALIDATION);
         assertThat(problem.getDetail()).isEqualTo("The request parameters are not valid.");
         assertThat(errors(problem)).extracting(e -> e.get("field")).containsExactly(
-                "wire_name", "inherited_name", "plain", "child.inner_value", "items[0].innerValue", "nowhere");
+                "wire_name", "inherited_name", "plain", "child.inner_value", "tag_list[1]", "nowhere");
         assertThat(errors(problem)).extracting(e -> e.get("code")).containsOnly("VALIDATION_REQUIRED");
     }
 

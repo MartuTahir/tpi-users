@@ -33,14 +33,14 @@ class RegistrationControllerTest {
     }
 
     @Test
-    void theRemovedProfessorEndpointStillHandsOverToTheServiceWhichAnswersGone() {
+    void theRemovedProfessorEndpointStillDelegatesItsFieldsToTheService() {
         controller.registerProfessor(new StaffRegistrationRequest("Ana", "Perez", "ana@utn.edu.ar", "pw", "v7"));
 
         verify(registration).registerProfessor("Ana", "Perez", "ana@utn.edu.ar", "pw", "v7");
     }
 
     @Test
-    void theRemovedManagerEndpointStillHandsOverToTheServiceWhichAnswersGone() {
+    void theRemovedManagerEndpointStillDelegatesItsFieldsToTheService() {
         controller.registerManager(new StaffRegistrationRequest("Beto", "Gomez", "beto@utn.edu.ar", "pw2", "v8"));
 
         verify(registration).registerManager("Beto", "Gomez", "beto@utn.edu.ar", "pw2", "v8");
