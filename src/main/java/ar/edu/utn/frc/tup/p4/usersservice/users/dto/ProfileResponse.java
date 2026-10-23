@@ -10,6 +10,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  * caller authorized with {@code users.legajo.read} and is {@code null} otherwise.
  *
  * @param id unique identifier of the user
+ * @param publicRef opaque reference of the user, for public URLs instead of the id
  * @param firstNames first name(s) of the user
  * @param lastNames last name(s) of the user
  * @param githubUsername linked GitHub username, if any
@@ -24,6 +25,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 // caller-supplied flag.
 @SuppressWarnings("PMD.CommentSize")
 public record ProfileResponse(String id,
+                             @JsonProperty("public_ref") String publicRef,
                              @JsonProperty("first_names") String firstNames,
                              @JsonProperty("last_names") String lastNames,
                              @JsonProperty("github_username") String githubUsername,

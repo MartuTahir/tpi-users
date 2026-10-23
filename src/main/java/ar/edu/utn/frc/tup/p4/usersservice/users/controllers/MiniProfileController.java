@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.UUID;
 
 /** The profile card of another account, open to every signed-in person. */
 @Tag(name = "Mini profile", description = "The profile card of another account.")
@@ -45,6 +44,8 @@ public class MiniProfileController {
      */
     @Operation(summary = "Another person's profile card",
             description = """
+                    `{id}` is the account id or its `public_ref`, the opaque reference that a public
+                    URL uses so that it does not carry the id.
                     What a signed-in person may see of someone else: name, GitHub username,
                     avatar, banner, the short description and the optional profile data the user
                     filled in (`country`, `city`, `time_zone`, `workplace` and up to four
@@ -62,7 +63,7 @@ public class MiniProfileController {
     // Same gate as GET /profile/{id}: a person, or a service with the scope.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
     @GetMapping("/profile/{id}/mini")
-    public MiniProfileResponse miniProfile(@PathVariable UUID id) {
+    public MiniProfileResponse miniProfile(@PathVariable String id) {
         return miniProfiles.find(id);
     }
 

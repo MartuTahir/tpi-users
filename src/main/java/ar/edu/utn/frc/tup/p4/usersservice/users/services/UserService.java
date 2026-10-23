@@ -77,6 +77,8 @@ public class UserService {
     private final TermsAcceptanceRecorder termsLog;
     /** Clock used to stamp acceptance/revocation events, for testability. */
     private final Clock clock;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
 
     /**
      * Creates the service with its dependencies.
@@ -92,15 +94,17 @@ public class UserService {
      * @param imageStorage        the profile image storage
      * @param termsAcceptanceRecorder the terms-acceptance event log
      * @param systemClock clock used to stamp acceptance/revocation events
+     * @param publicRefCodec opaque reference of an account
      */
-    // 11 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
+    // 12 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher,
                        KafkaTopicsProperties topicProperties,
                        TermsVersionService termsVersionService,
                        GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
-                       TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock) {
+                       TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock,
+                       PublicRefCodec publicRefCodec) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -112,6 +116,7 @@ public class UserService {
         this.images = imageStorage;
         this.termsLog = termsAcceptanceRecorder;
         this.clock = systemClock;
+        this.publicRefs = publicRefCodec;
     }
 
     /**
@@ -270,10 +275,25 @@ public class UserService {
         User u = find(id);
         boolean isAdmin = actorRole == Role.ADMIN;
         boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
-        return new ProfileResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames(),
+        return new ProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
                 isAdmin ? u.getAccountStatus() : null);
+    }
+
+    /**
+     * Same as {@link #profile(UUID, UUID, boolean)}, for an id that came from a URL: it may be the
+     * account's UUID or its opaque public reference.
+     *
+     * @param actorId id of the authenticated person, or {@code null} for a service caller
+     * @param idOrRef id or public reference of the account whose profile is requested
+     * @param serviceCanReadLegajo whether a service caller was granted the legajo scope
+     * @return the profile data, scoped to the caller's role
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse profile(UUID actorId, String idOrRef, boolean serviceCanReadLegajo) {
+        return profile(actorId, publicRefs.resolve(idOrRef), serviceCanReadLegajo);
     }
 
     /**
@@ -304,8 +324,8 @@ public class UserService {
             default -> throw ApiException.accessDenied();
         };
         return users.stream()
-                .map(u -> new UserListItemResponse(u.getId().toString(), u.getFirstNames(),
-                        u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
+                .map(u -> new UserListItemResponse(u.getId().toString(), publicRefs.encode(u.getId()),
+                        u.getFirstNames(), u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
                         u.getAccountStatus(), u.getCreatedAt()))
                 .toList();
     }
