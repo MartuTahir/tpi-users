@@ -129,12 +129,22 @@ ORDER BY created_at;
 
 ## Panel rows stuck in QUEUED / "sin confirmación"
 
-The panel belongs to Cursos. A row in `QUEUED` for more than 15 minutes without
-a delivery result is shown as "no confirmation", because E5
-(`MAIL_DELIVERY_RESULT`) is not implemented yet (issue #74). Usuarios is not the
-source of truth: check that the E2 classification and the E4 mail are
-`PUBLISHED` in `outbox_events`; if they are, the pending part is on the
-Notifications/Cursos side.
+The panel belongs to Cursos, and both services consume the same E5
+(`MAIL_DELIVERY_RESULT`). Usuarios records the result on the invitation token to
+close the loop, but does not rebuild the panel from it. A row still `QUEUED`
+means one of:
+
+- Notifications never published an E5 for the E4: check that the mail row is
+  `PUBLISHED` in `outbox_events` (see above). The pending part is then on the
+  Notifications side.
+- Usuarios discarded the result. `GET` the token in Redis by the SHA-256 of the
+  link and look at `deliveryStatus`. It stays `QUEUED` when the mail index
+  (`invit:mail:{mailEventId}`) is gone: the E4 id never reached this service, or
+  the link was already rotated, redeemed, revoked or expired. The panel and the
+  token disagreeing points to the Cursos consumer.
+
+Expired is not a status: it is derived from `expiresAt`, and a result that
+arrives after it is dropped.
 
 ## Courses does not answer the roster check
 

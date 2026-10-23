@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseValidationListener;
+import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.MailDeliveryResultListener;
+import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.MailDeliveryResultPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -54,7 +56,8 @@ import static org.mockito.Mockito.verify;
  * The course-validation consumer parks failed records on {@code courses.events.DLT};
  * discarded records advance the {@code users-service} offset and never land there.
  * The invitation consumer ignores records it cannot attribute to its contract and
- * parks only its own invalid events, so no record reaches the DLT twice.
+ * parks only its own invalid events, so no record reaches the DLT twice. The
+ * delivery-result consumer does the same on {@code notifications.events.DLT}.
  */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
@@ -63,9 +66,11 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     private static final String COURSES_DLT = "courses.events.DLT";
     private static final String USERS_EVENTS = "users.events";
     private static final String NOTIFICATIONS_EVENTS = "notifications.events";
+    private static final String NOTIFICATIONS_DLT = "notifications.events.DLT";
     private static final String IDENTITY_AUDIT_EVENTS = "identity.audit.events";
     private static final String GROUP = "users-service";
     private static final String INVITATIONS_GROUP = "users-service-invitations";
+    private static final String DELIVERY_GROUP = "users-service-invitation-delivery";
     private static final String PRODUCER = "tema-02-cursos-matricula";
     private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
     /** More partitions than the single-partition DLT, so the source partition may not exist there. */
@@ -98,6 +103,9 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
 
     @MockitoSpyBean
     private CohortInvitationListener invitations;
+
+    @MockitoSpyBean
+    private MailDeliveryResultListener deliveryResults;
 
     @BeforeEach
     void startListener() throws InterruptedException {
@@ -267,6 +275,25 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anInvalidDeliveryResultIsDeadLetteredToTheNotificationsDltWithoutRetries() throws Exception {
+        // Its own type, version and payload, but a producer that is not
+        // Notifications: retrying changes nothing, so it is parked at once.
+        String key = UUID.randomUUID().toString();
+        String message = deliveryResultEnvelope(UUID.randomUUID(), "other-service");
+
+        try (KafkaConsumer<String, String> deadLetters = consumer(NOTIFICATIONS_DLT)) {
+            seekToEnd(deadLetters);
+            int partition = publishTo(NOTIFICATIONS_EVENTS, key, message);
+
+            List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, POISON_BUDGET);
+            assertThat(records).hasSize(1);
+            assertDeadLetter(records.getFirst(), key, partition, message,
+                    MailDeliveryResultPoisonException.class, NOTIFICATIONS_EVENTS, DELIVERY_GROUP);
+            verify(deliveryResults, timeout(5_000).times(1)).consume(message);
+        }
+    }
+
+    @Test
     void anInvalidUserIdIsDeadLetteredWithoutRetries() throws Exception {
         String message = """
                 {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
@@ -329,7 +356,11 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     }
 
     private int publish(String key, String value) throws Exception {
-        return kafka.send(COURSES_EVENTS, key, value).get(10, java.util.concurrent.TimeUnit.SECONDS)
+        return publishTo(COURSES_EVENTS, key, value);
+    }
+
+    private int publishTo(String topic, String key, String value) throws Exception {
+        return kafka.send(topic, key, value).get(10, java.util.concurrent.TimeUnit.SECONDS)
                 .getRecordMetadata().partition();
     }
 
@@ -394,6 +425,15 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
                 """.formatted(eventId, producer, UUID.randomUUID(), COHORT_ID, UUID.randomUUID());
     }
 
+    private static String deliveryResultEnvelope(UUID eventId, String producer) {
+        return """
+                {"event_id":"%s","event_type":"MAIL_DELIVERY_RESULT","event_version":1,
+                 "timestamp":"2026-10-20T12:00:00Z","producer":"%s",
+                 "payload":{"mail_event_id":"%s","recipient":"invitee@utn.edu.ar",
+                            "occurred_at":"2026-10-20T12:00:00Z","status":"SENT","reason":null}}
+                """.formatted(eventId, producer, UUID.randomUUID());
+    }
+
     private static String invalidInvitationPayload(UUID eventId) {
         return """
                 {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
@@ -410,10 +450,16 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
 
     private void assertDeadLetter(ConsumerRecord<String, String> deadLetter, String key, int partition,
                                   String value, Class<? extends Throwable> cause, String group) {
+        assertDeadLetter(deadLetter, key, partition, value, cause, COURSES_EVENTS, group);
+    }
+
+    private void assertDeadLetter(ConsumerRecord<String, String> deadLetter, String key, int partition,
+                                  String value, Class<? extends Throwable> cause, String topic,
+                                  String group) {
         assertThat(deadLetter.key()).isEqualTo(key);
         // The producer picks the physical DLT partition; the source one travels in the header.
         assertThat(deadLetter.value()).isEqualTo(value);
-        assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_TOPIC)).isEqualTo(COURSES_EVENTS);
+        assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_TOPIC)).isEqualTo(topic);
         assertThat(headerInt(deadLetter, KafkaHeaders.DLT_ORIGINAL_PARTITION)).isEqualTo(partition);
         assertThat(header(deadLetter, KafkaHeaders.DLT_ORIGINAL_CONSUMER_GROUP)).isEqualTo(group);
         String reported = header(deadLetter, KafkaHeaders.DLT_EXCEPTION_FQCN) + " "
@@ -514,6 +560,7 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
                     new NewTopic(COURSES_DLT, 1, (short) 1),
                     new NewTopic(USERS_EVENTS, 1, (short) 1),
                     new NewTopic(NOTIFICATIONS_EVENTS, 1, (short) 1),
+                    new NewTopic(NOTIFICATIONS_DLT, 1, (short) 1),
                     new NewTopic(IDENTITY_AUDIT_EVENTS, 1, (short) 1))).all().get();
         } catch (ExecutionException exception) {
             if (!(exception.getCause() instanceof TopicExistsException)) {

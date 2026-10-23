@@ -138,6 +138,7 @@ sees the `X-*` headers.
 | `docs/SPEC-users-service.md` | The decisions (`DEC-xx`) and the reasoning behind them |
 | `docs/invitations-runbook.md` | Invitation flow on-call guide: revocation, stuck outbox, TTL, secret retention |
 | `docs/SPEC-totp-second-factor.md` | The authenticator-app second factor: decisions, flows, tests |
+| `docs/SPEC-invitation-delivery-result.md` | Invitation mail delivery results (E5): decisions, state model, tests |
 | `docs/runbooks/totp-lockout.md` | A user is locked out by TOTP, or the encryption key is lost |
 | `docs/SPEC-terms-of-service.md` | Versionable Terms and Conditions: decisions, the TERMS gate, activation, API |
 | `../TASK-ASSIGNMENT.md` | Who owns which files |

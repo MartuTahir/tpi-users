@@ -821,6 +821,48 @@ Example:
 }
 ```
 
+## Consumed Contract: MAIL_DELIVERY_RESULT
+
+- Domain: Notifications (E5)
+- Topic: `notifications.events`
+- Event Type: `MAIL_DELIVERY_RESULT`
+- Event Version: `1`
+- Producer: `tema-11-social-notifications`
+- Consumer group: `users-service-invitation-delivery`
+- Contract keys: `users.kafka.mail-delivery.{event-type,event-version,producer}`.
+- Wire: snake_case, like the rest of the topic.
+
+This service consumes E5 to close the loop on the invitation mails it queued as
+E4. It is not the source of the panel: Cursos consumes the same event for that.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `payload.mail_event_id` | string UUID | yes | `event_id` of the E4 this result answers. |
+| `payload.correlation_id` | string UUID | no | Echo of the E4 value (`roster_entry_id` for invitations). Informational. |
+| `payload.recipient` | string email | yes | Address the mail was sent to. Checked against the token. |
+| `payload.occurred_at` | string ISO-8601 UTC | yes | Moment the provider reported the outcome. |
+| `payload.status` | string | yes | `SENT`, `FAILED` or `BOUNCED`. There is no `EXPIRED`. |
+| `payload.reason` | string | no | Provider reason, stored truncated to 200 characters. |
+
+Behavior:
+
+- **Join.** `payload.mail_event_id` resolves to `invit:mail:{mailEventId}`, an
+  index from the E4 id to the SHA-256 of the token that mail carried. It is
+  written in the same transaction that queues the mail and dies with the link.
+  An id this service never queued, or one whose link was rotated, redeemed,
+  revoked or expired, is discarded.
+- **State.** The result is stored on the invitation token (`v: 2`,
+  `deliveryStatus`, `deliveryUpdatedAt`, `deliveryReason`). Delivery states
+  only move forward: `QUEUED → SENT|FAILED|BOUNCED`, `SENT → FAILED|BOUNCED`,
+  `FAILED → BOUNCED`. A result older than the last applied one is discarded, so
+  out-of-order delivery cannot rewind the state.
+- **Idempotency.** The event id is claimed in `processed_events` with type
+  `MAIL_DELIVERY_RESULT`; a redelivery is a no-op.
+- **Poison.** Wrong `producer` or a malformed payload of this type is parked in
+  `notifications.events.DLT` without retries (3 retries × 2 s are reserved for
+  transient failures). Other types on this shared topic, unsupported versions
+  and unreadable JSON are ignored and never dead-lettered.
+
 ## Consumed Contract: GLOBAL_CONFIGURATION_CHANGED
 
 - Domain: Backoffice
