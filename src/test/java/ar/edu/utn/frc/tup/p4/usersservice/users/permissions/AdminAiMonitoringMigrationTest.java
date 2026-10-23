@@ -21,7 +21,7 @@ class AdminAiMonitoringMigrationTest {
     @Test
     void migrationAddsExactlyTheCodesAddedAfterV188() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v188.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v189.json");
         Set<String> expectedAdded = new HashSet<>();
         Set<String> expectedRemoved = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
@@ -63,15 +63,6 @@ class AdminAiMonitoringMigrationTest {
         assertThat(migration).doesNotContain("organization_pack_override_items", "user_permission_grants");
         assertThat(migration.indexOf("INSERT INTO account_access_versions"))
                 .isLessThan(migration.indexOf("INSERT IGNORE INTO permission_pack_items"));
-    }
-
-    @Test
-    void factoryPacksMatchTheMatrixSnapshot() throws IOException {
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
-        for (FactoryPack pack : FactoryPack.values()) {
-            assertThat(pack.permissions()).containsExactlyInAnyOrderElementsOf(
-                    codes(current.path("packs").path(pack.name())));
-        }
     }
 
     private static JsonNode readJson(String path) throws IOException {

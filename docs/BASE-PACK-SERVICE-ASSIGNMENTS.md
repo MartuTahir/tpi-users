@@ -119,6 +119,13 @@ to PROFESSOR. Migration V189 gives ADMIN and ORG_ADMIN read-only AI monitoring
 (`llm.consumption.read`, `llm.provider.read`, `llm.catalog.read`, `llm.policy.read`),
 which are now organization-scoped, and takes the same four reads out of
 PLATFORM_SUPER_ADMIN (a platform account cannot hold organization codes); the `*.write`
-codes stay platform-only. The resulting Java factory pack counts, including existing
-Users and Backoffice permissions, are STUDENT 59, PROFESSOR 123, GESTOR 74, ADMIN 141,
-ORG_ADMIN 141, and PLATFORM_SUPER_ADMIN 21.
+codes stay platform-only. Migration V190 adds the codes of the endpoints that develop
+guarded only by role in Market, Practical and Theoretical, to the packs of the roles those
+endpoints already required: `market.auction.bid` and `theoretical-challenge.telemetry.write`
+(STUDENT); `market.auction-management.read` and `market.chest.read`/`write` (PROFESSOR, GESTOR,
+ADMIN, ORG_ADMIN); `theoretical-challenge.integrity.read`/`write` and `item.export` (PROFESSOR, ADMIN,
+ORG_ADMIN); and the PROFESSOR-only `practical-challenge` code-review, grade-adjustment,
+regrade, authoring-copilot, git-authorization and bugfix-baseline read/write pairs plus
+`correction.requeue`. The resulting Java factory pack counts, including existing Users and
+Backoffice permissions, are STUDENT 61, PROFESSOR 142, GESTOR 77, ADMIN 147, ORG_ADMIN 147,
+and PLATFORM_SUPER_ADMIN 21.
