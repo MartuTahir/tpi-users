@@ -53,6 +53,9 @@ public class TotpService {
     /** Where "now" comes from. */
     private final Clock clock;
 
+    /** Audit evidence of turning the second factor on and off. */
+    private final TotpAudit audit;
+
     /**
      * Wires the service.
      *
@@ -63,10 +66,11 @@ public class TotpService {
      * @param totpThrottle the lockout of the checks
      * @param credentialService the users side
      * @param systemClock where "now" comes from
+     * @param totpAudit audit evidence of turning the second factor on and off
      */
     public TotpService(UserTotpRepository userTotpRepository, RecoveryCodeService recoveryCodeService,
                        SecretCipher secretCipher, TotpProperties totpProperties, TotpThrottle totpThrottle,
-                       CredentialService credentialService, Clock systemClock) {
+                       CredentialService credentialService, Clock systemClock, TotpAudit totpAudit) {
         this.totps = userTotpRepository;
         this.recoveryCodes = recoveryCodeService;
         this.cipher = secretCipher;
@@ -74,6 +78,7 @@ public class TotpService {
         this.throttle = totpThrottle;
         this.credentials = credentialService;
         this.clock = systemClock;
+        this.audit = totpAudit;
     }
 
     /**
@@ -189,9 +194,11 @@ public class TotpService {
         UserTotp pending = withStatus(userId, UserTotp.Status.PENDING).orElseThrow(ApiException::totpSetupRequired);
         throttle.check(userId, Bucket.MANAGE);
         acceptAppCode(pending, code);
-        pending.activate(clock.instant());
+        Instant now = clock.instant();
+        pending.activate(now);
         flushOrConflict(pending);
         List<String> codes = recoveryCodes.issue(userId);
+        audit.enabled(userId, now);
         throttle.clear(userId, Bucket.MANAGE);
         return codes;
     }
@@ -241,6 +248,7 @@ public class TotpService {
         active.disable(now);
         flushOrConflict(active);
         recoveryCodes.retireUnused(userId, now);
+        audit.disabled(userId, now);
         throttle.clear(userId, Bucket.MANAGE);
         throttle.clear(userId, Bucket.REPLAY);
     }
@@ -260,6 +268,7 @@ public class TotpService {
         throttle.check(userId, Bucket.MANAGE);
         acceptAppCode(active, code);
         List<String> codes = recoveryCodes.issue(userId);
+        audit.recoveryCodesRegenerated(userId, clock.instant());
         throttle.clear(userId, Bucket.MANAGE);
         throttle.clear(userId, Bucket.REPLAY);
         return codes;

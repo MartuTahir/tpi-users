@@ -49,8 +49,9 @@ class TotpServiceThrottleTest {
     private final TotpThrottle throttle = mock(TotpThrottle.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
     private final UUID user = UUID.randomUUID();
+    private final TotpAudit audit = mock(TotpAudit.class);
     private final TotpService service = new TotpService(totps, recoveryCodes, cipher,
-            new TotpProperties(null, "UTN FRC TUP", 1), throttle, credentials, clock);
+            new TotpProperties(null, "UTN FRC TUP", 1), throttle, credentials, clock, audit);
 
     @BeforeEach
     void everythingIsRight() {
@@ -154,5 +155,41 @@ class TotpServiceThrottleTest {
         service.confirm(user, code);
 
         verify(throttle).clear(user, Bucket.MANAGE);
+    }
+
+    @Test
+    void a_confirm_that_succeeds_reports_that_the_second_factor_is_on() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(pending()));
+
+        service.confirm(user, TotpGenerator.code(SECRET, TotpGenerator.step(clock.instant())));
+
+        verify(audit).enabled(user, clock.instant());
+    }
+
+    @Test
+    void a_disable_that_succeeds_reports_that_the_second_factor_is_off() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(active(0)));
+
+        service.disable(user, PASSWORD, currentCode());
+
+        verify(audit).disabled(user, clock.instant());
+    }
+
+    @Test
+    void new_recovery_codes_are_reported() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(active(0)));
+
+        service.regenerateRecoveryCodes(user, currentCode());
+
+        verify(audit).recoveryCodesRegenerated(user, clock.instant());
+    }
+
+    @Test
+    void a_rejected_confirm_reports_nothing() {
+        when(totps.findByUserIdAndDisabledAtIsNull(user)).thenReturn(Optional.of(pending()));
+
+        assertThatThrownBy(() -> service.confirm(user, "000000")).isInstanceOf(ApiException.class);
+
+        verify(audit, never()).enabled(any(), any());
     }
 }

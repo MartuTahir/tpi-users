@@ -146,13 +146,16 @@ class PasswordResetIT extends AbstractIntegrationTest {
         User user = createUser("evt1" + SUF);
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
 
-        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED"));
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED", USERS_TOPIC));
         assertThat(payload.get("user_id").asText()).isEqualTo(user.getId().toString());
         assertThat(payload.get("trigger").asText()).isEqualTo("USER_CHANGE");
         assertThat(Instant.parse(payload.get("changed_at").asText())).isNotNull();
         // Exact field set: nothing credential-shaped can ride along.
         assertThat(payload.fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("user_id", "changed_at", "trigger");
+        // The same fact is also written for the audit trail, with the same content.
+        assertThat(outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED", AUDIT_TOPIC)))
+                .isEqualTo(payload);
 
         JsonNode emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_PASSWORD_CHANGED"));
         assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());
@@ -164,8 +167,10 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.requestReset("evt2" + SUF);
         passwords.confirmReset(spy.lastToken(), "newvalidpassword1");
 
-        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED"));
+        JsonNode payload = outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED", USERS_TOPIC));
         assertThat(payload.get("trigger").asText()).isEqualTo("PASSWORD_RESET");
+        assertThat(outboxPayload(findOutboxEvent(user.getId(), "PASSWORD_CHANGED", AUDIT_TOPIC)))
+                .isEqualTo(payload);
         
         JsonNode emailPayload = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_PASSWORD_CHANGED"));
         assertThat(emailPayload.get("variables").get("firstNames").asText()).isEqualTo(user.getFirstNames());
@@ -197,6 +202,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED")).isZero();
 
         passwords.confirmReset(token, "newvalidpassword1");
-        assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED")).isEqualTo(1);
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED", USERS_TOPIC)).isEqualTo(1);
+        assertThat(countOutboxEvents(user.getId(), "PASSWORD_CHANGED", AUDIT_TOPIC)).isEqualTo(1);
     }
 }
