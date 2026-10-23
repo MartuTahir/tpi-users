@@ -114,6 +114,11 @@ subjects, adds the Notifications chat and moderation-history codes, and retires 
 Notifications codes. Migration V187 adds `users.directory.read` (staff lookup in
 `GET /users` and public profiles) to PROFESSOR, GESTOR, ADMIN and ORG_ADMIN, and takes
 `users.users.read` (account administration) out of PROFESSOR; organization overrides,
-custom packs and grants are left as they are. The resulting Java factory pack counts,
-including existing Users and Backoffice permissions, are STUDENT 59, PROFESSOR 122,
-GESTOR 74, ADMIN 137, ORG_ADMIN 137, and PLATFORM_SUPER_ADMIN 25.
+custom packs and grants are left as they are. Migration V188 adds `course.cohort.write`
+to PROFESSOR. Migration V189 gives ADMIN and ORG_ADMIN read-only AI monitoring
+(`llm.consumption.read`, `llm.provider.read`, `llm.catalog.read`, `llm.policy.read`),
+which are now organization-scoped, and takes the same four reads out of
+PLATFORM_SUPER_ADMIN (a platform account cannot hold organization codes); the `*.write`
+codes stay platform-only. The resulting Java factory pack counts, including existing
+Users and Backoffice permissions, are STUDENT 59, PROFESSOR 123, GESTOR 74, ADMIN 141,
+ORG_ADMIN 141, and PLATFORM_SUPER_ADMIN 21.

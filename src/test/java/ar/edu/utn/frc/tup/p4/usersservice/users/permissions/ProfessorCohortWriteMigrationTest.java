@@ -21,7 +21,7 @@ class ProfessorCohortWriteMigrationTest {
     @Test
     void migrationAddsExactlyTheCodesAddedAfterV187() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v187.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v188.json");
         Set<String> expectedAdded = new HashSet<>();
         Set<String> expectedRemoved = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
