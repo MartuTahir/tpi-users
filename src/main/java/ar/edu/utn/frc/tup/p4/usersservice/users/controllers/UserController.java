@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminContactResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateUserRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OnboardingRequest;
@@ -221,6 +222,24 @@ public class UserController {
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
     public List<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal p) {
         return users.list(p.id());
+    }
+
+    /**
+     * Administrators a staff member can contact from the chat (DEC-57).
+     * @param p the authenticated caller, excluded from the answer
+     * @return the other active administrators, names only
+     */
+    @Operation(summary = "Administrators to contact from the staff chat (ADMIN/GESTOR/PROFESSOR)",
+               description = """
+                        ACTIVE, non-deleted ADMIN accounts except the caller, ordered by
+                        `last_names`, `first_names`, `id`. Not paginated; empty is `[]`.
+                        Only `id`, `first_names`, `last_names`. People only (DEC-57).""")
+    @ApiResponse(responseCode = OK, description = "The other active administrators, names only.")
+    @ApiResponse(responseCode = FORBIDDEN, description = "`type`: `access-denied`. A STUDENT, or a service token.")
+    @GetMapping("/admin-contacts")
+    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR') and principal.isPerson()")
+    public List<AdminContactResponse> adminContacts(@AuthenticationPrincipal GatewayPrincipal p) {
+        return users.adminContacts(p.id());
     }
 
     /**
