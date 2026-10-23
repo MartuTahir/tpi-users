@@ -100,11 +100,13 @@ renames old pack items and direct grants while retaining each user's pack
 assignment rows and preserving DENY when old and new grant rows both exist. The
 M2M scope `backoffice.parameters.read` remains plural and unchanged.
 
-The Compose snapshot contains 170 person permissions. The person permission
+The Compose snapshot contains 211 person permissions. The person permission
 `course.enrollments.read` is distinct from the M2M scope
 `course.enrollment.read` in `registry/services.yml`.
 
 Migration V182 added Course attendance and Sandbox assignments. Migration V183
-adds the remaining Courses assignments. The resulting Java factory pack counts,
-including existing Users and Backoffice permissions, are STUDENT 45,
-PROFESSOR 100, GESTOR 61, ADMIN 116, ORG_ADMIN 116, and PLATFORM_SUPER_ADMIN 17.
+adds the remaining Courses assignments. Migration V184 adds Market, LLM,
+Theoretical Challenge, Community audit, and Notifications mail-log permissions.
+The resulting Java factory pack counts, including existing Users and Backoffice
+permissions, are STUDENT 57, PROFESSOR 120, GESTOR 72, ADMIN 135, ORG_ADMIN 135,
+and PLATFORM_SUPER_ADMIN 25.

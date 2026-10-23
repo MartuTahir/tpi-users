@@ -53,11 +53,13 @@ class FactoryPackCatalogueTest {
 
     @Test
     void theComposeSnapshotContainsTheServiceHandoffPermissions() {
-        assertThat(catalogue.size()).isEqualTo(170);
+        assertThat(catalogue.size()).isEqualTo(211);
         assertThat(catalogue.codes()).contains(
                 "backoffice.parameter.read", "engine-challenge.marketplace.read",
                 "notifications.incident.write", "notifications.retention.write",
                 "practical-challenge.review-mark.write", "llm.calibrations.read",
+                "community.audit.read", "notifications.mail-log.read",
+                "market.assigned-market.read", "llm.catalog.read", "theoretical-challenge.attempt.read",
                 "course.attendance.read", "course.attendance.self", "course.attendance.write",
                 "course.cohort.configure", "course.cohort.read", "course.cohort.write",
                 "course.content.read", "course.content.write", "course.course-base.read", "course.course-base.write",
@@ -67,6 +69,7 @@ class FactoryPackCatalogueTest {
                 "sandbox.target-assignment.read", "sandbox.target-assignment.write");
         assertThat(catalogue.find("llm.calibration.read")).isEmpty();
         assertThat(catalogue.find("course.enrollment.read")).isEmpty();
+        assertThat(catalogue.find("notifications.mail.read")).isEmpty();
     }
 
     @Test
