@@ -152,6 +152,8 @@ public class UserController {
      */
     @Operation(summary = "Another person's profile, scoped to the caller's role",
                description = """
+                        `{id}` is the account id or its `public_ref`, the opaque reference that a public
+                        URL uses so that it does not carry the id.
                         What any classmate can see: name, GitHub username, and avatar. An ADMIN
                         caller additionally gets `email`, `legajo` and `account_status` — the same
                         fields the ADMIN directory exposes. A service caller with
@@ -179,7 +181,7 @@ public class UserController {
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
     public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
                                    Authentication authentication,
-                                   @PathVariable UUID id) {
+                                   @PathVariable String id) {
         boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
                 .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
         return users.profile(p.isPerson() ? p.id() : null, id, serviceCanReadLegajo);

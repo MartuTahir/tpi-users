@@ -21,14 +21,19 @@ public class UserCollectionService {
     private final UserRepository users;
     /** Validated additive collection settings. */
     private final PaginationProperties pagination;
+    /** Opaque reference of an account, for public URLs. */
+    private final PublicRefCodec publicRefs;
 
     /**
      * @param repository account repository
      * @param properties collection settings
+     * @param publicRefCodec opaque reference of an account
      */
-    public UserCollectionService(UserRepository repository, PaginationProperties properties) {
+    public UserCollectionService(UserRepository repository, PaginationProperties properties,
+                                 PublicRefCodec publicRefCodec) {
         this.users = repository;
         this.pagination = properties;
+        this.publicRefs = publicRefCodec;
     }
 
     /**
@@ -42,11 +47,12 @@ public class UserCollectionService {
         User caller = users.findByIdAndDeletedAtIsNull(actor).orElseThrow(ApiException::accessDenied);
         DirectoryQuery query = DirectoryQuery.from(parameters, caller.getRole(), pagination.sizes());
         QueryPaging.preflight(query.page(), () -> users.count(query.predicate()));
-        return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(UserCollectionService::project));
+        return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(this::project));
     }
 
-    private static UserListItemResponse project(User row) {
-        return new UserListItemResponse(row.getId().toString(), row.getFirstNames(), row.getLastNames(), row.getLegajo(),
+    private UserListItemResponse project(User row) {
+        return new UserListItemResponse(row.getId().toString(), publicRefs.encode(row.getId()),
+                row.getFirstNames(), row.getLastNames(), row.getLegajo(),
                 row.getEmail(), row.getRole(), row.getAccountStatus(), row.getCreatedAt());
     }
 }

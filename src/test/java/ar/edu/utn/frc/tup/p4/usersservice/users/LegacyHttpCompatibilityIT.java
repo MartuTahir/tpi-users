@@ -139,10 +139,11 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
         for (JsonNode row : rows) {
             List<String> fields = new ArrayList<>();
             row.fieldNames().forEachRemaining(fields::add);
-            assertThat(fields).containsExactlyInAnyOrder("id", "first_names", "last_names", "legajo", "email", "role",
-                    "account_status", "created_at");
+            // public_ref is additive: the opaque reference a public URL uses instead of the id.
+            assertThat(fields).containsExactlyInAnyOrder("id", "public_ref", "first_names", "last_names", "legajo",
+                    "email", "role", "account_status", "created_at");
             assertThat(row.get("legajo").isNull()).isTrue();
-            for (String field : List.of("id", "first_names", "last_names", "email", "role", "account_status", "created_at")) {
+            for (String field : List.of("id", "public_ref", "first_names", "last_names", "email", "role", "account_status", "created_at")) {
                 assertThat(row.get(field).isTextual()).isTrue();
             }
         }
