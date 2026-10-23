@@ -22,5 +22,11 @@ public enum AuditEntityType {
     GIT_PROVIDER_LINK,
 
     /** The single row of {@code platform_settings}. */
-    PLATFORM_SETTINGS
+    PLATFORM_SETTINGS,
+
+    /** The single row of {@code legal_settings}. */
+    LEGAL_SETTINGS,
+
+    /** A row of {@code staff_invitations}. */
+    STAFF_INVITATION
 }

@@ -91,17 +91,24 @@ class PlatformSettingsControllerIT extends AbstractIntegrationTest {
 
     @Test
     void the_change_is_in_the_audit_log_with_the_admin_as_author() throws Exception {
-        // The log keeps the state each update replaced, stamped with whoever wrote it:
-        // the entry for the second change is the state the first one left.
+        // Each entry is a state stamped with whoever wrote it: the newest is the setting as it
+        // is now, and the one behind it is the state the first change left.
         send("PUT", "{\"git_link_required\": false}", admin, "ADMIN");
         send("PUT", "{\"git_link_required\": true}", admin, "ADMIN");
 
         HttpResponse<String> audit = send("GET", null, "/api/users/admin/audit?entity=PLATFORM_SETTINGS", admin, "ADMIN");
 
-        JsonNode newest = json.readTree(audit.body()).get("items").get(0);
-        assertThat(newest.get("entity_type").asText()).isEqualTo("PLATFORM_SETTINGS");
-        assertThat(newest.get("snapshot").get("git_link_required").asBoolean()).isFalse();
-        assertThat(newest.get("actor_user").asText()).isEqualTo(admin.toString());
+        JsonNode items = json.readTree(audit.body()).get("items");
+        JsonNode current = items.get(0);
+        JsonNode previous = items.get(1);
+        assertThat(current.get("entity_type").asText()).isEqualTo("PLATFORM_SETTINGS");
+        assertThat(current.get("current").asBoolean()).isTrue();
+        assertThat(current.get("snapshot").get("git_link_required").asBoolean()).isTrue();
+        assertThat(current.get("actor_user").asText()).isEqualTo(admin.toString());
+        assertThat(current.get("changed_fields")).extracting(JsonNode::asText).containsExactly("git_link_required");
+        assertThat(previous.get("current").asBoolean()).isFalse();
+        assertThat(previous.get("snapshot").get("git_link_required").asBoolean()).isFalse();
+        assertThat(previous.get("actor_user").asText()).isEqualTo(admin.toString());
     }
 
     @Test
