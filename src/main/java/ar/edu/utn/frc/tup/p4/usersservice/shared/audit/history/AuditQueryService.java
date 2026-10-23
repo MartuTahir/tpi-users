@@ -50,9 +50,20 @@ public class AuditQueryService {
      * Creates the service with the kinds of entity it covers.
      *
      * @param auditSources one source per kind of audited entity
+     * @throws IllegalStateException when a kind has two sources or none: a kind without a
+     *         source would silently return nothing, and a second one would replace the first
      */
     AuditQueryService(List<AuditSource<?, ?>> auditSources) {
-        auditSources.forEach(source -> sources.put(source.type(), source));
+        for (AuditSource<?, ?> source : auditSources) {
+            if (sources.put(source.type(), source) != null) {
+                throw new IllegalStateException("More than one audit source for " + source.type());
+            }
+        }
+        for (AuditEntityType type : AuditEntityType.values()) {
+            if (!sources.containsKey(type)) {
+                throw new IllegalStateException("No audit source for " + type);
+            }
+        }
     }
 
     /**

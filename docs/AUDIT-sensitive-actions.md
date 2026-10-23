@@ -93,6 +93,10 @@ queryable store for them exists.
   attacker could fill the table. Only the lock of an existing account is recorded.
 - **Issuing assessment tokens.** Routine, one per attempt, and the history of the attempt belongs to
   the service that asks for it. Only the revocation is recorded.
+- **Locks of the Google sign-in.** They are counted per Google id, once for every valid token and
+  before any account is looked up, and a token that matches no account keeps counting. So such a
+  lock says little about an account and often has none to attribute. Only the lock of a password
+  login is recorded (`LOGIN_LOCKED`).
 - **Profile, avatar, banner, notification preferences, onboarding and mini profile.** Personal data
   with little security value. Two of them have history tables (`user_profile_details_audit`,
   `notification_preferences_audit`) that are deliberately not exposed in `/admin/audit`.
@@ -105,6 +109,14 @@ queryable store for them exists.
   queryable table of audit events for the actions that have no table behind them is a possible
   follow-up.
 - `/admin/audit` infers the action from `changed_fields`; it does not store a name for it.
+- The refusal that sets a login lock does a database lookup, a transaction and an outbox insert when
+  the address has an account, and none of that when it has not. The answer is the same
+  `too-many-attempts` for both, so the difference is only in timing, and only once per lock.
+- `LOGIN_LOCKED` is written once per lock. If its write fails the marker is released, so the next
+  refusal of that lock tries again; if Redis is the cause, that lock goes unreported.
+- `ASSESSMENT_TOKEN_REVOKED` is written before the revocation is applied in Redis and rolls back with
+  it, so an event without a revocation cannot happen. The opposite can, rarely: if the transaction
+  fails to commit after Redis succeeded, the attempt is revoked and no event exists.
 - Actions of the permissions model (packs, extras, denials, support grants) are not covered here;
   they live in the `feature/permissions` branch and must be added to the log when it is merged. That
   branch also touches `AuditQueryService` and the `UserAudit` snapshot, so merging it will need a

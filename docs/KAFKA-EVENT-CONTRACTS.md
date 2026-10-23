@@ -808,6 +808,8 @@ Example:
 - The payload carries neither the address nor the password. It is written in a transaction of its
   own, because the refused login rolls its own back; if it cannot be written the login still
   answers `too-many-attempts`.
+- Only locks of the password login are published. The Google sign-in has its own lock, counted per
+  Google id before any account is looked up, and it is not published.
 
 ### ASSESSMENT_TOKEN_REVOKED
 

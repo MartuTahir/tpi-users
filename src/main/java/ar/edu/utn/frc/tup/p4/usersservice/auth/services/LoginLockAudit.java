@@ -6,11 +6,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -57,6 +59,9 @@ public class LoginLockAudit {
     /** Runs the write in a transaction of its own. */
     private final TransactionTemplate transaction;
 
+    /** Where "now" comes from. */
+    private final Clock clock;
+
     /**
      * Creates the audit writer.
      *
@@ -65,14 +70,16 @@ public class LoginLockAudit {
      * @param eventPublisher transactional outbox publisher
      * @param kafkaTopics destination topic catalogue
      * @param manager SQL transactions
+     * @param systemClock where "now" comes from
      */
     public LoginLockAudit(CredentialService credentialService, EphemeralTokenService ephemeralTokenService,
                           AccountEventPublisher eventPublisher, KafkaTopicsProperties kafkaTopics,
-                          PlatformTransactionManager manager) {
+                          PlatformTransactionManager manager, @Qualifier("auditClock") Clock systemClock) {
         this.credentials = credentialService;
         this.ephemeral = ephemeralTokenService;
         this.events = eventPublisher;
         this.topics = kafkaTopics;
+        this.clock = systemClock;
         this.transaction = new TransactionTemplate(manager);
         this.transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -98,9 +105,21 @@ public class LoginLockAudit {
             UUID userId = account.userId();
             transaction.executeWithoutResult(status -> events.publish(
                     topics.identityAuditEvents(), userId.toString(), "LOGIN_LOCKED", 1, AGGREGATE, userId,
-                    new Locked(userId.toString(), Instant.now(), remaining.toSeconds())));
+                    new Locked(userId.toString(), clock.instant(), remaining.toSeconds())));
         } catch (RuntimeException failure) {
             LOG.warn("LOGIN_LOCKED audit event could not be written: {}", failure.getClass().getSimpleName());
+            // The marker was taken before the write: release it, or the rest of this lock
+            // would see it as already reported and never audit it.
+            release(REPORTED_PREFIX + email);
+        }
+    }
+
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    private void release(String marker) {
+        try {
+            ephemeral.delete(marker);
+        } catch (RuntimeException ignored) {
+            // Redis is the likely cause of the first failure too: the lock then goes unreported.
         }
     }
 
