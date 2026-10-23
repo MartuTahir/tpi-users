@@ -21,7 +21,7 @@ class ServiceFactoryPackMigrationTest {
     @Test
     void migrationContainsExactlyThePermissionsAddedAfterV183() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v183.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v184.json");
         Set<String> expected = new HashSet<>();
 
         current.path("packs").fields().forEachRemaining(pack -> {

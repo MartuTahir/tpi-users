@@ -58,8 +58,10 @@ ADMIN superset.
 
 - `notifications.moderation.read` remains in PROFESSOR, GESTOR, and ADMIN, as
   specified by the base package matrix.
-- `notifications.incident.write` and `notifications.retention.write` are in
-  ADMIN.
+- `notifications.retention.write` is in ADMIN. `notifications.incident.write` and
+  `notifications.appeals.resolve` were retired in V186 (their endpoints no longer exist).
+- V186 adds `notifications.chat.clear` and `notifications.chat-directory.read` (STUDENT,
+  PROFESSOR, ADMIN) and `notifications.moderation-history.read` (GESTOR, ADMIN).
 - `practical-challenge.review-mark.write` is in PROFESSOR and ADMIN.
 
 ## Courses
@@ -100,13 +102,15 @@ renames old pack items and direct grants while retaining each user's pack
 assignment rows and preserving DENY when old and new grant rows both exist. The
 M2M scope `backoffice.parameters.read` remains plural and unchanged.
 
-The Compose snapshot contains 211 person permissions. The person permission
+The Compose snapshot contains 212 person permissions. The person permission
 `course.enrollments.read` is distinct from the M2M scope
 `course.enrollment.read` in `registry/services.yml`.
 
 Migration V182 added Course attendance and Sandbox assignments. Migration V183
 adds the remaining Courses assignments. Migration V184 adds Market, LLM,
 Theoretical Challenge, Community audit, and Notifications mail-log permissions.
-The resulting Java factory pack counts, including existing Users and Backoffice
-permissions, are STUDENT 57, PROFESSOR 120, GESTOR 72, ADMIN 135, ORG_ADMIN 135,
-and PLATFORM_SUPER_ADMIN 25.
+Migration V186 adds `course.course-base.write` to PROFESSOR so professors can create
+subjects, adds the Notifications chat and moderation-history codes, and retires two
+Notifications codes. The resulting Java factory pack counts, including existing Users
+and Backoffice permissions, are STUDENT 59, PROFESSOR 122, GESTOR 73, ADMIN 136,
+ORG_ADMIN 136, and PLATFORM_SUPER_ADMIN 25.
