@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationPackOverride;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationLockRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationPackOverrideRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionFactsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
@@ -40,6 +42,9 @@ public class AdministratorGuard {
     /** Packs. */
     private final PermissionPackRepository packs;
 
+    /** What each organization gives a system pack instead of the factory permissions. */
+    private final OrganizationPackOverrideRepository overrides;
+
     /** Packs given to accounts. */
     private final UserPackAssignmentRepository assignments;
 
@@ -54,15 +59,18 @@ public class AdministratorGuard {
      *
      * @param organizationLocks locks an organization
      * @param packRepository packs
+     * @param overrideRepository organization overrides of system packs
      * @param assignmentRepository packs given to accounts
      * @param factsRepository fresh scalar reads
      * @param manager flushes pending changes
      */
     public AdministratorGuard(OrganizationLockRepository organizationLocks, PermissionPackRepository packRepository,
+                              OrganizationPackOverrideRepository overrideRepository,
                               UserPackAssignmentRepository assignmentRepository,
                               PermissionFactsRepository factsRepository, EntityManager manager) {
         this.organizations = organizationLocks;
         this.packs = packRepository;
+        this.overrides = overrideRepository;
         this.assignments = assignmentRepository;
         this.facts = factsRepository;
         this.entityManager = manager;
@@ -106,6 +114,11 @@ public class AdministratorGuard {
         LastOrgAdminRule.requireOneLeft(before, after);
     }
 
+    private Set<String> permissionsOf(PermissionPack pack, UUID organizationId) {
+        return overrides.findByOrganizationIdAndPackId(organizationId, pack.getId())
+                .map(OrganizationPackOverride::getPermissions).orElse(pack.getPermissions());
+    }
+
     private void lock(UUID organizationId) {
         organizations.lock(organizationId).orElseThrow(() -> new PermissionRuleException(
                 PermissionRuleException.Rule.NOT_FOUND, Set.of(), "organization not found"));
@@ -132,7 +145,7 @@ public class AdministratorGuard {
                     .filter(account -> organizationId.equals(account.getOrganizationId()))
                     .map(account -> new LastOrgAdminRule.AdminState(account.getId(),
                             account.getDeletedAt() == null && account.getAccountStatus() == AccountStatus.ACTIVE,
-                            true, LastOrgAdminRule.deniedOnPack(pack.getPermissions(),
+                            true, LastOrgAdminRule.deniedOnPack(permissionsOf(pack, organizationId),
                                     denials.getOrDefault(account.getId(), Set.of()))))
                     .toList();
         }).orElse(List.of());

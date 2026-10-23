@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationPackOverrideRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
@@ -41,6 +42,7 @@ class PermissionAdministrationAssignmentTest {
     @Mock private PermissionPackRepository packs;
     @Mock private UserPackAssignmentRepository assignments;
     @Mock private UserPermissionGrantRepository grants;
+    @Mock private OrganizationPackOverrideRepository overrides;
     @Mock private EffectivePermissionService effective;
     @Mock private AccessVersionService versions;
     @Mock private AdministratorGuard administrators;
@@ -65,7 +67,7 @@ class PermissionAdministrationAssignmentTest {
         try (InputStream resource = getClass().getResourceAsStream("/permission-catalog/compose-catalogue.json")) {
             catalog = PermissionCatalog.parse(new String(resource.readAllBytes(), StandardCharsets.UTF_8));
         }
-        administration = new PermissionAdministration(new PermissionStore(users, packs, assignments, grants),
+        administration = new PermissionAdministration(new PermissionStore(users, packs, assignments, grants, overrides),
                 effective, versions, administrators, catalog, Clock.systemUTC(), events);
     }
 

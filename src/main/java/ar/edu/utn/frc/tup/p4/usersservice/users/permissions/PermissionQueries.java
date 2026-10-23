@@ -98,6 +98,29 @@ public class PermissionQueries {
     }
 
     /**
+     * A pack as one organization sees it.
+     *
+     * @param pack the pack
+     * @param permissions the permissions in force
+     * @param customized whether an override replaces the factory ones
+     */
+    public record PackView(PermissionPack pack, Set<String> permissions, boolean customized) { }
+
+    /**
+     * Shows a pack the way the actor's organization sees it.
+     *
+     * @param actorId who asks
+     * @param pack the pack
+     * @return the pack with the permissions in force for the actor's organization
+     */
+    @Transactional(readOnly = true)
+    public PackView view(UUID actorId, PermissionPack pack) {
+        UUID organizationId = snapshot(actorId).organizationId();
+        Set<String> permissions = store.permissionsOf(pack, organizationId);
+        return new PackView(pack, permissions, !permissions.equals(pack.getPermissions()));
+    }
+
+    /**
      * Lists the packs the actor's organization can use.
      *
      * @param actorId who asks
@@ -240,7 +263,7 @@ public class PermissionQueries {
             boolean rolePack = pack.getOrganizationId() == null && pack.getKind() == PermissionPack.Kind.SYSTEM
                     && pack.getKey().equals(rolePackKey);
             String type = rolePack ? "ROLE_PACK" : "PACK";
-            pack.getPermissions().stream().sorted().forEach(code -> addSource(sources, code,
+            store.permissionsOf(pack, target.getOrganizationId()).stream().sorted().forEach(code -> addSource(sources, code,
                     new AccessSourceView(type, pack.getId().toString(), pack.getName(), null), targetKind));
         }
         extras.forEach(code -> addSource(sources, code, new AccessSourceView("DIRECT", null, null, "ALLOW"),

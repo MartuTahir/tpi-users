@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
@@ -126,8 +125,9 @@ public class EffectivePermissionService {
     @Transactional(readOnly = true)
     public AccessGrants grantsOf(UUID userId) {
         List<UUID> packIds = store.assignments().findByUserId(userId).stream().map(UserPackAssignment::getPackId).toList();
+        UUID organizationId = store.users().findById(userId).map(User::getOrganizationId).orElse(null);
         List<Set<String>> packPermissions = store.packs().findByIdInAndDeletedAtIsNull(packIds).stream()
-                .map(PermissionPack::getPermissions).toList();
+                .map(pack -> store.permissionsOf(pack, organizationId)).toList();
         Set<String> extras = new HashSet<>();
         Set<String> denials = new HashSet<>();
         for (UserPermissionGrant grant : store.grants().findByUserId(userId)) {

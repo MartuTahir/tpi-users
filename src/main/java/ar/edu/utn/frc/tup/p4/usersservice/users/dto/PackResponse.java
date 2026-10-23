@@ -22,6 +22,7 @@ import java.util.List;
  * @param descriptionEs factory pack description in Spanish
  * @param descriptionEn factory pack description in English
  * @param defaultForRole role whose new accounts receive this pack
+ * @param customized whether the caller's organization overrides this system pack, null for other packs
  */
 // Javadoc kept whole: each @param needs its own line.
 @SuppressWarnings("PMD.CommentSize")
@@ -40,4 +41,5 @@ public record PackResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("name_en") String nameEn,
         @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("description_es") String descriptionEs,
         @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("description_en") String descriptionEn,
-        @JsonProperty("default_for_role") String defaultForRole) { }
+        @JsonProperty("default_for_role") String defaultForRole,
+        @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("customized") Boolean customized) { }

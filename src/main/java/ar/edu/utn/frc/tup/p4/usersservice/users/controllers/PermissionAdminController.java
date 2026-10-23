@@ -15,9 +15,11 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RolePackResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AccountKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionQueries;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.SystemPackOverrides;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -50,7 +52,7 @@ import java.util.function.Supplier;
 @RequestMapping("${app.api.private-path}")
 @PreAuthorize("principal.isPerson()")
 // Every operation is one short method; the class only translates and delegates.
-@SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveImports", "PMD.CouplingBetweenObjects"})
+@SuppressWarnings({"PMD.CommentSize", "PMD.ExcessiveImports", "PMD.CouplingBetweenObjects", "PMD.GodClass"})
 public class PermissionAdminController {
 
     /** Writes. */
@@ -59,16 +61,21 @@ public class PermissionAdminController {
     /** Reads. */
     private final PermissionQueries queries;
 
+    /** Edits of the factory packs, per organization. */
+    private final SystemPackOverrides systemPacks;
+
     /**
      * Creates the controller.
      *
      * @param permissionAdministration writes
      * @param permissionQueries reads
+     * @param systemPackOverrides edits of the factory packs, per organization
      */
     public PermissionAdminController(PermissionAdministration permissionAdministration,
-                                     PermissionQueries permissionQueries) {
+                                     PermissionQueries permissionQueries, SystemPackOverrides systemPackOverrides) {
         this.administration = permissionAdministration;
         this.queries = permissionQueries;
+        this.systemPacks = systemPackOverrides;
     }
 
     /**
@@ -92,7 +99,7 @@ public class PermissionAdminController {
     @Operation(summary = "Packs available to the organization")
     @GetMapping("/packs")
     public List<PackResponse> packs(@AuthenticationPrincipal GatewayPrincipal p) {
-        return call(() -> queries.packs(p.id()).stream().map(PermissionAdminController::pack).toList());
+        return call(() -> queries.packs(p.id()).stream().map(pack -> pack(queries.view(p.id(), pack))).toList());
     }
 
     /** Reads the factory pack associated with an organization role label.
@@ -103,7 +110,8 @@ public class PermissionAdminController {
     @Operation(summary = "Reads the permissions associated with a role label")
     @GetMapping("/permissions/roles/{role}")
     public RolePackResponse role(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable String role) {
-        return call(() -> new RolePackResponse(role, pack(queries.rolePack(p.id(), role))));
+        return call(() -> new RolePackResponse(role,
+                pack(queries.view(p.id(), queries.rolePack(p.id(), role)))));
     }
 
     /** Reads the effective permissions of an account in the caller's scope.
@@ -157,13 +165,33 @@ public class PermissionAdminController {
      * @param id the pack
      * @param request the new permissions
      */
-    @Operation(summary = "Replaces the permissions of a custom pack")
+    @Operation(summary = "Replaces the permissions of a custom pack, or sets what a factory pack gives the organization")
     @PutMapping("/packs/{id}/permissions")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void replace(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                         @Valid @RequestBody PackWriteRequests.Replace request) {
         call(() -> {
-            administration.replacePackPermissions(p.id(), id, request.permissions());
+            if (systemPacks.isEditable(id)) {
+                systemPacks.replace(p.id(), id, request.permissions());
+            } else {
+                administration.replacePackPermissions(p.id(), id, request.permissions());
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Gives a factory pack back its factory permissions for the caller's organization.
+     *
+     * @param p the signed-in person
+     * @param id the factory pack
+     */
+    @Operation(summary = "Drops the organization's customization of a factory pack")
+    @DeleteMapping("/packs/{id}/permissions")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetToFactory(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
+        call(() -> {
+            systemPacks.reset(p.id(), id);
             return null;
         });
     }
@@ -209,7 +237,7 @@ public class PermissionAdminController {
     public AccessResponse access(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID userId) {
         return call(() -> {
             PermissionQueries.AccessView view = queries.access(p.id(), userId);
-            return response(view);
+            return response(view, pack -> pack(queries.view(p.id(), pack)));
         });
     }
 
@@ -328,6 +356,11 @@ public class PermissionAdminController {
     }
 
     static AccessResponse response(PermissionQueries.AccessView view) {
+        return response(view, PermissionAdminController::pack);
+    }
+
+    private static AccessResponse response(PermissionQueries.AccessView view,
+                                           java.util.function.Function<PermissionPack, PackResponse> packMapper) {
         AccessAccountResponse account = new AccessAccountResponse(view.account().displayName(),
                 view.account().email(), view.account().role(), view.account().status());
         java.util.Map<String, List<AccessSourceResponse>> sources = new java.util.TreeMap<>();
@@ -335,7 +368,7 @@ public class PermissionAdminController {
                 .map(source -> new AccessSourceResponse(source.type(), source.packId(), source.packName(),
                         source.effect())).toList()));
         return new AccessResponse(view.userId().toString(), view.packs().stream()
-                .map(PermissionAdminController::pack).toList(), view.extras().stream().sorted().toList(),
+                .map(packMapper).toList(), view.extras().stream().sorted().toList(),
                 view.denials().stream().sorted().toList(), account, sources);
     }
 
@@ -347,15 +380,24 @@ public class PermissionAdminController {
     }
 
     static PackResponse pack(PermissionPack pack) {
+        return pack(pack, pack.getPermissions(), null);
+    }
+
+    private static PackResponse pack(PermissionQueries.PackView view) {
+        return pack(view.pack(), view.permissions(), view.pack().getKind() == PermissionPack.Kind.SYSTEM
+                && view.pack().getHolderKind() == AccountKind.ORGANIZATION ? view.customized() : null);
+    }
+
+    private static PackResponse pack(PermissionPack pack, java.util.Set<String> permissions, Boolean customized) {
         FactoryPack factory = factoryPack(pack);
         return new PackResponse(pack.getId().toString(), pack.getKey(), pack.getName(), pack.getDescription(),
                 pack.getKind().name(), pack.getHolderKind().name(),
                 pack.getOrganizationId() == null ? null : pack.getOrganizationId().toString(),
                 pack.getCopiedFromPackId() == null ? null : pack.getCopiedFromPackId().toString(),
-                pack.getPermissions().stream().sorted().toList(),
+                permissions.stream().sorted().toList(),
                 factory == null ? null : factory.nameEs(), factory == null ? null : factory.nameEn(),
                 factory == null ? null : factory.descriptionEs(), factory == null ? null : factory.descriptionEn(),
-                pack.getDefaultForRole());
+                pack.getDefaultForRole(), customized);
     }
 
     private static FactoryPack factoryPack(PermissionPack pack) {
