@@ -76,10 +76,11 @@ public class NotificationEventPublisher {
      * @param userId user the notification belongs to
      * @param to recipient address
      * @param variables template variables
+     * @return the {@code event_id} of the mail request, the id its delivery result quotes back
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
-        send(type, "user", userId, to, variables);
+    public UUID send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
+        return send(type, "user", userId, to, variables);
     }
 
     /**
@@ -92,11 +93,12 @@ public class NotificationEventPublisher {
      * @param aggregateId aggregate identifier and Kafka partitioning key
      * @param to recipient address
      * @param variables template variables
+     * @return the {@code event_id} of the mail request, the id its delivery result quotes back
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, String aggregateType, UUID aggregateId,
+    public UUID send(EmailType type, String aggregateType, UUID aggregateId,
                      String to, Map<String, Object> variables) {
-        send(type, aggregateType, aggregateId, null, to, variables);
+        return send(type, aggregateType, aggregateId, null, to, variables);
     }
 
     /**
@@ -110,10 +112,11 @@ public class NotificationEventPublisher {
      * @param correlationId identifier the delivery result will quote back
      * @param to recipient address
      * @param variables template variables
+     * @return the {@code event_id} of the mail request, the id its delivery result quotes back
      */
     @SuppressWarnings("PMD.CommentSize") // 2 @param entries push past the 6-line cap
     @Transactional(propagation = Propagation.MANDATORY)
-    public void send(EmailType type, String aggregateType, UUID aggregateId, String correlationId,
+    public UUID send(EmailType type, String aggregateType, UUID aggregateId, String correlationId,
                      String to, Map<String, Object> variables) {
         EventEnvelope<MailRequestedPayload> envelope = EventEnvelope.create(type.eventType(), 1,
                 new MailRequestedPayload(to, variables, correlationId));
@@ -124,5 +127,6 @@ public class NotificationEventPublisher {
                 aggregateType,
                 aggregateId,
                 wire.serialize(envelope));
+        return envelope.eventId();
     }
 }

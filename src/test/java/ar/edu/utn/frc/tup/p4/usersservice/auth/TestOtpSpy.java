@@ -32,11 +32,11 @@ public class TestOtpSpy extends NotificationEventPublisher {
     }
 
     @Override
-    public void send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
+    public UUID send(EmailType type, UUID userId, String to, Map<String, Object> variables) {
         if (type == EmailType.TWO_FACTOR_CODE) {
             this.lastCode = (String) variables.get("code");
         }
-        super.send(type, userId, to, variables);
+        return super.send(type, userId, to, variables);
     }
 
     /** The last 2FA code sent by email, or null if none has been sent yet. */

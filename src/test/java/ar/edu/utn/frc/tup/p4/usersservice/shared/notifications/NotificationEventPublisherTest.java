@@ -57,8 +57,8 @@ class NotificationEventPublisherTest {
     void mail_requests_are_written_in_the_snake_case_wire_tpi_notifications_reads() throws Exception {
         UUID entryId = UUID.randomUUID();
 
-        publisher().send(EmailType.COURSE_INVITATION_NEW, "roster-entry", entryId, entryId.toString(),
-                "ana@frc.utn.edu.ar", Map.of(
+        UUID mailEventId = publisher().send(EmailType.COURSE_INVITATION_NEW, "roster-entry", entryId,
+                entryId.toString(), "ana@frc.utn.edu.ar", Map.of(
                         "materia", "Programacion IV",
                         "enlace", "https://app.tpi.utn.frc/invitation#token=fake",
                         "vence_en_horas", 168L));
@@ -70,7 +70,10 @@ class NotificationEventPublisherTest {
         String json = jsonCaptor.getValue();
 
         JsonNode root = NOTIFICATIONS_MIRROR.readTree(json);
-        assertThat(root.path("event_id").asText()).isEqualTo(envelope.eventId().toString());
+        assertThat(mailEventId)
+                .as("the caller needs the id the delivery result will quote back")
+                .isEqualTo(envelope.eventId());
+        assertThat(root.path("event_id").asText()).isEqualTo(mailEventId.toString());
         assertThat(root.path("event_type").asText()).isEqualTo("EMAIL_COURSE_INVITATION_NEW");
         assertThat(root.path("event_version").asInt()).isEqualTo(1);
         assertThat(root.path("timestamp").isTextual())
