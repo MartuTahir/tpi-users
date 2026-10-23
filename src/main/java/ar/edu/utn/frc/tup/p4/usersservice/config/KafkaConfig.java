@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.config;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.MailDeliveryResultPoisonException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,9 +20,11 @@ import org.springframework.util.backoff.FixedBackOff;
  * Messages remain raw JSON strings, while listener startup can be disabled in
  * environments without a broker.
  */
-// TWO listeners share this factory: CourseValidationListener (default group,
-// `users-service`) and CohortInvitationListener (own group,
-// `users-service-invitations`). Every envelope is read as a raw JSON String
+// FOUR listeners share this factory: CourseValidationListener (default group,
+// `users-service`), CohortInvitationListener (own group,
+// `users-service-invitations`), MailDeliveryResultListener (own group,
+// `users-service-invitation-delivery`) and GlobalParameterChangeListener (own
+// group). Every envelope is read as a raw JSON String
 // parsed with Jackson, so the value deserializer is StringDeserializer and no
 // type mapping is bound to the container. The factory is built here rather
 // than tweaking the auto-configured one so that
@@ -32,7 +35,7 @@ import org.springframework.util.backoff.FixedBackOff;
 @EnableKafka
 public class KafkaConfig {
 
-    /** Wait between retries of a failed course-validation record. */
+    /** Wait between retries of a failed inbound record. */
     private static final long DEAD_LETTER_RETRY_INTERVAL_MS = 2_000L;
 
     /** Retries after the first failure, before the record is dead-lettered. */
@@ -40,9 +43,10 @@ public class KafkaConfig {
 
     /**
      * Retries three times, then publishes the record to {@code {topic}.DLT}.
-     * Poison records are published there without those retries.
+     * Poison records of every consumed contract are published there without
+     * those retries.
      * @param kafka producer used only to publish the dead letter
-     * @return error handler for the course-validation listener
+     * @return error handler shared by every listener of the factory
      */
     @Bean
     DefaultErrorHandler kafkaErrorHandler(KafkaOperations<?, ?> kafka) {
@@ -53,7 +57,8 @@ public class KafkaConfig {
         DefaultErrorHandler handler = new DefaultErrorHandler(
                 recoverer,
                 new FixedBackOff(DEAD_LETTER_RETRY_INTERVAL_MS, DEAD_LETTER_MAX_RETRIES));
-        handler.addNotRetryableExceptions(CourseEventPoisonException.class);
+        handler.addNotRetryableExceptions(CourseEventPoisonException.class,
+                MailDeliveryResultPoisonException.class);
         return handler;
     }
 
