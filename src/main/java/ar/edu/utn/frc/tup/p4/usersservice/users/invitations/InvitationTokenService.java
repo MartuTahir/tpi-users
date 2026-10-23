@@ -33,9 +33,14 @@ import java.util.UUID;
  *       deliberately per (cohort, e-mail) so a resend never hands it back.</li>
  *   <li>{@code invit:cohort:{courseCohortId}} — set of live token hashes, so an
  *       ADMIN can revoke a whole cohort without SCAN or KEYS.</li>
+ *   <li>{@code invit:mail:{mailEventId}} — SHA-256 of the token the mail request
+ *       carries, so a delivery result (E5) finds the link it belongs to without
+ *       scanning. It expires with the link.</li>
  * </ul>
  */
-@SuppressWarnings("PMD.CommentSize") // The key catalogue above needs its lines.
+// The four key families are one piece of state: keeping them together is what
+// makes revocation, rotation and delivery agree.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class InvitationTokenService {
 
@@ -53,6 +58,9 @@ public class InvitationTokenService {
 
     /** Key prefix of the revocation set, per cohort. */
     private static final String COHORT_PREFIX = "invit:cohort:";
+
+    /** Key prefix of the delivery-result join, per mail-request event id. */
+    private static final String MAIL_PREFIX = "invit:mail:";
 
     /** Random bytes behind a token: 256 bits, as the contract fixes. */
     private static final int TOKEN_BYTES = 32;
@@ -140,6 +148,68 @@ public class InvitationTokenService {
         // ADMIN's cohort revocation into a no-op for the surviving links.
         ephemeral.addToSet(cohortKey(courseCohortId), hash, properties.maxLinkTtl());
         return confirmIssued(courseCohortId, indexKey, hash, state, token, ttl);
+    }
+
+    /**
+     * Remembers which token an outgoing mail carries, so the delivery result
+     * (E5) can find it by {@code mail_event_id}. Called in the same transaction
+     * that queues the mail; the index is deleted if that transaction rolls
+     * back, like the token itself (DEC-47).
+     *
+     * @param secret plaintext token embedded in the mail link
+     * @param mailEventId {@code event_id} of the mail request (E4)
+     * @param ttl effective TTL of the link, so the index dies with it
+     */
+    public void rememberMail(String secret, UUID mailEventId, Duration ttl) {
+        String key = mailKey(mailEventId);
+        ephemeral.save(key, TokenHashing.sha256Base64Url(secret), ttl);
+        OnRollback.run(() -> ephemeral.delete(key));
+    }
+
+    /**
+     * Applies one delivery result to the token its mail carries. The join is
+     * the mail index: a result for a rotated, redeemed, revoked or expired link
+     * resolves to nothing and changes nothing.
+     *
+     * @param mailEventId {@code event_id} of the mail request the result is about
+     * @param status reported delivery status
+     * @param occurredAt moment the provider reported it
+     * @param reason provider reason, nullable
+     * @param recipient address Notifications reported; checked against the token
+     * @return what happened, for the caller's log line
+     */
+    @SuppressWarnings("PMD.CommentSize") // Six @param entries push past the cap.
+    public InvitationDeliveryOutcome applyDelivery(UUID mailEventId, InvitationDeliveryStatus status,
+                                                   Instant occurredAt, String reason, String recipient) {
+        String mailKey = mailKey(mailEventId);
+        Optional<String> hash = ephemeral.find(mailKey);
+        if (hash.isEmpty()) {
+            return InvitationDeliveryOutcome.UNKNOWN;
+        }
+        Optional<InvitationTokenState> found = findState(tokenKey(hash.get()));
+        if (found.isEmpty()) {
+            // Rotated, redeemed or revoked: the mail index will never resolve.
+            ephemeral.delete(mailKey);
+            return InvitationDeliveryOutcome.UNKNOWN;
+        }
+        Instant now = Instant.now();
+        InvitationTokenState state = found.get();
+        if (state.isExpired(now)) {
+            ephemeral.delete(mailKey);
+            return InvitationDeliveryOutcome.EXPIRED;
+        }
+        if (!state.email().equalsIgnoreCase(recipient)) {
+            LOG.warn("INVITATION_DELIVERY_RECIPIENT_MISMATCH mailEventId={}", mailEventId);
+            return InvitationDeliveryOutcome.IGNORED;
+        }
+        Optional<InvitationTokenState> updated =
+                InvitationDeliveryTransitions.apply(state, status, occurredAt, reason);
+        if (updated.isEmpty()) {
+            return InvitationDeliveryOutcome.IGNORED;
+        }
+        Duration remaining = Duration.between(now, state.expiresAt());
+        ephemeral.save(tokenKey(hash.get()), write(updated.get()), remaining);
+        return InvitationDeliveryOutcome.APPLIED;
     }
 
     /**
@@ -395,5 +465,9 @@ public class InvitationTokenService {
 
     private static String cohortKey(UUID courseCohortId) {
         return COHORT_PREFIX + courseCohortId;
+    }
+
+    private static String mailKey(UUID mailEventId) {
+        return MAIL_PREFIX + mailEventId;
     }
 }

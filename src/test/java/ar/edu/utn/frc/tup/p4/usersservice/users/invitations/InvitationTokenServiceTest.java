@@ -36,6 +36,7 @@ class InvitationTokenServiceTest {
     private static final UUID COHORT = UUID.fromString("0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60");
     private static final UUID ENTRY = UUID.fromString("11111111-2222-3333-4444-555555555555");
     private static final String EMAIL = "ana@utn.edu.ar";
+    private static final UUID MAIL_EVENT_ID = UUID.fromString("6d0f7a51-2c3b-4e8d-9a70-1f2e3d4c5b6a");
     private static final InvitationProperties PROPS =
             new InvitationProperties(5, 500, 500, Duration.ofDays(30), Duration.ofDays(30),
                     new InvitationProperties.Rate(10, Duration.ofHours(1), 10, Duration.ofHours(1),
@@ -73,7 +74,7 @@ class InvitationTokenServiceTest {
                 eq(TokenHashing.sha256Base64Url(issue.secret())), eq(Duration.ofHours(72)));
         verify(ephemeral).addToSet(eq("invit:cohort:" + COHORT),
                 eq(TokenHashing.sha256Base64Url(issue.secret())), eq(PROPS.maxLinkTtl()));
-        assertThat(tokenJson.getValue()).contains("\"v\":1").contains(EMAIL);
+        assertThat(tokenJson.getValue()).contains("\"v\":2").contains(EMAIL);
     }
 
     @Test
@@ -242,5 +243,104 @@ class InvitationTokenServiceTest {
                 anyString(), any(Duration.class));
         verify(ephemeral).save(eq("invit:index:" + COHORT + ":" + EMAIL),
                 eq(TokenHashing.sha256Base64Url("live-token")), any(Duration.class));
+    }
+
+    @Test
+    void remembering_a_mail_indexes_the_token_hash_under_the_mail_event_id() {
+        tokens.rememberMail("the-secret", MAIL_EVENT_ID, Duration.ofDays(7));
+
+        verify(ephemeral).save("invit:mail:" + MAIL_EVENT_ID,
+                TokenHashing.sha256Base64Url("the-secret"), Duration.ofDays(7));
+    }
+
+    @Test
+    void a_result_for_a_mail_this_service_never_queued_is_UNKNOWN() {
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.empty());
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.SENT,
+                Instant.now(), null, EMAIL)).isEqualTo(InvitationDeliveryOutcome.UNKNOWN);
+        verify(ephemeral, never()).save(anyString(), anyString(), any());
+    }
+
+    @Test
+    void a_result_for_a_revoked_or_rotated_token_discards_the_index() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("gone");
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
+        when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.empty());
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.SENT,
+                Instant.now(), null, EMAIL)).isEqualTo(InvitationDeliveryOutcome.UNKNOWN);
+        verify(ephemeral).delete("invit:mail:" + MAIL_EVENT_ID);
+        verify(ephemeral, never()).save(anyString(), anyString(), any());
+    }
+
+    @Test
+    void a_result_arriving_after_the_link_expired_is_EXPIRED_and_discarded() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("late");
+        InvitationTokenState expired = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
+                Instant.now().minus(Duration.ofMinutes(1)));
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
+        when(ephemeral.find("invit:token:" + hash))
+                .thenReturn(Optional.of(mapper.writeValueAsString(expired)));
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.SENT,
+                Instant.now(), null, EMAIL)).isEqualTo(InvitationDeliveryOutcome.EXPIRED);
+        verify(ephemeral).delete("invit:mail:" + MAIL_EVENT_ID);
+        verify(ephemeral, never()).save(anyString(), anyString(), any());
+    }
+
+    @Test
+    void a_result_addressed_to_another_recipient_is_IGNORED_and_keeps_the_index() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("rotated");
+        InvitationTokenState current = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
+                Instant.now().plus(Duration.ofDays(1)));
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
+        when(ephemeral.find("invit:token:" + hash))
+                .thenReturn(Optional.of(mapper.writeValueAsString(current)));
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.SENT,
+                Instant.now(), null, "otra@utn.edu.ar")).isEqualTo(InvitationDeliveryOutcome.IGNORED);
+        verify(ephemeral, never()).delete(anyString());
+        verify(ephemeral, never()).save(anyString(), anyString(), any());
+    }
+
+    @Test
+    void an_applied_result_persists_the_status_with_the_remaining_lifetime() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("live");
+        Instant expiresAt = Instant.now().plus(Duration.ofDays(2));
+        InvitationTokenState queued = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV", expiresAt);
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
+        when(ephemeral.find("invit:token:" + hash))
+                .thenReturn(Optional.of(mapper.writeValueAsString(queued)));
+        Instant occurredAt = Instant.now();
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.SENT,
+                occurredAt, null, EMAIL)).isEqualTo(InvitationDeliveryOutcome.APPLIED);
+
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
+        verify(ephemeral).save(eq("invit:token:" + hash), json.capture(), ttl.capture());
+        assertThat(json.getValue()).contains("\"v\":2").contains("\"deliveryStatus\":\"SENT\"");
+        assertThat(ttl.getValue()).isPositive();
+        verify(ephemeral, never()).delete("invit:mail:" + MAIL_EVENT_ID);
+    }
+
+    @Test
+    void a_late_duplicate_is_IGNORED_and_leaves_the_state_untouched() throws Exception {
+        String hash = TokenHashing.sha256Base64Url("sent");
+        Instant receivedAt = Instant.parse("2026-10-20T12:00:00Z");
+        InvitationTokenState sent = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
+                Instant.now().plus(Duration.ofDays(1)), InvitationDeliveryStatus.SENT, receivedAt, null);
+        when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
+        when(ephemeral.find("invit:token:" + hash))
+                .thenReturn(Optional.of(mapper.writeValueAsString(sent)));
+
+        assertThat(tokens.applyDelivery(MAIL_EVENT_ID, InvitationDeliveryStatus.FAILED,
+                receivedAt.minusSeconds(1), "stale", EMAIL)).isEqualTo(InvitationDeliveryOutcome.IGNORED);
+        verify(ephemeral, never()).save(anyString(), anyString(), any());
     }
 }
