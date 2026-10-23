@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -49,6 +50,8 @@ public class AssessmentTokenService {
     private final AssessmentRevocationStore revocations;
     /** Clock used for validation and the signed issue time. */
     private final Clock clock;
+    /** Audit evidence of revoked attempts. */
+    private final AssessmentTokenAudit audit;
 
     /**
      * Creates the assessment issuer.
@@ -59,17 +62,20 @@ public class AssessmentTokenService {
      * @param properties issuer and lifetime configuration
      * @param assessmentRevocations Redis store for attempt liveness
      * @param systemClock UTC clock
+     * @param tokenAudit audit evidence of revoked attempts
      */
     public AssessmentTokenService(ServiceClientRepository clientRepository, TokenService tokenService,
                                   ScopeCatalog scopeCatalog, JwtProperties properties,
                                   AssessmentRevocationStore assessmentRevocations,
-                                  @Qualifier("auditClock") Clock systemClock) {
+                                  @Qualifier("auditClock") Clock systemClock,
+                                  AssessmentTokenAudit tokenAudit) {
         this.repository = clientRepository;
         this.tokens = tokenService;
         this.catalog = scopeCatalog;
         this.jwt = properties;
         this.revocations = assessmentRevocations;
         this.clock = systemClock;
+        this.audit = tokenAudit;
     }
 
     /**
@@ -156,8 +162,12 @@ public class AssessmentTokenService {
      * @param attemptId attempt identifier
      */
     @SuppressWarnings("PMD.PreserveStackTrace")
+    @Transactional
     public void revoke(String clientId, UUID attemptId) {
         requireAssessmentGrant(clientId);
+        // The event goes first: Redis cannot be rolled back, so when the revocation fails
+        // the event goes with it and nothing is reported that did not happen.
+        audit.revoked(clientId, attemptId, clock.instant());
         try {
             revocations.revoke(attemptId);
         } catch (RuntimeException exception) {

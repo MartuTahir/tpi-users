@@ -115,4 +115,13 @@ public class EmailWhitelist extends BaseSoftDeletableEntity {
     public Role getRole() {
         return role;
     }
+
+    /**
+     * Returns the admin who authorized the email.
+     *
+     * @return the admin id, or {@code null} when it was not a person
+     */
+    public UUID getAddedBy() {
+        return addedBy;
+    }
 }

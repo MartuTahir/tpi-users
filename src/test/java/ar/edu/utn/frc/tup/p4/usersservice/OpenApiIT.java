@@ -109,6 +109,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/profile/mini/by-ids",
             "/api/users/profile/{id}/git-author",
             "/api/users",
+            "/api/users/admin-contacts",
             "/api/users/{id}",
             "/api/users/{id}/access-history",
             "/api/users/{id}/role",
@@ -376,6 +377,16 @@ class OpenApiIT extends AbstractIntegrationTest {
         assertThat(schema.has("user_id")).isTrue();
         assertThat(schema.has("github_username")).isTrue();
         assertThat(schema.has("author_email")).isTrue();
+    }
+
+    @Test
+    void admin_contacts_documents_names_only_rows() throws Exception {
+        JsonNode properties = JSON.readTree(get(SPEC).body())
+                .at("/components/schemas/AdminContactResponse/properties");
+
+        List<String> names = new java.util.ArrayList<>();
+        properties.fieldNames().forEachRemaining(names::add);
+        assertThat(names).containsExactlyInAnyOrder("id", "first_names", "last_names");
     }
 
     @Test

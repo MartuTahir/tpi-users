@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LegalSettings;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.GitProviderLink;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
@@ -15,8 +17,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.GitProviderLinkRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -36,6 +40,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -55,6 +60,13 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     private static final String AUDIT_PATH = "/api/users/admin/audit";
 
+    /** The columns an entry of a user shows, current or archived. */
+    private static final String[] USER_KEYS = {
+            "first_names", "last_names", "organization_id", "legajo", "email", "secondary_email",
+            "secondary_email_verified", "google_email", "role", "account_status",
+            "email_verified", "must_change_password", "password_changed_at",
+            "github_username", "deleted_at"};
+
     @LocalServerPort int port;
     @Autowired FactoryPackSeeder packSeeder;
     @Autowired InitialPackAssignment initialPacks;
@@ -62,6 +74,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired WhitelistRequestRepository whitelistRequests;
     @Autowired GitProviderLinkRepository gitLinks;
+    @Autowired StaffInvitationRepository staffInvitations;
+    @Autowired LegalSettingsService legalSettings;
     @Autowired TransactionTemplate transactions;
     @Autowired ObjectMapper json;
     @Autowired AuditQueryService auditQuery;
@@ -94,31 +108,48 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(200);
         JsonNode body = json.readTree(response.body());
-        assertThat(body.get("total").asLong()).isEqualTo(2);
-        assertThat(body.get("items")).hasSize(2);
-        JsonNode newest = body.get("items").get(0);
-        JsonNode oldest = body.get("items").get(1);
-        assertThat(newest.get("entity_type").asText()).isEqualTo("USER");
-        assertThat(newest.get("entity_id").asText()).isEqualTo(target.toString());
-        // The snapshot is the state BEFORE each update: STUDENT before the first
-        // change, PROFESSOR before the second. The newest entry is the latter.
+        // Two states archived before the two updates, plus the state the row has now.
+        assertThat(body.get("total").asLong()).isEqualTo(3);
+        assertThat(body.get("items")).hasSize(3);
+        JsonNode current = body.get("items").get(0);
+        JsonNode newest = body.get("items").get(1);
+        JsonNode oldest = body.get("items").get(2);
+        assertThat(current.get("entity_type").asText()).isEqualTo("USER");
+        assertThat(current.get("entity_id").asText()).isEqualTo(target.toString());
+        // The newest entry is the row as it is now: STUDENT again, not in history yet.
+        assertThat(current.get("current").asBoolean()).isTrue();
+        assertThat(current.hasNonNull("version")).isFalse();
+        assertThat(current.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        // Every other entry is the state BEFORE an update: STUDENT before the first
+        // change, PROFESSOR before the second.
+        assertThat(newest.get("current").asBoolean()).isFalse();
         assertThat(newest.get("snapshot").get("role").asText()).isEqualTo("PROFESSOR");
         // Multi-word snapshot keys travel in snake_case like every other body field.
         assertThat(newest.get("snapshot").get("first_names").asText()).isEqualTo("Audit");
         // Every key of the snapshot is pinned, not just one: the map is built at
-        // read time from string literals that no compile-time guard can see.
-        Set<String> newestKeys = keys(newest.get("snapshot"));
-        assertThat(newestKeys).containsExactlyInAnyOrder(
-                "first_names", "last_names", "organization_id", "legajo", "email", "role",
-                "account_status", "email_verified", "github_username", "deleted_at");
-        assertThat(newestKeys).doesNotContain(
+        // read time from string literals that no compile-time guard can see. The
+        // current state and the archived ones show the same columns.
+        assertThat(keys(newest.get("snapshot"))).containsExactlyInAnyOrder(USER_KEYS);
+        assertThat(keys(current.get("snapshot"))).containsExactlyInAnyOrder(USER_KEYS);
+        assertThat(keys(newest.get("snapshot"))).doesNotContain(
                 "firstNames", "lastNames", "accountStatus", "emailVerified",
-                "githubUsername", "deletedAt");
+                "githubUsername", "deletedAt", "secondaryEmail", "googleEmail",
+                "mustChangePassword", "passwordChangedAt");
         assertThat(newest.get("snapshot").get("account_status").asText()).isEqualTo("ACTIVE");
         assertThat(newest.get("snapshot").get("email_verified").asBoolean()).isFalse();
+        assertThat(newest.get("snapshot").get("secondary_email").isNull()).isTrue();
+        assertThat(newest.get("snapshot").get("secondary_email_verified").asBoolean()).isFalse();
+        assertThat(newest.get("snapshot").get("google_email").isNull()).isTrue();
         assertThat(newest.get("snapshot").get("github_username").isNull()).isTrue();
         assertThat(newest.get("snapshot").get("deleted_at").isNull()).isTrue();
         assertThat(oldest.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        // What each state changed with respect to the one before it; the first
+        // state of a row has nothing before it.
+        assertThat(strings(current.get("changed_fields"))).containsExactly("role");
+        assertThat(strings(newest.get("changed_fields"))).containsExactly("role");
+        assertThat(oldest.hasNonNull("changed_fields")).isFalse();
+        assertThat(Instant.parse(current.get("changed_at").asText()))
+                .isAfterOrEqualTo(Instant.parse(newest.get("changed_at").asText()));
         assertThat(Instant.parse(newest.get("changed_at").asText()))
                 .isAfterOrEqualTo(Instant.parse(oldest.get("changed_at").asText()));
     }
@@ -131,10 +162,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
                 + UUID.randomUUID(), admin, "ADMIN").body());
         JsonNode unfiltered = json.readTree(get("", admin, "ADMIN").body());
 
-        assertThat(snakeCase.get("total").asLong()).isEqualTo(2);
-        assertThat(legacy.get("total").asLong()).isEqualTo(2);
-        assertThat(both.get("total").asLong()).isEqualTo(2);
-        assertThat(unfiltered.get("total").asLong()).isGreaterThan(2);
+        assertThat(snakeCase.get("total").asLong()).isEqualTo(3);
+        assertThat(legacy.get("total").asLong()).isEqualTo(3);
+        assertThat(both.get("total").asLong()).isEqualTo(3);
+        assertThat(unfiltered.get("total").asLong()).isGreaterThan(3);
     }
 
     @Test
@@ -168,7 +199,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode neither = json.readTree(getPlatform("?entityId=" + platformTarget
                 + "&entity=SERVICE_CLIENT&entity=WHITELIST_ENTRY").body());
 
-        assertThat(users.get("total").asLong()).isEqualTo(2);
+        assertThat(users.get("total").asLong()).isEqualTo(3);
         assertThat(clients.get("total").asLong()).isEqualTo(1);
         assertThat(clients.get("items").get(0).get("entity_type").asText())
                 .isEqualTo("SERVICE_CLIENT");
@@ -187,7 +218,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode clients = json.readTree(getPlatform("?entityId=" + client
                 + "&entity=USER,SERVICE_CLIENT").body());
 
-        assertThat(users.get("total").asLong()).isEqualTo(2);
+        assertThat(users.get("total").asLong()).isEqualTo(3);
         assertThat(clients.get("total").asLong()).isEqualTo(1);
     }
 
@@ -214,7 +245,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
     void a_blank_entity_parameter_means_every_kind() throws Exception {
         JsonNode body = json.readTree(get("?entityId=" + target + "&entity=", admin, "ADMIN").body());
 
-        assertThat(body.get("total").asLong()).isEqualTo(2);
+        assertThat(body.get("total").asLong()).isEqualTo(3);
     }
 
     @Test
@@ -224,10 +255,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode commaSeparated = json.readTree(get("?entityId=" + target
                 + "&entity=USER,USER", admin, "ADMIN").body());
 
-        assertThat(repeated.get("total").asLong()).isEqualTo(2);
-        assertThat(repeated.get("items")).hasSize(2);
-        assertThat(commaSeparated.get("total").asLong()).isEqualTo(2);
-        assertThat(commaSeparated.get("items")).hasSize(2);
+        assertThat(repeated.get("total").asLong()).isEqualTo(3);
+        assertThat(repeated.get("items")).hasSize(3);
+        assertThat(commaSeparated.get("total").asLong()).isEqualTo(3);
+        assertThat(commaSeparated.get("items")).hasSize(3);
     }
 
     @Test
@@ -251,15 +282,16 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
         String window = "?entity_id=" + target + "&from=" + past + "&to=" + future;
         JsonNode wholeLog = json.readTree(get(window, admin, "ADMIN").body());
-        assertThat(wholeLog.get("total").asLong()).isEqualTo(2);
+        assertThat(wholeLog.get("total").asLong()).isEqualTo(3);
 
         Instant newest = Instant.parse(wholeLog.get("items").get(0).get("changed_at").asText());
         JsonNode upToNewest = json.readTree(
                 get("?entity_id=" + target + "&to=" + newest, admin, "ADMIN").body());
-        // `to` is exclusive, so the newest entry is dropped and only the oldest remains.
-        assertThat(upToNewest.get("total").asLong()).isEqualTo(1);
+        // `to` is exclusive, so the newest entry (the current state) is dropped and
+        // the two archived ones remain, the newer of them first.
+        assertThat(upToNewest.get("total").asLong()).isEqualTo(2);
         JsonNode remaining = upToNewest.get("items").get(0);
-        assertThat(remaining.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        assertThat(remaining.get("snapshot").get("role").asText()).isEqualTo("PROFESSOR");
         assertThat(Instant.parse(remaining.get("changed_at").asText())).isBefore(newest);
     }
 
@@ -288,17 +320,18 @@ class AuditControllerIT extends AbstractIntegrationTest {
         // The listener archives the row state before each update, so each snapshot's
         // actor is the lastUpdatedUser of the change that wrote that state. The
         // insert ran unauthenticated (no actor), and the states written by changes
-        // 1 and 2 carry the producer: 3 total, 2 by the producer.
+        // 1 and 2 carry the producer, and so does the current state, which change 3
+        // wrote: 4 total, 3 by the producer.
         changeRole(producer, Role.PROFESSOR);
         changeRole(producer, Role.STUDENT);
         changeRole(producer, Role.PROFESSOR);
 
         JsonNode all = json.readTree(get("?entity_id=" + producer, admin, "ADMIN").body());
-        assertThat(all.get("total").asLong()).isEqualTo(3);
+        assertThat(all.get("total").asLong()).isEqualTo(4);
 
         JsonNode produced = json.readTree(
                 get("?entity_id=" + producer + "&actor=" + producer, admin, "ADMIN").body());
-        assertThat(produced.get("total").asLong()).isEqualTo(2);
+        assertThat(produced.get("total").asLong()).isEqualTo(3);
         for (JsonNode item : produced.get("items")) {
             assertThat(item.get("actor_user").asText()).isEqualTo(producer.toString());
         }
@@ -315,13 +348,13 @@ class AuditControllerIT extends AbstractIntegrationTest {
         changeRole(other, Role.STUDENT);
 
         JsonNode body = json.readTree(get("?entity_id=" + target, admin, "ADMIN").body());
-        assertThat(body.get("total").asLong()).isEqualTo(2);
+        assertThat(body.get("total").asLong()).isEqualTo(3);
         for (JsonNode item : body.get("items")) {
             assertThat(item.get("entity_id").asText()).isEqualTo(target.toString());
         }
 
         JsonNode otherBody = json.readTree(get("?entity_id=" + other, admin, "ADMIN").body());
-        assertThat(otherBody.get("total").asLong()).isEqualTo(2);
+        assertThat(otherBody.get("total").asLong()).isEqualTo(3);
     }
 
     @Test
@@ -329,9 +362,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode body = json.readTree(
                 get("?entityId=" + target + "&size=1&page=1", admin, "ADMIN").body());
 
-        assertThat(body.get("total").asLong()).isEqualTo(2);
+        assertThat(body.get("total").asLong()).isEqualTo(3);
         assertThat(body.get("items")).hasSize(1);
-        assertThat(body.get("items").get(0).get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        // Page 0 is the current state, page 1 the state archived before the second change.
+        assertThat(body.get("items").get(0).get("snapshot").get("role").asText()).isEqualTo("PROFESSOR");
     }
 
     @Test
@@ -446,6 +480,106 @@ class AuditControllerIT extends AbstractIntegrationTest {
         assertThat(snapshot.get("deleted_at").isNull()).isTrue();
     }
 
+    @Test
+    void the_newest_entry_says_who_wrote_the_current_state_and_what_it_changed() throws Exception {
+        UUID subject = persistActive(Role.STUDENT);
+        authenticate(new GatewayPrincipal("user", professor, null));
+        changeRole(subject, Role.PROFESSOR);
+
+        JsonNode current = currentOf("?entity=USER&entity_id=" + subject);
+
+        assertThat(current.get("actor_user").asText()).isEqualTo(professor.toString());
+        assertThat(current.get("snapshot").get("role").asText()).isEqualTo("PROFESSOR");
+        assertThat(strings(current.get("changed_fields"))).containsExactly("role");
+        // The state before the change was written by the insert, which ran unauthenticated.
+        JsonNode archived = entries("?entity=USER&entity_id=" + subject).stream()
+                .filter(entry -> !entry.get("current").asBoolean())
+                .findFirst().orElseThrow();
+        assertThat(archived.get("snapshot").get("role").asText()).isEqualTo("STUDENT");
+        assertThat(archived.hasNonNull("actor_user")).isFalse();
+        assertThat(archived.hasNonNull("changed_fields")).isFalse();
+    }
+
+    @Test
+    void a_row_that_was_never_updated_shows_only_its_current_state() throws Exception {
+        UUID fresh = persistActive(Role.STUDENT);
+
+        List<JsonNode> entries = entries("?entity_id=" + fresh);
+
+        assertThat(entries).hasSize(1);
+        JsonNode only = entries.get(0);
+        assertThat(only.get("current").asBoolean()).isTrue();
+        assertThat(only.hasNonNull("version")).isFalse();
+        assertThat(only.hasNonNull("changed_fields")).isFalse();
+        assertThat(keys(only.get("snapshot"))).containsExactlyInAnyOrder(USER_KEYS);
+    }
+
+    @Test
+    void a_deactivated_account_shows_who_deactivated_it() throws Exception {
+        UUID subject = persistActive(Role.STUDENT);
+        authenticate(new GatewayPrincipal("user", admin, null));
+        transactions.executeWithoutResult(status -> {
+            User managed = users.findById(subject).orElseThrow();
+            managed.deactivate();
+            users.saveAndFlush(managed);
+        });
+
+        JsonNode current = currentOf("?entity=USER&entity_id=" + subject);
+
+        assertThat(current.get("actor_user").asText()).isEqualTo(admin.toString());
+        assertThat(current.get("snapshot").get("deleted_at").isNull()).isFalse();
+        assertThat(strings(current.get("changed_fields"))).contains("deleted_at");
+    }
+
+    @Test
+    void the_legal_settings_are_a_kind_of_entity_of_the_log() throws Exception {
+        LegalSettings before = legalSettings.current();
+        int days = before.getMinDaysBetweenVersions();
+        String locale = before.getFallbackLocale();
+        authenticate(new GatewayPrincipal("user", admin, null));
+        try {
+            legalSettings.update(days + 1, locale);
+
+            JsonNode current = currentOfPlatform("?entity=LEGAL_SETTINGS");
+
+            // The legal settings belong to no organization: an organization administrator never sees them.
+            assertThat(entries("?entity=LEGAL_SETTINGS")).isEmpty();
+            assertThat(keys(current.get("snapshot"))).containsExactlyInAnyOrder(
+                    "min_days_between_versions", "fallback_locale");
+            assertThat(current.get("snapshot").get("min_days_between_versions").asInt()).isEqualTo(days + 1);
+            assertThat(current.get("actor_user").asText()).isEqualTo(admin.toString());
+            assertThat(strings(current.get("changed_fields"))).containsExactly("min_days_between_versions");
+        } finally {
+            legalSettings.update(days, locale);
+        }
+    }
+
+    @Test
+    void a_staff_invitation_shows_its_columns_but_never_the_token_hash() throws Exception {
+        EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                ORGANIZATION_ID, uniqueEmail("staff"), Role.PROFESSOR, admin));
+        StaffInvitation invitation = staffInvitations.saveAndFlush(StaffInvitation.create(
+                entry, admin, "h".repeat(43), Instant.now().plusSeconds(3600)));
+        transactions.executeWithoutResult(status -> {
+            StaffInvitation managed = staffInvitations.findById(invitation.getId()).orElseThrow();
+            managed.markRevoked(Instant.now());
+            staffInvitations.saveAndFlush(managed);
+        });
+        String query = "?entity=STAFF_INVITATION&entity_id=" + invitation.getId();
+
+        JsonNode archived = snapshotOf(query);
+        JsonNode current = currentOf(query);
+
+        assertThat(keys(archived)).containsExactlyInAnyOrder(
+                "organization_id", "whitelist_entry_id", "email", "role", "inviter_id", "state", "generation",
+                "expires_at", "accepted_at", "revoked_at");
+        assertThat(keys(current.get("snapshot"))).containsExactlyElementsOf(keys(archived));
+        assertThat(keys(archived)).doesNotContain("token_hash", "tokenHash");
+        assertThat(archived.get("state").asText()).isEqualTo("ISSUED");
+        assertThat(current.get("snapshot").get("state").asText()).isEqualTo("REVOKED");
+        assertThat(strings(current.get("changed_fields"))).containsExactlyInAnyOrder("state", "revoked_at");
+    }
+
     private UUID insertServiceClientHistory() {
         UUID client = UUID.randomUUID();
         jdbc.update("INSERT INTO service_clients_audit "
@@ -460,18 +594,57 @@ class AuditControllerIT extends AbstractIntegrationTest {
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));
     }
 
+    /** The snapshot of the one entry the platform-scope search finds. */
     private JsonNode globalSnapshotOf(AuditFilter filter) {
         List<AuditEntryResponse> entries = auditQuery.search(filter, 0, 1, null).items();
         assertThat(entries).hasSize(1);
         return json.valueToTree(entries.get(0).snapshot());
     }
 
+    /** The snapshot of the one archived entry the query finds; the current state is left out. */
     private JsonNode snapshotOf(String query) throws IOException, InterruptedException {
+        List<JsonNode> archived = entries(query).stream()
+                .filter(entry -> !entry.get("current").asBoolean())
+                .toList();
+        assertThat(archived).as(query).hasSize(1);
+        return archived.get(0).get("snapshot");
+    }
+
+    /** The entry of the current state the query finds, which must be exactly one. */
+    private JsonNode currentOf(String query) throws IOException, InterruptedException {
+        List<JsonNode> current = entries(query).stream()
+                .filter(entry -> entry.get("current").asBoolean())
+                .toList();
+        assertThat(current).as(query).hasSize(1);
+        return current.get(0);
+    }
+
+    /** The entry of the current state a platform account finds, which must be exactly one. */
+    private JsonNode currentOfPlatform(String query) throws IOException, InterruptedException {
+        HttpResponse<String> response = getPlatform(query);
+        assertThat(response.statusCode()).as(query).isEqualTo(200);
+        List<JsonNode> current = new ArrayList<>();
+        json.readTree(response.body()).get("items").forEach(entry -> {
+            if (entry.get("current").asBoolean()) {
+                current.add(entry);
+            }
+        });
+        assertThat(current).as(query).hasSize(1);
+        return current.get(0);
+    }
+
+    private List<JsonNode> entries(String query) throws IOException, InterruptedException {
         HttpResponse<String> response = get(query, admin, "ADMIN");
         assertThat(response.statusCode()).as(query).isEqualTo(200);
-        JsonNode items = json.readTree(response.body()).get("items");
-        assertThat(items).as(query).hasSize(1);
-        return items.get(0).get("snapshot");
+        List<JsonNode> entries = new ArrayList<>();
+        json.readTree(response.body()).get("items").forEach(entries::add);
+        return entries;
+    }
+
+    private List<String> strings(JsonNode array) {
+        List<String> values = new ArrayList<>();
+        array.forEach(value -> values.add(value.asText()));
+        return values;
     }
 
     /** Field names of a snapshot object, in the order the body carries them. */

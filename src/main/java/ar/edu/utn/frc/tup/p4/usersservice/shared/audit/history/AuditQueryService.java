@@ -1,33 +1,28 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import jakarta.persistence.criteria.Predicate;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
 
 /**
- * Read-only search over the six audit history tables, merged into one log
- * ordered from newest to oldest.
+ * Read-only search over the audited tables and their history tables, merged
+ * into one log ordered from newest to oldest. Each audited row contributes the
+ * states it had before its updates and, as its newest entry, the state it has
+ * now.
  */
 @Service
 @Transactional(readOnly = true)
-@SuppressWarnings({"PMD.CouplingBetweenObjects", "PMD.TooManyMethods", "PMD.CommentSize"})
+@SuppressWarnings("PMD.CommentSize")
 public class AuditQueryService {
-
-    /** Snapshot key for an entity's organization identifier. */
-    private static final String ORGANIZATION_ID = "organization_id";
 
     /** Largest page the log can return. */
     public static final int MAX_PAGE_SIZE = 100;
@@ -39,68 +34,42 @@ public class AuditQueryService {
     private static final String FIELD_PAGE = "page";
 
     /**
-     * Snapshot key of the logical-deletion instant. Snapshot keys are HTTP
-     * wire names: the snapshot travels inside a response body, so it follows
-     * the snake_case convention like every other body field.
+     * Order of the log: newest first. When two entries share an instant the
+     * history version breaks the tie, and a current state, which has none,
+     * comes before the history of the same row.
      */
-    private static final String DELETED_AT = "deleted_at";
-
-    /** Order of the log: newest first, the history version breaking ties. */
     private static final Comparator<AuditEntryResponse> NEWEST_FIRST =
             Comparator.comparing(AuditEntryResponse::changedAt).reversed()
-                    .thenComparing(Comparator.comparing(AuditEntryResponse::version).reversed())
+                    .thenComparing(Comparator.comparing(AuditEntryResponse::version,
+                            Comparator.nullsLast(Comparator.<Long>naturalOrder())).reversed())
                     .thenComparing(AuditEntryResponse::entityType);
 
-    /** History of {@code users}. */
-    private final UserAuditRepository users;
-
-    /** History of {@code email_whitelist}. */
-    private final EmailWhitelistAuditRepository whitelist;
-
-    /** History of {@code whitelist_requests}. */
-    private final WhitelistRequestAuditRepository requests;
-
-    /** History of {@code service_clients}. */
-    private final ServiceClientAuditRepository serviceClients;
-
-    /** History of {@code user_git_provider_links}. */
-    private final GitProviderLinkAuditRepository gitLinks;
-
-    /** History of {@code platform_settings}. */
-    private final PlatformSettingsAuditRepository platformSettings;
+    /** The kinds of entity the log covers, in the order of {@link AuditEntityType}. */
+    private final Map<AuditEntityType, AuditSource<?, ?>> sources = new EnumMap<>(AuditEntityType.class);
 
     /**
-     * Creates the service with the six history repositories.
+     * Creates the service with the kinds of entity it covers.
      *
-     * @param userHistory history of users
-     * @param whitelistHistory history of whitelist entries
-     * @param requestHistory history of whitelist requests
-     * @param serviceClientHistory history of service clients
-     * @param gitLinkHistory history of Git provider links
-     * @param platformSettingsHistory history of the platform settings
+     * @param auditSources one source per kind of audited entity
+     * @throws IllegalStateException when a kind has two sources or none: a kind without a
+     *         source would silently return nothing, and a second one would replace the first
      */
-    // One @param per collaborator exceeds PMD's 6-line CommentSize cap.
-    @SuppressWarnings("PMD.CommentSize")
-    public AuditQueryService(UserAuditRepository userHistory,
-                             EmailWhitelistAuditRepository whitelistHistory,
-                             WhitelistRequestAuditRepository requestHistory,
-                             ServiceClientAuditRepository serviceClientHistory,
-                             GitProviderLinkAuditRepository gitLinkHistory,
-                             PlatformSettingsAuditRepository platformSettingsHistory) {
-        this.users = userHistory;
-        this.whitelist = whitelistHistory;
-        this.requests = requestHistory;
-        this.serviceClients = serviceClientHistory;
-        this.gitLinks = gitLinkHistory;
-        this.platformSettings = platformSettingsHistory;
+    AuditQueryService(List<AuditSource<?, ?>> auditSources) {
+        for (AuditSource<?, ?> source : auditSources) {
+            if (sources.put(source.type(), source) != null) {
+                throw new IllegalStateException("More than one audit source for " + source.type());
+            }
+        }
+        for (AuditEntityType type : AuditEntityType.values()) {
+            if (!sources.containsKey(type)) {
+                throw new IllegalStateException("No audit source for " + type);
+            }
+        }
     }
 
     /**
-     * Searches the audit log.
-     *
-     * <p>Every table is read up to the end of the requested page, the results
-     * are merged and the page is cut out of the merge: the tables cannot be
-     * paged independently without breaking the global order.
+     * Searches the platform-level audit log: organization-scoped rows are
+     * those of the platform itself, and the platform-only kinds are included.
      *
      * @param filter the search filters
      * @param page zero-based page index
@@ -111,12 +80,22 @@ public class AuditQueryService {
         return search(filter, page, size, null);
     }
 
-    /** Searches only audit rows whose persisted organization matches the trusted caller scope.
-     * @param filter audit query filters
+    /**
+     * Searches the audit log inside the caller's organization scope.
+     *
+     * <p>Every table is read up to the end of the requested page, the results
+     * are merged and the page is cut out of the merge: the tables cannot be
+     * paged independently without breaking the global order.
+     *
+     * <p>Kinds that belong to an organization show only rows whose persisted
+     * organization matches {@code organizationId} (platform rows when it is
+     * null); platform-only kinds show nothing to an organization caller.
+     *
+     * @param filter the search filters
      * @param page zero-based page index
-     * @param size page size
-     * @param organizationId trusted organization context, or null for platform-only rows
-     * @return the requested page and scoped total
+     * @param size page size, between 1 and {@link #MAX_PAGE_SIZE}
+     * @param organizationId trusted organization of the caller, or null for the platform
+     * @return the requested page and the total number of matching entries
      */
     public AuditPageResponse search(AuditFilter filter, int page, int size, UUID organizationId) {
         validate(filter, page, size);
@@ -125,71 +104,19 @@ public class AuditQueryService {
 
         List<AuditEntryResponse> merged = new ArrayList<>();
         long total = 0;
-        total += collect(filter, AuditEntityType.USER, users, window, merged, this::userSnapshot, organizationId);
-        total += collect(filter, AuditEntityType.WHITELIST_ENTRY, whitelist, window, merged,
-                this::whitelistSnapshot, organizationId);
-        total += collect(filter, AuditEntityType.WHITELIST_REQUEST, requests, window, merged,
-                this::requestSnapshot, organizationId);
-        total += collect(filter, AuditEntityType.SERVICE_CLIENT, serviceClients, window, merged,
-                this::serviceClientSnapshot, organizationId);
-        total += collect(filter, AuditEntityType.GIT_PROVIDER_LINK, gitLinks, window, merged,
-                this::gitLinkSnapshot, organizationId);
-        total += collect(filter, AuditEntityType.PLATFORM_SETTINGS, platformSettings, window, merged,
-                this::platformSettingsSnapshot, organizationId);
+        for (AuditSource<?, ?> source : sources.values()) {
+            if (filter.includes(source.type())) {
+                total += source.collect(filter, window, merged, organizationId);
+            }
+        }
 
         List<AuditEntryResponse> items = merged.stream()
                 .sorted(NEWEST_FIRST)
                 .skip((long) page * size)
                 .limit(size)
+                .map(entry -> sources.get(entry.entityType()).withChangedFields(entry))
                 .toList();
         return new AuditPageResponse(items, page, size, total);
-    }
-
-    private <T extends AuditRecord> long collect(AuditFilter filter, AuditEntityType type,
-                                                 AuditRecordRepository<T> repository,
-                                                 PageRequest window, List<AuditEntryResponse> into,
-                                                 Function<T, Map<String, Object>> snapshot,
-                                                 UUID organizationId) {
-        if (!filter.includes(type)) {
-            return 0;
-        }
-        if ((type == AuditEntityType.SERVICE_CLIENT || type == AuditEntityType.PLATFORM_SETTINGS)
-                && organizationId != null) {
-            return 0;
-        }
-        Specification<T> spec = matching(filter, organizationId,
-                type != AuditEntityType.SERVICE_CLIENT && type != AuditEntityType.PLATFORM_SETTINGS);
-        Page<T> found = repository.findAll(spec, window);
-        found.forEach(record -> into.add(new AuditEntryResponse(
-                type, record.getEntityId(), record.getVersion(), record.getUpdatedAt(),
-                record.getLastUpdatedUser(), record.getLastUpdatedService(),
-                record.getLastUpdatedTraceId(), snapshot.apply(record))));
-        return found.getTotalElements();
-    }
-
-    private <T extends AuditRecord> Specification<T> matching(AuditFilter filter, UUID organizationId,
-                                                              boolean hasOrganization) {
-        return (root, query, builder) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            if (hasOrganization) {
-                predicates.add(organizationId == null
-                        ? builder.isNull(root.get("organizationId"))
-                        : builder.equal(root.get("organizationId"), organizationId));
-            }
-            if (filter.entityId() != null) {
-                predicates.add(builder.equal(root.get("entityId"), filter.entityId()));
-            }
-            if (filter.actor() != null) {
-                predicates.add(builder.equal(root.get("lastUpdatedUser"), filter.actor()));
-            }
-            if (filter.from() != null) {
-                predicates.add(builder.greaterThanOrEqualTo(root.get("updatedAt"), filter.from()));
-            }
-            if (filter.to() != null) {
-                predicates.add(builder.lessThan(root.get("updatedAt"), filter.to()));
-            }
-            return builder.and(predicates.toArray(new Predicate[0]));
-        };
     }
 
     private void validate(AuditFilter filter, int page, int size) {
@@ -206,68 +133,5 @@ public class AuditQueryService {
         if (filter.from() != null && filter.to() != null && !filter.from().isBefore(filter.to())) {
             throw ApiException.invalidValue("from must be before to", "from");
         }
-    }
-
-    private Map<String, Object> userSnapshot(UserAudit a) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("first_names", a.getFirstNames());
-        m.put("last_names", a.getLastNames());
-        m.put(ORGANIZATION_ID, a.getOrganizationId());
-        m.put("legajo", a.getLegajo());
-        m.put("email", a.getEmail());
-        m.put("role", a.getRole());
-        m.put("account_status", a.getAccountStatus());
-        m.put("email_verified", a.isEmailVerified());
-        m.put("github_username", a.getGithubUsername());
-        m.put(DELETED_AT, a.getDeletedAt());
-        return m;
-    }
-
-    private Map<String, Object> whitelistSnapshot(EmailWhitelistAudit a) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put(ORGANIZATION_ID, a.getOrganizationId());
-        m.put("email", a.getEmail());
-        m.put("role", a.getRole());
-        m.put("added_by", a.getAddedBy());
-        m.put(DELETED_AT, a.getDeletedAt());
-        return m;
-    }
-
-    private Map<String, Object> requestSnapshot(WhitelistRequestAudit a) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put(ORGANIZATION_ID, a.getOrganizationId());
-        m.put("requested_email", a.getRequestedEmail());
-        m.put("requested_by", a.getRequestedBy());
-        m.put("reason", a.getReason());
-        m.put("status", a.getStatus());
-        m.put("resolved_by", a.getResolvedBy());
-        m.put("rejection_reason", a.getRejectionReason());
-        m.put("resolved_at", a.getResolvedAt());
-        return m;
-    }
-
-    private Map<String, Object> serviceClientSnapshot(ServiceClientAudit a) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("client_id", a.getClientId());
-        m.put("description", a.getDescription());
-        m.put(DELETED_AT, a.getDeletedAt());
-        return m;
-    }
-
-    private Map<String, Object> platformSettingsSnapshot(PlatformSettingsAudit a) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("git_link_required", a.isGitLinkRequired());
-        return m;
-    }
-
-    private Map<String, Object> gitLinkSnapshot(GitProviderLinkAudit a) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put(ORGANIZATION_ID, a.getOrganizationId());
-        m.put("user_id", a.getUserId());
-        m.put("provider", a.getProvider());
-        m.put("external_user_id", a.getExternalUserId());
-        m.put("username", a.getUsername());
-        m.put(DELETED_AT, a.getDeletedAt());
-        return m;
     }
 }

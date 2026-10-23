@@ -59,6 +59,19 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
                                         @Param("organizationId") UUID organizationId);
 
     /**
+     * Staff chat contacts (DEC-57): other active administrators, by name.
+     * @param callerId account to exclude (the caller)
+     * @param organizationId organization of the caller, or null for platform accounts
+     * @return active ADMINs of that namespace except the caller, ordered by last, first names, id
+     */
+    @Query("select u from User u where u.id <> :callerId and u.role = ADMIN"
+            + " and u.accountStatus = ACTIVE and u.deletedAt is null"
+            + " and ((:organizationId is null and u.organizationId is null)"
+            + " or u.organizationId = :organizationId)"
+            + " order by u.lastNames, u.firstNames, u.id")
+    List<User> adminContacts(@Param("callerId") UUID callerId, @Param("organizationId") UUID organizationId);
+
+    /**
      * Active account by email, for login and duplicate-email checks.
      * @param email the email to look up
      * @return the matching active account, if any

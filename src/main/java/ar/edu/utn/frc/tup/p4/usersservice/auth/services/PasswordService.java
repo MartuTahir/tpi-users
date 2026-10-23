@@ -265,9 +265,12 @@ public class PasswordService {
     // back leaves no event, so Notifications never confirms a change that
     // did not happen.
     private void publishPasswordChanged(UUID userId, PasswordChangedPayload.Trigger trigger) {
-        events.publish(topics.usersEvents(), userId.toString(), "PASSWORD_CHANGED", 1,
-                "user", userId,
-                new PasswordChangedPayload(userId.toString(), Instant.now().toString(), trigger.name()));
+        PasswordChangedPayload payload =
+                new PasswordChangedPayload(userId.toString(), Instant.now().toString(), trigger.name());
+        events.publish(topics.usersEvents(), userId.toString(), "PASSWORD_CHANGED", 1, "user", userId, payload);
+        // The same fact for the audit trail: the event above is for the services that react to it.
+        events.publish(topics.identityAuditEvents(), userId.toString(), "PASSWORD_CHANGED", 1, "user", userId,
+                payload);
 
         var backup = credentials.backupMailbox(userId);
         if (backup.accountEmail() != null) {

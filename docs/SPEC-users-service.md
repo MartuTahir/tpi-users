@@ -1476,6 +1476,7 @@ public class AuthController { … }
 | `GET /api/users/me` | `users/` | autenticado | **exento de los 3** |
 | `PATCH /api/users/me/onboarding` | `users/` | autenticado | exento de ONBOARDING |
 | `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')` | los 3 · **DEC-49** · GESTOR y PROFESSOR ven **solo PROFESSOR/GESTOR** (capa 2) |
+| `GET /api/users/admin-contacts` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')`, people only | the 3 gates · **DEC-57** · active ADMINs except the caller, names only (contract below) |
 | `POST /api/users` | `users/` | `hasRole('ADMIN')` | los 3 |
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
@@ -1515,6 +1516,32 @@ Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
 `found: false`. The endpoint reads all users in one query, and avatar URLs are
 locally presigned for one hour. Register the new scope in `tpi-system-compose`
 and re-seed each approved service client before consumers request it.
+
+**Admin contacts for the staff chat (DEC-57, Taiga #11858 / #12213):** the
+frontend's chat desk lets a PROFESSOR (or an ADMIN) open a support conversation
+with an administrator, so it needs the list of administrators. It used to read
+`GET /api/users` and keep the `ADMIN` rows, which DEC-49 never returns to a
+PROFESSOR or a GESTOR: the panel came back empty (and a pre-2.0.0 build answered
+403). `GET /api/users/admin-contacts` is the dedicated read for that panel.
+
+- **Who:** a signed-in person with role `ADMIN`, `GESTOR` or `PROFESSOR` (the
+  roles `notifications-service` already treats as staff for a STAFF room). A
+  STUDENT gets `403 access-denied`; a service token gets `403 access-denied`
+  too, because nothing server-side needs this list (`notifications-service`
+  validates a recipient by id through `users.identity.lookup`).
+- **Rows:** every `ACTIVE`, non-deleted `ADMIN` account except the caller,
+  ordered by `last_names`, `first_names`, `id`. Not paginated: the set is a
+  handful of accounts, and an empty result is `200 []`.
+- **Fields:** `id`, `first_names`, `last_names`, in `snake_case`. Nothing else:
+  no `email`, `legajo`, `role` (always `ADMIN`), `account_status` or dates. It is
+  the same minimum the mini profile shows (`docs/SPEC-user-mini-profile.md`),
+  minus the avatar, which the mini profile already serves on demand.
+- **Permissions model:** the route maps to `users.users.read`
+  (`docs/SPEC-roles-to-permissions.md` on `feature/permissions`, appendix A), which the starter packs
+  already grant to PROFESSOR, GESTOR and ADMIN. No new permission, scope or
+  `tpi-system-compose` change. "ADMIN rows only, never the caller" is a
+  resource rule (capa 2) and stays when capa 1 moves from roles to permissions.
+- **Gateway:** none. The route lives under the allowlisted `/api/users/**`.
 
 **Service directory (#141):** four service-to-service endpoints so `notifications-service`
 can read user data without projecting Kafka events (the first three for its chat module,
@@ -1605,6 +1632,7 @@ the existing profile access rule.
 | Un PROFESSOR pasó la capa 1 en `PATCH /api/users/{id}/role`, pero ¿no está dejando la plataforma sin ningún ADMIN? | `UserService.validarNoUltimoAdmin()` |
 | Un token con `scope: users.profile.read` pasó la capa 1, pero intenta escribir | rechazo en el caso de uso |
 | Un ADMIN intenta darse de baja a sí mismo | `UserService.deactivate()` compara solicitante vs objetivo |
+| A PROFESSOR passed capa 1 on `GET /api/users/admin-contacts`: it only gets active ADMINs, never itself, names only (**DEC-57**) | the admin-contacts use case |
 
 ### 15.3 Por qué `@PreAuthorize` y no `@RolesAllowed`
 
@@ -1897,6 +1925,7 @@ de compatibilidad; si llegan ambos, prevalece `entity_id`.
 | **DEC-54** | A STUDENT's GitHub account can be linked only when its verified primary e-mail equals the account e-mail (trim + case-insensitive); other roles and existing links are unaffected, and `users.git-providers.require-email-match=false` turns it off. | See §18.5. |
 | **DEC-55** | Accept the documented enumeration behavior of `POST /auth/password/reset/secondary` and the documented absence of a Google ID-token nonce. The secondary reset distinguishes a verified backup from no verified backup and returns its masked address; Google tokens can be replayed until `exp`. | Explicitly accepted in `docs/SPEC-secondary-email-and-google.md`; see §18.6. |
 | **DEC-56** | **Dispositivos de confianza.** Tras el 2FA el usuario puede recordar el navegador (cookie HttpOnly `fu_td_<id>` por usuario, rotada en cada uso, 10 d deslizantes, reuso = robo y revocación total). Siempre se pide contraseña; baja de ADMIN y código de emergencia fuerzan 2FA. Tope por usuario definido por el ADMIN en Backoffice (0–10, default 5, 0 apaga la función). Sin mails ni notificaciones: solo auditoría por eventos. **Revierte** «2FA obligatorio en cada login, sin dispositivos de confianza» (§12.2) | `docs/SPEC-trusted-devices.md`. `TrustedDeviceIT`, `RedisTrustedDeviceStoreIT` |
+| **DEC-57** | **Staff reads the administrators for the chat through a dedicated person endpoint, not through the directory.** `GET /api/users/admin-contacts`: ADMIN, GESTOR and PROFESSOR (people only) get the active ADMINs except themselves, with `id`, `first_names` and `last_names` only; STUDENT and service tokens get 403. Rejected: widening `GET /api/users` (it would undo DEC-49 and hand every PROFESSOR the ADMINs' `email` and `legajo`, more than the mini profile shows, DEC-38), and a service-to-service endpoint like #141 (the consumer is the browser, not `notifications-service`). Capa 1 maps to the existing `users.users.read`, so it needs no new permission and no compose change; the row rule stays as capa 2 under the permissions model | §14.2, §15.2. Taiga #11858 / #12213 |
 
 > ✅ **El riesgo de secuencia de `DEC-07` está neutralizado por `DEC-19`.** El claim `iss` no aparece en el contrato de token de ningún manifiesto, así que había que emitirlo **antes** de que el Gateway lo validara, o el sistema entero devolvía 401. Con `DEC-19` el Gateway arranca con esa validación **apagada** y se enciende con una variable de entorno. Para `users-service` eso significa: **emitir `iss` desde el primer commit, sin coordinar con nadie** — es un claim aditivo que nadie valida todavía. El paso de encendido es del Gateway (`SPEC-api-gateway.md` §9.1.0).
 

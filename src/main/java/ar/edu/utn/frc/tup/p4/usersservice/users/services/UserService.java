@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminContactResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.DismissCancelledTermsNoticeRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
@@ -417,12 +418,26 @@ public class UserService {
     }
 
     /**
- * DEC-GL-11: marks the guided tour only. first_login is cleared by
- * closeOnboardingIfReady (DEC-GL-14) when the account is ready.
- *
- * @param id     the user id
- * @param tourOk whether the guided tour was completed
- */
+     * Other active administrators, for the staff chat (DEC-57). Names only.
+     *
+     * @param callerId the account asking, never part of the answer
+     * @param organizationId trusted organization of the caller, or null for platform accounts
+     * @return the active administrators of that namespace except the caller, by last and first names
+     */
+    @Transactional(readOnly = true)
+    public List<AdminContactResponse> adminContacts(UUID callerId, UUID organizationId) {
+        return repo.adminContacts(callerId, organizationId).stream()
+                .map(u -> new AdminContactResponse(u.getId().toString(), u.getFirstNames(), u.getLastNames()))
+                .toList();
+    }
+
+    /**
+     * DEC-GL-11: marks the guided tour only. first_login is cleared by
+     * closeOnboardingIfReady (DEC-GL-14) when the account is ready.
+     *
+     * @param id     the user id
+     * @param tourOk whether the guided tour was completed
+     */
     @Transactional
     public void completeOnboarding(UUID id, boolean tourOk) {
         completeOnboarding(id, find(id).getOrganizationId(), tourOk);
