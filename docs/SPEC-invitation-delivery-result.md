@@ -104,11 +104,16 @@ invit:mail:{mailEventId} -> sha256(token)      TTL = the link TTL
 ```
 
 It is written in the same transaction that queues E4 and is removed on
-rollback, like the token itself (DEC-47). When a link is rotated, redeemed or
-revoked the token disappears, and the index is deleted with it (`consumeState`
-and `deleteLink` read the state first to know which index to drop). A late
-result for the old mail therefore resolves to nothing and is ignored, and no
-`invit:mail:` key is left behind to expire on its own.
+rollback, like the token itself (DEC-47). It is written **only after** the token
+accepted the mail id: if the link was revoked or rotated while the mail was
+being queued, the index is not created, so nothing is left pointing at a link
+that no longer exists. If the link was sent twice, the previous index is
+dropped, so the old mail cannot overwrite the delivery state of the new one.
+When a link is rotated, redeemed or revoked the token disappears, and the index
+is deleted with it (`consumeState` and `deleteLink` remove the token with one
+`GETDEL` and drop the index from the state it returned). A late result for the
+old mail therefore resolves to nothing and is ignored, and no `invit:mail:` key
+is left behind to expire on its own.
 
 ### 4.1 Transitions
 
@@ -136,9 +141,15 @@ The write is a compare-and-set (`GET == expected ? SET ... KEEPTTL : 0` in one
 Lua script), never a save. A link redeemed, revoked or rotated between the read
 and the write makes the compare-and-set fail instead of recreating the key, so
 a single-use link cannot come back from the dead. Losing the race is retried up
-to three times against the fresh value; if all three lose, the listener throws
-`INVITATION_DELIVERY_CONTENDED` and Kafka retries the record, with the claim
-rolled back first.
+to five times against the fresh value. If all five lose, the listener throws
+`InvitationDeliveryContendedException`, which is **retryable, not poison**: the
+claim is rolled back and Kafka redelivers, so the result is applied on the next
+attempt. The shared handler gives it three retries two seconds apart; a result
+that loses every one of them ends in `notifications.events.DLT` and has to be
+republished (see the runbook).
+
+A result whose `mailEventId` differs from the one the link state recorded is
+**ignored**: the link was sent again and the result belongs to the older mail.
 
 `BOUNCED` does not revoke the link. The address may be wrong while the link
 is still the student's credential; revocation stays an explicit ADMIN action.
@@ -175,6 +186,10 @@ between the two services is a bug, not a feature.
 - The E5 `event_id` is claimed in `processed_events` (type
   `MAIL_DELIVERY_RESULT`) before touching Redis. A duplicate claim is a no-op
   and changes neither the token nor the audit trail.
+- The claim happens only for results this service can apply: the mail index is
+  checked first (`knowsMail`), so a result for a mail another service queued is
+  ignored at debug level and never grows `processed_events`. The topic is
+  shared, and claiming every mail result would turn it into our table.
 - The claim is a MySQL insert committed with the listener transaction. The
   Redis write is **not** part of that transaction: if the transaction fails
   after the write, the claim rolls back and the retry re-applies the same
@@ -229,6 +244,11 @@ state mutation.
 - Compare-and-set semantics: lost update, retry against the fresh value, and a
   link consumed between the read and the write never recreated
   (`InvitationTokenServiceTest`).
+- The index is written only after the token accepted the mail id, a mail whose
+  link died leaves no index, a second send drops the previous index and a result
+  for another mail of the same link is ignored (`InvitationTokenServiceTest`).
+- A result for a mail this service never queued is not claimed
+  (`InvitationDeliveryServiceTest`).
 - `SENT`, duplicate redelivery, a `BOUNCED` with a skewed clock, rotation,
   revocation, index cleanup on redeem, and the three races (redeem, revoke,
   rotation winning between read and write) against real MySQL and Redis

@@ -860,10 +860,13 @@ Behavior:
   stamp is monotonic (`max(stored, occurred_at)`).
 - **Write.** Compare-and-set on the value just read (Lua `GET` + `SET KEEPTTL`),
   never a save: a link redeemed, revoked or rotated in between fails the write
-  instead of being recreated. Three attempts, then `INVITATION_DELIVERY_CONTENDED`
-  and a Kafka retry with the claim rolled back.
+  instead of being recreated. Five attempts, then
+  `InvitationDeliveryContendedException` (retryable, not poison) and a Kafka
+  retry with the claim rolled back.
 - **Idempotency.** The event id is claimed in `processed_events` with type
   `MAIL_DELIVERY_RESULT` (the configured contract type); a redelivery is a no-op.
+  The index is checked first, so a result for a mail another service queued is
+  ignored without a claim.
 - **Poison.** Wrong `producer` or a malformed payload of this type is parked in
   `notifications.events.DLT` without retries (3 retries × 2 s are reserved for
   transient failures). Other types on this shared topic, unsupported versions
