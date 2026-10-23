@@ -112,6 +112,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_INVITATION_LOCKED, 409),
                 new Case(ApiException.courseUnavailable(), "course-unavailable",
                         UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.notesUnavailable(), "notes-unavailable",
+                        UsersErrorCode.USERS_NOTES_UNAVAILABLE, 503),
                 new Case(ApiException.secondaryEmailTaken(), "secondary-email-taken",
                         UsersErrorCode.USERS_SECONDARY_EMAIL_TAKEN, 409),
                 new Case(ApiException.institutionalEmail(), "institutional-email",
