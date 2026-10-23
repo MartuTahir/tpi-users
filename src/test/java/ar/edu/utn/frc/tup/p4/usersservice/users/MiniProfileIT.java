@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.PublicRefCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +54,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
     @Autowired UserProfileDetailsRepository details;
     @Autowired ObjectMapper json;
     @Autowired ScopeCatalog scopeCatalog;
+    @Autowired PublicRefCodec publicRefs;
     @MockitoBean S3Client s3;
     @MockitoBean S3Presigner presigner;
 
@@ -106,11 +108,37 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_card_opens_by_the_public_ref_and_by_the_id_alike() throws Exception {
+        HttpResponse<String> byRef = asPersonByRef(student, "STUDENT", publicRefs.encode(target));
+        HttpResponse<String> byId = asPerson(student, "STUDENT", target);
+
+        assertThat(byRef.statusCode()).isEqualTo(200);
+        JsonNode card = json.readTree(byRef.body());
+        assertThat(card.get("id").asText()).isEqualTo(target.toString());
+        assertThat(card.get("public_ref").asText()).isEqualTo(publicRefs.encode(target)).hasSize(22);
+        assertThat(byRef.body()).isEqualTo(byId.body());
+    }
+
+    @Test
+    void a_reference_that_stands_for_no_account_answers_the_same_404_as_a_missing_id() throws Exception {
+        List<HttpResponse<String>> answers = List.of(
+                asPerson(student, "STUDENT", UUID.randomUUID()),
+                asPersonByRef(student, "STUDENT", publicRefs.encode(UUID.randomUUID())),
+                asPersonByRef(student, "STUDENT", "AAAAAAAAAAAAAAAAAAAAAA"),
+                asPersonByRef(student, "STUDENT", "not-a-reference"));
+
+        for (HttpResponse<String> r : answers) {
+            assertThat(r.statusCode()).isEqualTo(404);
+            assertThat(json.readTree(r.body()).get("type").asText()).endsWith("/errors/route-not-found");
+        }
+    }
+
+    @Test
     void the_card_carries_only_the_display_fields_whoever_asks() throws Exception {
         UUID admin = persist("Root", "Admin", Role.ADMIN, AccountStatus.ACTIVE);
         // The e-mail flag is on, so a leak would show up as an extra key.
         details.saveAndFlush(UserProfileDetailsFixtures.complete(target));
-        List<String> expected = List.of("id", "first_names", "last_names", "github_username",
+        List<String> expected = List.of("id", "public_ref", "first_names", "last_names", "github_username",
                 "avatar_url", "banner_url", "description", "country", "city", "time_zone",
                 "workplace", "social_links");
 
@@ -310,6 +338,13 @@ class MiniProfileIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.USER_ROLES, role), id);
     }
 
+    private HttpResponse<String> asPersonByRef(UUID caller, String role, String ref) throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, role), ref);
+    }
+
     private HttpResponse<String> asService(String scopes, UUID id) throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
@@ -317,7 +352,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.SERVICE_SCOPES, scopes), id);
     }
 
-    private HttpResponse<String> send(HttpRequest.Builder builder, UUID id) throws IOException, InterruptedException {
+    private HttpResponse<String> send(HttpRequest.Builder builder, Object id) throws IOException, InterruptedException {
         return HttpClient.newHttpClient().send(
                 builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/" + id + "/mini"))
                 .GET().build(),

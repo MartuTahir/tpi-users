@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.PublicRefCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired UserRepository repo;
     @Autowired ObjectMapper objectMapper;
+    @Autowired PublicRefCodec publicRefs;
 
     private UUID target;
     private UUID caller;
@@ -100,8 +102,13 @@ class ProfileScopeIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> send(HttpRequest.Builder builder)
             throws IOException, InterruptedException {
+        return send(builder, target.toString());
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder builder, String idOrRef)
+            throws IOException, InterruptedException {
         return HttpClient.newHttpClient().send(
-                builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
+                builder.uri(URI.create("http://localhost:" + port + "/api/users/profile/" + idOrRef))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
     }
@@ -169,5 +176,52 @@ class ProfileScopeIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(403);
         assertThat(response.body()).contains("access-denied");
+    }
+
+    /**
+     * A public URL carries the opaque reference, not the id: the full profile must open with it,
+     * for a person and for a service, exactly as it does with the id.
+     */
+    @Test
+    void the_profile_opens_by_the_public_ref_like_by_the_id() throws Exception {
+        String ref = publicRefs.encode(target);
+        HttpRequest.Builder person = HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, "PROFESSOR");
+
+        HttpResponse<String> byRef = send(person, ref);
+
+        assertThat(byRef.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(byRef.body());
+        assertThat(body.get("id").asText()).isEqualTo(target.toString());
+        assertThat(body.get("public_ref").asText()).isEqualTo(ref);
+        assertThat(byRef.body()).isEqualTo(asPerson().body());
+        assertThat(send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.profile.read"), ref).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void a_STUDENT_is_denied_by_the_public_ref_too_and_an_unknown_account_answers_alike() throws Exception {
+        HttpRequest.Builder student = HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, this.student.toString())
+                .header(IdentityHeaders.USER_ROLES, "STUDENT");
+        HttpRequest.Builder person = HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, "PROFESSOR");
+
+        assertThat(send(student, publicRefs.encode(target)).statusCode()).isEqualTo(403);
+        // An account that does not exist answers the same by reference as by id (403, never a 404 that
+        // would tell it apart); only text that is not a reference at all is a 404.
+        int byUnknownId = send(person, UUID.randomUUID().toString()).statusCode();
+        assertThat(send(person, publicRefs.encode(UUID.randomUUID())).statusCode()).isEqualTo(byUnknownId);
+        assertThat(send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.USER_ROLES, "PROFESSOR"), "not-a-reference").statusCode()).isEqualTo(404);
     }
 }
