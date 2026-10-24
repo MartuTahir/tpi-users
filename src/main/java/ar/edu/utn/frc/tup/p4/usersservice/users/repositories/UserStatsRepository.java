@@ -11,7 +11,15 @@ import java.util.Map;
 /**
  * Read-only aggregate counts over users, logins and second factors.
  * Native SQL on purpose: the second-factor table belongs to {@code auth/}.
+ *
+ * <p>Tech debt: {@code user_totp} is read directly, which crosses the module
+ * boundary at the SQL level. The ArchUnit rule only sees classes, so it does not
+ * catch this. The clean fix is a read-only door declared in {@code auth/} and
+ * allowed in {@code ArchitectureTest}, to be tracked as a separate change.
+ * Timestamps are UTC, so {@code YEARWEEK} week boundaries are UTC too.
  */
+// The tech debt note is worth more than PMD's six-line comment cap.
+@SuppressWarnings("PMD.CommentSize")
 @Repository
 public class UserStatsRepository {
     /** YEARWEEK packs year and week as {@code YYYYWW}. */

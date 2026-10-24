@@ -235,7 +235,8 @@ class AdminStatsIT extends AbstractIntegrationTest {
             "?from=2026-10-10T00:00:00Z&to=2026-10-01T00:00:00Z",
             "?from=not-a-date",
             "?from=2026-10-01T00:00:00-03:00",
-            "?unknown=1"
+            "?unknown=1",
+            "?from=2020-01-01T00:00:00Z&to=2026-10-24T00:00:00Z"
         };
         for (String query : queries) {
             HttpResponse<String> response = get(admin, Role.ADMIN, query);

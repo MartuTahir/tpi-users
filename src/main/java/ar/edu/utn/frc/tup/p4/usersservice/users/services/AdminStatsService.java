@@ -32,6 +32,8 @@ import java.util.UUID;
 public class AdminStatsService {
     /** Default signup range when {@code from} is absent. */
     private static final Duration DEFAULT_RANGE = Duration.ofDays(84);
+    /** Longest signup range a client may ask for. */
+    private static final Duration MAX_RANGE = Duration.ofDays(366);
     /** Daily window. */
     private static final Duration DAY = Duration.ofHours(24);
     /** Weekly window. */
@@ -75,6 +77,9 @@ public class AdminStatsService {
         Instant from = range.from() != null ? range.from() : to.minus(DEFAULT_RANGE);
         if (!from.isBefore(to)) {
             throw ApiException.validation("Invalid date range.");
+        }
+        if (Duration.between(from, to).compareTo(MAX_RANGE) > 0) {
+            throw ApiException.validation("The date range cannot exceed 366 days.");
         }
 
         Map<String, Long> byRole = withAllKeys(Role.values(), counts.countByRole());

@@ -45,13 +45,14 @@ public class AdminStatsController {
             Signups count every account created in the range, deactivated ones included.
             Activity and two-factor figures look at live accounts only.
             `signups`: accounts created per ISO week in [from, to); UTC timestamps, `to` exclusive,
-            default is the last 12 weeks; weeks with no signups are omitted.
+            default is the last 12 weeks, at most 366 days; weeks with no signups are omitted.
             `active_users`: distinct users with at least one successful login in the last 24 h, 7 d and 30 d.
             Logins are purged after the login history retention (30 days by default), so a window longer
             than the retention under-reports.
             `two_factor_enabled_pct`: ACTIVE accounts with a confirmed authenticator, one decimal; null when
             there are no ACTIVE accounts. `status` is NO_DATA when there are no users at all.
-            Invalid `from`/`to`, or `from` not before `to`, return validation Problem Details (400).""")
+            Invalid `from`/`to`, `from` not before `to`, or a range over 366 days return validation
+            Problem Details (400).""")
     public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
                                     @RequestParam MultiValueMap<String, String> parameters) {
         return service.stats(principal.id(), parameters);
