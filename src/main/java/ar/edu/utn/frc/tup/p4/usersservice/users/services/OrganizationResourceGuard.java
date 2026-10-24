@@ -123,6 +123,32 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
         return organizationId;
     }
 
+    /**
+     * Resolves the account behind a profile or Git author read. A person keeps the
+     * ordinary organization check. A service token carries no organization (the
+     * gateway injects {@code X-Organization-Id} for persons only), so the TUP
+     * fallback answered 404 for every account of another organization and a
+     * practical attempt of such a student could never start. A service without
+     * context therefore reads by global id, like the permission lookup; the
+     * route still requires the profile or Git author scope, and a platform
+     * account stays unreadable to services.
+     *
+     * @param principal gateway-validated caller
+     * @param userId persisted user identifier
+     * @return the target account's organization
+     */
+    public UUID requireProfileTarget(GatewayPrincipal principal, UUID userId) {
+        if (person(principal) || principal != null && principal.organizationId() != null) {
+            return requireReadableTarget(principal, userId);
+        }
+        if (principal == null || !principal.isService()) {
+            throw ApiException.accessDenied();
+        }
+        return users.findByIdAndDeletedAtIsNull(userId)
+                .map(User::getOrganizationId)
+                .orElseThrow(ApiException::routeNotFound);
+    }
+
     /** {@inheritDoc} */
     @Override
     public List<UUID> existingUserIds(UUID organizationId, Collection<UUID> candidateIds) {

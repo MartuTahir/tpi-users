@@ -91,6 +91,8 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
                 .thenReturn(organizationId);
         when(organizationGuard.requireReadableTarget(any(GatewayPrincipal.class), any(UUID.class)))
                 .thenReturn(organizationId);
+        when(organizationGuard.requireProfileTarget(any(GatewayPrincipal.class), any(UUID.class)))
+                .thenReturn(organizationId);
 
         when(userService.create(any(UUID.class), anyString(), anyString(), anyString(), anyString(), any(UUID.class)))
                 .thenReturn(UUID.randomUUID());

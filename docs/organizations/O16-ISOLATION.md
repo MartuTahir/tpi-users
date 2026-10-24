@@ -15,9 +15,9 @@ inactive target.
 |---|---|
 | `GET /api/users/me` | Read the authenticated user's persisted namespace, including a platform account only when the context is also null. |
 | `PATCH /api/users/me/onboarding` | Update only the authenticated user's own row in the persisted namespace. |
-| `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. |
+| `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. A service without organization context (every service token today: the gateway injects `X-Organization-Id` for persons only) resolves the active account globally by ID; platform accounts stay unreadable to services. |
 | `GET /api/users/profile/{id}/mini` | Apply the same target-row check before returning the small profile; a legacy service without context is scoped to TUP. |
-| `GET /api/users/profile/{id}/git-author` | Apply the same target-row check before returning provider identity; a legacy service without context is scoped to TUP. |
+| `GET /api/users/profile/{id}/git-author` | Same rule as `GET /api/users/profile/{id}`: a service without context resolves the account globally by ID, so Practical can start an attempt for a student of any organization. |
 | `GET /api/users` | Directory queries filter by the validated organization before mapping rows. |
 | `GET /api/users/search` | Search only active users in the service organization, or TUP for legacy callers without context. |
 | `GET /api/users/lookup/{userId}` | Resolve one ID only in the service organization, or TUP for legacy callers without context. |

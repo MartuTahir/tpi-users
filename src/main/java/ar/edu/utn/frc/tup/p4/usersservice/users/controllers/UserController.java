@@ -199,7 +199,7 @@ public class UserController {
                                    Authentication authentication,
                                    @PathVariable String id) {
         UUID target = users.resolveId(id);
-        UUID organizationId = organizationGuard.requireReadableTarget(p, target);
+        UUID organizationId = organizationGuard.requireProfileTarget(p, target);
         boolean serviceCanReadLegajo = !p.isPerson() && authentication.getAuthorities().stream()
                 .anyMatch(authority -> "users.legajo.read".equals(authority.getAuthority()));
         return users.profile(p.isPerson() ? p.id() : null, target, serviceCanReadLegajo, organizationId);
@@ -224,7 +224,7 @@ public class UserController {
     @GetMapping("/profile/{id}/git-author")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.git-author.read')")
     public GitAuthorResponse gitAuthor(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
-        UUID organizationId = organizationGuard.requireReadableTarget(p, id);
+        UUID organizationId = organizationGuard.requireProfileTarget(p, id);
         return users.gitAuthor(id, organizationId);
     }
 
