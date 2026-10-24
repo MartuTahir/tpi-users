@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.OrganizationResourcePo
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
@@ -19,6 +21,9 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
 
     /** Compatibility scope for service callers that predate organization headers. */
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    /** Logger recording only the service id of a legacy, context-free read. */
+    private static final Logger LOG = LoggerFactory.getLogger(OrganizationResourceGuard.class);
 
     /** Persisted owners used to compare actor and resource organization. */
     private final UserRepository users;
@@ -215,7 +220,11 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
         if (principal == null || !principal.isService()) {
             throw ApiException.accessDenied();
         }
-        return principal.organizationId() == null ? TUP_ID : principal.organizationId();
+        if (principal.organizationId() != null) {
+            return principal.organizationId();
+        }
+        LOG.warn("Service {} read a user without organization_id; using legacy TUP scope", principal.serviceId());
+        return TUP_ID;
     }
 
     private static boolean person(GatewayPrincipal principal) {

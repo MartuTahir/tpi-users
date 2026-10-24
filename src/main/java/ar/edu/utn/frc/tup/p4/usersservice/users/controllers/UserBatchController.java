@@ -103,8 +103,8 @@ public class UserBatchController {
      * @return one row per unique email in first-occurrence order
      */
     @Operation(summary = "Contextual batch roster lookup by email",
-               description = "Requires `users.roster.read` and a gateway-validated `X-Organization-Id`. "
-                       + "The organization is never accepted from the request body or query string.")
+               description = "Requires `users.roster.read` and the service's `organization_id` query parameter "
+                       + "(P9). The organization is never accepted from the request body.")
     @ApiResponse(responseCode = "200", description = "One row per unique email in first-occurrence request order.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. Missing organization context.")
     @ApiResponse(responseCode = "404", description = "Cross-organization rows are classified as not found.")

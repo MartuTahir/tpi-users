@@ -170,6 +170,29 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_service_asserts_its_organization_with_the_organization_id_query_parameter() throws Exception {
+        // P9: the gateway strips X-Organization-Id for service tokens, so the
+        // query parameter is the only organization a service call can carry.
+        Organization organizationB = organizationRepository.saveAndFlush(
+                Organization.create("directory-p9-" + UUID.randomUUID().toString().substring(0, 8), "Organization P9"));
+        User organizationBUser = seed(organizationB.getId(), "P9" + UUID.randomUUID().toString().substring(0, 8),
+                "Person", Role.STUDENT, AccountStatus.ACTIVE);
+        String body = "{\"user_ids\":[\"" + organizationBUser.getId() + "\"]}";
+
+        JsonNode legacy = json(post("/api/users/by-ids", body, "MS," + BY_IDS), 200);
+        assertThat(legacy.get(0).get("found").asBoolean()).isFalse();
+
+        JsonNode asserted = json(post("/api/users/by-ids?organization_id=" + organizationB.getId(), body,
+                "MS," + BY_IDS), 200);
+        assertThat(asserted.get(0).get("found").asBoolean()).isTrue();
+        json(get("/api/users/lookup/" + organizationBUser.getId() + "?organization_id=" + organizationB.getId(),
+                "MS," + LOOKUP), 200);
+
+        assertProblem(post("/api/users/by-ids?organization_id=not-a-uuid", body, "MS," + BY_IDS),
+                401, "https://tpi.utn.frc/errors/not-authenticated");
+    }
+
+    @Test
     void search_without_matches_is_an_empty_page_and_wildcards_are_literal() throws Exception {
         JsonNode empty = json(get("/api/users/search?q=NoSuchName" + UUID.randomUUID(), "MS," + SEARCH), 200);
         assertThat(empty.get("content")).isEmpty();

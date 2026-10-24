@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserIdentityResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -28,6 +30,9 @@ public class UserDirectoryService {
 
     /** Legacy service calls without explicit context remain limited to TUP. */
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    /** Logger recording only which directory read fell back to the legacy scope. */
+    private static final Logger LOG = LoggerFactory.getLogger(UserDirectoryService.class);
 
     /** Shortest accepted search term. */
     public static final int MIN_QUERY = 2;
@@ -108,7 +113,7 @@ public class UserDirectoryService {
             throw ApiException.tooLong("q must have at most " + MAX_WORDS + " words", FIELD_QUERY, MAX_WORDS,
                     ApiException.UNIT_WORDS);
         }
-        UUID scope = organizationId == null ? TUP_ID : organizationId;
+        UUID scope = scope(organizationId, "search");
         Page<User> result = users.searchActive(scope.toString(), escapeLike(term),
                 word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),
                 PageRequest.of(page, size));
@@ -159,7 +164,7 @@ public class UserDirectoryService {
      */
     @Transactional(readOnly = true)
     public UserIdentityResponse lookup(UUID userId, UUID organizationId) {
-        UUID scope = organizationId == null ? TUP_ID : organizationId;
+        UUID scope = scope(organizationId, "lookup");
         User user = users.findByOrganizationIdAndIdAndDeletedAtIsNull(scope, userId)
                 .orElseThrow(ApiException::userNotFound);
         return new UserIdentityResponse(user.getId().toString(), user.getRole(), user.getAccountStatus(),
@@ -186,7 +191,7 @@ public class UserDirectoryService {
      */
     @Transactional(readOnly = true)
     public List<UserByIdResponse> byIds(List<UUID> ids, UUID organizationId) {
-        UUID scope = organizationId == null ? TUP_ID : organizationId;
+        UUID scope = scope(organizationId, "by-ids");
         Set<UUID> distinct = new LinkedHashSet<>(ids);
         Map<UUID, User> found = new HashMap<>();
         for (User user : users.findByOrganizationIdAndIdInAndDeletedAtIsNull(scope, distinct)) {
@@ -236,5 +241,22 @@ public class UserDirectoryService {
      */
     public static String escapeLike(String term) {
         return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    /**
+     * P9: a service names its organization with {@code ?organization_id=}.
+     * A caller that sends none keeps the legacy TUP scope, logged so the
+     * remaining legacy clients can be found and migrated.
+     *
+     * @param organizationId validated context, or null for a legacy caller
+     * @param operation directory operation, for the log line only
+     * @return the organization the read is scoped to
+     */
+    private static UUID scope(UUID organizationId, String operation) {
+        if (organizationId != null) {
+            return organizationId;
+        }
+        LOG.warn("Directory {} without organization context; using legacy TUP scope", operation);
+        return TUP_ID;
     }
 }

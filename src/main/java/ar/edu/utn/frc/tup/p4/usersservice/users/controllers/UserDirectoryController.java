@@ -77,8 +77,8 @@ public class UserDirectoryController {
                         `Ana Lopez` and `Lopez Ana` find the same account; the whole term also
                         matches the legajo or e-mail by prefix. Only `ACTIVE`, non-deleted accounts
                         of any role. `page` is 0-based, `size` defaults to 20 (max 50). Ordered by
-                        last names, first names, id. The gateway-validated `X-Organization-Id`
-                        scopes every result. Calls without that header keep the legacy TUP scope.
+                        last names, first names, id. The service's `organization_id` query parameter
+                        (P9) scopes every result. Calls without it keep the legacy TUP scope.
 
                         **Missing scope is `403 access-denied`, not 401** (the issue asked for 401):
                         401 means "no validated identity" and sends a person to the login screen
@@ -108,8 +108,8 @@ public class UserDirectoryController {
                description = """
                         Returns `role` and `account_status` (any status; the caller decides what is
                         usable). `404 user-not-found` when the id does not exist, is deleted, or
-                        belongs to another organization. The gateway-validated `X-Organization-Id`
-                        scopes the lookup; calls without that header keep the legacy TUP scope.
+                        belongs to another organization. The service's `organization_id` query
+                        parameter (P9) scopes the lookup; calls without it keep the legacy TUP scope.
                         Missing scope is `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = OK, description = "The account's identity.")
     @ApiResponse(responseCode = UNAUTHORIZED, description = NOT_AUTHENTICATED_DESC)
@@ -133,10 +133,10 @@ public class UserDirectoryController {
                description = """
                         `user_ids` must hold 1..200 ids. One row per distinct id in request order;
                         `found: false` rows carry only `user_id`. `found: true` means a non-deleted
-                        account in ANY status: check `account_status`. The gateway-validated
-                        `X-Organization-Id` scopes all ids; ids from another organization are
-                        returned with `found: false`. Calls without that header keep the legacy TUP
-                        scope. Missing scope is `403 access-denied`, not 401; no identity is 401.""")
+                        account in ANY status: check `account_status`. The service's
+                        `organization_id` query parameter (P9) scopes all ids; ids from another
+                        organization are returned with `found: false`. Calls without it keep the
+                        legacy TUP scope. Missing scope is `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = OK, description = "One row per distinct id.")
     @ApiResponse(responseCode = "400", description = "`user_ids` missing, empty or over 200. `type`: `validation`.")
     @ApiResponse(responseCode = UNAUTHORIZED, description = NOT_AUTHENTICATED_DESC)

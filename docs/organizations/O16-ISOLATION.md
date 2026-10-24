@@ -1,13 +1,18 @@
 # Users organization isolation (O16)
 
 Users resolves a person's organization from the active `users` row and checks
-that it matches the gateway-injected `X-Organization-Id`. Service requests use
-that validated header; legacy service calls without that header use the fixed
-TUP organization, as the existing directory service contract specifies. The
-new contextual email route requires the header. Request bodies and query
-parameters never choose an organization. An ordinary resource target ID in
-another organization uses the same `route-not-found` problem as an absent or
-inactive target.
+that it matches the gateway-injected `X-Organization-Id`. A service request
+asserts its organization with the `organization_id` query parameter (platform
+contract P9, the same one Courses applies in `OrganizationScope`): the gateway
+strips `X-Organization-Id` for service tokens, so the header never reaches Users
+for a service. A value that is not a UUID, or that contradicts an organization
+header, leaves the request unauthenticated. Legacy service calls without the
+parameter keep the fixed TUP organization where the directory contract already
+had it, and every such fallback is logged at `WARN` so the remaining clients can
+be found. The contextual email route requires the organization. Request bodies
+never choose an organization, and the query parameter is ignored for persons. An
+ordinary resource target ID in another organization uses the same
+`route-not-found` problem as an absent or inactive target.
 
 ## Private endpoint scope
 
@@ -15,7 +20,7 @@ inactive target.
 |---|---|
 | `GET /api/users/me` | Read the authenticated user's persisted namespace, including a platform account only when the context is also null. |
 | `PATCH /api/users/me/onboarding` | Update only the authenticated user's own row in the persisted namespace. |
-| `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. A service without organization context (every service token today: the gateway injects `X-Organization-Id` for persons only) resolves the active account globally by ID; platform accounts stay unreadable to services. |
+| `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. A service that sends `organization_id` gets the ordinary check in that organization; a service without it resolves the active account globally by ID; platform accounts stay unreadable to services. |
 | `GET /api/users/profile/{id}/mini` | Apply the same target-row check before returning the small profile; a legacy service without context is scoped to TUP. |
 | `GET /api/users/profile/{id}/git-author` | Same rule as `GET /api/users/profile/{id}`: a service without context resolves the account globally by ID, so Practical can start an attempt for a student of any organization. |
 | `GET /api/users` | Directory queries filter by the validated organization before mapping rows. |
@@ -69,7 +74,7 @@ not change the organization checks on any other Users endpoint.
 
 The old `/by-emails` path stays TUP-scoped while its course caller has no
 organization mapping. New service integrations use `/by-emails/contextual` and
-must send the organization injected by the gateway. Both routes preserve first
+must send `?organization_id=` (P9). Both routes preserve first
 occurrence order, deduplicate case-insensitively, and return one row per unique
 email. If the same email exists in organizations A and B, each contextual call
 returns only that organization's user ID, status, and last login. Whitelist
