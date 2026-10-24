@@ -1,28 +1,33 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.config.SecondaryEmailProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Locale;
 
 /**
  * A backup address cannot be the account email, an institutional domain, or a
- * subdomain of one. The domain list comes from
- * {@link InstitutionalDomainsProvider}, so a Backoffice change applies without
- * a redeploy.
+ * subdomain of one. The list is the institution's own, from
+ * {@link SecondaryEmailProperties}; it is not the self-registration list, so a
+ * public provider allowed to register (Gmail) can still be a backup address.
  */
 @Component
 public class SecondaryEmailDomainPolicy {
 
-    /** The current institutional domains, from the provider. */
-    private final InstitutionalDomainsProvider domains;
+    /** The institutional domains, trimmed and lowercased. */
+    private final List<String> domains;
 
     /**
-     * @param domainsProvider provider holding the current institutional domains
+     * @param properties launch configuration holding the institutional domains
      */
-    public SecondaryEmailDomainPolicy(InstitutionalDomainsProvider domainsProvider) {
-        this.domains = domainsProvider;
+    public SecondaryEmailDomainPolicy(SecondaryEmailProperties properties) {
+        this.domains = properties.institutionalDomains().stream()
+                .filter(domain -> domain != null && !domain.isBlank())
+                .map(domain -> domain.trim().toLowerCase(Locale.ROOT))
+                .map(domain -> domain.startsWith("@") ? domain.substring(1) : domain)
+                .toList();
     }
 
     /**
@@ -41,7 +46,7 @@ public class SecondaryEmailDomainPolicy {
         if (domain == null) {
             return true;
         }
-        for (String allowed : domains.domains()) {
+        for (String allowed : domains) {
             if (domain.equals(allowed) || domain.endsWith("." + allowed)) {
                 return true;
             }
