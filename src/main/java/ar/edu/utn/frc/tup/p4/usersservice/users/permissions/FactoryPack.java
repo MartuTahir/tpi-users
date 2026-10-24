@@ -304,6 +304,7 @@ public enum FactoryPack {
                 "market.catalog-management.read",
                 "market.chest.read",
                 "market.chest.write",
+                "market.goal.read",
                 "market.goal.write",
                 "market.offer-status.write",
                 MARKET_OFFER_READ,
