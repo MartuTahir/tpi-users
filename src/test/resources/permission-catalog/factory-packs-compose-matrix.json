@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "b97ace779ed7fb973bbde28181546e4b26d9648307a5ab98cf259eabd214a5c9",
+  "compose_permissions_revision": "43f0cf46dafedd62018a62aaf3f23ef0cf07900187c1c13f9d9a17a79db66ca2",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -180,6 +180,8 @@
       "practical-challenge.git-authorization.write",
       "practical-challenge.grade-adjustment.read",
       "practical-challenge.grade-adjustment.write",
+      "practical-challenge.refactoring-baseline.read",
+      "practical-challenge.refactoring-baseline.write",
       "practical-challenge.reference-solution.read",
       "practical-challenge.reference-solution.write",
       "practical-challenge.regrade.read",

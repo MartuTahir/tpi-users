@@ -231,6 +231,8 @@ public enum FactoryPack {
                 "practical-challenge.git-authorization.write",
                 "practical-challenge.grade-adjustment.read",
                 "practical-challenge.grade-adjustment.write",
+                "practical-challenge.refactoring-baseline.read",
+                "practical-challenge.refactoring-baseline.write",
                 "practical-challenge.reference-solution.read",
                 "practical-challenge.reference-solution.write",
                 "practical-challenge.regrade.read",

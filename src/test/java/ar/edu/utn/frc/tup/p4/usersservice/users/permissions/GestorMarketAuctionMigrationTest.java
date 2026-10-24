@@ -21,7 +21,7 @@ class GestorMarketAuctionMigrationTest {
     @Test
     void migrationAddsExactlyTheCodesAddedAfterV191() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v191.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v192.json");
         Set<String> expectedAdded = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
             Set<String> before = codes(previous.path("packs").path(pack.getKey()));

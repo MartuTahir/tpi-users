@@ -129,3 +129,6 @@ regrade, authoring-copilot, git-authorization and bugfix-baseline read/write pai
 `correction.requeue`. The resulting Java factory pack counts, including existing Users and
 Backoffice permissions, are STUDENT 61, PROFESSOR 142, GESTOR 77, ADMIN 147, ORG_ADMIN 147,
 and PLATFORM_SUPER_ADMIN 21.
+Migration V193 adds the PROFESSOR-only `practical-challenge.refactoring-baseline.read`/`write`
+pair, the twin of the bugfix-baseline pair for the refactoring baseline endpoints develop
+guarded by role; PROFESSOR goes to 144.
