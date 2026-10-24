@@ -6,7 +6,23 @@ service and assessment callers. This directory is not a module of the Users serv
 
 ## Install and consume
 
-From the repository root:
+Consumer repositories do not install the starter: they check in a file-based Maven
+repository under `.mvn/tpi-libs/` produced by `scripts/package-vendor-repo.sh` from a
+release tag (`authz-starter-vX.Y.Z`) and declare it in their `pom.xml`:
+
+```xml
+<repository>
+    <id>tpi-libs</id>
+    <url>file://${maven.multiModuleProjectDirectory}/.mvn/tpi-libs</url>
+    <releases><enabled>true</enabled><checksumPolicy>fail</checksumPolicy></releases>
+    <snapshots><enabled>false</enabled></snapshots>
+</repository>
+```
+
+Verify the vendored files with `cd .mvn/tpi-libs && sha256sum --check SHA256SUMS`.
+A published version is never rebuilt; fixes ship as a new patch version.
+
+For local development of the starter itself, from the repository root:
 
 ```sh
 mvn -f authz-starter/pom.xml install
@@ -19,7 +35,7 @@ In a consuming Spring Boot application:
 <dependency>
     <groupId>ar.edu.utn.frc.tup.p4</groupId>
     <artifactId>authz-starter</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 <dependency>
     <groupId>org.aspectj</groupId>
