@@ -53,7 +53,8 @@ class AssessmentTokenServiceTest {
         ScopeCatalog catalog = new ScopeCatalog(
                 "assessment.ingest:ingest-service,assessment.git:git-service,assessment.ai:ingest-service");
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
-                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid",
+                Duration.ofSeconds(30));
         audit = mock(AssessmentTokenAudit.class);
         service = new AssessmentTokenService(repository, tokens, catalog, jwt, revocations,
                 Clock.fixed(NOW, ZoneOffset.UTC), audit);
@@ -104,7 +105,8 @@ class AssessmentTokenServiceTest {
         ScopeCatalog catalog = new ScopeCatalog(
                 "assessment.ingest:ingest-service,assessment.git:git-service,assessment.ai:ingest-service");
         JwtProperties jwt = new JwtProperties("users-service", Duration.ofMinutes(10),
-                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid");
+                Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(8), "key", "jwks", "kid",
+                Duration.ofSeconds(30));
         AssessmentTokenService fractionalClockService = new AssessmentTokenService(repository, tokens,
                 catalog, jwt, revocations,
                 Clock.fixed(NOW.plusMillis(500), ZoneOffset.UTC), mock(AssessmentTokenAudit.class));

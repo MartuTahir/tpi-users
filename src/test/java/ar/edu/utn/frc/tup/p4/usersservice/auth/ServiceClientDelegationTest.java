@@ -52,7 +52,8 @@ class ServiceClientDelegationTest {
     private final RSAKey signingKey = generateKey();
     private final JwtProperties jwtProperties = new JwtProperties("users-service",
             Duration.ofMinutes(15), Duration.ofDays(7), Duration.ofMinutes(5), Duration.ofHours(1),
-            "unused-private-key", "unused-public-keys", "delegation-test-key");
+            "unused-private-key", "unused-public-keys", "delegation-test-key",
+            Duration.ofSeconds(30));
     private final ServiceClientService service = new ServiceClientService(
             clients, secrets, new TokenService(keyProvider(), jwtProperties),
             new ScopeCatalog(SCOPE + ":" + AUDIENCE), users);

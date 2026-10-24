@@ -26,8 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * A refresh token is single-use: when several requests present the same one at
- * the same time, exactly one may rotate it and the rest must be rejected.
+ * A refresh token is rotated once: when several requests present the same one
+ * at the same time, exactly one rotates it and the rest receive that same
+ * successor, so two tabs or a reload racing the boot refresh keep the session.
  */
 class RefreshRotationConcurrencyIT extends AbstractIntegrationTest {
 
@@ -86,27 +87,35 @@ class RefreshRotationConcurrencyIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void at_most_one_of_many_concurrent_refreshes_of_the_same_token_succeeds() throws Exception {
+    void concurrent_refreshes_of_the_same_token_all_receive_one_successor() throws Exception {
         UUID id = createUser("race1" + SUF);
         TokenResponse tokens = auth.issueTokenPair(id);
 
         List<TokenResponse> rotated = refreshConcurrently(tokens.refreshToken());
 
-        // Zero is legal: a loser can revoke the family before the winner finishes.
-        assertThat(rotated).hasSizeLessThanOrEqualTo(1);
+        assertThat(rotated).hasSize(CONCURRENT_REQUESTS);
+        assertThat(rotated).extracting(TokenResponse::refreshToken).containsOnly(rotated.get(0).refreshToken());
     }
 
     @Test
-    void losing_a_concurrent_refresh_revokes_the_whole_family() throws Exception {
+    void the_shared_successor_keeps_the_family_alive() throws Exception {
         UUID id = createUser("race2" + SUF);
         TokenResponse tokens = auth.issueTokenPair(id);
 
         List<TokenResponse> rotated = refreshConcurrently(tokens.refreshToken());
 
-        // A rejected duplicate is a theft signal: no token of the family survives.
-        for (TokenResponse survivor : rotated) {
-            assertThatThrownBy(() -> auth.refresh(survivor.refreshToken()))
-                    .isInstanceOf(ApiException.class);
-        }
+        assertThat(auth.refresh(rotated.get(0).refreshToken()).accessToken()).isNotBlank();
+    }
+
+    @Test
+    void presenting_the_original_after_its_successor_was_used_revokes_the_whole_family() throws Exception {
+        UUID id = createUser("race3" + SUF);
+        TokenResponse tokens = auth.issueTokenPair(id);
+        TokenResponse next = refreshConcurrently(tokens.refreshToken()).get(0);
+        TokenResponse newest = auth.refresh(next.refreshToken());
+
+        // The successor already moved on: the original is a replay, not a retry.
+        assertThatThrownBy(() -> auth.refresh(tokens.refreshToken())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> auth.refresh(newest.refreshToken())).isInstanceOf(ApiException.class);
     }
 }

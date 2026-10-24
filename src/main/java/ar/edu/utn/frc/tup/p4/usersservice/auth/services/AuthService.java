@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Retried;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Reused;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Rotated;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore.RotationResult.Unknown;
@@ -535,6 +536,20 @@ public class AuthService {
  * @return the new access and refresh tokens
  */
     TokenResponse issueWithSessionId(UUID userId, String sid, String familyId) {
+        return issue(userId, sid, familyId, UUID.randomUUID().toString(), true);
+    }
+
+    /**
+ * Signs the access token and pairs it with the given refresh identifier.
+ *
+ * @param userId the token owner
+ * @param sid the session id the tokens belong to
+ * @param familyId the refresh token family
+ * @param refreshJti the refresh identifier handed to the browser
+ * @param storeRefresh false when another request already stores that identifier
+ * @return the new access and refresh tokens
+ */
+    private TokenResponse issue(UUID userId, String sid, String familyId, String refreshJti, boolean storeRefresh) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
 
         // The chokepoint. Every token this service signs is built here, whoever
@@ -558,9 +573,10 @@ public class AuthService {
                 tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin(),
                 tokenData.organizationId()).build();
 
-        String refreshJti = UUID.randomUUID().toString();
-        store.saveRefresh(refreshJti,
-                new TokenStore.RefreshData(userId, sid, familyId, tokenData.organizationId()), jwt.refreshTtl());
+        if (storeRefresh) {
+            store.saveRefresh(refreshJti,
+                    new TokenStore.RefreshData(userId, sid, familyId, tokenData.organizationId()), jwt.refreshTtl());
+        }
 
         return new TokenResponse(tokens.signPersonToken(claims), refreshJti, jwt.accessTtl().toSeconds());
     }
@@ -603,8 +619,12 @@ public class AuthService {
         }
 
         // Rotation consumes the identifier atomically and preserves the reuse signal.
-        var data = switch (store.rotateRefresh(refreshJti, jwt.refreshTtl())) {
+        // A retry within the grace gets the successor the first rotation issued.
+        String successorJti = UUID.randomUUID().toString();
+        var rotation = store.rotateRefresh(refreshJti, successorJti, jwt.refreshTtl(), jwt.refreshReuseGrace());
+        var data = switch (rotation) {
             case Rotated rotated -> rotated.data();
+            case Retried retried -> retried.data();
             case Reused reused -> {
                 store.revokeFamily(reused.familyId());
                 throw ApiException.sessionClosed();
@@ -618,7 +638,10 @@ public class AuthService {
         }
         checkFamilyAndSession(data);
         store.touchSession(data.userId(), data.sid(), data.familyId(), jwt.refreshTtl());
-        return issueWithSessionId(data.userId(), data.sid(), data.familyId());
+        // The winner stores the successor; a retry only hands out the same identifier.
+        return rotation instanceof Retried retried
+                ? issue(data.userId(), data.sid(), data.familyId(), retried.successorJti(), false)
+                : issue(data.userId(), data.sid(), data.familyId(), successorJti, true);
     }
 
     /**

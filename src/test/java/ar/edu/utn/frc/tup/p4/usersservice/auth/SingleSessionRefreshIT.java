@@ -77,11 +77,24 @@ class SingleSessionRefreshIT extends AbstractIntegrationTest {
         UUID id = createUser("ref3" + SUF);
         TokenResponse tokens1 = auth.issueTokenPair(id);
         TokenResponse tokens2 = auth.refresh(tokens1.refreshToken());   // tokens1 is now rotated
+        TokenResponse tokens3 = auth.refresh(tokens2.refreshToken());   // and its successor was used
 
         // A theft signal: somebody else holds the old refresh token.
         assertThatThrownBy(() -> auth.refresh(tokens1.refreshToken())).isInstanceOf(ApiException.class);
-        // And the new one dies too: the whole family was revoked.
-        assertThatThrownBy(() -> auth.refresh(tokens2.refreshToken())).isInstanceOf(ApiException.class);
+        // And the newest one dies too: the whole family was revoked.
+        assertThatThrownBy(() -> auth.refresh(tokens3.refreshToken())).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void a_retry_whose_response_was_lost_gets_the_same_successor_and_keeps_the_session() {
+        UUID id = createUser("ref3b" + SUF);
+        TokenResponse tokens1 = auth.issueTokenPair(id);
+        TokenResponse lost = auth.refresh(tokens1.refreshToken());   // the browser never saw it
+
+        TokenResponse retried = auth.refresh(tokens1.refreshToken());
+
+        assertThat(retried.refreshToken()).isEqualTo(lost.refreshToken());
+        assertThat(auth.refresh(retried.refreshToken()).accessToken()).isNotBlank();
     }
 
     @Test

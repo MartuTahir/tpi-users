@@ -46,6 +46,9 @@ public class RedisTokenStore implements TokenStore {
     /** Redis key prefix for the markers left by rotated refresh tokens. */
     private static final String ROTATED_PREFIX = "rotado:refresh:";
 
+    /** Redis key prefix for the successor a just-rotated token may still hand out. */
+    private static final String GRACE_PREFIX = "rotado:gracia:refresh:";
+
     /** Atomically writes a session record and its per-user index entry. */
     private static final DefaultRedisScript<Long> SAVE_SESSION = new DefaultRedisScript<>(
             """
@@ -81,6 +84,9 @@ public class RedisTokenStore implements TokenStore {
 
     /** Script reply prefix: the token was consumed by this call. */
     private static final char ROTATED_REPLY = 'R';
+
+    /** Script reply prefix: the token was rotated within the grace and its successor is unused. */
+    private static final char RETRIED_REPLY = 'G';
 
     /** Redis key prefix for rate-limit counters. */
     private static final String RATE_LIMIT_PREFIX = "ratelimit:";
@@ -141,8 +147,12 @@ public class RedisTokenStore implements TokenStore {
 
     /**
  * Consumes a refresh token in one atomic step: read it, delete it and leave
- * the rotated marker. Replies "R" + json when consumed, "U" + familyId when
- * the marker already existed, and nil when the token is unknown.
+ * the rotated marker plus, when the grace is positive, the successor it was
+ * rotated to. Replies "R" + json when consumed, "G" + successor + newline +
+ * json when it was rotated within the grace and the successor is still unused,
+ * "U" + familyId when the marker already existed, and nil when the token is
+ * unknown. The successor's marker key is built inside the script because its
+ * name is only known once the grace entry is read (single-node Redis).
  */
     private static final DefaultRedisScript<String> ROTATE_REFRESH = new DefaultRedisScript<>(
             """
@@ -151,7 +161,17 @@ public class RedisTokenStore implements TokenStore {
               redis.call('DEL', KEYS[1])
               local family = cjson.decode(raw)['familyId']
               redis.call('SET', KEYS[2], family, 'EX', tonumber(ARGV[1]))
+              if tonumber(ARGV[3]) > 0 then
+                redis.call('SET', KEYS[3], ARGV[2] .. '\\n' .. raw, 'EX', tonumber(ARGV[3]))
+              end
               return 'R' .. raw
+            end
+            local grace = redis.call('GET', KEYS[3])
+            if grace then
+              local successor = string.sub(grace, 1, string.find(grace, '\\n', 1, true) - 1)
+              if redis.call('EXISTS', ARGV[4] .. successor) == 0 then
+                return 'G' .. grace
+              end
             end
             local family = redis.call('GET', KEYS[2])
             if family then
@@ -367,22 +387,32 @@ public class RedisTokenStore implements TokenStore {
  * Atomically consumes a refresh token so only one caller can rotate it.
  *
  * @param jti token identifier
+ * @param successorJti the identifier the caller issues if this call rotates the token
  * @param markerTtl how long the rotated marker is kept
- * @return whether the token was rotated, replayed or is unknown
+ * @param grace how long a retry may still receive the successor
+ * @return whether the token was rotated, retried, replayed or is unknown
  */
     @Override
-    public RotationResult rotateRefresh(String jti, Duration markerTtl) {
+    public RotationResult rotateRefresh(String jti, String successorJti, Duration markerTtl, Duration grace) {
         String reply = redis.execute(
                 ROTATE_REFRESH,
-                List.of(REFRESH_PREFIX + jti, ROTATED_PREFIX + jti),
-                String.valueOf(markerTtl.toSeconds()));
+                List.of(REFRESH_PREFIX + jti, ROTATED_PREFIX + jti, GRACE_PREFIX + jti),
+                String.valueOf(markerTtl.toSeconds()),
+                successorJti,
+                String.valueOf(grace.toSeconds()),
+                ROTATED_PREFIX);
         if (reply == null || reply.isEmpty()) {
             return new RotationResult.Unknown();
         }
         String payload = reply.substring(1);
-        return reply.charAt(0) == ROTATED_REPLY
-                ? new RotationResult.Rotated(read(payload))
-                : new RotationResult.Reused(payload);
+        return switch (reply.charAt(0)) {
+            case ROTATED_REPLY -> new RotationResult.Rotated(read(payload));
+            case RETRIED_REPLY -> {
+                int newline = payload.indexOf('\n');
+                yield new RotationResult.Retried(read(payload.substring(newline + 1)), payload.substring(0, newline));
+            }
+            default -> new RotationResult.Reused(payload);
+        };
     }
 
     /**
