@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AdminStatsService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -46,13 +49,23 @@ public class AdminStatsController {
             Activity and two-factor figures look at live accounts only.
             `signups`: accounts created per ISO week in [from, to); UTC timestamps, `to` exclusive,
             default is the last 12 weeks, at most 366 days; weeks with no signups are omitted.
+            A week cut by `from` or `to` is reported by the signups inside the range, not as a full
+            week, so edge weeks can look low.
             `active_users`: distinct users with at least one successful login in the last 24 h, 7 d and 30 d.
+            It counts every live account, pending ones included, while `by_status.ACTIVE` and the
+            two-factor figure only use ACTIVE accounts, so a ratio of the two can exceed 100%.
             Logins are purged after the login history retention (30 days by default), so a window longer
             than the retention under-reports.
             `two_factor_enabled_pct`: ACTIVE accounts with a confirmed authenticator, one decimal; null when
             there are no ACTIVE accounts. `status` is NO_DATA when there are no users at all.
             Invalid `from`/`to`, `from` not before `to`, or a range over 366 days return validation
             Problem Details (400).""")
+    @Parameter(name = "from", in = ParameterIn.QUERY, description = """
+            Inclusive start of the signups range, UTC (ends in Z). Default: 12 weeks before `to`.""",
+            schema = @Schema(type = "string", format = "date-time"))
+    @Parameter(name = "to", in = ParameterIn.QUERY, description = """
+            Exclusive end of the signups range, UTC (ends in Z). Default: now.""",
+            schema = @Schema(type = "string", format = "date-time"))
     public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
                                     @RequestParam MultiValueMap<String, String> parameters) {
         return service.stats(principal.id(), parameters);

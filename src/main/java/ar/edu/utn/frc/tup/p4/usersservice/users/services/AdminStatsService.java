@@ -87,8 +87,7 @@ public class AdminStatsService {
         long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
         var signups = counts.countSignupsByWeek(from, to).entrySet().stream()
                 .map(e -> new SignupBucket(e.getKey(), e.getValue())).toList();
-        var active = new ActiveUsers(counts.countActiveSince(now.minus(DAY)),
-                counts.countActiveSince(now.minus(WEEK)), counts.countActiveSince(now.minus(MONTH)));
+        ActiveUsers active = counts.countActiveWindows(now.minus(DAY), now.minus(WEEK), now.minus(MONTH));
 
         long activeAccounts = byStatus.get("ACTIVE");
         Double twoFactorPct = activeAccounts == 0 ? null

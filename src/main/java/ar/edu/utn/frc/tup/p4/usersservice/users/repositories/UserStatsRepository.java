@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.repositories;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse.ActiveUsers;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -76,17 +77,26 @@ public class UserStatsRepository {
     }
 
     /**
-     * @param since inclusive lower bound
-     * @return distinct non-deleted users with a successful login since then
+     * One pass over the logins; the widest window bounds the scan so the date index is used.
+     * @param since24h lower bound of the shortest window
+     * @param since7d lower bound of the middle window
+     * @param since30d lower bound of the widest window
+     * @return distinct non-deleted users with a successful login in each window
      */
-    public long countActiveSince(Instant since) {
-        return ((Number) em.createNativeQuery("""
-                        SELECT COUNT(DISTINCT l.user_id)
+    public ActiveUsers countActiveWindows(Instant since24h, Instant since7d, Instant since30d) {
+        Object[] row = (Object[]) em.createNativeQuery("""
+                        SELECT COUNT(DISTINCT CASE WHEN l.logged_in_at >= :since24h THEN l.user_id END),
+                               COUNT(DISTINCT CASE WHEN l.logged_in_at >= :since7d THEN l.user_id END),
+                               COUNT(DISTINCT l.user_id)
                         FROM login_history l
                         JOIN users u ON u.id = l.user_id AND u.deleted_at IS NULL
-                        WHERE l.deleted_at IS NULL AND l.logged_in_at >= :since""")
-                .setParameter("since", since)
-                .getSingleResult()).longValue();
+                        WHERE l.deleted_at IS NULL AND l.logged_in_at >= :since30d""")
+                .setParameter("since24h", since24h)
+                .setParameter("since7d", since7d)
+                .setParameter("since30d", since30d)
+                .getSingleResult();
+        return new ActiveUsers(((Number) row[0]).longValue(), ((Number) row[1]).longValue(),
+                ((Number) row[2]).longValue());
     }
 
     /** @return ACTIVE accounts that have a confirmed, not disabled authenticator */
