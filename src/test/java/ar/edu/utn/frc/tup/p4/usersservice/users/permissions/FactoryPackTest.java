@@ -71,7 +71,7 @@ class FactoryPackTest {
                 "sandbox.target-assignment.read", "sandbox.target-assignment.write");
         assertThat(FactoryPack.PROFESSOR.permissions()).doesNotContain("users.users.read");
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.directory.read", "users.users.read");
-        assertThat(FactoryPack.GESTOR.permissions()).hasSize(78).contains(
+        assertThat(FactoryPack.GESTOR.permissions()).hasSize(80).contains(
                 "users.directory.read", "community.audit.read", "market.offer-status.write", "market.template.read");
         assertThat(FactoryPack.ADMIN.permissions()).hasSize(147).contains(
                 "users.directory.read", "users.users.read", "community.audit.read", "notifications.mail-log.read", "market.offer-status.write",
@@ -82,7 +82,7 @@ class FactoryPackTest {
 
     @Test
     void gestorGetsTheHandoffPermissionsIncludingMarketplaceRead() {
-        assertThat(FactoryPack.GESTOR.permissions()).hasSize(78).contains(
+        assertThat(FactoryPack.GESTOR.permissions()).hasSize(80).contains(
                 "users.users.read", "users.users.write", "users.roles.write",
                 "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
                 "engine-challenge.marketplace.read", "notifications.moderation.read",

@@ -301,6 +301,8 @@ public enum FactoryPack {
                 "llm.rubric.read",
                 "llm.skill.read",
                 "market.auction-management.read",
+                "market.auction.read",
+                "market.auction.write",
                 "market.catalog-management.read",
                 "market.chest.read",
                 "market.chest.write",
