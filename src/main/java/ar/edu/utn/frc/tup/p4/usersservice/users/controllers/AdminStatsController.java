@@ -1,0 +1,59 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
+
+import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.AdminStatsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Aggregate user statistics for the global dashboard. */
+@RestController
+@RequestMapping("${app.api.private-path}/admin/stats")
+@Tag(name = "Admin stats")
+@SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+@PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
+public class AdminStatsController {
+    /** Aggregate reads. */
+    private final AdminStatsService service;
+
+    /** @param statsService aggregate reads */
+    public AdminStatsController(AdminStatsService statsService) {
+        service = statsService;
+    }
+
+    /**
+     * @param principal existing reviewer
+     * @param parameters optional {@code from} and {@code to}
+     * @return counts only
+     */
+    @GetMapping
+    @Operation(summary = "Aggregate user statistics (ADMIN/GESTOR)", description = """
+            Counts only, never people or emails.
+            `users.by_status`: ACTIVE, PENDING_ACTIVATION (pending email or pending course) and
+            DISABLED (deactivated accounts, which are also logically deleted). `total` is their sum.
+            `users.by_role`: live accounts only, so it leaves out the DISABLED ones and can sum to less
+            than `total`. Every value is present, zero included.
+            Signups count every account created in the range, deactivated ones included.
+            Activity and two-factor figures look at live accounts only.
+            `signups`: accounts created per ISO week in [from, to); UTC timestamps, `to` exclusive,
+            default is the last 12 weeks; weeks with no signups are omitted.
+            `active_users`: distinct users with at least one successful login in the last 24 h, 7 d and 30 d.
+            Logins are purged after the login history retention (30 days by default), so a window longer
+            than the retention under-reports.
+            `two_factor_enabled_pct`: ACTIVE accounts with a confirmed authenticator, one decimal; null when
+            there are no ACTIVE accounts. `status` is NO_DATA when there are no users at all.
+            Invalid `from`/`to`, or `from` not before `to`, return validation Problem Details (400).""")
+    public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
+                                    @RequestParam MultiValueMap<String, String> parameters) {
+        return service.stats(principal.id(), parameters);
+    }
+}

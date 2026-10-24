@@ -1477,6 +1477,7 @@ public class AuthController { … }
 | `PATCH /api/users/me/onboarding` | `users/` | autenticado | exento de ONBOARDING |
 | `GET /api/users` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')` | los 3 · **DEC-49** · GESTOR y PROFESSOR ven **solo PROFESSOR/GESTOR** (capa 2) |
 | `GET /api/users/admin-contacts` | `users/` | `hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')`, people only | the 3 gates · **DEC-57** · active ADMINs except the caller, names only (contract below) |
+| `GET /api/users/admin/stats` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · counts only for the global dashboard (issue #196): users by role and status, signups per ISO week, active users (24 h/7 d/30 d, at least one successful login), 2FA percentage |
 | `POST /api/users` | `users/` | `hasRole('ADMIN')` | los 3 |
 | `DELETE /api/users/{id}` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR solo puede dar de baja PROFESSOR/GESTOR, nunca a si mismo (capa 2) |
 | `PATCH /api/users/{id}/role` | `users/` | `hasAnyRole('ADMIN', 'GESTOR')` | los 3 · el GESTOR no puede otorgar/tocar el rol ADMIN ni tocar STUDENT (capa 2) |
