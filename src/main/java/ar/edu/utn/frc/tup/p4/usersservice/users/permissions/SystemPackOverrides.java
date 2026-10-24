@@ -106,6 +106,8 @@ public class SystemPackOverrides {
         Set<String> current = store.permissionsOf(pack, actor.organizationId());
         Set<String> added = new HashSet<>(codes);
         added.removeAll(current);
+        // Giving back what the factory pack grants restores the platform's own design, not an escalation.
+        added.removeAll(pack.getPermissions());
         EscalationGuard.requireHeld(actor.permissions(), added);
         if (codes.equals(pack.getPermissions())) {
             reset(actor, pack, actorId, "system pack permissions reset to factory");
@@ -119,7 +121,9 @@ public class SystemPackOverrides {
     }
 
     /**
-     * Drops the override of the actor's organization, so the factory pack applies again.
+     * Drops the override of the actor's organization, so the factory pack applies again. Every permission this
+     * gives back is one the factory pack grants, so the actor need not hold them: otherwise an administrator who
+     * removed a permission outside their own pack could never restore it.
      *
      * @param actorId who resets it
      * @param packId the factory pack
@@ -128,9 +132,6 @@ public class SystemPackOverrides {
     public void reset(UUID actorId, UUID packId) {
         EffectivePermissionService.Snapshot actor = actor(actorId);
         PermissionPack pack = lockedPack(packId);
-        Set<String> added = new HashSet<>(pack.getPermissions());
-        added.removeAll(store.permissionsOf(pack, actor.organizationId()));
-        EscalationGuard.requireHeld(actor.permissions(), added);
         reset(actor, pack, actorId, "system pack permissions reset to factory");
     }
 

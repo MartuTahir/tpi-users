@@ -125,6 +125,53 @@ class SystemPackOverridesTest {
     }
 
     @Test
+    void restoringTheFactoryPackDoesNotRequireTheActorToHoldWhatComesBack() {
+        Set<String> held = new HashSet<>(FactoryPack.ADMIN.permissions());
+        held.remove(removed);
+        actorHolds(held);
+        packLocked(professor);
+        Set<String> withoutRemoved = new HashSet<>(professor.getPermissions());
+        withoutRemoved.remove(removed);
+        OrganizationPackOverride existing = OrganizationPackOverride.of(organizationId, professor.getId(),
+                withoutRemoved, actorId, Instant.now());
+        when(overrides.findByOrganizationIdAndPackId(organizationId, professor.getId()))
+                .thenReturn(Optional.of(existing));
+        when(assignments.findUserIdsByPackId(professor.getId())).thenReturn(List.of());
+        when(users.findAllById(anyList())).thenReturn(List.of());
+
+        service.reset(actorId, professor.getId());
+
+        verify(overrides).delete(existing);
+        verify(events).publishEvent(any(AccessChanged.class));
+    }
+
+    @Test
+    void givingBackAFactoryPermissionTheActorDoesNotHoldIsAllowed() {
+        Set<String> held = new HashSet<>(FactoryPack.ADMIN.permissions());
+        held.remove(removed);
+        actorHolds(held);
+        packLocked(professor);
+        Set<String> current = new HashSet<>(professor.getPermissions());
+        current.remove(removed);
+        String alsoRemoved = current.stream().filter(code -> !UsersPermissions.PACK_WRITE.equals(code)).sorted()
+                .findFirst().orElseThrow();
+        current.remove(alsoRemoved);
+        OrganizationPackOverride existing = OrganizationPackOverride.of(organizationId, professor.getId(),
+                current, actorId, Instant.now());
+        when(overrides.findByOrganizationIdAndPackId(organizationId, professor.getId()))
+                .thenReturn(Optional.of(existing));
+        when(assignments.findUserIdsByPackId(professor.getId())).thenReturn(List.of());
+        when(users.findAllById(anyList())).thenReturn(List.of());
+        Set<String> wanted = new HashSet<>(current);
+        wanted.add(removed);
+
+        service.replace(actorId, professor.getId(), wanted);
+
+        assertThat(existing.getPermissions()).isEqualTo(wanted);
+        verify(overrides, never()).delete(any());
+    }
+
+    @Test
     void anUnknownPermissionIsRejected() {
         actorHolds(Set.of(UsersPermissions.PACK_WRITE));
         packLocked(professor);
