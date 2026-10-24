@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.slf4j.Logger;
@@ -17,12 +20,22 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /** Publishes committed claim snapshots without holding a database transaction. */
 @Component
 public class OutboxEventPublisher {
     /** Kafka and MDC key carrying the W3C trace context. */
     private static final String TRACEPARENT_HEADER = "traceparent";
+    /** Kafka header the other services set with the organization of the event. */
+    private static final String ORGANIZATION_HEADER = "organization_id";
+    /** MDC key the log pattern prints the organization from. */
+    private static final String ORGANIZATION_MDC = "organizationId";
+    /** Shape of an organization id copied from the envelope into a header or the MDC. */
+    private static final Pattern UUID_TEXT =
+            Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+    /** Reads only the envelope's organization; the payload is never logged. */
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     /** Default wait bound used by direct callers. */
     private static final Duration DEFAULT_SEND_TIMEOUT = Duration.ofMinutes(2);
@@ -116,7 +129,7 @@ public class OutboxEventPublisher {
 
     private Map<String, String> captureMdc() {
         Map<String, String> previous = new HashMap<>();
-        for (String key : new String[]{"requestId", "traceId", TRACEPARENT_HEADER}) {
+        for (String key : new String[]{"requestId", "traceId", TRACEPARENT_HEADER, ORGANIZATION_MDC}) {
             String value = MDC.get(key);
             if (value != null) {
                 previous.put(key, value);
@@ -134,7 +147,32 @@ public class OutboxEventPublisher {
         if (claim.requestId() != null && claim.requestId().matches("[A-Za-z0-9._-]{1,64}")) {
             record.headers().add(new RecordHeader("X-Request-Id", claim.requestId().getBytes(StandardCharsets.UTF_8)));
         }
+        String organizationId = organizationOf(claim.payload());
+        if (organizationId != null) {
+            // Same header as the other services; the envelope keeps its organization_id unchanged.
+            record.headers().add(new RecordHeader(ORGANIZATION_HEADER,
+                    organizationId.getBytes(StandardCharsets.UTF_8)));
+        }
         return record;
+    }
+
+    /**
+     * Organization of an envelope, read from its top-level {@code organization_id}.
+     *
+     * @param payload serialized envelope
+     * @return the organization id, or {@code null} when absent, not a UUID or unreadable
+     */
+    static String organizationOf(String payload) {
+        if (payload == null) {
+            return null;
+        }
+        try {
+            JsonNode organization = JSON.readTree(payload).path(ORGANIZATION_HEADER);
+            String value = organization.isTextual() ? organization.asText() : null;
+            return value != null && UUID_TEXT.matcher(value).matches() ? value : null;
+        } catch (JsonProcessingException unreadable) {
+            return null;
+        }
     }
 
     private void restoreClaimMdc(OutboxClaim claim) {
@@ -144,6 +182,10 @@ public class OutboxEventPublisher {
         if (validTraceparent(claim.traceparent())) {
             MDC.put(TRACEPARENT_HEADER, claim.traceparent());
             MDC.put("traceId", claim.traceparent().split("-")[1]);
+        }
+        String organizationId = organizationOf(claim.payload());
+        if (organizationId != null) {
+            MDC.put(ORGANIZATION_MDC, organizationId);
         }
     }
 
@@ -160,7 +202,7 @@ public class OutboxEventPublisher {
     }
 
     private void restoreMdc(Map<String, String> previous) {
-        for (String key : new String[]{"requestId", "traceId", TRACEPARENT_HEADER}) {
+        for (String key : new String[]{"requestId", "traceId", TRACEPARENT_HEADER, ORGANIZATION_MDC}) {
             String value = previous.get(key);
             if (value == null) {
                 MDC.remove(key);

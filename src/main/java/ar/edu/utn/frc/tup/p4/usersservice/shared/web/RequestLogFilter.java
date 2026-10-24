@@ -47,6 +47,19 @@ public class RequestLogFilter extends OncePerRequestFilter {
     /** MDC key that carries the validated W3C traceparent header. */
     private static final String MDC_TRACEPARENT = "traceparent";
 
+    /** MDC key that carries the organization of the request, printed by the log pattern. */
+    private static final String MDC_ORGANIZATION_ID = "organizationId";
+
+    /** Organization the gateway resolved for a person (services assert it with a query parameter). */
+    private static final String ORGANIZATION_HEADER = "X-Organization-Id";
+
+    /** Query parameter a service asserts its organization with (platform contract P9). */
+    private static final String ORGANIZATION_PARAM = "organization_id";
+
+    /** Only a UUID is logged as the organization: anything else is left out. */
+    private static final Pattern UUID_TEXT =
+            Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+
     /**
      * The header is chosen by the caller and ends up in a log file: a value
      * with line breaks manufactures fake log lines. Only something that can be
@@ -82,6 +95,7 @@ public class RequestLogFilter extends OncePerRequestFilter {
         String traceparent = traceparentFrom(req.getHeader("traceparent"));
         putInMdc(MDC_TRACEPARENT, traceparent);
         putInMdc(MDC_TRACE_ID, traceIdFrom(traceparent));
+        putOrganizationInMdc(req);
         try {
             chain.doFilter(req, res);
         } finally {
@@ -92,6 +106,21 @@ public class RequestLogFilter extends OncePerRequestFilter {
             MDC.remove(MDC_REQUEST_ID);
             MDC.remove(MDC_TRACE_ID);
             MDC.remove(MDC_TRACEPARENT);
+            MDC.remove(MDC_ORGANIZATION_ID);
+        }
+    }
+
+    /**
+     * Logs the organization the gateway header names or, for a service call, the one it asserts.
+     * It is only a log field: GatewayIdentityFilter still decides which organization is trusted.
+     *
+     * @param req the incoming request
+     */
+    private void putOrganizationInMdc(HttpServletRequest req) {
+        String header = req.getHeader(ORGANIZATION_HEADER);
+        String organization = header != null ? header.trim() : req.getParameter(ORGANIZATION_PARAM);
+        if (organization != null && UUID_TEXT.matcher(organization.trim()).matches()) {
+            MDC.put(MDC_ORGANIZATION_ID, organization.trim());
         }
     }
 

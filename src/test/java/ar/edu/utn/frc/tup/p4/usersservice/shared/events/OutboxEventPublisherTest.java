@@ -82,6 +82,39 @@ class OutboxEventPublisherTest {
     }
 
     @Test
+    void copiesTheEnvelopeOrganizationIntoTheHeaderAndTheLogContext() {
+        String organizationId = "7d4f2a6e-1b3c-4e5f-8a9b-0c1d2e3f4a5b";
+        String envelope = "{\"event_id\":\"e-1\",\"organization_id\":\"" + organizationId
+                + "\",\"payload\":{}}";
+        OutboxClaim scoped = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
+                "users.events", "user-123", envelope, UUID.randomUUID());
+        when(store.renewLease(scoped)).thenReturn(true);
+        ArgumentCaptor<ProducerRecord<String, String>> recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
+            assertThat(MDC.get("organizationId")).isEqualTo(organizationId);
+            return CompletableFuture.completedFuture(null);
+        });
+
+        publisher.publish(scoped);
+
+        verify(kafka).send(recordCaptor.capture());
+        ProducerRecord<String, String> record = recordCaptor.getValue();
+        assertThat(new String(record.headers().lastHeader("organization_id").value(),
+                java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(organizationId);
+        assertThat(record.value()).isEqualTo(envelope);
+        assertThat(MDC.get("organizationId")).isNull();
+    }
+
+    @Test
+    void leavesTheOrganizationHeaderOutWhenTheEnvelopeHasNone() {
+        assertThat(OutboxEventPublisher.organizationOf("{}")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf("{\"organization_id\":null}")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf("{\"organization_id\":\"not-a-uuid\"}")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf("not json")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf(null)).isNull();
+    }
+
+    @Test
     void brokerFailureIsRecordedWithItsCause() {
         when(store.renewLease(claim)).thenReturn(true);
         Throwable failure = new IllegalStateException("broker unavailable");

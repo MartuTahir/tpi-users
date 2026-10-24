@@ -3,7 +3,7 @@
     <springProperty scope="context" name="appName" source="spring.application.name"/>
     <appender name="CONSOLA" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
-            <pattern>%d{HH:mm:ss.SSS} %5p [${appName:-},%X{traceId:-},%X{spanId:-},%X{requestId:-}] %logger{36} - %msg%n</pattern>
+            <pattern>%d{HH:mm:ss.SSS} %5p [${appName:-},%X{traceId:-},%X{spanId:-},%X{requestId:-},%X{organizationId:-}] %logger{36} - %msg%n</pattern>
         </encoder>
     </appender>
     <root level="INFO">
