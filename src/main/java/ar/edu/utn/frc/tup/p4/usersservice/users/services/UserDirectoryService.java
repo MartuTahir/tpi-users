@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserDirectoryPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserIdentityResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.ActiveAccountRow;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -134,15 +135,39 @@ public class UserDirectoryService {
      */
     @Transactional(readOnly = true)
     public ActiveUserIdsPageResponse activeIds(int page, int size) {
+        return activeIds(page, size, null);
+    }
+
+    /**
+     * Ids of the ACTIVE, non-deleted accounts with their organization. Unlike the
+     * other directory reads, no organization means every organization: the
+     * platform-wide fan-out (DEC-T15) has always read this list globally, and each
+     * row names its organization so a consumer can resolve names per organization.
+     *
+     * @param page zero-based page index
+     * @param size page size, 1 to {@value #ACTIVE_IDS_MAX_SIZE}
+     * @param organizationId organization the service asserted (P9), or null for all
+     * @return the requested page, possibly empty
+     */
+    @Transactional(readOnly = true)
+    public ActiveUserIdsPageResponse activeIds(int page, int size, UUID organizationId) {
         if (page < 0) {
             throw ApiException.belowMinimum("page must be >= 0", "page", 0);
         }
         if (size < 1 || size > ACTIVE_IDS_MAX_SIZE) {
             throw ApiException.outOfRange("size must be 1.." + ACTIVE_IDS_MAX_SIZE, "size", 1, ACTIVE_IDS_MAX_SIZE);
         }
-        Page<UUID> result = users.findActiveIds(PageRequest.of(page, size));
-        List<String> content = result.getContent().stream().map(UUID::toString).toList();
-        return new ActiveUserIdsPageResponse(content, page, size, result.getTotalElements(), result.getTotalPages());
+        PageRequest request = PageRequest.of(page, size);
+        Page<ActiveAccountRow> result = organizationId == null
+                ? users.findActiveAccounts(request)
+                : users.findActiveAccountsByOrganizationId(organizationId, request);
+        List<String> content = result.getContent().stream().map(row -> row.getId().toString()).toList();
+        List<ActiveUserIdsPageResponse.Item> items = result.getContent().stream()
+                .map(row -> new ActiveUserIdsPageResponse.Item(row.getId().toString(),
+                        row.getOrganizationId() == null ? null : row.getOrganizationId().toString()))
+                .toList();
+        return new ActiveUserIdsPageResponse(content, items, page, size,
+                result.getTotalElements(), result.getTotalPages());
     }
 
     /**

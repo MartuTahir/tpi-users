@@ -84,8 +84,9 @@ public class MiniProfileController {
     }
 
     /**
-     * Returns mini profiles for up to 200 accounts in one request.
+     * Returns mini profiles for up to 200 accounts of the caller's organization in one request.
      *
+     * @param principal trusted gateway caller
      * @param request ids to resolve
      * @return one row per distinct id, in request order
      */
@@ -97,6 +98,12 @@ public class MiniProfileController {
                     Found rows contain only id, found, names, GitHub username and a one-hour avatar URL.
                     A person may call this endpoint, or a service token must have the dedicated
                     `users.profile.mini.read` scope; that scope does not grant the full profile.
+                    Only accounts of the caller's organization are found; an account of another
+                    organization answers `found: false`, like a missing one. A person reads in the
+                    organization the gateway injects (a platform account in the platform namespace,
+                    or in an organization through a current support session). A service names its
+                    organization with the `organization_id` query parameter (P9); calls without it
+                    keep the legacy TUP scope.
                     """)
     @ApiResponse(responseCode = "200", description = "One mini-profile row per distinct id.")
     @ApiResponse(responseCode = "400", description = "Invalid request body or UUID list. `type`: `validation`.")
@@ -108,7 +115,9 @@ public class MiniProfileController {
     })
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.mini.read')")
     @PostMapping("/profile/mini/by-ids")
-    public List<MiniProfileByIdResponse> miniProfilesByIds(@Valid @RequestBody ByIdsRequest request) {
-        return miniProfiles.findAll(request.userIds());
+    public List<MiniProfileByIdResponse> miniProfilesByIds(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                           @Valid @RequestBody ByIdsRequest request) {
+        UUID organizationId = organizationGuard.requireReadableScope(principal);
+        return miniProfiles.findAll(request.userIds(), organizationId);
     }
 }

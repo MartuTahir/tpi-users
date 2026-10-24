@@ -22,6 +22,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -190,6 +192,37 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
         assertProblem(post("/api/users/by-ids?organization_id=not-a-uuid", body, "MS," + BY_IDS),
                 401, "https://tpi.utn.frc/errors/not-authenticated");
+    }
+
+    @Test
+    void active_ids_name_the_organization_and_the_asserted_organization_limits_them() throws Exception {
+        Organization organizationB = organizationRepository.saveAndFlush(
+                Organization.create("directory-ai-" + UUID.randomUUID().toString().substring(0, 8), "Organization AI"));
+        User other = seed(organizationB.getId(), "Ai" + UUID.randomUUID().toString().substring(0, 8),
+                "Person", Role.STUDENT, AccountStatus.ACTIVE);
+        User tup = seed("Ai" + UUID.randomUUID().toString().substring(0, 8), "Tup", Role.STUDENT, AccountStatus.ACTIVE);
+
+        JsonNode scoped = json(get("/api/users/active-ids?size=500&organization_id=" + organizationB.getId(),
+                "MS," + ACTIVE_IDS), 200);
+        assertThat(scoped.get("total_elements").asInt()).isEqualTo(1);
+        assertThat(scoped.get("content").get(0).asText()).isEqualTo(other.getId().toString());
+        assertThat(scoped.get("items").get(0).get("user_id").asText()).isEqualTo(other.getId().toString());
+        assertThat(scoped.get("items").get(0).get("organization_id").asText())
+                .isEqualTo(organizationB.getId().toString());
+
+        Map<String, String> organizationOf = new HashMap<>();
+        int page = 0;
+        while (true) {
+            JsonNode body = json(get("/api/users/active-ids?page=" + page + "&size=500", "MS," + ACTIVE_IDS), 200);
+            body.get("items").forEach(n -> organizationOf.put(n.get("user_id").asText(),
+                    n.get("organization_id").isNull() ? null : n.get("organization_id").asText()));
+            if (page + 1 >= body.get("total_pages").asInt()) {
+                break;
+            }
+            page++;
+        }
+        assertThat(organizationOf).containsEntry(other.getId().toString(), organizationB.getId().toString())
+                .containsEntry(tup.getId().toString(), TUP_ID.toString());
     }
 
     @Test

@@ -112,17 +112,19 @@ public class MiniProfileService {
     }
 
     /**
-     * Returns mini profiles for distinct active accounts in request order.
-     * Missing, deleted and non-active accounts all receive the same minimal row.
+     * Returns mini profiles for distinct active accounts of one organization in
+     * request order. Missing, deleted, non-active accounts and accounts of another
+     * organization all receive the same minimal row.
      *
      * @param ids 1 to 200 requested account ids
+     * @param organizationId trusted organization scope, or null for the platform namespace
      * @return one row per distinct id, preserving the first occurrence order
      */
     @Transactional(readOnly = true)
-    public List<MiniProfileByIdResponse> findAll(List<UUID> ids) {
+    public List<MiniProfileByIdResponse> findAll(List<UUID> ids, UUID organizationId) {
         Set<UUID> distinct = new LinkedHashSet<>(ids);
         Map<UUID, User> activeUsers = new HashMap<>();
-        for (User user : users.findByIdInAndDeletedAtIsNull(distinct)) {
+        for (User user : users.findByOrganizationIdAndIdInAndDeletedAtIsNull(organizationId, distinct)) {
             if (user.getAccountStatus() == AccountStatus.ACTIVE) {
                 activeUsers.put(user.getId(), user);
             }

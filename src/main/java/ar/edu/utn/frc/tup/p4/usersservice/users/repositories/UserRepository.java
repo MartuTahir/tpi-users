@@ -412,15 +412,32 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
             @Param("w3") String w3, @Param("w4") String w4, Pageable pageable);
 
     /**
-     * Ids of every ACTIVE, non-deleted account, any role - the base list a
-     * mass-notification fan-out (DEC-T15) needs. Ordered by id for stable
-     * pagination across calls, same idiom as {@link #emergencyAlertRecipients}.
+     * Id and organization of every ACTIVE, non-deleted account, any role - the
+     * base list a mass-notification fan-out (DEC-T15) needs. Ordered by id for
+     * stable pagination across calls, same idiom as {@link #emergencyAlertRecipients}.
      *
      * @param pageable paging parameters
-     * @return a page of ids
+     * @return a page of accounts
      */
-    @Query("select u.id from User u where u.accountStatus = ACTIVE and u.deletedAt is null order by u.id")
-    Page<UUID> findActiveIds(Pageable pageable);
+    @Query(value = "select u.id as id, u.organizationId as organizationId from User u "
+            + "where u.accountStatus = ACTIVE and u.deletedAt is null order by u.id",
+            countQuery = "select count(u) from User u where u.accountStatus = ACTIVE and u.deletedAt is null")
+    Page<ActiveAccountRow> findActiveAccounts(Pageable pageable);
+
+    /**
+     * Same as {@link #findActiveAccounts}, limited to one organization.
+     *
+     * @param organizationId organization to list
+     * @param pageable paging parameters
+     * @return a page of accounts of that organization
+     */
+    @Query(value = "select u.id as id, u.organizationId as organizationId from User u "
+            + "where u.organizationId = :organizationId and u.accountStatus = ACTIVE and u.deletedAt is null "
+            + "order by u.id",
+            countQuery = "select count(u) from User u where u.organizationId = :organizationId "
+                    + "and u.accountStatus = ACTIVE and u.deletedAt is null")
+    Page<ActiveAccountRow> findActiveAccountsByOrganizationId(@Param("organizationId") UUID organizationId,
+                                                              Pageable pageable);
 
     /**
      * Non-deleted accounts among the given ids, in any account status.

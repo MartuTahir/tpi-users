@@ -151,6 +151,7 @@ public class UserDirectoryController {
     /**
      * Ids of every ACTIVE account, for a mass-notification fan-out.
      *
+     * @param principal validated gateway identity and organization context
      * @param page zero-based page index
      * @param size page size, default 100 (max 500)
      * @return the requested page
@@ -162,6 +163,12 @@ public class UserDirectoryController {
                         events). `page` is 0-based, `size` defaults to 100 (max 500). Ordered by
                         id for stable pagination across calls.
 
+                        `content` holds the ids; `items` holds the same accounts in the same order
+                        with their `organization_id` (`null` for a platform account), so a consumer
+                        can resolve names per organization with `by-ids?organization_id=`. The
+                        service's `organization_id` query parameter (P9) limits the page to that
+                        organization; without it the list spans every organization, as it always did.
+
                         Missing scope is `403 access-denied`, not 401; no identity is 401.""")
     @ApiResponse(responseCode = OK, description = "A page of ids, empty past the last page.")
     @ApiResponse(responseCode = "400", description = "`page` or `size` out of range. `type`: `validation`.")
@@ -170,8 +177,9 @@ public class UserDirectoryController {
     @PreAuthorize("hasAuthority('users.directory.active-ids')")
     @GetMapping("/active-ids")
     public ActiveUserIdsPageResponse activeIds(
+            @AuthenticationPrincipal GatewayPrincipal principal,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "" + UserDirectoryService.ACTIVE_IDS_DEFAULT_SIZE) int size) {
-        return directory.activeIds(page, size);
+        return directory.activeIds(page, size, principal.organizationId());
     }
 }

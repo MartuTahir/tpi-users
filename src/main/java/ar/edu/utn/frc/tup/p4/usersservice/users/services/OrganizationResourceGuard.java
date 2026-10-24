@@ -122,10 +122,24 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
      */
     @Override
     public UUID requireReadableTarget(GatewayPrincipal principal, UUID userId) {
-        UUID organizationId = person(principal) ? requireReadableActor(principal) : serviceScope(principal);
+        UUID organizationId = requireReadableScope(principal);
         users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, userId)
                 .orElseThrow(ApiException::routeNotFound);
         return organizationId;
+    }
+
+    /**
+     * Resolves the organization a read of several accounts is limited to. A person
+     * reads in its own context (a platform account in the platform namespace, or in
+     * an organization through a current support session); a service reads in the
+     * organization it asserts with {@code ?organization_id=}, or in the logged legacy
+     * TUP scope when it sends none.
+     *
+     * @param principal gateway-validated caller
+     * @return the organization scope, or null for the platform namespace
+     */
+    public UUID requireReadableScope(GatewayPrincipal principal) {
+        return person(principal) ? requireReadableActor(principal) : serviceScope(principal);
     }
 
     /**

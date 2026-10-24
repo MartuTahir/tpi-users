@@ -22,11 +22,13 @@ ordinary resource target ID in another organization uses the same
 | `PATCH /api/users/me/onboarding` | Update only the authenticated user's own row in the persisted namespace. |
 | `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. A service that sends `organization_id` gets the ordinary check in that organization; a service without it resolves the active account globally by ID; platform accounts stay unreadable to services. |
 | `GET /api/users/profile/{id}/mini` | Apply the same target-row check before returning the small profile; a legacy service without context is scoped to TUP. |
+| `POST /api/users/profile/mini/by-ids` | Find only accounts of the caller's organization (the person's gateway context, or the service's `?organization_id=`); other accounts answer `found: false`. A legacy service without context is scoped to TUP. |
 | `GET /api/users/profile/{id}/git-author` | Same rule as `GET /api/users/profile/{id}`: a service without context resolves the account globally by ID, so Practical can start an attempt for a student of any organization. |
 | `GET /api/users` | Directory queries filter by the validated organization before mapping rows. |
 | `GET /api/users/search` | Search only active users in the service organization, or TUP for legacy callers without context. |
 | `GET /api/users/lookup/{userId}` | Resolve one ID only in the service organization, or TUP for legacy callers without context. |
 | `POST /api/users/by-ids` | Resolve each ID only in the service organization; cross-organization IDs return `found: false`. |
+| `GET /api/users/active-ids` | Each row names its `organization_id` (`items`); a service that asserts `?organization_id=` gets only that organization. Without it the list stays platform-wide (DEC-T15 fan-out). |
 | `POST /api/users` | Create an administrator using the acting administrator's persisted organization. |
 | `DELETE /api/users/{id}` | Check the actor and target rows belong to the same organization before reauthentication or mutation. |
 | `PATCH /api/users/{id}/role` | Check the actor and target rows belong to the same organization before changing the role. |

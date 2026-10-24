@@ -1512,8 +1512,11 @@ That scope does not grant `GET /api/users/profile/{id}` or the single mini-profi
 route. The response is an array with one row per distinct id in first-appearance
 order. Found rows always contain `id`, `found`, `first_names`, `last_names`,
 `github_username` and `avatar_url`; optional values are explicit `null`s.
-Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
-`found: false`. The endpoint reads all users in one query, and avatar URLs are
+Missing, soft-deleted and non-`ACTIVE` accounts, and accounts of another
+organization, all return only `id` and `found: false`. A person reads in its
+gateway organization context; a service names its organization with
+`?organization_id=` (P9) and keeps the logged legacy TUP scope without it.
+The endpoint reads all users in one query, and avatar URLs are
 locally presigned for one hour. Register the new scope in `tpi-system-compose`
 and re-seed each approved service client before consumers request it.
 
