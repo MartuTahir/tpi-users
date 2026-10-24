@@ -75,8 +75,10 @@ class SecondaryEmailDomainPolicyTest {
     }
 
     @Test
-    void an_empty_domain_list_fails_the_startup() {
-        assertThatThrownBy(() -> new SecondaryEmailProperties(List.of(" ")))
-                .isInstanceOf(IllegalArgumentException.class);
+    void a_leading_dot_a_wildcard_and_a_trailing_dot_still_match() {
+        for (String written : List.of(".frc.utn.edu.ar", "*.frc.utn.edu.ar", "frc.utn.edu.ar.")) {
+            assertThatThrownBy(() -> policy(written).reject("ana@frc.utn.edu.ar", "x@gmail.com"))
+                    .isInstanceOf(ApiException.class);
+        }
     }
 }

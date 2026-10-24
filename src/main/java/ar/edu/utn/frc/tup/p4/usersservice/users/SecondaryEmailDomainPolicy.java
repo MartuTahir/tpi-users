@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.SecondaryEmailProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -16,18 +18,18 @@ import java.util.Locale;
 @Component
 public class SecondaryEmailDomainPolicy {
 
-    /** The institutional domains, trimmed and lowercased. */
+    /** Logs the effective list once at startup. */
+    private static final Logger LOG = LoggerFactory.getLogger(SecondaryEmailDomainPolicy.class);
+
+    /** The normalized institutional domains. */
     private final List<String> domains;
 
     /**
      * @param properties launch configuration holding the institutional domains
      */
     public SecondaryEmailDomainPolicy(SecondaryEmailProperties properties) {
-        this.domains = properties.institutionalDomains().stream()
-                .filter(domain -> domain != null && !domain.isBlank())
-                .map(domain -> domain.trim().toLowerCase(Locale.ROOT))
-                .map(domain -> domain.startsWith("@") ? domain.substring(1) : domain)
-                .toList();
+        this.domains = properties.institutionalDomains();
+        LOG.info("SECONDARY_EMAIL_INSTITUTIONAL_DOMAINS domains={}", domains);
     }
 
     /**

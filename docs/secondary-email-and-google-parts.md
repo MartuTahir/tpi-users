@@ -72,7 +72,7 @@ Migración sobre `users` y `users_audit`. El listener de auditoría copia las co
 
 `users_audit` lleva las dos columnas reales, no la generada. El unique cubre verificado y sin verificar. La baja pone `deleted_at` y suelta el correo.
 
-`SecondaryEmailDomainPolicy` rechaza el correo de la cuenta, un dominio institucional y sus subdominios. Lista: `RegistrationProperties.allowedDomains()`. `EmailMask`: `m****@gmail.com`, primera letra, asteriscos, dominio.
+`SecondaryEmailDomainPolicy` rechaza el correo de la cuenta, un dominio institucional y sus subdominios. Lista propia, distinta de la de registro (así Gmail puede registrarse y seguir sirviendo de secundario): `SecondaryEmailProperties.institutionalDomains()`, property `users.secondary-email.institutional-domains` (variable `SECONDARY_EMAIL_INSTITUTIONAL_DOMAINS`, por defecto `frc.utn.edu.ar`; acepta subdominios). No sigue el parámetro del Backoffice: un dominio nuevo hay que sumarlo también a esa variable. `EmailMask`: `m****@gmail.com`, primera letra, asteriscos, dominio.
 
 Errores nuevos:
 
