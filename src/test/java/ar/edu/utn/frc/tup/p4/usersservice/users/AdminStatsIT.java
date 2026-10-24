@@ -117,7 +117,8 @@ class AdminStatsIT extends AbstractIntegrationTest {
         JsonNode root = json.readTree(body);
 
         assertThat(root.fieldNames()).toIterable().contains(
-                "generated_at", "status", "users", "signups", "active_users", "two_factor_enabled_pct");
+                "generated_at", "status", "users", "signups", "active_users", "two_factor_enabled_pct",
+                "two_factor_status");
         assertThat(root.get("users").fieldNames()).toIterable().containsExactly("total", "by_role", "by_status");
         assertThat(root.get("users").get("by_role").fieldNames()).toIterable()
                 .containsExactly("ADMIN", "GESTOR", "PROFESSOR", "STUDENT");
@@ -215,8 +216,13 @@ class AdminStatsIT extends AbstractIntegrationTest {
         confirmedTotp(withTotp, false);
         UUID disabled = persist(Role.STUDENT, AccountStatus.ACTIVE, false);
         confirmedTotp(disabled, true);
+        // The rate is only published from 10 ACTIVE accounts; the shared database may hold fewer.
+        for (int i = 0; i < 10; i++) {
+            persist(Role.STUDENT, AccountStatus.ACTIVE, false);
+        }
 
         JsonNode body = stats("");
+        assertThat(body.get("two_factor_status").isNull()).isTrue();
         long active = body.get("users").get("by_status").get("ACTIVE").asLong();
         long enrolled = jdbc.queryForObject("""
                 SELECT COUNT(DISTINCT u.id) FROM users u

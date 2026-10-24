@@ -50,14 +50,17 @@ public class AdminStatsController {
             `signups`: accounts created per ISO week in [from, to); UTC timestamps, `to` exclusive,
             default is the last 12 weeks, at most 366 days; weeks with no signups are omitted.
             A week cut by `from` or `to` is reported by the signups inside the range, not as a full
-            week, so edge weeks can look low.
+            week, so edge weeks can look low. The default 84 days can touch 13 ISO week labels.
             `active_users`: distinct users with at least one successful login in the last 24 h, 7 d and 30 d.
             It counts every live account, pending ones included, while `by_status.ACTIVE` and the
             two-factor figure only use ACTIVE accounts, so a ratio of the two can exceed 100%.
-            Logins are purged after the login history retention (30 days by default), so a window longer
-            than the retention under-reports.
-            `two_factor_enabled_pct`: ACTIVE accounts with a confirmed authenticator, one decimal; null when
-            there are no ACTIVE accounts. `status` is NO_DATA when there are no users at all.
+            They come from the recorded login history, which is best effort: a login without a client IP
+            is not recorded, so the figures can undercount. Logins are purged after the retention
+            (30 days by default), so a window longer than the retention under-reports.
+            `two_factor_enabled_pct`: share of ACTIVE accounts that enabled the authenticator app (optional
+            per user, so this is app adoption, not the email code every login uses), one decimal. With fewer
+            than 10 ACTIVE accounts it is withheld to protect individuals: the value is null and
+            `two_factor_status` is INSUFFICIENT_SAMPLE. `status` is NO_DATA when there are no users at all.
             Invalid `from`/`to`, `from` not before `to`, or a range over 366 days return validation
             Problem Details (400).""")
     @Parameter(name = "from", in = ParameterIn.QUERY, description = """

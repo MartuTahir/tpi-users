@@ -40,6 +40,10 @@ public class AdminStatsService {
     private static final Duration WEEK = Duration.ofDays(7);
     /** Monthly window. */
     private static final Duration MONTH = Duration.ofDays(30);
+    /** Below this many ACTIVE accounts a rate could identify a person. */
+    static final long MIN_SAMPLE = 10;
+    /** Status reported next to a withheld rate. */
+    static final String INSUFFICIENT_SAMPLE = "INSUFFICIENT_SAMPLE";
     /** Percentage scale. */
     private static final double PERCENT = 100.0;
     /** Rounding factor for one decimal place. */
@@ -90,10 +94,12 @@ public class AdminStatsService {
         ActiveUsers active = counts.countActiveWindows(now.minus(DAY), now.minus(WEEK), now.minus(MONTH));
 
         long activeAccounts = byStatus.get("ACTIVE");
-        Double twoFactorPct = activeAccounts == 0 ? null
-                : Math.round(counts.countActiveWithSecondFactor() * PERCENT / activeAccounts * TENTH) / TENTH;
+        boolean enoughSample = activeAccounts >= MIN_SAMPLE;
+        Double twoFactorPct = enoughSample
+                ? Math.round(counts.countActiveWithSecondFactor() * PERCENT / activeAccounts * TENTH) / TENTH
+                : null;
         return new AdminStatsResponse(now, total == 0 ? "NO_DATA" : null, new UserCounts(total, byRole, byStatus),
-                signups, active, twoFactorPct);
+                signups, active, twoFactorPct, enoughSample ? null : INSUFFICIENT_SAMPLE);
     }
 
     // Maps the internal account states to the names the dashboard contract uses.

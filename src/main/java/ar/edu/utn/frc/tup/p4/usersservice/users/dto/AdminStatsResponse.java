@@ -15,7 +15,8 @@ import java.util.Map;
  * @param users totals by role and by account state
  * @param signups accounts created per ISO week inside the requested range
  * @param activeUsers distinct users with at least one successful login in each window
- * @param twoFactorEnabledPct share of active accounts with a confirmed authenticator, 0-100, or {@code null}
+ * @param twoFactorEnabledPct share of ACTIVE accounts with a confirmed authenticator app, 0-100, or {@code null}
+ * @param twoFactorStatus {@code INSUFFICIENT_SAMPLE} when the rate is withheld, otherwise {@code null}
  */
 // Checkstyle requires documentation for each record component, exceeding PMD's comment length cap.
 @SuppressWarnings("PMD.CommentSize")
@@ -26,7 +27,8 @@ public record AdminStatsResponse(
         UserCounts users,
         List<SignupBucket> signups,
         @JsonProperty("active_users") ActiveUsers activeUsers,
-        @JsonProperty("two_factor_enabled_pct") Double twoFactorEnabledPct) {
+        @JsonProperty("two_factor_enabled_pct") Double twoFactorEnabledPct,
+        @JsonProperty("two_factor_status") String twoFactorStatus) {
 
     /**
      * @param total sum of {@code byStatus}, deactivated accounts included
