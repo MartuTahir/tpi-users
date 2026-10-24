@@ -324,9 +324,9 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
                 """.formatted(token, code, organizationSlug));
         assertThat(verified.statusCode()).isEqualTo(200);
         JsonNode verifiedBody = mapper.readTree(verified.body());
-        assertThat(verifiedBody.path("next_step").asText()).isEqualTo("portal");
-        assertThat(verifiedBody.path("expires_in").isNumber()).isTrue();
-        assertThat(verified.headers().allValues("Set-Cookie")).anyMatch(value -> value.startsWith("fu_at="));
+        assertThat(verifiedBody.path("next_step").asText()).isEqualTo("sign_in");
+        assertThat(verifiedBody.has("expires_in")).isFalse();
+        assertThat(verified.headers().allValues("Set-Cookie")).isEmpty();
 
         User firstAdmin = users.findByOrganizationIdAndEmailIn(organizationId, java.util.List.of(email)).get(0);
         assertThat(firstAdmin.getOrganizationId()).isEqualTo(organizationId);

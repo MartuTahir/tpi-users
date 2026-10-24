@@ -130,11 +130,11 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
                         .contentType("application/json")
                         .content(scopedCode(issued.rawToken(), code)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.next_step").value("portal"))
-                .andExpect(jsonPath("$.expires_in").isNumber())
+                .andExpect(jsonPath("$.next_step").value("sign_in"))
+                .andExpect(jsonPath("$.expires_in").doesNotExist())
                 .andReturn();
-        assertThat(verified.getResponse().getHeaders("Set-Cookie"))
-                .anyMatch(header -> header.startsWith("fu_at="));
+        // The invitee signs in next: no session is opened here, so none is left orphaned.
+        assertThat(verified.getResponse().getHeaders("Set-Cookie")).isEmpty();
 
         // The acceptance that let the person in is in their own terms log (DEC-T13).
         User created = users.findByOrganizationIdAndEmailAndDeletedAtIsNull(tup().getId(), email).orElseThrow();
@@ -165,7 +165,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void anAdminInvitationRegistersVerifiesAndOpensASession() throws Exception {
+    void anAdminInvitationRegistersVerifiesAndSendsTheAdminToSignIn() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         String email = "staff-admin-flow-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         StaffInvitationTokenService.Issued issued = issueAdminInvitation(email);
@@ -180,11 +180,10 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
 
         var verified = verifyOtp(mvc, issued)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.next_step").value("portal"))
+                .andExpect(jsonPath("$.next_step").value("sign_in"))
                 .andReturn();
 
-        assertThat(verified.getResponse().getHeaders("Set-Cookie"))
-                .anyMatch(header -> header.startsWith("fu_at="));
+        assertThat(verified.getResponse().getHeaders("Set-Cookie")).isEmpty();
         User account = users.findByOrganizationIdAndEmailIn(tup().getId(), java.util.List.of(email)).get(0);
         assertThat(account.getRole()).isEqualTo(Role.ADMIN);
         assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
@@ -199,7 +198,7 @@ class StaffInvitationFlowIT extends AbstractIntegrationTest {
 
         register(mvc, issued).andExpect(status().isOk());
         verifyOtp(mvc, issued).andExpect(status().isOk())
-                .andExpect(jsonPath("$.next_step").value("portal"));
+                .andExpect(jsonPath("$.next_step").value("sign_in"));
 
         User account = users.findByOrganizationIdAndEmailIn(tup().getId(), java.util.List.of(email)).get(0);
         assertThat(account.getRole()).isEqualTo(Role.ADMIN);
