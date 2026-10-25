@@ -109,7 +109,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         UUID admin = orgAdmin(org);
         UUID gestor = account(org, Role.GESTOR);
         initial.forRole(gestor, Role.GESTOR);
-        String code = "course.attendance.read";
+        String code = "course.attendances.read";
         long before = effective.snapshot(gestor).orElseThrow().version();
 
         administration.denyPermission(admin, gestor, code);

@@ -118,7 +118,7 @@ class PermissionAdministrationAssignmentTest {
 
     @Test
     void anActorCanClearADenialForAPermissionTheyDoNotHold() {
-        String code = "course.attendance.read";
+        String code = "course.attendances.read";
         UserPermissionGrant denial = UserPermissionGrant.of(target.getId(), code,
                 UserPermissionGrant.Effect.DENY, actorId, Instant.now());
         when(grants.findByUserIdAndPermissionCode(target.getId(), code)).thenReturn(Optional.of(denial));

@@ -60,7 +60,7 @@ class FactoryPackCatalogueTest {
                 "practical-challenge.review-mark.write", "llm.calibrations.read",
                 "community.audit.read", "notifications.mail-log.read",
                 "market.assigned-market.read", "llm.catalog.read", "theoretical-challenge.attempt.read",
-                "course.attendance.read", "course.attendance.self", "course.attendance.write",
+                "course.attendances.read", "course.attendance.self", "course.attendance.write",
                 "course.cohort.configure", "course.cohort.read", "course.cohort.write",
                 "course.content.read", "course.content.write", "course.course-base.read", "course.course-base.write",
                 "course.enrollment.self", "course.enrollment.write", "course.enrollments.read",

@@ -67,7 +67,7 @@ class FactoryPackTest {
                 "notifications.broadcast.write", "practical-challenge.assessment-evidence.read",
                 "course.course-base.write", "notifications.chat.clear", "notifications.chat-directory.read",
                 "community.audit.read", "market.auction.write", "theoretical-challenge.item.write",
-                "course.attendance.read", "course.attendance.write",
+                "course.attendances.read", "course.attendance.write",
                 "sandbox.target-assignment.read", "sandbox.target-assignment.write");
         assertThat(FactoryPack.PROFESSOR.permissions()).doesNotContain("users.users.read");
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.directory.read", "users.users.read");
@@ -87,7 +87,7 @@ class FactoryPackTest {
                 "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
                 "engine-challenge.marketplace.read", "notifications.moderation.read",
                 "community.moderator.write", "roadmap.challenge.read",
-                "course.attendance.read", "course.attendance.write");
+                "course.attendances.read", "course.attendance.write");
     }
 
     @Test
@@ -109,13 +109,13 @@ class FactoryPackTest {
                 "course.attendance.self", "course.cohort.read", "course.content.read",
                 "course.enrollment.self", "course.progress.self", "course.surveys.respond");
         assertThat(coursePermissions(FactoryPack.PROFESSOR)).containsExactlyInAnyOrder(
-                "course.attendance.read", "course.attendance.write", "course.cohort.configure",
+                "course.attendances.read", "course.attendance.write", "course.cohort.configure",
                 "course.cohort.read", "course.cohort.write", "course.content.read", "course.content.write",
                 "course.course-base.read", "course.course-base.write", "course.enrollment.write", "course.enrollments.read",
                 "course.git-installation.write", "course.groups.write", "course.institution.read",
                 "course.invitations.read", "course.invitations.write", "course.surveys.read");
         assertThat(coursePermissions(FactoryPack.GESTOR)).containsExactlyInAnyOrder(
-                "course.attendance.read", "course.attendance.write", "course.cohort.configure",
+                "course.attendances.read", "course.attendance.write", "course.cohort.configure",
                 "course.cohort.read", "course.cohort.write", "course.content.read", "course.content.write",
                 "course.course-base.read", "course.course-base.write", "course.enrollment.write",
                 "course.enrollments.read", "course.git-installation.write", "course.groups.write",

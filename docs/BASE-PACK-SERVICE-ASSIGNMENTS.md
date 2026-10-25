@@ -68,7 +68,7 @@ ADMIN superset.
 
 | Permission | Packs |
 |---|---|
-| `course.attendance.read` | PROFESSOR, GESTOR |
+| `course.attendances.read` | PROFESSOR, GESTOR |
 | `course.attendance.self` | STUDENT |
 | `course.attendance.write` | PROFESSOR, GESTOR |
 | `course.cohort.configure` | PROFESSOR, GESTOR |
