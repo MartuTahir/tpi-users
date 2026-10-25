@@ -102,6 +102,8 @@ public class WhitelistController {
             and a maximum of 100. Invalid parameters and out-of-range pages intentionally return
             HTTP 400 validation Problem Details. Only page 0 is valid for an empty whitelist.
             Optional email is literal contains across all visible rows, before counting and paging.
+            Optional role is one or more roles (comma-separated or repeated) that only narrow the visible
+            rows: a role the caller cannot see yields an empty page, and an unknown role is a 400.
             createdFrom/createdTo are inclusive/exclusive UTC instants. sort accepts createdAt or email;
             direction accepts asc or desc, with id in the same direction breaking ties.
             With any of these new keys present, unknown keys and repeated scalar parameters return 400,
