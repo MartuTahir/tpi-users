@@ -20,7 +20,7 @@ class CourseAttendanceRenameMigrationTest {
     @Test
     void everyPackThatHeldTheOldCodeHoldsTheNewOneAndNothingElseChanges() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v197.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v198.json");
         current.path("packs").fields().forEachRemaining(pack -> {
             Set<String> expected = codes(previous.path("packs").path(pack.getKey()));
             if (expected.remove(OLD_CODE)) {

@@ -159,3 +159,11 @@ PROFESSOR), `course.surveys.write` (ADMIN, ORG_ADMIN, GESTOR), `course.surveys.r
 `course.invitations.write` (GESTOR, PROFESSOR), `course.institution.read` and `course.invitations.read`
 (ADMIN, ORG_ADMIN, GESTOR, PROFESSOR). Counts: STUDENT 62, PROFESSOR 151, GESTOR 97, ADMIN 156,
 ORG_ADMIN 156; PLATFORM_SUPER_ADMIN is unchanged.
+
+Migration V199 gives the endpoints of five services that had only roles their codes (B1 and C3). ADMIN and
+ORG_ADMIN get `roadmap.graph.rebuild`, `engine-challenge.grade-revision.admin`, `backoffice.overview.read`
+and `notifications.dead-letter.manage`; ADMIN, ORG_ADMIN and PROFESSOR get `sandbox.execution.read`,
+`sandbox.execution.regrade`, `notifications.teacher-panel.read` and `notifications.external-group.manage`;
+PROFESSOR also gets `sandbox.statistics.read`; STUDENT and PROFESSOR get `notifications.chat.use`; STUDENT
+gets `roadmap.progress.self`. GESTOR gets none of them. Counts: STUDENT 64, PROFESSOR 157, GESTOR 97,
+ADMIN 164, ORG_ADMIN 164; PLATFORM_SUPER_ADMIN is unchanged.

@@ -53,13 +53,13 @@ class FactoryPackTest {
 
     @Test
     void rolePacksHaveTheRuntimeMatrixSizes() {
-        assertThat(FactoryPack.STUDENT.permissions()).hasSize(62).contains(
+        assertThat(FactoryPack.STUDENT.permissions()).hasSize(64).contains(
                 "engine-challenge.attempt.read", "engine-challenge.attempt.write", "engine-challenge.grade.read",
                 "engine-challenge.my-attempt.read", "engine-challenge.node-attempt.read",
                 "engine-challenge.progress.read", "market.assigned-market.read",
                 "theoretical-challenge.attempt.read", "practical-challenge.attempt.read",
                 "practical-challenge.workspace.write");
-        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(151).contains(
+        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(157).contains(
                 "users.directory.read", "users.whitelist-requests.write",
                 "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
                 "backoffice.reports.read", "engine-challenge.marketplace.read",
@@ -73,10 +73,10 @@ class FactoryPackTest {
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.directory.read", "users.users.read");
         assertThat(FactoryPack.GESTOR.permissions()).hasSize(97).contains(
                 "users.directory.read", "community.audit.read", "market.offer-status.write", "market.template.read");
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(156).contains(
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(164).contains(
                 "users.directory.read", "users.users.read", "community.audit.read", "notifications.mail-log.read", "market.offer-status.write",
                 "theoretical-challenge.correction.audit");
-        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(156);
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(164);
         assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(22);
     }
 
@@ -92,7 +92,7 @@ class FactoryPackTest {
 
     @Test
     void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(156)
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(164)
                 .contains("users.organization.read", "users.organization.write")
                 .contains("backoffice.alerts.write", "backoffice.ingestion.read", "backoffice.parameter.read",
                         "engine-challenge.outbox.purge", "notifications.moderation-history.read",
@@ -154,7 +154,7 @@ class FactoryPackTest {
     void orgAdminDoesEverythingAdminDoesAndAdministersTheOrganization() {
         assertThat(FactoryPack.ORG_ADMIN.permissions()).isEqualTo(FactoryPack.ADMIN.permissions())
                 .contains("users.organization.write", "users.pack.write", "users.access.write")
-                .hasSize(156);
+                .hasSize(164);
     }
 
     @Test
