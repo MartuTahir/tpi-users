@@ -100,6 +100,11 @@ class AdminStatsIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> get(UUID callerId, Role role, String query, UUID organizationId)
             throws IOException, InterruptedException {
+        return get("/api/users/admin/stats", callerId, role, query, organizationId);
+    }
+
+    private HttpResponse<String> get(String path, UUID callerId, Role role, String query, UUID organizationId)
+            throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, callerId.toString())
@@ -108,7 +113,7 @@ class AdminStatsIT extends AbstractIntegrationTest {
             request.header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
         }
         return HttpClient.newHttpClient().send(request
-                .uri(URI.create("http://localhost:" + port + "/api/users/admin/stats" + query))
+                .uri(URI.create("http://localhost:" + port + path + query))
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -172,6 +177,28 @@ class AdminStatsIT extends AbstractIntegrationTest {
 
         assertThat(delta(before, after, "by_role", "STUDENT")).isZero();
         assertThat(delta(platformBefore, platformAfter, "by_role", "STUDENT")).isEqualTo(2);
+    }
+
+    @Test
+    void the_platform_route_gives_the_platform_totals_to_a_platform_account() throws Exception {
+        JsonNode viaAdminRoute = platformStats();
+        HttpResponse<String> response = get("/api/users/platform/stats", platformCaller(), Role.ADMIN, "", null);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode viaPlatformRoute = json.readTree(response.body());
+        assertThat(viaPlatformRoute.at("/users/total").asLong())
+                .isGreaterThanOrEqualTo(viaAdminRoute.at("/users/total").asLong());
+        assertThat(viaPlatformRoute.has("signups")).isTrue();
+    }
+
+    @Test
+    void the_platform_route_denies_an_organization_admin_and_a_platform_account_without_the_code() throws Exception {
+        UUID admin = caller(Role.ADMIN);
+        UUID platformWithoutCode = persistIn(null, Role.ADMIN, AccountStatus.ACTIVE, false);
+
+        assertThat(get("/api/users/platform/stats", admin, Role.ADMIN, "", TUP_ID).statusCode()).isEqualTo(403);
+        assertThat(get("/api/users/platform/stats", platformWithoutCode, Role.ADMIN, "", null).statusCode())
+                .isEqualTo(403);
     }
 
     @Test
