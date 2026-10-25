@@ -137,3 +137,9 @@ Migration V194 gates the dashboard aggregates develop added behind roles: `users
 `accounting.cohort-economy.read` (ADMIN, ORG_ADMIN, GESTOR, PROFESSOR), all organization-scoped,
 plus `platform.user-stats.read` for PLATFORM_SUPER_ADMIN, the only caller that gets platform-wide
 user totals. Counts: PROFESSOR 145, GESTOR 82, ADMIN 150, ORG_ADMIN 150, PLATFORM_SUPER_ADMIN 22.
+
+Migration V195 gates Market's administrator recovery of a failed auction settlement (retry and
+cancel, guarded only by the ADMIN role in develop) with `market.auction-settlement.write`,
+organization-scoped and granted to ADMIN and ORG_ADMIN only: the course staff keep
+`market.auction.write` but not the settlement recovery. Counts: ADMIN 151, ORG_ADMIN 151; the
+other packs are unchanged.

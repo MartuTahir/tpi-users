@@ -73,10 +73,10 @@ class FactoryPackTest {
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.directory.read", "users.users.read");
         assertThat(FactoryPack.GESTOR.permissions()).hasSize(82).contains(
                 "users.directory.read", "community.audit.read", "market.offer-status.write", "market.template.read");
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(150).contains(
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(151).contains(
                 "users.directory.read", "users.users.read", "community.audit.read", "notifications.mail-log.read", "market.offer-status.write",
                 "theoretical-challenge.correction.audit");
-        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(150);
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(151);
         assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(22);
     }
 
@@ -92,7 +92,7 @@ class FactoryPackTest {
 
     @Test
     void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(150)
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(151)
                 .contains("users.organization.read", "users.organization.write")
                 .contains("backoffice.alerts.write", "backoffice.ingestion.read", "backoffice.parameter.read",
                         "engine-challenge.outbox.purge", "notifications.moderation-history.read",
@@ -148,7 +148,7 @@ class FactoryPackTest {
     void orgAdminDoesEverythingAdminDoesAndAdministersTheOrganization() {
         assertThat(FactoryPack.ORG_ADMIN.permissions()).isEqualTo(FactoryPack.ADMIN.permissions())
                 .contains("users.organization.write", "users.pack.write", "users.access.write")
-                .hasSize(150);
+                .hasSize(151);
     }
 
     @Test
@@ -174,6 +174,16 @@ class FactoryPackTest {
                 .doesNotContain("users.stats.read", "accounting.economy.read");
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.stats.read", "accounting.economy.read",
                 "accounting.cohort-economy.read", "platform.user-stats.read");
+    }
+
+    @Test
+    void theAuctionSettlementRecoveryStaysWithTheAdministrators() {
+        assertThat(FactoryPack.ADMIN.permissions()).contains("market.auction-settlement.write");
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).contains("market.auction-settlement.write");
+        for (FactoryPack pack : new FactoryPack[] {FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR,
+                FactoryPack.PLATFORM_SUPER_ADMIN}) {
+            assertThat(pack.permissions()).doesNotContain("market.auction-settlement.write");
+        }
     }
 
     @Test

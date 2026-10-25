@@ -407,6 +407,7 @@ public enum FactoryPack {
                 "llm.skill.read",
                 "llm.skill.write",
                 "market.auction-management.read",
+                "market.auction-settlement.write",
                 "market.auction.read",
                 "market.auction.write",
                 "market.catalog-management.read",

@@ -19,9 +19,9 @@ class DashboardStatsMigrationTest {
     private static final Pattern PACK_PERMISSION = Pattern.compile("\\('([A-Z_]+)', '([A-Z]+)', '([^']+)'\\)");
 
     @Test
-    void migrationAddsExactlyTheCodesAddedAfterV193() throws IOException {
+    void migrationAddsExactlyTheCodesAddedBetweenV193AndV194() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v193.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v194.json");
         Set<String> expectedAdded = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
             Set<String> before = codes(previous.path("packs").path(pack.getKey()));
