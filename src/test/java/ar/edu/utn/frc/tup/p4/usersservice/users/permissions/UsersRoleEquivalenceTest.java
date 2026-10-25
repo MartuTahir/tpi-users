@@ -33,36 +33,41 @@ class UsersRoleEquivalenceTest {
     private static final Set<String> PERSON_ROLES = Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");
 
     private static final Pattern PERMISSION = Pattern.compile(
-            "@usersAuthorization\\.allowed\\(authentication, '([^']+)'\\)");
+            "@usersAuthorization\\.allowed(?:Any)?\\(authentication, ((?:'[^']+'(?:, )?)+)\\)");
 
     private static final Pattern ROLE_GUARD = Pattern.compile("has(?:Any)?Role\\(([^)]*)\\)");
+
+    private static final Pattern ROLE_OR_CODE = Pattern.compile("'([^']+)'");
 
     private static final Pattern ROLE = Pattern.compile("'([A-Z_]+)'");
 
     /** Controller#method to its replacement permission. */
-    static final Map<String, String> PERMISSION_OF = new TreeMap<>(Map.ofEntries(
-            Map.entry("UserController#list", UsersPermissions.USERS_READ),
-            Map.entry("UserCollectionController#list", UsersPermissions.USERS_READ),
-            Map.entry("UserController#create", UsersPermissions.USERS_CREATE),
-            Map.entry("UserController#deactivate", UsersPermissions.USERS_WRITE),
-            Map.entry("UserController#changeRole", UsersPermissions.ROLES_WRITE),
-            Map.entry("WhitelistController#add", UsersPermissions.WHITELIST_WRITE),
-            Map.entry("WhitelistController#remove", UsersPermissions.WHITELIST_WRITE),
-            Map.entry("WhitelistController#list", UsersPermissions.WHITELIST_READ),
-            Map.entry("WhitelistController#request", UsersPermissions.WHITELIST_REQUESTS_WRITE),
-            Map.entry("WhitelistController#listRequests", UsersPermissions.WHITELIST_REQUESTS_READ),
-            Map.entry("WhitelistController#resolve", UsersPermissions.WHITELIST_REQUESTS_RESOLVE),
-            Map.entry("StaffInvitationAdminController#revoke", UsersPermissions.STAFF_INVITATIONS_WRITE),
-            Map.entry("StaffInvitationAdminController#resend", UsersPermissions.STAFF_INVITATIONS_WRITE),
-            Map.entry("InvitationAdminController#revoke", UsersPermissions.INVITATIONS_WRITE),
-            Map.entry("AccessHistoryController#userHistory", UsersPermissions.ACCESS_HISTORY_READ),
-            Map.entry("AuditController#list", UsersPermissions.AUDIT_READ),
-            Map.entry("AdminStatsController#stats", UsersPermissions.STATS_READ)));
+    static final Map<String, Set<String>> PERMISSION_OF = new TreeMap<>(Map.ofEntries(
+            Map.entry("UserController#list", Set.of(UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ)),
+            Map.entry("UserCollectionController#list",
+                    Set.of(UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ)),
+            Map.entry("UserController#adminContacts", Set.of(UsersPermissions.DIRECTORY_READ)),
+            Map.entry("UserController#create", Set.of(UsersPermissions.USERS_CREATE)),
+            Map.entry("UserController#deactivate", Set.of(UsersPermissions.USERS_WRITE)),
+            Map.entry("UserController#changeRole", Set.of(UsersPermissions.ROLES_WRITE)),
+            Map.entry("WhitelistController#add", Set.of(UsersPermissions.WHITELIST_WRITE)),
+            Map.entry("WhitelistController#remove", Set.of(UsersPermissions.WHITELIST_WRITE)),
+            Map.entry("WhitelistController#list", Set.of(UsersPermissions.WHITELIST_READ)),
+            Map.entry("WhitelistController#request", Set.of(UsersPermissions.WHITELIST_REQUESTS_WRITE)),
+            Map.entry("WhitelistController#listRequests", Set.of(UsersPermissions.WHITELIST_REQUESTS_READ)),
+            Map.entry("WhitelistController#resolve", Set.of(UsersPermissions.WHITELIST_REQUESTS_RESOLVE)),
+            Map.entry("StaffInvitationAdminController#revoke", Set.of(UsersPermissions.STAFF_INVITATIONS_WRITE)),
+            Map.entry("StaffInvitationAdminController#resend", Set.of(UsersPermissions.STAFF_INVITATIONS_WRITE)),
+            Map.entry("InvitationAdminController#revoke", Set.of(UsersPermissions.INVITATIONS_WRITE)),
+            Map.entry("AccessHistoryController#userHistory", Set.of(UsersPermissions.ACCESS_HISTORY_READ)),
+            Map.entry("AuditController#list", Set.of(UsersPermissions.AUDIT_READ)),
+            Map.entry("AdminStatsController#stats", Set.of(UsersPermissions.STATS_READ))));
 
     /** Controller#method to the person roles allowed before permission enforcement. */
     static final Map<String, Set<String>> ROLES_OF = new TreeMap<>(Map.ofEntries(
             Map.entry("UserController#list", Set.of("ADMIN", "GESTOR", "PROFESSOR")),
             Map.entry("UserCollectionController#list", Set.of("ADMIN", "GESTOR", "PROFESSOR")),
+            Map.entry("UserController#adminContacts", Set.of("ADMIN", "GESTOR", "PROFESSOR")),
             Map.entry("UserController#create", Set.of("ADMIN")),
             Map.entry("UserController#deactivate", Set.of("ADMIN", "GESTOR")),
             Map.entry("UserController#changeRole", Set.of("ADMIN", "GESTOR")),
@@ -79,7 +84,7 @@ class UsersRoleEquivalenceTest {
             Map.entry("AuditController#list", Set.of("ADMIN")),
             Map.entry("AdminStatsController#stats", Set.of("ADMIN", "GESTOR"))));
 
-    private static final Map<String, String> GUARDED_PERMISSIONS = new TreeMap<>();
+    private static final Map<String, Set<String>> GUARDED_PERMISSIONS = new TreeMap<>();
     private static final Map<String, Set<String>> GUARDED_LEGACY_ROLES = new TreeMap<>();
     private static final Map<String, Set<String>> PLATFORM_ROLE_EXCEPTIONS = Map.of(
             "PlatformSettingsController#gitLink", Set.of("ADMIN"),
@@ -101,7 +106,12 @@ class UsersRoleEquivalenceTest {
                 String endpoint = controller.getSimpleName() + "#" + method.getName();
                 Matcher permission = PERMISSION.matcher(guard.value());
                 if (permission.find()) {
-                    GUARDED_PERMISSIONS.put(endpoint, permission.group(1));
+                    Set<String> codes = new TreeSet<>();
+                    Matcher quoted = ROLE_OR_CODE.matcher(permission.group(1));
+                    while (quoted.find()) {
+                        codes.add(quoted.group(1));
+                    }
+                    GUARDED_PERMISSIONS.put(endpoint, codes);
                 }
                 Set<String> roles = rolesIn(guard.value());
                 if (!roles.isEmpty()) {
@@ -153,7 +163,7 @@ class UsersRoleEquivalenceTest {
         Set<String> held = FactoryPack.forRole(role).permissions();
         Set<String> byPermission = new TreeSet<>();
         PERMISSION_OF.forEach((endpoint, permission) -> {
-            if (held.contains(permission)) {
+            if (permission.stream().anyMatch(held::contains)) {
                 byPermission.add(endpoint);
             }
         });
@@ -165,7 +175,7 @@ class UsersRoleEquivalenceTest {
     void eachPermissionIsHeldByExactlyItsPreviousFactoryRoles() {
         PERMISSION_OF.forEach((endpoint, permission) -> {
             Set<String> rolesHoldingPermission = PERSON_ROLES.stream()
-                    .filter(role -> FactoryPack.forRole(role).permissions().contains(permission))
+                    .filter(role -> permission.stream().anyMatch(FactoryPack.forRole(role).permissions()::contains))
                     .collect(java.util.stream.Collectors.toSet());
             assertThat(rolesHoldingPermission).as(endpoint).isEqualTo(ROLES_OF.get(endpoint));
         });
@@ -173,7 +183,8 @@ class UsersRoleEquivalenceTest {
 
     @Test
     void theFourRolePacksKeepOnlyUsersPermissionsNeededByEndpoints() {
-        Set<String> needed = new HashSet<>(PERMISSION_OF.values());
+        Set<String> needed = new HashSet<>();
+        PERMISSION_OF.values().forEach(needed::addAll);
         // Organization-domain handlers enforce these permissions in the service layer.
         needed.add(UsersPermissions.ORGANIZATION_READ);
         needed.add(UsersPermissions.ORGANIZATION_WRITE);

@@ -53,7 +53,8 @@ public class UserCollectionService {
     @Transactional(readOnly = true)
     public CollectionPageResponse<UserListItemResponse> list(UUID actor,
                                                               MultiValueMap<String, String> parameters) {
-        var effective = permissions.requireSnapshot(actor, UsersPermissions.USERS_READ);
+        var effective = permissions.requireAnySnapshot(actor, UsersPermissions.USERS_READ,
+                UsersPermissions.DIRECTORY_READ);
         return list(effective.organizationId(), parameters, effective);
     }
 
@@ -67,7 +68,8 @@ public class UserCollectionService {
     @Transactional(readOnly = true)
     public CollectionPageResponse<UserListItemResponse> list(UUID actor, UUID organizationId,
                                                               MultiValueMap<String, String> parameters) {
-        var effective = permissions.requireSnapshot(actor, UsersPermissions.USERS_READ);
+        var effective = permissions.requireAnySnapshot(actor, UsersPermissions.USERS_READ,
+                UsersPermissions.DIRECTORY_READ);
         return list(organizationId, parameters, effective);
     }
 
@@ -78,9 +80,15 @@ public class UserCollectionService {
             throw ApiException.routeNotFound();
         }
         DirectoryQuery query = DirectoryQuery.from(parameters, organizationId,
-                effective.permissions().contains(UsersPermissions.USERS_CREATE), pagination.sizes());
+                readsEveryRole(effective), pagination.sizes());
         QueryPaging.preflight(query.page(), () -> users.count(query.predicate()));
         return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(this::project));
+    }
+
+    /** Only the full account reader that also manages every role sees every role; the others see the staff. */
+    private static boolean readsEveryRole(EffectivePermissionService.Snapshot effective) {
+        return effective.permissions().contains(UsersPermissions.USERS_READ)
+                && effective.permissions().contains(UsersPermissions.USERS_CREATE);
     }
 
     private UserListItemResponse project(User row) {

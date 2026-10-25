@@ -80,6 +80,22 @@ public class ActorPermissions {
     }
 
     /**
+     * Requires at least one of the given permissions and returns the effective scope of the same calculation.
+     * @param actorId the acting account
+     * @param permissions the accepted permission codes
+     * @return the effective snapshot used to authorize the call
+     * @throws ApiException access denied when none of them is effective
+     */
+    public EffectivePermissionService.Snapshot requireAnySnapshot(UUID actorId, String... permissions) {
+        EffectivePermissionService.Snapshot snapshot = effectivePermissions.snapshot(actorId)
+                .orElseThrow(ApiException::accessDenied);
+        if (Arrays.stream(permissions).noneMatch(snapshot.permissions()::contains)) {
+            throw ApiException.accessDenied();
+        }
+        return snapshot;
+    }
+
+    /**
      * Tells whether the account sees accounts of every role when it reads the directory: it holds
      * {@code users.users.read} and manages every role. A holder of only {@code users.directory.read}
      * sees the staff alone, whatever else it holds.

@@ -277,7 +277,7 @@ public class UserController {
     @ApiResponse(responseCode = OK, description = "The other active administrators, names only.")
     @ApiResponse(responseCode = FORBIDDEN, description = "`type`: `access-denied`. A STUDENT, or a service token.")
     @GetMapping("/admin-contacts")
-    @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR') and principal.isPerson()")
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.directory.read')")
     public List<AdminContactResponse> adminContacts(@AuthenticationPrincipal GatewayPrincipal p) {
         return users.adminContacts(p.id(), organizationGuard.requireReadableOrganization(p));
     }

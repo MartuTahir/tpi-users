@@ -37,7 +37,7 @@ public class UserCollectionController {
      * @return filtered visible directory and database totals
      */
     @GetMapping("/paged")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.read')")
+    @PreAuthorize("@usersAuthorization.allowedAny(authentication, 'users.users.read', 'users.directory.read')")
     @Operation(summary = "Filtered user directory page", description = "Zero-based pages; UTC semi-open date ranges; literal search. "
             + "Filters: q, legajo, status, role, createdFrom, createdTo. "
             + "Sort: createdAt, name, email, status, role. Defaults: size 20, createdAt DESC with ID tie breaker. "

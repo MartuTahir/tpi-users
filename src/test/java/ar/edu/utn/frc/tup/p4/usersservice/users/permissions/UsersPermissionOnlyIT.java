@@ -77,27 +77,31 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
         UUID caller = account(Role.STUDENT);
         for (var entry : UsersRoleEquivalenceTest.PERMISSION_OF.entrySet()) {
             String endpoint = entry.getKey();
-            String permission = entry.getValue();
-
-            assertThat(denied(endpoint, caller)).as("%s without %s", endpoint, permission).isTrue();
-            assertThat(capabilities(caller)).as("capabilities without %s", permission)
-                    .doesNotContain("\"" + permission + "\"");
-
-            grant(caller, permission);
-            if (endpoint.equals("WhitelistController#add") || endpoint.equals("WhitelistController#remove")) {
-                assertThat(denied(endpoint, caller)).as("whitelist hierarchy still excludes students").isTrue();
-                assertThat(capabilities(caller)).contains("\"" + permission + "\"");
-                revoke(caller, permission);
-                continue;
+            for (String permission : entry.getValue()) {
+                assertLoosePermission(endpoint, permission, caller);
             }
-            assertThat(denied(endpoint, caller)).as("%s with %s", endpoint, permission).isFalse();
-            assertThat(capabilities(caller)).as("capabilities with %s", permission)
-                    .contains("\"" + permission + "\"");
-
-            revoke(caller, permission);
-            assertThat(denied(endpoint, caller)).as("%s after revoking %s", endpoint, permission).isTrue();
-            assertThat(capabilities(caller)).doesNotContain("\"" + permission + "\"");
         }
+    }
+
+    private void assertLoosePermission(String endpoint, String permission, UUID caller) throws Exception {
+        assertThat(denied(endpoint, caller)).as("%s without %s", endpoint, permission).isTrue();
+        assertThat(capabilities(caller)).as("capabilities without %s", permission)
+                .doesNotContain("\"" + permission + "\"");
+
+        grant(caller, permission);
+        if (endpoint.equals("WhitelistController#add") || endpoint.equals("WhitelistController#remove")) {
+            assertThat(denied(endpoint, caller)).as("whitelist hierarchy still excludes students").isTrue();
+            assertThat(capabilities(caller)).contains("\"" + permission + "\"");
+            revoke(caller, permission);
+            return;
+        }
+        assertThat(denied(endpoint, caller)).as("%s with %s", endpoint, permission).isFalse();
+        assertThat(capabilities(caller)).as("capabilities with %s", permission)
+                .contains("\"" + permission + "\"");
+
+        revoke(caller, permission);
+        assertThat(denied(endpoint, caller)).as("%s after revoking %s", endpoint, permission).isTrue();
+        assertThat(capabilities(caller)).doesNotContain("\"" + permission + "\"");
     }
 
     @Test
@@ -142,6 +146,7 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
         Response response = switch (endpoint) {
             case "UserController#list" -> call("GET", "/api/users", null, caller);
             case "UserCollectionController#list" -> call("GET", "/api/users/paged", null, caller);
+            case "UserController#adminContacts" -> call("GET", "/api/users/admin-contacts", null, caller);
             case "UserController#create" -> call("POST", "/api/users",
                     "{\"first_names\":\"Test\",\"last_names\":\"Admin\",\"email\":\"created@utn.edu.ar\","
                             + "\"password\":\"Str0ng!Pass123\"}", caller);

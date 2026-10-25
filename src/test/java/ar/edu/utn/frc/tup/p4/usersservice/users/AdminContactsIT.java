@@ -2,12 +2,17 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,12 +38,24 @@ class AdminContactsIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
+    @Autowired FactoryPackSeeder seeder;
+    @Autowired InitialPackAssignment initial;
+
+    private UUID organizationId;
+
+    @BeforeEach
+    void organizationWithTheFactoryPacks() {
+        seeder.seed();
+        organizationId = organizations.saveAndFlush(Organization.create(
+                "contacts-" + UUID.randomUUID().toString().substring(0, 8), "Admin contacts")).getId();
+    }
 
     private final ObjectMapper json = new ObjectMapper();
 
     private UUID persist(String first, String last, Role role, AccountStatus status, boolean deleted) {
-        User u = User.create(first, last, "contacts-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(organizationId, first, last,
+                "contacts-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.forceStatusForTest(status);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -49,13 +66,16 @@ class AdminContactsIT extends AbstractIntegrationTest {
     }
 
     private UUID active(Role role) {
-        return persist("First", "Last", role, AccountStatus.ACTIVE, false);
+        UUID id = persist("First", "Last", role, AccountStatus.ACTIVE, false);
+        initial.forRole(id, role);
+        return id;
     }
 
     private HttpResponse<String> person(UUID userId, Role role) throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, userId.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString())
                 .header(IdentityHeaders.USER_ROLES, role.name()));
     }
 
