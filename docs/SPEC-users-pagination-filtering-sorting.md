@@ -108,18 +108,25 @@ always strict. Empty/all-empty categories never disable their parameter allowlis
 
 ### Directory
 
-- Filters: `q`, exact `legajo`, `status`, `createdFrom`, `createdTo`.
+- Filters: `q`, exact `legajo`, `status`, `role`, `createdFrom`, `createdTo`.
 - `q` matches email OR concatenated full name using the entire normalized phrase,
   not independent tokens. Each name component uses Criteria `COALESCE(..., '')`.
   The actual schema/entity still require both names NOT NULL; this defensive
   expression does not introduce support for persisting null names.
 - Account statuses: `PENDING_EMAIL`, `PENDING_COURSE`, `ACTIVE`, `DEACTIVATED`.
   Deleted users remain excluded regardless of status; null legajos cannot match.
-- Sorts: `createdAt`, `email`, `status`, `name`. Name means first names, last names,
-  then ID. Status sorts by its persisted string, not a UI lifecycle rank.
+- Roles: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`, upper case. `role` takes repeated or
+  comma-separated values with the same parsing as `status` (trim, ignore empties,
+  deduplicate); an unknown or lower-case role is a validation error (400).
+- Sorts: `createdAt`, `email`, `status`, `role`, `name`. Name means first names, last names,
+  then ID. Status and role sort by their persisted strings (role: `ADMIN`, `GESTOR`,
+  `PROFESSOR`, `STUDENT`), not by a UI lifecycle or privilege rank.
 - ADMIN sees all nondeleted accounts. Persisted GESTOR/PROFESSOR see the existing
   GESTOR/PROFESSOR staff subset; other roles are denied. There is no new ACTIVE-only
   rule. Existing row fields and downstream eligibility contracts are unchanged.
+- `role` is ANDed with that visibility, so it only narrows the result. A GESTOR or
+  PROFESSOR asking for `role=ADMIN` (or `STUDENT`) gets an empty page: not a 403, and
+  no row or count outside their subset.
 
 ### Whitelist requests
 
@@ -190,6 +197,7 @@ remain complete until a last-use index/storage contract is agreed.
 ```http
 GET /api/users/whitelist?email=outside-first-100&size=8&sort=email&direction=asc
 GET /api/users/paged?q=Ana%20Maria&status=ACTIVE,,PENDING_EMAIL&page=0&size=8&sort=name
+GET /api/users/paged?role=PROFESSOR,GESTOR&status=ACTIVE&sort=role&direction=asc
 GET /api/users/whitelist/requests/paged?status=PENDING,&email=utn&page=0&size=20
 GET /api/users/whitelist/requests/summary?status=PENDING
 GET /api/users/me/access-history?country=ar&city=Cordoba&loggedFrom=2026-10-01T00:00:00Z
