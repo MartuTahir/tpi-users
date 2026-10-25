@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +60,8 @@ public class StaffInvitationHandler {
     private final TermsVersionService termsVersions;
     /** Logs the acceptance the new account signs up with (DEC-T13). */
     private final TermsAcceptanceRecorder termsLog;
+    /** Publishes the directory copy of an account that just became ACTIVE. */
+    private final UserUpsertedPublisher userUpserted;
 
     /**
      * @param userRepository user accounts
@@ -69,6 +72,7 @@ public class StaffInvitationHandler {
      * @param notificationPublisher notification outbox writer
      * @param termsVersionService reads the current ACTIVE terms version
      * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
+     * @param userUpsertedPublisher publishes the directory copy of an account that became ACTIVE
      */
     public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
                                   UserRepository userRepository,
@@ -77,7 +81,8 @@ public class StaffInvitationHandler {
                                   PasswordEncoder passwordEncoder,
                                   NotificationEventPublisher notificationPublisher,
                                   TermsVersionService termsVersionService,
-                                  TermsAcceptanceRecorder termsAcceptanceRecorder) {
+                                  TermsAcceptanceRecorder termsAcceptanceRecorder,
+                                  UserUpsertedPublisher userUpsertedPublisher) {
         this.tokens = invitationTokenService;
         this.users = userRepository;
         this.emailPolicy = institutionalEmailPolicy;
@@ -86,6 +91,7 @@ public class StaffInvitationHandler {
         this.mails = notificationPublisher;
         this.termsVersions = termsVersionService;
         this.termsLog = termsAcceptanceRecorder;
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -181,6 +187,7 @@ public class StaffInvitationHandler {
             user.changeRole(invitation.getRole());
             user.activate();
             users.saveAndFlush(user);
+            userUpserted.publish(user);
             return user.getId();
         }
         User created = User.create(stage.firstNames(), stage.lastNames(), invitation.getEmail(),
@@ -188,6 +195,7 @@ public class StaffInvitationHandler {
         created.activate();
         users.saveAndFlush(created);
         termsLog.recordSignUp(created);
+        userUpserted.publish(created);
         return created.getId();
     }
 

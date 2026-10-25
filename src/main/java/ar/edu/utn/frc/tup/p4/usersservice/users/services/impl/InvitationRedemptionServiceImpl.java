@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenState;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -93,6 +94,9 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
     /** Opens the short transaction that records a locked token. */
     private final TransactionTemplate tx;
 
+    /** Publishes the directory copy of a student that just became ACTIVE. */
+    private final UserUpsertedPublisher userUpserted;
+
     /**
      * @param invitationTokenService token state in Redis
      * @param userRepository active account rows
@@ -103,6 +107,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
      * @param invitationProperties wrong-code budget and TTL settings
      * @param ephemeralTokenService per-token budget of the redeem endpoint
      * @param transactionManager opens the locked-token transaction
+     * @param userUpsertedPublisher publishes the directory copy of a student that became ACTIVE
      */
     public InvitationRedemptionServiceImpl(InvitationTokenService invitationTokenService,
                                            UserRepository userRepository,
@@ -112,7 +117,8 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
                                            KafkaTopicsProperties kafkaTopics,
                                            InvitationProperties invitationProperties,
                                            EphemeralTokenService ephemeralTokenService,
-                                           PlatformTransactionManager transactionManager) {
+                                           PlatformTransactionManager transactionManager,
+                                           UserUpsertedPublisher userUpsertedPublisher) {
         this.tokens = invitationTokenService;
         this.repo = userRepository;
         this.roster = courseRosterClient;
@@ -122,6 +128,7 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
         this.properties = invitationProperties;
         this.ephemeral = ephemeralTokenService;
         this.tx = new TransactionTemplate(transactionManager);
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -174,8 +181,11 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
             // student can go back to the registration step.
             throw ApiException.pendingAccount(u.getAccountStatus());
         }
-        u.activateAfterCourseValidation();
+        boolean activated = u.activateAfterCourseValidation();
         repo.save(u);
+        if (activated) {
+            userUpserted.publish(u);
+        }
         tokens.clearCodeAttempts(state.courseCohortId(), state.email());
 
         Instant now = Instant.now();

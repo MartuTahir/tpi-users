@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -65,6 +66,9 @@ public class PendingCourseReconciler {
     /** Stamps when the job gives up on a user. */
     private final Clock clock;
 
+    /** Publishes the directory copy of a student that just became ACTIVE. */
+    private final UserUpsertedPublisher userUpserted;
+
     /**
      * Creates the reconciler.
      * @param userRepository pending students
@@ -74,6 +78,7 @@ public class PendingCourseReconciler {
      * @param txManager one transaction per user
      * @param properties re-check and batch limits
      * @param reconcileClock stamps when the job gives up on a user
+     * @param userUpsertedPublisher publishes the directory copy of a student that became ACTIVE
      */
     public PendingCourseReconciler(
             UserRepository userRepository,
@@ -82,7 +87,8 @@ public class PendingCourseReconciler {
             NotificationEventPublisher mailPublisher,
             PlatformTransactionManager txManager,
             ReconcilerProperties properties,
-            @Qualifier("auditClock") Clock reconcileClock) {
+            @Qualifier("auditClock") Clock reconcileClock,
+            UserUpsertedPublisher userUpsertedPublisher) {
         this.users = userRepository;
         this.codes = invitationCodes;
         this.roster = rosterClient;
@@ -91,6 +97,7 @@ public class PendingCourseReconciler {
         this.maxAttempts = properties.maxAttempts();
         this.batchSize = properties.batchSize();
         this.clock = reconcileClock;
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -293,6 +300,7 @@ public class PendingCourseReconciler {
         tx.executeWithoutResult(status -> users.findByIdAndDeletedAtIsNull(stale.getId()).ifPresent(u -> {
             if (u.activateAfterCourseValidation()) {
                 users.save(u);
+                userUpserted.publish(u);
                 mails.send(EmailType.WHITELISTING_RESOLVED, u.getId(), u.getEmail(),
                         Map.of("firstNames", u.getFirstNames()));
             }
