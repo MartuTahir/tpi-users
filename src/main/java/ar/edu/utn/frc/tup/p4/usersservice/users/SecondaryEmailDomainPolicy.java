@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.config.SecondaryEmailProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -13,38 +15,42 @@ import java.util.UUID;
 
 /**
  * A backup address cannot be the account email, an institutional domain, or a
- * subdomain of one. The domain list comes from
- * {@link InstitutionalDomainsProvider}, so a Backoffice change applies without
- * a redeploy.
+ * subdomain of one. The list is the institution's own, from
+ * {@link SecondaryEmailProperties}; it is not the self-registration list, so a
+ * public provider allowed to register (Gmail) can still be a backup address.
  */
 @Component
 public class SecondaryEmailDomainPolicy {
 
-    /** The current institutional domains, from the provider. */
-    private final InstitutionalDomainsProvider globalDomains;
+    /** Logs the effective list once at startup. */
+    private static final Logger LOG = LoggerFactory.getLogger(SecondaryEmailDomainPolicy.class);
+
+    /** The normalized global institutional domains. */
+    private final List<String> globalDomains;
 
     /** Organization-specific institutional domains; null only in focused tests. */
     private final OrganizationRepository organizations;
 
     /**
      * @param organizationRepository organization-specific domain policies
-     * @param domainsProvider provider holding the current global institutional domains
+     * @param properties launch configuration holding the global institutional domains
      */
     @Autowired
     public SecondaryEmailDomainPolicy(OrganizationRepository organizationRepository,
-                                      InstitutionalDomainsProvider domainsProvider) {
+                                      SecondaryEmailProperties properties) {
         this.organizations = organizationRepository;
-        this.globalDomains = domainsProvider;
+        this.globalDomains = properties.institutionalDomains();
+        LOG.info("SECONDARY_EMAIL_INSTITUTIONAL_DOMAINS domains={}", globalDomains);
     }
 
     /**
      * Creates the global-policy test variant.
      *
-     * @param domainsProvider provider holding current global institutional domains
+     * @param properties launch configuration holding the global institutional domains
      */
-    public SecondaryEmailDomainPolicy(InstitutionalDomainsProvider domainsProvider) {
+    public SecondaryEmailDomainPolicy(SecondaryEmailProperties properties) {
         this.organizations = null;
-        this.globalDomains = domainsProvider;
+        this.globalDomains = properties.institutionalDomains();
     }
 
     /**
@@ -82,7 +88,7 @@ public class SecondaryEmailDomainPolicy {
 
     private List<String> domains(UUID organizationId) {
         if (organizationId == null || organizations == null) {
-            return globalDomains.domains();
+            return globalDomains;
         }
         return organizations.findById(organizationId).map(Organization::getAllowedEmailDomains).orElse(List.of());
     }

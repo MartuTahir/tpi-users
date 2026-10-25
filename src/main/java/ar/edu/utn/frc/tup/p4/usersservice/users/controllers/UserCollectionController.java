@@ -39,9 +39,14 @@ public class UserCollectionController {
     @GetMapping("/paged")
     @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.read')")
     @Operation(summary = "Filtered user directory page", description = "Zero-based pages; UTC semi-open date ranges; literal search. "
-            + "Sort: createdAt, name, email, status. Defaults: size 20, createdAt DESC with ID tie breaker. "
-            + "Status accepts repeated/comma-separated values: trim tokens, ignore empties and deduplicate in first-seen order. "
-            + "No nonempty tokens means no selection. Unknown states are invalid; total raw category input is limited to 255 characters. "
+            + "Filters: q, legajo, status, role, createdFrom, createdTo. "
+            + "Sort: createdAt, name, email, status, role. Defaults: size 20, createdAt DESC with ID tie breaker. "
+            + "Status and role accept repeated/comma-separated values: trim tokens, ignore empties and deduplicate in first-seen order. "
+            + "No nonempty tokens means no selection. Unknown states or roles are invalid (role names are upper case: ADMIN, GESTOR, "
+            + "PROFESSOR, STUDENT); total raw category input is limited to 255 characters per parameter. "
+            + "Role sorts by its persisted name (ADMIN, GESTOR, PROFESSOR, STUDENT), not by privilege level. "
+            + "Role only narrows what the caller may already see: ADMIN sees every account, GESTOR and PROFESSOR only GESTOR and "
+            + "PROFESSOR accounts, so asking them for another role returns an empty page, never a 403 or hidden rows. "
             + "Invalid parameters and out-of-range pages return validation Problem Details (400).")
     public CollectionPageResponse<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal principal,
                                                             @RequestParam MultiValueMap<String, String> parameters) {

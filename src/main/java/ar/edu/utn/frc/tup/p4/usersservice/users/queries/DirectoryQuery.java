@@ -28,11 +28,14 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
     private static final String EMAIL = "email";
     /** Public status filter and sort. */
     private static final String STATUS = "status";
+    /** Public role filter, sort and entity attribute. */
+    private static final String ROLE = "role";
     /** Explicit public query keys. */
-    private static final Set<String> KEYS = Set.of("page", "size", "q", STATUS, "legajo", "createdFrom", "createdTo", "sort", "direction");
+    private static final Set<String> KEYS = Set.of("page", "size", "q", STATUS, ROLE, "legajo", "createdFrom", "createdTo",
+            "sort", "direction");
     /** Public ordering mappings. */
     private static final Map<String, List<String>> SORTS = Map.of(CREATED, List.of(CREATED), EMAIL, List.of(EMAIL),
-            "name", List.of("firstNames", "lastNames"), STATUS, List.of("accountStatus"));
+            "name", List.of("firstNames", "lastNames"), STATUS, List.of("accountStatus"), ROLE, List.of(ROLE));
 
     /**
      * @param parameters client input
@@ -53,7 +56,7 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
                         ? cb.isNull(root.get("organizationId"))
                         : cb.equal(root.get("organizationId"), organizationId));
         if (!managesEveryRole) {
-            predicate = predicate.and((root, query, cb) -> root.get("role").in(Role.GESTOR, Role.PROFESSOR));
+            predicate = predicate.and((root, query, cb) -> root.get(ROLE).in(Role.GESTOR, Role.PROFESSOR));
         }
         return from(parameters, predicate, sizes);
     }
@@ -64,18 +67,25 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
         String phrase = input.text("q", SEARCH_LENGTH);
         String legajo = input.text("legajo", LEGAJO_LENGTH);
         List<AccountStatus> statuses = input.categories(STATUS, AccountStatus.class);
+        List<Role> requestedRoles = input.categories(ROLE, Role.class);
+        // Role is ANDed with visibility: it only narrows.
         Specification<User> filtered = predicate.and(search(phrase))
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
-                .and((root, query, cb) -> statuses.isEmpty() ? cb.conjunction() : root.get("accountStatus").in(statuses))
+                .and(oneOf("accountStatus", statuses))
+                .and(oneOf(ROLE, requestedRoles))
                 .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
         return new DirectoryQuery(filtered, QueryPaging.page(input, sizes, SORTS, CREATED));
+    }
+
+    private static Specification<User> oneOf(String attribute, List<?> selected) {
+        return (root, query, cb) -> selected.isEmpty() ? cb.conjunction() : root.get(attribute).in(selected);
     }
 
     private static Specification<User> visible(Role role) {
         Specification<User> predicate = CollectionPredicates.active();
         return switch (role) {
             case ADMIN -> predicate;
-            case GESTOR, PROFESSOR -> predicate.and((root, query, cb) -> root.get("role").in(Role.GESTOR, Role.PROFESSOR));
+            case GESTOR, PROFESSOR -> predicate.and((root, query, cb) -> root.get(ROLE).in(Role.GESTOR, Role.PROFESSOR));
             default -> throw ApiException.accessDenied();
         };
     }

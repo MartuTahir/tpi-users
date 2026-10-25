@@ -110,6 +110,7 @@ class OpenApiIT extends AbstractIntegrationTest {
             "/api/users/profile/{id}/git-author",
             "/api/users",
             "/api/users/admin-contacts",
+            "/api/users/admin/stats",
             "/api/users/{id}",
             "/api/users/{id}/access-history",
             "/api/users/{id}/role",
