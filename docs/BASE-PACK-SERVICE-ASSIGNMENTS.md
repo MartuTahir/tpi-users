@@ -149,3 +149,13 @@ GESTOR roles in develop) with `course.stats.read`, organization-scoped and grant
 ORG_ADMIN and GESTOR only: PROFESSOR keeps `course.enrollments.read`, which still gates the summary
 of one cohort, but not the totals of the organization. Counts: GESTOR 83, ADMIN 152, ORG_ADMIN 152;
 the other packs are unchanged.
+
+Migration V197 applies the role-matrix review of develop (B1). Parity: GESTOR gets the write side of the
+LLM budget, calibration, golden-set, provider-credential, RAG, rubric and skill codes, which develop's
+teacher guards let it use, and PROFESSOR gets `backoffice.reports.write` (report export and templates).
+New Courses codes for endpoints that had only roles: `course.surveys.read` (ADMIN, ORG_ADMIN, GESTOR,
+PROFESSOR), `course.surveys.write` (ADMIN, ORG_ADMIN, GESTOR), `course.surveys.respond` (STUDENT),
+`course.professor-invitation.write` (GESTOR), `course.git-installation.write` and
+`course.invitations.write` (GESTOR, PROFESSOR), `course.institution.read` and `course.invitations.read`
+(ADMIN, ORG_ADMIN, GESTOR, PROFESSOR). Counts: STUDENT 62, PROFESSOR 151, GESTOR 97, ADMIN 156,
+ORG_ADMIN 156; PLATFORM_SUPER_ADMIN is unchanged.
