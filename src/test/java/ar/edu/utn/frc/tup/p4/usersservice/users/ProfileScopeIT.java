@@ -19,6 +19,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -157,8 +159,9 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         JsonNode body = objectMapper.readTree(response.body());
         assertThat(body.get("role").asText()).isEqualTo("STUDENT");
         assertThat(body.get("created_at").isTextual()).isTrue();
-        assertThat(java.time.Instant.parse(body.get("created_at").asText()))
-                .isEqualTo(repo.findById(target).orElseThrow().getCreatedAt());
+        // DATETIME(6) keeps microseconds: compare at that precision so a dropped nanosecond is not a failure.
+        assertThat(Instant.parse(body.get("created_at").asText()).truncatedTo(ChronoUnit.MICROS))
+                .isEqualTo(repo.findById(target).orElseThrow().getCreatedAt().truncatedTo(ChronoUnit.MICROS));
     }
 
     @Test

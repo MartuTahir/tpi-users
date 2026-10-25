@@ -95,7 +95,9 @@ class ProfileIT extends AbstractIntegrationTest {
 
         assertThat(profile.firstNames()).isEqualTo("Target");
         assertThat(profile.role()).isEqualTo(Role.STUDENT);
-        assertThat(profile.createdAt()).isEqualTo(repo.findById(target.getId()).orElseThrow().getCreatedAt());
+        // Not null first: if auditing did not stamp the row, both sides would be null and still match.
+        assertThat(profile.createdAt()).isNotNull()
+                .isEqualTo(repo.findById(target.getId()).orElseThrow().getCreatedAt());
     }
 
     @Test

@@ -278,14 +278,34 @@ public class UserService {
             throw ApiException.accessDenied();
         }
         User u = find(id);
-        boolean isAdmin = actorRole == Role.ADMIN;
-        boolean canReadLegajo = isAdmin || (actorRole == null && serviceCanReadLegajo);
+        // One branch per audience, so the ADMIN-only fields are decided in one
+        // place and can never leak to a caller that only holds users.legajo.read.
+        if (actorRole == Role.ADMIN) {
+            return profileOf(u, u.getEmail(), u.getLegajo(), u.getAccountStatus(),
+                    u.getRole(), u.getCreatedAt());
+        }
+        String legajo = actorRole == null && serviceCanReadLegajo ? u.getLegajo() : null;
+        return profileOf(u, null, legajo, null, null, null);
+    }
+
+    /**
+     * Builds a profile from the public fields of the account plus the
+     * restricted ones the caller was allowed to see.
+     *
+     * @param u             the account whose profile is returned
+     * @param email         the email, or {@code null} when the caller may not see it
+     * @param legajo        the legajo, or {@code null} when the caller may not see it
+     * @param accountStatus the status, or {@code null} when the caller may not see it
+     * @param role          the role, or {@code null} when the caller may not see it
+     * @param createdAt     the creation instant, or {@code null} when the caller may not see it
+     * @return the profile response
+     */
+    private ProfileResponse profileOf(User u, String email, String legajo, AccountStatus accountStatus,
+                                      Role role, Instant createdAt) {
         return new ProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
                 u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
-                isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
-                isAdmin ? u.getAccountStatus() : null,
-                isAdmin ? u.getRole() : null, isAdmin ? u.getCreatedAt() : null);
+                email, legajo, accountStatus, role, createdAt);
     }
 
     /**
