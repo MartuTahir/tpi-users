@@ -36,6 +36,16 @@ final class PermissionCatalogRevision {
             PermissionCatalog.Entry entry = entries.get(i);
             json.append('{');
             field(json, "code", entry.code()).append(',');
+            if (!entry.defaultPacks().isEmpty()) {
+                json.append("\"default_packs\":[");
+                for (int p = 0; p < entry.defaultPacks().size(); p++) {
+                    if (p > 0) {
+                        json.append(',');
+                    }
+                    string(json, entry.defaultPacks().get(p));
+                }
+                json.append("],");
+            }
             field(json, "description", entry.description()).append(',');
             field(json, "label", entry.label()).append(',');
             if (entry.reason() != null) {

@@ -576,6 +576,12 @@ public final class ApiException extends RuntimeException {
                 "Unknown permission", "A permission is not in the catalogue.");
     }
 
+    /** @return a 400 for a base pack edit that names a code the catalogue does not declare */
+    public static ApiException unknownBasePackPermission() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_UNKNOWN_PERMISSION,
+                "Unknown permission", "A permission is not in the catalogue.");
+    }
+
     /** @return a 422 for a permission or pack the kind of account cannot hold */
     public static ApiException permissionWrongScope() {
         return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_PERMISSION_WRONG_SCOPE,

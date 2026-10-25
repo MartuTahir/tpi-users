@@ -122,6 +122,51 @@ public class PermissionAuditEntry {
     }
 
     /**
+     * Returns the entry identifier.
+     *
+     * @return the id
+     */
+    public UUID getId() {
+        return id;
+    }
+
+    /**
+     * Returns who made the change.
+     *
+     * @return the actor id, or null when the system did
+     */
+    public UUID getActorUserId() {
+        return actorUserId;
+    }
+
+    /**
+     * Returns the pack changed.
+     *
+     * @return the pack id, or null
+     */
+    public UUID getPackId() {
+        return packId;
+    }
+
+    /**
+     * Returns the permission code or pack key concerned.
+     *
+     * @return the detail, or null
+     */
+    public String getDetail() {
+        return detail;
+    }
+
+    /**
+     * Returns the instant of the change.
+     *
+     * @return the creation instant
+     */
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    /**
      * Returns the account changed.
      *
      * @return the target account id, or null

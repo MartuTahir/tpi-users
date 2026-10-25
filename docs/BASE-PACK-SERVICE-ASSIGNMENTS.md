@@ -6,6 +6,11 @@ STUDENT, PROFESOR is PROFESSOR, GESTOR is GESTOR, and ADMIN is ADMIN. The
 explicit ORG_ADMIN system pack inherits ADMIN's permissions plus its existing
 organization administration permissions.
 
+From V200 on, a new code reaches these packs through `default_packs` in Compose `registry/services.yml`, with no Users
+migration: the startup reconciliation adds each pair once (see `docs/runbooks/permission-catalogue.md`). The platform
+edits the packs afterwards from `/api/users/platform/base-packs`. The assignments below are the ones V19x seeded by
+hand; their codes now declare the same `default_packs`.
+
 ## Engine Challenge
 
 | Permission | Packs |

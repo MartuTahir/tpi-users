@@ -56,6 +56,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_PERMISSION_ESCALATION, 403),
                 new Case(ApiException.unknownPermission(), "unknown-permission",
                         UsersErrorCode.USERS_UNKNOWN_PERMISSION, 422),
+                new Case(ApiException.unknownBasePackPermission(), "unknown-permission",
+                        UsersErrorCode.USERS_UNKNOWN_PERMISSION, 400),
                 new Case(ApiException.permissionWrongScope(), "permission-wrong-scope",
                         UsersErrorCode.USERS_PERMISSION_WRONG_SCOPE, 422),
                 new Case(ApiException.lastOrgAdmin(), "last-org-admin", UsersErrorCode.USERS_LAST_ORG_ADMIN, 409),
@@ -253,7 +255,8 @@ class ApiExceptionCodeTest {
                 .filter(m -> m.getReturnType() == ApiException.class)
                 .count();
 
-        // googleNotLinked and googleLinkNotFound are two factories of the same code; every other row is one.
+        // googleNotLinked and googleLinkNotFound are two factories of the same code, and so are unknownPermission
+        // and unknownBasePackPermission; every other row is one.
         assertThat((long) allCases().size()).isEqualTo(factories);
     }
 
@@ -261,6 +264,10 @@ class ApiExceptionCodeTest {
     void the_status_a_code_is_normally_answered_with_matches_its_factories_except_the_two_google_ones() {
         for (Case c : allCases()) {
             if (c.code() == UsersErrorCode.USERS_GOOGLE_NOT_LINKED && c.status() == 404) {
+                continue;
+            }
+            // A base pack edit names the code in its path, so an unknown one is a malformed request there.
+            if (c.code() == UsersErrorCode.USERS_UNKNOWN_PERMISSION && c.status() == 400) {
                 continue;
             }
             assertThat(c.code().defaultStatus().value()).as("default status of %s", c.code()).isEqualTo(c.status());

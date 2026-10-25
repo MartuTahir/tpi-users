@@ -102,5 +102,8 @@ public final class UsersPermissions {
     /** Read the aggregate user statistics of every organization (platform). */
     public static final String PLATFORM_USER_STATS_READ = "platform.user-stats.read";
 
+    /** Add and remove permissions on the platform-wide base packs (platform). */
+    public static final String PLATFORM_BASE_PACKS_WRITE = "platform.base-packs.write";
+
     private UsersPermissions() { }
 }

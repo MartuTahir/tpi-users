@@ -30,6 +30,27 @@ redeploy of `users-service` (`docker compose up -d users-service`). The file is 
 
 What happens to packs that reference a removed permission is part of the packs model (task P2), not of loading.
 
+## Default packs and the base pack reconciliation
+
+A catalogue entry may carry `default_packs`: the system packs a **new** code is seeded into (`STUDENT`, `PROFESSOR`,
+`GESTOR`, `ADMIN` for organization codes, where `ADMIN` also covers `ORG_ADMIN`; `PLATFORM_SUPER_ADMIN` for platform
+codes). The key is part of the revision. An older Users rejects it, so deploy this Users before a catalogue that
+carries it.
+
+At startup `FactoryPackSeeder` reconciles each system pack against its definition, the codes in `FactoryPack` plus the
+catalogue codes that name it:
+
+- a missing pack is created whole;
+- a pack with no row in `permission_catalog_seen_codes` (its first reconciliation) is aligned to the definition once,
+  as the factory alignment always did;
+- otherwise each `(pack, code)` pair of the definition that is not in `permission_catalog_seen_codes` is added, audited
+  in `permission_audit` as `base pack permission seeded` and announced as `PERMISSIONS_CHANGED`. Nothing is removed.
+
+Every pair of the definition is then recorded as seen. A code a platform administrator removed from a base pack
+(`DELETE /api/users/platform/base-packs/{key}/permissions/{code}`) is therefore never added back, and one they added is
+kept. Holders of a changed pack get a new access version. Organization overrides keep their own sets. Removing or
+renaming a code in a base pack still needs a migration: the reconciliation only adds.
+
 ## When it fails to start
 
 | Message | Cause | Fix |

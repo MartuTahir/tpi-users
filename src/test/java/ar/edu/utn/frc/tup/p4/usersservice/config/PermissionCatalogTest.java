@@ -178,6 +178,36 @@ class PermissionCatalogTest {
                 .hasMessageContaining("needs a non-empty text 'label'");
     }
 
+    @Test
+    void readsTheDefaultPacksComposeRendersAndHashesThemIntoTheRevision() throws IOException {
+        PermissionCatalog catalog = PermissionCatalog.parse(resource("compose-catalogue.json"));
+
+        assertThat(catalog.find("platform.base-packs.write")).get()
+                .extracting(PermissionCatalog.Entry::defaultPacks)
+                .isEqualTo(java.util.List.of("PLATFORM_SUPER_ADMIN"));
+        assertThat(catalog.find("course.surveys.read")).get()
+                .extracting(PermissionCatalog.Entry::defaultPacks)
+                .isEqualTo(java.util.List.of("ADMIN", "GESTOR", "PROFESSOR"));
+        assertThat(catalog.find("course.cohort.read").orElseThrow().defaultPacks()).isEmpty();
+        String withoutDefaults = resource("compose-catalogue.json")
+                .replace(",\n      \"default_packs\": [\n        \"PLATFORM_SUPER_ADMIN\"\n      ]", "");
+        assertThatThrownBy(() -> PermissionCatalog.parse(withoutDefaults))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("does not match the content");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "\"ADMIN\"", "[\"PLATFORM_SUPER_ADMIN\"]", "[\"ORG_ADMIN\"]",
+        "[\"GESTOR\",\"GESTOR\"]", "[\"PROFESSOR\",\"ADMIN\"]"})
+    void anInvalidDefaultPackListIsRejected(String packs) {
+        String content = catalogWith("course.cohort.read", "organization")
+                .replace("\"service\":\"s\"", "\"service\":\"s\",\"default_packs\":" + packs);
+
+        assertThatThrownBy(() -> PermissionCatalog.parse(content))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("default_packs");
+    }
+
     private static String entry(String code, String scope) {
         return "{\"code\":\"" + code + "\",\"label\":\"l\",\"description\":\"d\",\"scope\":\"" + scope
                 + "\",\"service\":\"s\"}";

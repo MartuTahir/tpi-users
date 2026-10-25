@@ -44,6 +44,8 @@ class FactoryPackCatalogueTest {
         for (FactoryPack pack : FactoryPack.values()) {
             held.addAll(pack.permissions());
         }
+        // A code seeded from its catalogue default packs is held without a FactoryPack entry.
+        BasePacks.catalogDefaults(catalogue).values().forEach(held::addAll);
         var usersOwned = catalogue.codes().stream()
                 .filter(code -> code.startsWith("users.") || code.startsWith("platform."))
                 .filter(code -> !held.contains(code)).toList();
@@ -53,7 +55,7 @@ class FactoryPackCatalogueTest {
 
     @Test
     void theComposeSnapshotContainsTheServiceHandoffPermissions() {
-        assertThat(catalogue.size()).isEqualTo(261);
+        assertThat(catalogue.size()).isEqualTo(262);
         assertThat(catalogue.codes()).contains(
                 "backoffice.parameter.read", "engine-challenge.marketplace.read",
                 "notifications.moderation-history.read", "notifications.retention.write",

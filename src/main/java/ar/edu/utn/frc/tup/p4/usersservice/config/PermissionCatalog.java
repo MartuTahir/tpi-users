@@ -36,6 +36,14 @@ public final class PermissionCatalog {
     /** Keys every permission has. */
     private static final Set<String> ENTRY_KEYS = Set.of("code", "label", "description", "scope", "service");
 
+    /** System packs a new code of each scope may be seeded into; ADMIN also covers ORG_ADMIN. */
+    private static final Map<String, Set<String>> DEFAULT_PACKS = Map.of(
+            "organization", Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN"),
+            "platform", Set.of("PLATFORM_SUPER_ADMIN"));
+
+    /** Optional keys of a permission. */
+    private static final Set<String> OPTIONAL_ENTRY_KEYS = Set.of("reason", "default_packs");
+
     /** Actions that need no justification; any other is a third action and carries a reason. */
     private static final Set<String> PLAIN_ACTIONS = Set.of("read", "write");
 
@@ -64,9 +72,16 @@ public final class PermissionCatalog {
      * @param reason why two roles differ today; required for a third action, otherwise {@code null}
      * @param labelEnglish optional English name from the i18n sidecar
      * @param descriptionEnglish optional English description from the i18n sidecar
+     * @param defaultPacks the system packs a new code is seeded into, sorted; empty when none
      */
     public record Entry(String code, String label, String description, String scope, String service,
-            String reason, String labelEnglish, String descriptionEnglish) {
+            String reason, String labelEnglish, String descriptionEnglish, List<String> defaultPacks) {
+
+        /** Keeps the default packs immutable and never null. */
+        public Entry {
+            defaultPacks = defaultPacks == null ? List.of() : List.copyOf(defaultPacks);
+        }
+
         /** @return the English label, or the Spanish label when no translation is loaded */
         public String labelEn() {
             return labelEnglish == null ? label : labelEnglish;
@@ -78,7 +93,8 @@ public final class PermissionCatalog {
         }
 
         private Entry withEnglish(String translatedLabel, String translatedDescription) {
-            return new Entry(code, label, description, scope, service, reason, translatedLabel, translatedDescription);
+            return new Entry(code, label, description, scope, service, reason, translatedLabel, translatedDescription,
+                    defaultPacks);
         }
     }
 
@@ -140,7 +156,7 @@ public final class PermissionCatalog {
         if (!node.isObject()) {
             throw new IllegalArgumentException("each permission must be an object");
         }
-        requireKeys(node, ENTRY_KEYS, Set.of("reason"), "permission " + node.path("code").asText("?"));
+        requireKeys(node, ENTRY_KEYS, OPTIONAL_ENTRY_KEYS, "permission " + node.path("code").asText("?"));
         String code = text(node, "code", "a permission");
         if (!CODE.matcher(code).matches()) {
             throw new IllegalArgumentException("invalid permission code '" + code + "'");
@@ -153,7 +169,33 @@ public final class PermissionCatalog {
         String action = code.substring(code.lastIndexOf('.') + 1);
         String reason = node.has("reason") || !PLAIN_ACTIONS.contains(action) ? text(node, "reason", where) : null;
         return new Entry(code, text(node, "label", where), text(node, "description", where), scope,
-                text(node, "service", where), reason, null, null);
+                text(node, "service", where), reason, null, null, defaultPacks(node, scope, where));
+    }
+
+    private static List<String> defaultPacks(JsonNode node, String scope, String where) {
+        JsonNode packs = node.get("default_packs");
+        if (packs == null) {
+            return List.of();
+        }
+        if (!packs.isArray() || packs.isEmpty()) {
+            throw new IllegalArgumentException(where + " default_packs must be a non-empty list");
+        }
+        List<String> keys = new ArrayList<>();
+        for (JsonNode pack : packs) {
+            if (!pack.isTextual() || !DEFAULT_PACKS.get(scope).contains(pack.asText())) {
+                throw new IllegalArgumentException(where + " default_packs names '" + pack.asText()
+                        + "', expected one of " + DEFAULT_PACKS.get(scope));
+            }
+            if (keys.contains(pack.asText())) {
+                throw new IllegalArgumentException(where + " repeats '" + pack.asText() + "' in default_packs");
+            }
+            keys.add(pack.asText());
+        }
+        // The revision hashes them as compose writes them: sorted.
+        if (!keys.equals(keys.stream().sorted().toList())) {
+            throw new IllegalArgumentException(where + " default_packs must be sorted");
+        }
+        return keys;
     }
 
     private static void requireKeys(JsonNode node, Set<String> required, Set<String> optional, String where) {
