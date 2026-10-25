@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Limit;
@@ -83,7 +84,7 @@ class PendingCourseReconcilerTest {
         codes = new InvitationCodeStore(ephemeral, new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)));
         reconciler = new PendingCourseReconciler(users, codes, roster, mails,
                 mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), mock(UserUpsertedPublisher.class));
     }
 
     private User pendingStudent(String email) {

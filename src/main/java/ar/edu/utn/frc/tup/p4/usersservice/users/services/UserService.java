@@ -96,6 +96,8 @@ public class UserService {
     private final Clock clock;
     /** Opaque reference of an account, for public URLs. */
     private final PublicRefCodec publicRefs;
+    /** Publishes the directory copy of an account. */
+    private final UserUpsertedPublisher userUpserted;
 
     /** Effective permissions of the acting person. */
     private final ActorPermissions permissions;
@@ -135,6 +137,7 @@ public class UserService {
      * @param systemClock clock used to stamp acceptance/revocation events
      * @param actorPermissions effective permissions of the acting person
      * @param publicRefCodec opaque reference of an account
+     * @param userUpsertedPublisher publishes the directory copy of an account
      */
     // 13 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
@@ -144,7 +147,8 @@ public class UserService {
                        TermsVersionService termsVersionService,
                        GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
                        TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock,
-                       ActorPermissions actorPermissions, PublicRefCodec publicRefCodec) {
+                       ActorPermissions actorPermissions, PublicRefCodec publicRefCodec,
+                       UserUpsertedPublisher userUpsertedPublisher) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -158,6 +162,7 @@ public class UserService {
         this.clock = systemClock;
         this.permissions = actorPermissions;
         this.publicRefs = publicRefCodec;
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -293,23 +298,24 @@ public class UserService {
     }
 
     /**
- * Returns another user's profile. PROFESSOR and GESTOR see the public
- * fields only; ADMIN also sees {@code email}, {@code legajo} and
- * {@code accountStatus}. A service caller with the dedicated scope may
- * see only {@code legajo} in addition to the public fields.
- *
- * <p>CA2: a STUDENT never reaches this — not even for their own id, which
- * is what {@link #me} is for — so it is rejected before the target is
- * even looked up. {@code actorId} is {@code null} for a service caller;
- * its scope was already checked in the controller, and services have no
- * row in this table to look a role up on, so a service caller gets the
- * public fields only.
- *
- * @param actorId the id of the caller, or {@code null} for a service caller
- * @param id      the target user id
- * @param serviceCanReadLegajo whether the service caller has the dedicated legajo scope
- * @return the profile data, scoped to the caller's role
- */
+     * Returns another user's profile. PROFESSOR and GESTOR see the public
+     * fields only; ADMIN also sees {@code email}, {@code legajo},
+     * {@code accountStatus}, {@code role} and {@code createdAt}. A service
+     * caller with the dedicated scope may see only {@code legajo} in addition
+     * to the public fields.
+     *
+     * <p>CA2: a STUDENT never reaches this — not even for their own id, which
+     * is what {@link #me} is for — so it is rejected before the target is
+     * even looked up. {@code actorId} is {@code null} for a service caller;
+     * its scope was already checked in the controller, and services have no
+     * row in this table to look a role up on, so a service caller gets the
+     * public fields only.
+     *
+     * @param actorId the id of the caller, or {@code null} for a service caller
+     * @param id      the target user id
+     * @param serviceCanReadLegajo whether the service caller has the dedicated legajo scope
+     * @return the profile data, scoped to the caller's role
+     */
     @Transactional(readOnly = true)
     public ProfileResponse profile(UUID actorId, UUID id, boolean serviceCanReadLegajo) {
         UUID organizationId = actorId == null ? find(id).getOrganizationId() : find(actorId).getOrganizationId();
@@ -329,13 +335,34 @@ public class UserService {
             permissions.requireAny(actorId, UsersPermissions.USERS_READ, UsersPermissions.DIRECTORY_READ);
         }
         User u = findInOrganization(organizationId, id);
-        boolean isAdmin = actorId != null && permissions.readsEveryRole(actorId);
-        boolean canReadLegajo = isAdmin || (actorId == null && serviceCanReadLegajo);
+        // One branch per audience, so the ADMIN-only fields are decided in one
+        // place and can never leak to a caller that only holds users.legajo.read.
+        if (actorId != null && permissions.readsEveryRole(actorId)) {
+            return profileOf(u, u.getEmail(), u.getLegajo(), u.getAccountStatus(),
+                    u.getRole(), u.getCreatedAt());
+        }
+        String legajo = actorId == null && serviceCanReadLegajo ? u.getLegajo() : null;
+        return profileOf(u, null, legajo, null, null, null);
+    }
+
+    /**
+     * Builds a profile from the public fields of the account plus the
+     * restricted ones the caller was allowed to see.
+     *
+     * @param u             the account whose profile is returned
+     * @param email         the email, or {@code null} when the caller may not see it
+     * @param legajo        the legajo, or {@code null} when the caller may not see it
+     * @param accountStatus the status, or {@code null} when the caller may not see it
+     * @param role          the role, or {@code null} when the caller may not see it
+     * @param createdAt     the creation instant, or {@code null} when the caller may not see it
+     * @return the profile response
+     */
+    private ProfileResponse profileOf(User u, String email, String legajo, AccountStatus accountStatus,
+                                      Role role, Instant createdAt) {
         return new ProfileResponse(u.getId().toString(), publicRefs.encode(u.getId()),
                 u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
-                isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
-                isAdmin ? u.getAccountStatus() : null);
+                email, legajo, accountStatus, role, createdAt);
     }
 
     /**
@@ -648,6 +675,7 @@ public class UserService {
                 USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
+        userUpserted.publish(target);
     }
 
     /**
@@ -700,6 +728,7 @@ public class UserService {
                 USER_AGGREGATE, targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
+        userUpserted.publish(target);
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without

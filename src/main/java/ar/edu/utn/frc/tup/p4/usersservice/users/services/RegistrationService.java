@@ -137,6 +137,8 @@ public class RegistrationService {
     /** Gives a new account the pack of its role. */
     @Autowired
     private InitialPackAssignment initialPacks;
+    /** Publishes the directory copy of an account that just became ACTIVE. */
+    private final UserUpsertedPublisher userUpserted;
 
     /**
      * Creates the service with its collaborators and configuration.
@@ -157,6 +159,7 @@ public class RegistrationService {
      * @param registrationProperties registration settings (invitation code TTL)
      * @param transactionManager opens the activation transaction after the roster lookup
      * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
+     * @param userUpsertedPublisher publishes the directory copy of an account that became ACTIVE
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -174,7 +177,8 @@ public class RegistrationService {
                             CourseOriginProperties originProperties,
                             RegistrationProperties registrationProperties,
                             PlatformTransactionManager transactionManager,
-                            TermsAcceptanceRecorder termsAcceptanceRecorder) {
+                            TermsAcceptanceRecorder termsAcceptanceRecorder,
+                            UserUpsertedPublisher userUpsertedPublisher) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -192,6 +196,7 @@ public class RegistrationService {
         this.courseOrigin = originProperties;
         this.invitationTtl = registrationProperties.invitationTtl();
         this.tx = new TransactionTemplate(transactionManager);
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -531,6 +536,7 @@ public class RegistrationService {
                     new StudentRegisteredPayload(u.getId().toString(), u.getLegajo(), invitationCode,
                             u.getEmail()));
             if (onRoster) {
+                userUpserted.publish(u);
                 mails.send(EmailType.WHITELISTING_RESOLVED, u.getId(), u.getEmail(),
                         Map.of("firstNames", u.getFirstNames()));
             } else {
@@ -541,6 +547,7 @@ public class RegistrationService {
             return;
         }
         repo.save(u);
+        userUpserted.publish(u);
     }
 
     private boolean isUnwhitelistedStaff(User user) {

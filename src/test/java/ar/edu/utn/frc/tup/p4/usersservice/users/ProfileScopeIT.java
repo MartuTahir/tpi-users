@@ -19,6 +19,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -139,6 +141,8 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         assertThat(body.get("legajo").asText()).isEqualTo(repo.findById(target).orElseThrow().getLegajo());
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("account_status").isNull()).isTrue();
+        assertThat(body.get("role").isNull()).isTrue();
+        assertThat(body.get("created_at").isNull()).isTrue();
     }
 
     @Test
@@ -148,6 +152,40 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         assertThat(body.get("legajo").isNull()).isTrue();
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("account_status").isNull()).isTrue();
+        assertThat(body.get("role").isNull()).isTrue();
+        assertThat(body.get("created_at").isNull()).isTrue();
+    }
+
+    /**
+     * ADMIN is the only caller that sees {@code role} and {@code created_at}; the
+     * timestamp is serialized as ISO-8601 text, never as a numeric epoch.
+     */
+    @Test
+    void an_ADMIN_sees_role_and_created_at_as_ISO_text() throws Exception {
+        UUID admin = persistActive("Ada", "Root", "adaroot", Role.ADMIN);
+
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, admin.toString())
+                .header(IdentityHeaders.USER_ROLES, "ADMIN"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("role").asText()).isEqualTo("STUDENT");
+        assertThat(body.get("created_at").isTextual()).isTrue();
+        // DATETIME(6) keeps microseconds: compare at that precision so a dropped nanosecond is not a failure.
+        assertThat(Instant.parse(body.get("created_at").asText()).truncatedTo(ChronoUnit.MICROS))
+                .isEqualTo(repo.findById(target).orElseThrow().getCreatedAt().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    @Test
+    void a_PROFESSOR_over_HTTP_gets_role_and_created_at_as_null() throws Exception {
+        HttpResponse<String> response = asPerson();
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("role").isNull()).isTrue();
+        assertThat(body.get("created_at").isNull()).isTrue();
     }
 
     @Test

@@ -1501,9 +1501,10 @@ public class AuthController { … }
 `GET /api/users/profile/{id}`. The additional `users.legajo.read` authority
 controls only the `legajo` field in that profile: without it, the field is
 `null`; with it, a service caller receives `legajo`, while `email` and
-`account_status` remain `null`. ADMIN keeps the existing three-field projection;
-PROFESSOR and GESTOR still receive none of those fields. The new scope must be
-registered in `tpi-system-compose` and the service client re-seeded before a
+`account_status`, `role` and `created_at` remain `null`. ADMIN receives the
+five-field projection (`email`, `legajo`, `account_status`, `role`,
+`created_at`); PROFESSOR and GESTOR still receive none of those fields. The new
+scope must be registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
 
 **Batch mini profiles (#171):** `POST /api/users/profile/mini/by-ids` accepts
@@ -1581,8 +1582,16 @@ the fourth for the DEC-T15 Terms and Conditions mass-notification fan-out). All 
   from `tpi-system-compose`, whose registry only accepts dotted scope names. Before a consumer
   can request them they must be offered by `users-service` in the registry,
   `notifications-service` must declare them in `needs`, and its service client must be seeded
-  (`seed-service-client-v2.sh`) - `users.directory.active-ids` still needs this registration step
-  in `tpi-system-compose`, same as the three it joins.
+  (`seed-service-client-v2.sh`). `users.directory.active-ids` is already offered and declared in the
+  `tpi-system-compose` registry; what is left per environment is to run the seed, which rotates the
+  client secret, and to update `NOTIFICATIONS_CLIENT_SECRET` in the same deployment.
+- **`USER_UPSERTED` (`users.events`):** the directory copy of `tpi-notifications` is rebuilt from
+  `active-ids` + `by-ids` and then kept current by this event. It carries the full state
+  (`user_id`, `first_names`, `last_names`, `role`, `account_status`), is keyed by `user_id` and is
+  written to the outbox in the transaction of the change. It is published when a STUDENT, PROFESSOR
+  or GESTOR becomes `ACTIVE`, when the role changes and when the account is deactivated; never for
+  an ADMIN, so a role change that makes an account ADMIN leaves the consumer's copy stale until its
+  next reconciliation. The contract is in `KAFKA-EVENT-CONTRACTS.md`.
 - **Not measured yet:** the search query has no latency figure with realistic volume; the
   word-prefix match inside a name cannot use an index.
 
@@ -1984,7 +1993,7 @@ El caso "a" del Gateway §02 (reenviar el JWT de persona) es válido en general,
 
 **Por qué es la decisión correcta y no una concesión al anexo:**
 
-- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. No devuelve `email`, ni `legajo`, ni `account_status`, ni nada de `auth/`. Si devolviera eso, la respuesta sería no.
+- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. A PROFESSOR, GESTOR y a los servicios no les devuelve `email`, ni `account_status`, ni `role`, ni `created_at`, ni nada de `auth/`; `legajo` solo llega a un servicio con `users.legajo.read`. Si devolviera eso a cualquiera, la respuesta sería no. La única excepción es ADMIN, que recibe además `email`, `legajo`, `account_status`, `role` y `created_at`: son los mismos datos que ya ve en el directorio.
 - **Obligar a token de servicio empeora la trazabilidad.** El flujo del anexo (Cursos reenvía el token del profesor) deja registrado **qué persona** miró ese perfil. Forzando token de servicio, el log dice "cursos-service" y se pierde quién fue — que es justo lo que `on_behalf_of` intentaba recuperar, y que con `DEC-10` ya solo vive en los logs del Gateway.
 - **Menos secretos en circulación.** Si cada lectura de perfil necesitara token de servicio, cada micro que muestre un nombre necesita `clientId`+`clientSecret`. Reenviar el token de la persona que ya está en la request no agrega ninguna credencial nueva.
 

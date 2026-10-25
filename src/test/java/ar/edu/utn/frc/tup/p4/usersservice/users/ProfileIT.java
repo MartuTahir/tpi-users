@@ -49,6 +49,8 @@ class ProfileIT extends AbstractIntegrationTest {
 
         assertThat(profile.firstNames()).isEqualTo("Ana");
         assertThat(profile.githubUsername()).isEqualTo("anaperez");
+        assertThat(profile.role()).isNull();
+        assertThat(profile.createdAt()).isNull();
         assertThat(profile.toString())
                 .doesNotContain("profile@utn.edu.ar")
                 .doesNotContain(legajo)
@@ -101,6 +103,39 @@ class ProfileIT extends AbstractIntegrationTest {
         target.forceStatusForTest(AccountStatus.ACTIVE);
         withPack(repo.saveAndFlush(target));
 
-        assertThat(users.profile(admin.getId(), target.getId(), false).firstNames()).isEqualTo("Target");
+        var profile = users.profile(admin.getId(), target.getId(), false);
+
+        assertThat(profile.firstNames()).isEqualTo("Target");
+        assertThat(profile.role()).isEqualTo(Role.STUDENT);
+        // Not null first: if auditing did not stamp the row, both sides would be null and still match.
+        assertThat(profile.createdAt()).isNotNull()
+                .isEqualTo(repo.findById(target.getId()).orElseThrow().getCreatedAt());
+    }
+
+    @Test
+    void a_PROFESSOR_does_not_see_role_or_createdAt() {
+        assertRoleAndCreatedAtHiddenFrom(Role.PROFESSOR);
+    }
+
+    @Test
+    void a_GESTOR_does_not_see_role_or_createdAt() {
+        assertRoleAndCreatedAtHiddenFrom(Role.GESTOR);
+    }
+
+    private void assertRoleAndCreatedAtHiddenFrom(Role actorRole) {
+        User actor = User.create("Actor", "One", "actor-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", actorRole, "v1");
+        actor.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(actor);
+
+        User target = User.create("Target", "Person", "target-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", Role.STUDENT, "v1");
+        target.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(target);
+
+        var profile = users.profile(actor.getId(), target.getId(), false);
+
+        assertThat(profile.role()).isNull();
+        assertThat(profile.createdAt()).isNull();
     }
 }
