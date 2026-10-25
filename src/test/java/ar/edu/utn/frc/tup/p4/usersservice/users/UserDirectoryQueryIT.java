@@ -233,6 +233,24 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void role_is_validated_only_after_the_caller_is_allowed_to_list() throws Exception {
+        User student = user("Directory", "Student", Role.STUDENT, AccountStatus.ACTIVE);
+        mvc.perform(query(student, "/paged", "role=bogus")).andExpect(status().isForbidden());
+        mvc.perform(query(manager, "/paged", "role=bogus")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+        mvc.perform(query(admin, "/paged", "role=bogus")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void role_and_status_each_have_their_own_category_budget() throws Exception {
+        mvc.perform(query(admin, "/paged", "role=" + "ADMIN,".repeat(43))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.type").value(ErrorTypes.VALIDATION.toString()));
+        // Each value is under 255 characters, together they are not: the limit is per parameter.
+        mvc.perform(query(admin, "/paged", "status=" + "ACTIVE,".repeat(30) + "&role=" + "PROFESSOR,".repeat(24)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void role_sort_uses_the_persisted_role_name_in_both_directions() throws Exception {
         String marker = UUID.randomUUID().toString();
         user(marker, "S", Role.STUDENT, AccountStatus.ACTIVE);

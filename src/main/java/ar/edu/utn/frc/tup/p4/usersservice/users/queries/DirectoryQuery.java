@@ -52,10 +52,14 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
         // Role is ANDed with visibility: it only narrows.
         predicate = predicate.and(search(phrase))
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
-                .and((root, query, cb) -> statuses.isEmpty() ? cb.conjunction() : root.get("accountStatus").in(statuses))
-                .and((root, query, cb) -> requestedRoles.isEmpty() ? cb.conjunction() : root.get(ROLE).in(requestedRoles))
+                .and(oneOf("accountStatus", statuses))
+                .and(oneOf(ROLE, requestedRoles))
                 .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
         return new DirectoryQuery(predicate, QueryPaging.page(input, sizes, SORTS, CREATED));
+    }
+
+    private static Specification<User> oneOf(String attribute, List<?> selected) {
+        return (root, query, cb) -> selected.isEmpty() ? cb.conjunction() : root.get(attribute).in(selected);
     }
 
     private static Specification<User> visible(Role role) {
