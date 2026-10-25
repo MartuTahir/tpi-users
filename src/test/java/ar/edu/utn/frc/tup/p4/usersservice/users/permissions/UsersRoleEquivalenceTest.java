@@ -56,7 +56,8 @@ class UsersRoleEquivalenceTest {
             Map.entry("StaffInvitationAdminController#resend", UsersPermissions.STAFF_INVITATIONS_WRITE),
             Map.entry("InvitationAdminController#revoke", UsersPermissions.INVITATIONS_WRITE),
             Map.entry("AccessHistoryController#userHistory", UsersPermissions.ACCESS_HISTORY_READ),
-            Map.entry("AuditController#list", UsersPermissions.AUDIT_READ)));
+            Map.entry("AuditController#list", UsersPermissions.AUDIT_READ),
+            Map.entry("AdminStatsController#stats", UsersPermissions.STATS_READ)));
 
     /** Controller#method to the person roles allowed before permission enforcement. */
     static final Map<String, Set<String>> ROLES_OF = new TreeMap<>(Map.ofEntries(
@@ -75,7 +76,8 @@ class UsersRoleEquivalenceTest {
             Map.entry("StaffInvitationAdminController#resend", Set.of("ADMIN", "GESTOR")),
             Map.entry("InvitationAdminController#revoke", Set.of("ADMIN")),
             Map.entry("AccessHistoryController#userHistory", Set.of("ADMIN")),
-            Map.entry("AuditController#list", Set.of("ADMIN"))));
+            Map.entry("AuditController#list", Set.of("ADMIN")),
+            Map.entry("AdminStatsController#stats", Set.of("ADMIN", "GESTOR"))));
 
     private static final Map<String, String> GUARDED_PERMISSIONS = new TreeMap<>();
     private static final Map<String, Set<String>> GUARDED_LEGACY_ROLES = new TreeMap<>();

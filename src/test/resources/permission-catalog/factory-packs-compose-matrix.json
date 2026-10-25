@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "43f0cf46dafedd62018a62aaf3f23ef0cf07900187c1c13f9d9a17a79db66ca2",
+  "compose_permissions_revision": "6c21686e7c32018f20d66a7c79af23b617950611806404fb7c55acaef8d1f794",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -75,6 +75,7 @@
     ],
     "PROFESSOR": [
       "accounting.accounts.read",
+      "accounting.cohort-economy.read",
       "backoffice.alerts.read",
       "backoffice.csat.read",
       "backoffice.parameter.read",
@@ -221,6 +222,7 @@
     ],
     "GESTOR": [
       "accounting.accounts.read",
+      "accounting.cohort-economy.read",
       "backoffice.alerts.read",
       "backoffice.reports.read",
       "backoffice.reports.write",
@@ -294,6 +296,7 @@
       "users.directory.read",
       "users.roles.write",
       "users.staff-invitations.write",
+      "users.stats.read",
       "users.users.read",
       "users.users.write",
       "users.whitelist-requests.read",
@@ -304,8 +307,10 @@
     "ADMIN": [
       "accounting.accounts.read",
       "accounting.audit.read",
+      "accounting.cohort-economy.read",
       "accounting.coins.read",
       "accounting.coins.reverse",
+      "accounting.economy.read",
       "accounting.inventory.read",
       "accounting.lives.read",
       "accounting.reconciliation.read",
@@ -442,6 +447,7 @@
       "users.pack.write",
       "users.roles.write",
       "users.staff-invitations.write",
+      "users.stats.read",
       "users.users.create",
       "users.users.read",
       "users.users.write",
@@ -453,8 +459,10 @@
     "ORG_ADMIN": [
       "accounting.accounts.read",
       "accounting.audit.read",
+      "accounting.cohort-economy.read",
       "accounting.coins.read",
       "accounting.coins.reverse",
+      "accounting.economy.read",
       "accounting.inventory.read",
       "accounting.lives.read",
       "accounting.reconciliation.read",
@@ -591,6 +599,7 @@
       "users.pack.write",
       "users.roles.write",
       "users.staff-invitations.write",
+      "users.stats.read",
       "users.users.create",
       "users.users.read",
       "users.users.write",
@@ -618,6 +627,7 @@
       "platform.pack.write",
       "platform.support.access",
       "platform.support.write",
+      "platform.user-stats.read",
       "sandbox.grading-profile.write",
       "sandbox.pipeline-target.read",
       "sandbox.pipeline-target.write"

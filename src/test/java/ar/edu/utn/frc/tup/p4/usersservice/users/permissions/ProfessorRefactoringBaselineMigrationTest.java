@@ -19,9 +19,9 @@ class ProfessorRefactoringBaselineMigrationTest {
     private static final Pattern PACK_PERMISSION = Pattern.compile("\\('([A-Z_]+)', '([A-Z]+)', '([^']+)'\\)");
 
     @Test
-    void migrationAddsExactlyTheCodesAddedAfterV192() throws IOException {
+    void migrationAddsExactlyTheCodesAddedBetweenV192AndV193() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v192.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v193.json");
         Set<String> expectedAdded = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
             Set<String> before = codes(previous.path("packs").path(pack.getKey()));

@@ -132,3 +132,8 @@ and PLATFORM_SUPER_ADMIN 21.
 Migration V193 adds the PROFESSOR-only `practical-challenge.refactoring-baseline.read`/`write`
 pair, the twin of the bugfix-baseline pair for the refactoring baseline endpoints develop
 guarded by role; PROFESSOR goes to 144.
+Migration V194 gates the dashboard aggregates develop added behind roles: `users.stats.read`
+(ADMIN, ORG_ADMIN, GESTOR), `accounting.economy.read` (ADMIN, ORG_ADMIN) and
+`accounting.cohort-economy.read` (ADMIN, ORG_ADMIN, GESTOR, PROFESSOR), all organization-scoped,
+plus `platform.user-stats.read` for PLATFORM_SUPER_ADMIN, the only caller that gets platform-wide
+user totals. Counts: PROFESSOR 145, GESTOR 82, ADMIN 150, ORG_ADMIN 150, PLATFORM_SUPER_ADMIN 22.

@@ -142,6 +142,7 @@ public enum FactoryPack {
 
     private static Set<String> professorPermissions() {
         return union(commonOrganizationPermissions(), Set.of(
+                "accounting.cohort-economy.read",
                 "backoffice.alerts.read",
                 "backoffice.csat.read",
                 "backoffice.parameter.read",
@@ -271,6 +272,7 @@ public enum FactoryPack {
 
     private static Set<String> gestorPermissions() {
         return union(commonOrganizationPermissions(), Set.of(
+                "accounting.cohort-economy.read",
                 "backoffice.alerts.read",
                 "backoffice.reports.read",
                 "backoffice.reports.write",
@@ -326,6 +328,7 @@ public enum FactoryPack {
                 "users.directory.read",
                 "users.roles.write",
                 "users.staff-invitations.write",
+                "users.stats.read",
                 "users.users.read",
                 "users.users.write",
                 "users.whitelist-requests.read",
@@ -337,8 +340,10 @@ public enum FactoryPack {
     private static Set<String> adminPermissions() {
         return union(commonOrganizationPermissions(), Set.of(
                 "accounting.audit.read",
+                "accounting.cohort-economy.read",
                 "accounting.coins.read",
                 "accounting.coins.reverse",
+                "accounting.economy.read",
                 "accounting.inventory.read",
                 "accounting.lives.read",
                 "accounting.reconciliation.read",
@@ -457,6 +462,7 @@ public enum FactoryPack {
                 "users.pack.write",
                 "users.roles.write",
                 "users.staff-invitations.write",
+                "users.stats.read",
                 "users.users.create",
                 "users.users.read",
                 "users.users.write",
@@ -486,6 +492,7 @@ public enum FactoryPack {
                 "platform.pack.write",
                 "platform.support.access",
                 "platform.support.write",
+                "platform.user-stats.read",
                 "sandbox.pipeline-target.read",
                 "sandbox.pipeline-target.write",
                 "sandbox.grading-profile.write");

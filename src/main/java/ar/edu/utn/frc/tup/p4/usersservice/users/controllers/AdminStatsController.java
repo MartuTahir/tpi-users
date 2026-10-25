@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/admin/stats")
 @Tag(name = "Admin stats")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
-@PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
 public class AdminStatsController {
     /** Aggregate reads. */
     private final AdminStatsService service;
@@ -34,13 +33,18 @@ public class AdminStatsController {
     }
 
     /**
-     * @param principal existing reviewer
+     * @param principal authenticated caller and trusted organization scope
      * @param parameters optional {@code from} and {@code to}
      * @return counts only
      */
     @GetMapping
-    @Operation(summary = "Aggregate user statistics (ADMIN/GESTOR)", description = """
+    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.stats.read')"
+            + " or @usersAuthorization.allowed(authentication, 'platform.user-stats.read')")
+    @Operation(summary = "Aggregate user statistics (users.stats.read)", description = """
             Counts only, never people or emails.
+            Requires `users.stats.read` and counts only the caller's organization (the gateway's
+            organization header); under another organization the answer is 404. A platform account with
+            `platform.user-stats.read` in the platform namespace gets the totals of every organization.
             `users.by_status`: ACTIVE, PENDING_ACTIVATION (pending email or pending course) and
             DISABLED (deactivated accounts, which are also logically deleted). `total` is their sum.
             `users.by_role`: live accounts only, so it leaves out the DISABLED ones and can sum to less
@@ -71,6 +75,6 @@ public class AdminStatsController {
             schema = @Schema(type = "string", format = "date-time"))
     public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
                                     @RequestParam MultiValueMap<String, String> parameters) {
-        return service.stats(principal.id(), parameters);
+        return service.stats(principal.id(), principal.organizationId(), parameters);
     }
 }

@@ -3,10 +3,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.LoginHistory;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,11 +34,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * HTTP boundary of {@code GET /api/users/admin/stats}. The database is shared across suites and
  * never cleaned, so every count is asserted as a difference between two reads around the seeding.
+ * Callers hold the factory pack of their role in the TUP organization, whose totals they read.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AdminStatsIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort int port;
+    @Autowired InitialPackAssignment initialPacks;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
     @Autowired LoginHistoryRepository logins;
     @Autowired JdbcTemplate jdbc;
@@ -42,7 +51,13 @@ class AdminStatsIT extends AbstractIntegrationTest {
     private final ObjectMapper json = new ObjectMapper();
 
     private UUID persist(Role role, AccountStatus status, boolean deleted) {
-        User u = User.create("First", "Last", "stats-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        return persistIn(TUP_ID, role, status, deleted);
+    }
+
+    private UUID persistIn(UUID organizationId, Role role, AccountStatus status, boolean deleted) {
+        String email = "stats-" + UUID.randomUUID() + "@utn.edu.ar";
+        User u = organizationId == null ? User.create("First", "Last", email, "$2a$12$h", role, "v1")
+                : User.createForOrganization(organizationId, "First", "Last", email, "$2a$12$h", role, "v1");
         u.forceStatusForTest(status);
         u.completeOnboarding(true);
         u.clearFirstLogin();
@@ -50,6 +65,18 @@ class AdminStatsIT extends AbstractIntegrationTest {
             u.deactivate();
         }
         return users.saveAndFlush(u).getId();
+    }
+
+    private UUID caller(Role role) {
+        UUID id = persist(role, AccountStatus.ACTIVE, false);
+        initialPacks.forRole(id, role);
+        return id;
+    }
+
+    private UUID platformCaller() {
+        UUID id = persistIn(null, Role.ADMIN, AccountStatus.ACTIVE, false);
+        initialPacks.give(id, FactoryPack.PLATFORM_SUPER_ADMIN);
+        return id;
     }
 
     private void loginAt(UUID userId, Instant at) {
@@ -68,17 +95,31 @@ class AdminStatsIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> get(UUID callerId, Role role, String query) throws IOException, InterruptedException {
-        return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
+        return get(callerId, role, query, TUP_ID);
+    }
+
+    private HttpResponse<String> get(UUID callerId, Role role, String query, UUID organizationId)
+            throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, callerId.toString())
-                .header(IdentityHeaders.USER_ROLES, role.name())
+                .header(IdentityHeaders.USER_ROLES, role.name());
+        if (organizationId != null) {
+            request.header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
+        }
+        return HttpClient.newHttpClient().send(request
                 .uri(URI.create("http://localhost:" + port + "/api/users/admin/stats" + query))
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private JsonNode stats(String query) throws Exception {
-        UUID admin = persist(Role.ADMIN, AccountStatus.ACTIVE, false);
-        HttpResponse<String> response = get(admin, Role.ADMIN, query);
+        HttpResponse<String> response = get(caller(Role.ADMIN), Role.ADMIN, query);
+        assertThat(response.statusCode()).isEqualTo(200);
+        return json.readTree(response.body());
+    }
+
+    private JsonNode platformStats() throws Exception {
+        HttpResponse<String> response = get(platformCaller(), Role.ADMIN, "", null);
         assertThat(response.statusCode()).isEqualTo(200);
         return json.readTree(response.body());
     }
@@ -94,7 +135,7 @@ class AdminStatsIT extends AbstractIntegrationTest {
     @Test
     void a_STUDENT_and_a_PROFESSOR_are_denied() throws Exception {
         for (Role role : new Role[] {Role.STUDENT, Role.PROFESSOR}) {
-            HttpResponse<String> response = get(persist(role, AccountStatus.ACTIVE, false), role, "");
+            HttpResponse<String> response = get(caller(role), role, "");
 
             assertThat(response.statusCode()).isEqualTo(403);
             assertThat(response.headers().firstValue("Content-Type").orElse(""))
@@ -105,15 +146,44 @@ class AdminStatsIT extends AbstractIntegrationTest {
 
     @Test
     void a_GESTOR_is_allowed() throws Exception {
-        UUID gestor = persist(Role.GESTOR, AccountStatus.ACTIVE, false);
+        UUID gestor = caller(Role.GESTOR);
 
         assertThat(get(gestor, Role.GESTOR, "").statusCode()).isEqualTo(200);
     }
 
     @Test
+    void an_admin_under_another_organization_or_none_gets_not_found() throws Exception {
+        UUID admin = caller(Role.ADMIN);
+
+        assertThat(get(admin, Role.ADMIN, "", UUID.randomUUID()).statusCode()).isEqualTo(404);
+        assertThat(get(admin, Role.ADMIN, "", null).statusCode()).isEqualTo(404);
+    }
+
+    @Test
+    void accounts_of_another_organization_count_only_on_the_platform_totals() throws Exception {
+        UUID other = organizations.saveAndFlush(
+                Organization.create("stats-" + UUID.randomUUID().toString().substring(0, 8), "Stats other")).getId();
+        JsonNode before = stats("");
+        JsonNode platformBefore = platformStats();
+        persistIn(other, Role.STUDENT, AccountStatus.ACTIVE, false);
+        persistIn(other, Role.STUDENT, AccountStatus.ACTIVE, false);
+        JsonNode after = stats("");
+        JsonNode platformAfter = platformStats();
+
+        assertThat(delta(before, after, "by_role", "STUDENT")).isZero();
+        assertThat(delta(platformBefore, platformAfter, "by_role", "STUDENT")).isEqualTo(2);
+    }
+
+    @Test
+    void a_platform_account_without_the_platform_code_is_denied() throws Exception {
+        UUID platform = persistIn(null, Role.ADMIN, AccountStatus.ACTIVE, false);
+
+        assertThat(get(platform, Role.ADMIN, "", null).statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void the_response_has_every_field_in_snake_case_and_no_personal_data() throws Exception {
-        UUID admin = persist(Role.ADMIN, AccountStatus.ACTIVE, false);
-        String body = get(admin, Role.ADMIN, "").body();
+        String body = get(caller(Role.ADMIN), Role.ADMIN, "").body();
         JsonNode root = json.readTree(body);
 
         assertThat(root.fieldNames()).toIterable().contains(
@@ -227,7 +297,8 @@ class AdminStatsIT extends AbstractIntegrationTest {
         long enrolled = jdbc.queryForObject("""
                 SELECT COUNT(DISTINCT u.id) FROM users u
                 JOIN user_totp t ON t.user_id = u.id AND t.status = 'ACTIVE' AND t.disabled_at IS NULL
-                WHERE u.deleted_at IS NULL AND u.account_status = 'ACTIVE'""", Long.class);
+                WHERE u.deleted_at IS NULL AND u.account_status = 'ACTIVE' AND u.organization_id = ?""",
+                Long.class, TUP_ID.toString());
 
         assertThat(enrolled).isPositive();
         assertThat(body.get("two_factor_enabled_pct").asDouble())
@@ -236,7 +307,7 @@ class AdminStatsIT extends AbstractIntegrationTest {
 
     @Test
     void a_bad_range_is_a_validation_problem() throws Exception {
-        UUID admin = persist(Role.ADMIN, AccountStatus.ACTIVE, false);
+        UUID admin = caller(Role.ADMIN);
         String[] queries = {
             "?from=2026-10-10T00:00:00Z&to=2026-10-01T00:00:00Z",
             "?from=not-a-date",

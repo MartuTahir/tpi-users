@@ -48,6 +48,9 @@ public final class UsersPermissions {
     /** Read the audit trail. */
     public static final String AUDIT_READ = "users.audit.read";
 
+    /** Read the aggregate user statistics of the own organization. */
+    public static final String STATS_READ = "users.stats.read";
+
     /** Read the settings of the own organization. */
     public static final String ORGANIZATION_READ = "users.organization.read";
 
@@ -95,6 +98,9 @@ public final class UsersPermissions {
 
     /** Ask for temporary support access to an organization (platform). */
     public static final String PLATFORM_SUPPORT_ACCESS = "platform.support.access";
+
+    /** Read the aggregate user statistics of every organization (platform). */
+    public static final String PLATFORM_USER_STATS_READ = "platform.user-stats.read";
 
     private UsersPermissions() { }
 }
