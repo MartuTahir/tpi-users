@@ -125,6 +125,8 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         assertThat(body.get("legajo").asText()).isEqualTo(repo.findById(target).orElseThrow().getLegajo());
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("account_status").isNull()).isTrue();
+        assertThat(body.get("role").isNull()).isTrue();
+        assertThat(body.get("created_at").isNull()).isTrue();
     }
 
     @Test
@@ -134,6 +136,39 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         assertThat(body.get("legajo").isNull()).isTrue();
         assertThat(body.get("email").isNull()).isTrue();
         assertThat(body.get("account_status").isNull()).isTrue();
+        assertThat(body.get("role").isNull()).isTrue();
+        assertThat(body.get("created_at").isNull()).isTrue();
+    }
+
+    /**
+     * ADMIN is the only caller that sees {@code role} and {@code created_at}; the
+     * timestamp is serialized as ISO-8601 text, never as a numeric epoch.
+     */
+    @Test
+    void an_ADMIN_sees_role_and_created_at_as_ISO_text() throws Exception {
+        UUID admin = persistActive("Ada", "Root", "adaroot", Role.ADMIN);
+
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.USER_ID, admin.toString())
+                .header(IdentityHeaders.USER_ROLES, "ADMIN"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("role").asText()).isEqualTo("STUDENT");
+        assertThat(body.get("created_at").isTextual()).isTrue();
+        assertThat(java.time.Instant.parse(body.get("created_at").asText()))
+                .isEqualTo(repo.findById(target).orElseThrow().getCreatedAt());
+    }
+
+    @Test
+    void a_PROFESSOR_over_HTTP_gets_role_and_created_at_as_null() throws Exception {
+        HttpResponse<String> response = asPerson();
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("role").isNull()).isTrue();
+        assertThat(body.get("created_at").isNull()).isTrue();
     }
 
     @Test

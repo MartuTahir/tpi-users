@@ -254,9 +254,10 @@ public class UserService {
 
     /**
      * Returns another user's profile. PROFESSOR and GESTOR see the public
-     * fields only; ADMIN also sees {@code email}, {@code legajo} and
-     * {@code accountStatus}. A service caller with the dedicated scope may
-     * see only {@code legajo} in addition to the public fields.
+     * fields only; ADMIN also sees {@code email}, {@code legajo},
+     * {@code accountStatus}, {@code role} and {@code createdAt}. A service
+     * caller with the dedicated scope may see only {@code legajo} in addition
+     * to the public fields.
      *
      * <p>CA2: a STUDENT never reaches this — not even for their own id, which
      * is what {@link #me} is for — so it is rejected before the target is
@@ -283,7 +284,8 @@ public class UserService {
                 u.getFirstNames(), u.getLastNames(),
                 u.getGithubUsername(), u.getAvatarRef(), images.readUrl(u.getAvatarRef()),
                 isAdmin ? u.getEmail() : null, canReadLegajo ? u.getLegajo() : null,
-                isAdmin ? u.getAccountStatus() : null);
+                isAdmin ? u.getAccountStatus() : null,
+                isAdmin ? u.getRole() : null, isAdmin ? u.getCreatedAt() : null);
     }
 
     /**
