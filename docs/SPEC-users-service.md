@@ -1501,9 +1501,10 @@ public class AuthController { … }
 `GET /api/users/profile/{id}`. The additional `users.legajo.read` authority
 controls only the `legajo` field in that profile: without it, the field is
 `null`; with it, a service caller receives `legajo`, while `email` and
-`account_status` remain `null`. ADMIN keeps the existing three-field projection;
-PROFESSOR and GESTOR still receive none of those fields. The new scope must be
-registered in `tpi-system-compose` and the service client re-seeded before a
+`account_status`, `role` and `created_at` remain `null`. ADMIN receives the
+five-field projection (`email`, `legajo`, `account_status`, `role`,
+`created_at`); PROFESSOR and GESTOR still receive none of those fields. The new
+scope must be registered in `tpi-system-compose` and the service client re-seeded before a
 consumer can request it.
 
 **Batch mini profiles (#171):** `POST /api/users/profile/mini/by-ids` accepts
@@ -1983,7 +1984,7 @@ El caso "a" del Gateway §02 (reenviar el JWT de persona) es válido en general,
 
 **Por qué es la decisión correcta y no una concesión al anexo:**
 
-- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. No devuelve `email`, ni `legajo`, ni `account_status`, ni nada de `auth/`. Si devolviera eso, la respuesta sería no.
+- **Es un perfil, no un dato sensible.** Devuelve `first_names`, `last_names`, `avatar_ref`, `github_username` — lo que cualquier compañero de curso ve en una pantalla. A PROFESSOR, GESTOR y a los servicios no les devuelve `email`, ni `account_status`, ni `role`, ni `created_at`, ni nada de `auth/`; `legajo` solo llega a un servicio con `users.legajo.read`. Si devolviera eso a cualquiera, la respuesta sería no. La única excepción es ADMIN, que recibe además `email`, `legajo`, `account_status`, `role` y `created_at`: son los mismos datos que ya ve en el directorio.
 - **Obligar a token de servicio empeora la trazabilidad.** El flujo del anexo (Cursos reenvía el token del profesor) deja registrado **qué persona** miró ese perfil. Forzando token de servicio, el log dice "cursos-service" y se pierde quién fue — que es justo lo que `on_behalf_of` intentaba recuperar, y que con `DEC-10` ya solo vive en los logs del Gateway.
 - **Menos secretos en circulación.** Si cada lectura de perfil necesitara token de servicio, cada micro que muestre un nombre necesita `clientId`+`clientSecret`. Reenviar el token de la persona que ya está en la request no agrega ninguna credencial nueva.
 
