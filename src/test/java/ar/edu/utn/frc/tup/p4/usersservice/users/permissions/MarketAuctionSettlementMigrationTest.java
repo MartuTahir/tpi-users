@@ -19,9 +19,9 @@ class MarketAuctionSettlementMigrationTest {
     private static final Pattern PACK_PERMISSION = Pattern.compile("\\('([A-Z_]+)', '([A-Z]+)', '([^']+)'\\)");
 
     @Test
-    void migrationAddsExactlyTheCodesAddedAfterV194() throws IOException {
+    void migrationAddsExactlyTheCodesAddedBetweenV194AndV195() throws IOException {
         JsonNode previous = readJson("/permission-catalog/factory-packs-compose-matrix-v194.json");
-        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix.json");
+        JsonNode current = readJson("/permission-catalog/factory-packs-compose-matrix-v195.json");
         Set<String> expectedAdded = new HashSet<>();
         current.path("packs").fields().forEachRemaining(pack -> {
             Set<String> before = codes(previous.path("packs").path(pack.getKey()));

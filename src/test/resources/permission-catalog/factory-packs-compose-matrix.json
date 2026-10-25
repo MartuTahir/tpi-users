@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "9f7449d524a651628b830158c95d39d8d8417eb125078ca1667a0035bb454363",
+  "compose_permissions_revision": "26f92bec332f467649cca1e5221d02c8fd1299300aa22418f634ed9581a533e3",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -255,6 +255,7 @@
       "course.enrollments.read",
       "course.groups.write",
       "course.institution.write",
+      "course.stats.read",
       "engine-challenge.attempt-queue.read",
       "engine-challenge.challenge.read",
       "engine-challenge.challenge.write",
@@ -346,6 +347,7 @@
       "course.course-base.write",
       "course.enrollments.read",
       "course.institution.write",
+      "course.stats.read",
       "engine-challenge.attempt-queue.read",
       "engine-challenge.attempt.annul",
       "engine-challenge.attempt.grade",
@@ -499,6 +501,7 @@
       "course.course-base.write",
       "course.enrollments.read",
       "course.institution.write",
+      "course.stats.read",
       "engine-challenge.attempt-queue.read",
       "engine-challenge.attempt.annul",
       "engine-challenge.attempt.grade",

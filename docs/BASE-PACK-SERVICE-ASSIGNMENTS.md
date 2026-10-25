@@ -143,3 +143,9 @@ cancel, guarded only by the ADMIN role in develop) with `market.auction-settleme
 organization-scoped and granted to ADMIN and ORG_ADMIN only: the course staff keep
 `market.auction.write` but not the settlement recovery. Counts: ADMIN 151, ORG_ADMIN 151; the
 other packs are unchanged.
+
+Migration V196 gates Courses' organization-wide cohort dashboard (guarded only by the ADMIN and
+GESTOR roles in develop) with `course.stats.read`, organization-scoped and granted to ADMIN,
+ORG_ADMIN and GESTOR only: PROFESSOR keeps `course.enrollments.read`, which still gates the summary
+of one cohort, but not the totals of the organization. Counts: GESTOR 83, ADMIN 152, ORG_ADMIN 152;
+the other packs are unchanged.
