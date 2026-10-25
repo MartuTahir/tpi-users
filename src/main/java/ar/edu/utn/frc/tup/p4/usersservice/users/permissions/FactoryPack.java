@@ -328,6 +328,7 @@ public enum FactoryPack {
                 "llm.golden-set.read",
                 "llm.golden-set.write",
                 "llm.moderation.read",
+                "llm.provider-credential.read",
                 "llm.provider-credential.write",
                 "llm.rag.write",
                 "llm.rubric.read",

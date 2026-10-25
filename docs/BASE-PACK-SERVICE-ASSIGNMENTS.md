@@ -172,3 +172,8 @@ and `notifications.dead-letter.manage`; ADMIN, ORG_ADMIN and PROFESSOR get `sand
 PROFESSOR also gets `sandbox.statistics.read`; STUDENT and PROFESSOR get `notifications.chat.use`; STUDENT
 gets `roadmap.progress.self`. GESTOR gets none of them. Counts: STUDENT 64, PROFESSOR 157, GESTOR 97,
 ADMIN 164, ORG_ADMIN 164; PLATFORM_SUPER_ADMIN is unchanged.
+
+Migration V201 gives GESTOR `llm.provider-credential.read`: GESTOR already managed its personal AI keys with
+`llm.provider-credential.write`, but the reads of that screen (providers, secret-store status and key list)
+answered 403 without the read code. Counts: STUDENT 64, PROFESSOR 157, GESTOR 98, ADMIN 164, ORG_ADMIN 164;
+PLATFORM_SUPER_ADMIN is unchanged.
