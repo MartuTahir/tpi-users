@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,7 +58,7 @@ class StaffInvitationHandlerTest {
     private final TermsVersionService terms = mock(TermsVersionService.class);
     private final TermsAcceptanceRecorder termsLog = mock(TermsAcceptanceRecorder.class);
     private final StaffInvitationHandler handler = new StaffInvitationHandler(tokens, users, emailPolicy,
-            new StaffInvitationProperties(), encoder, mails, terms, termsLog);
+            new StaffInvitationProperties(), encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class));
     private StaffInvitation invitation;
 
     @BeforeEach

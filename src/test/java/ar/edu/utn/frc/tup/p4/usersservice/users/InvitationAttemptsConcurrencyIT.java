@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
@@ -138,7 +139,8 @@ class InvitationAttemptsConcurrencyIT extends AbstractIntegrationTest {
         PendingCourseReconciler reconciler = new PendingCourseReconciler(users, codes, roster,
                 mock(NotificationEventPublisher.class), mock(PlatformTransactionManager.class),
                 new ReconcilerProperties(MAX_ATTEMPTS, CONCURRENT_ATTEMPTS),
-                Clock.fixed(Instant.parse("2026-10-20T12:00:00Z"), ZoneOffset.UTC));
+                Clock.fixed(Instant.parse("2026-10-20T12:00:00Z"), ZoneOffset.UTC),
+                mock(UserUpsertedPublisher.class));
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
             Future<?> instanceA = pool.submit(reconciler::reconcile);

@@ -79,6 +79,8 @@ public class UserService {
     private final Clock clock;
     /** Opaque reference of an account, for public URLs. */
     private final PublicRefCodec publicRefs;
+    /** Publishes the directory copy of an account. */
+    private final UserUpsertedPublisher userUpserted;
 
     /**
      * Creates the service with its dependencies.
@@ -95,8 +97,9 @@ public class UserService {
      * @param termsAcceptanceRecorder the terms-acceptance event log
      * @param systemClock clock used to stamp acceptance/revocation events
      * @param publicRefCodec opaque reference of an account
+     * @param userUpsertedPublisher publishes the directory copy of an account
      */
-    // 12 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
+    // 13 dependencies: one @param per field exceeds PMD's 6-line CommentSize cap.
     public UserService(UserRepository repository, CredentialService credentialService,
                        PasswordEncoder passwordEncoder, EphemeralTokenService ephemeralTokenService,
                        AccountEventPublisher eventPublisher,
@@ -104,7 +107,7 @@ public class UserService {
                        TermsVersionService termsVersionService,
                        GitProviderLinkService gitLinkService, ProfileImageStorage imageStorage,
                        TermsAcceptanceRecorder termsAcceptanceRecorder, Clock systemClock,
-                       PublicRefCodec publicRefCodec) {
+                       PublicRefCodec publicRefCodec, UserUpsertedPublisher userUpsertedPublisher) {
         this.repo = repository;
         this.credentials = credentialService;
         this.encoder = passwordEncoder;
@@ -117,6 +120,7 @@ public class UserService {
         this.termsLog = termsAcceptanceRecorder;
         this.clock = systemClock;
         this.publicRefs = publicRefCodec;
+        this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -489,6 +493,7 @@ public class UserService {
                 USER_AGGREGATE, targetId,
                 new AccountDeactivatedPayload(targetId.toString(), target.getRole().name(),
                         actorId.toString(), target.getDeletedAt().toString()));
+        userUpserted.publish(target);
     }
 
     /**
@@ -528,6 +533,7 @@ public class UserService {
                 USER_AGGREGATE, targetId,
                 new RoleChangedPayload(targetId.toString(), oldRole.name(), newRole.name(),
                         actorId.toString()));
+        userUpserted.publish(target);
 
         // Same reasoning as deactivate() (DEC-22): the gateway's AccountStateGuard
         // reads the role from the access token, not from this table. Without

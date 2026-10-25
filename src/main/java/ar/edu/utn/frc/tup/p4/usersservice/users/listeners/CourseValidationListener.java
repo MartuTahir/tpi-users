@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEvent
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -43,6 +44,8 @@ public class CourseValidationListener {
     private final NotificationEventPublisher mails;
     /** Expected type, version, producer, results and payload fields. */
     private final CourseValidationContractProperties contract;
+    /** Publishes the directory copy once ACTIVE. */
+    private final UserUpsertedPublisher userUpserted;
 
     /**
      * @param objectMapper deserializes the raw Kafka message
@@ -50,14 +53,18 @@ public class CourseValidationListener {
      * @param processedEventRepository idempotency guard (DEC-13)
      * @param notificationPublisher publishes the outgoing notification
      * @param contractProperties expected event contract
+     * @param userUpsertedPublisher publishes the directory copy once ACTIVE
      */
+    // One @param per dependency exceeds PMD's 6-line CommentSize cap.
+    @SuppressWarnings("PMD.CommentSize")
     public CourseValidationListener(ObjectMapper objectMapper, UserRepository userRepository,
                                    ProcessedEventRepository processedEventRepository,
                                    NotificationEventPublisher notificationPublisher,
-                                   CourseValidationContractProperties contractProperties) {
+                                   CourseValidationContractProperties contractProperties,
+                                   UserUpsertedPublisher userUpsertedPublisher) {
         this.mapper = KafkaEventMapper.snakeCase(objectMapper); this.repo = userRepository;
         this.processedEvents = processedEventRepository; this.mails = notificationPublisher;
-        this.contract = contractProperties;
+        this.contract = contractProperties; this.userUpserted = userUpsertedPublisher;
     }
 
     /**
@@ -154,6 +161,7 @@ public class CourseValidationListener {
             return;
         }
         repo.save(user);
+        userUpserted.publish(user);
         mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),
                 Map.of("firstNames", user.getFirstNames()));
     }

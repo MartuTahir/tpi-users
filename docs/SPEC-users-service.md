@@ -1578,8 +1578,16 @@ the fourth for the DEC-T15 Terms and Conditions mass-notification fan-out). All 
   from `tpi-system-compose`, whose registry only accepts dotted scope names. Before a consumer
   can request them they must be offered by `users-service` in the registry,
   `notifications-service` must declare them in `needs`, and its service client must be seeded
-  (`seed-service-client-v2.sh`) - `users.directory.active-ids` still needs this registration step
-  in `tpi-system-compose`, same as the three it joins.
+  (`seed-service-client-v2.sh`). `users.directory.active-ids` is already offered and declared in the
+  `tpi-system-compose` registry; what is left per environment is to run the seed, which rotates the
+  client secret, and to update `NOTIFICATIONS_CLIENT_SECRET` in the same deployment.
+- **`USER_UPSERTED` (`users.events`):** the directory copy of `tpi-notifications` is rebuilt from
+  `active-ids` + `by-ids` and then kept current by this event. It carries the full state
+  (`user_id`, `first_names`, `last_names`, `role`, `account_status`), is keyed by `user_id` and is
+  written to the outbox in the transaction of the change. It is published when a STUDENT, PROFESSOR
+  or GESTOR becomes `ACTIVE`, when the role changes and when the account is deactivated; never for
+  an ADMIN, so a role change that makes an account ADMIN leaves the consumer's copy stale until its
+  next reconciliation. The contract is in `KAFKA-EVENT-CONTRACTS.md`.
 - **Not measured yet:** the search query has no latency figure with realistic volume; the
   word-prefix match inside a name cannot use an index.
 

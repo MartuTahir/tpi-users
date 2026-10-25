@@ -23,6 +23,7 @@
     <suppress files="[\\/]users[\\/]invitations[\\/]staff[\\/]StaffInvitationHandler\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]impl[\\/]InvitationRedemptionServiceImpl\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]InvitationRedeemService\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]users[\\/]courses[\\/]PendingCourseReconciler\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]cli[\\/]AdminBootstrap\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]cli[\\/]AdminRecoveryCommand\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]auth[\\/]services[\\/]AuthService\.java$" checks="ParameterNumber" />

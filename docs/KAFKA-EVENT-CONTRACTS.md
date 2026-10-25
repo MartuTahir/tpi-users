@@ -158,6 +158,53 @@ Example:
 }
 ```
 
+### USER_UPSERTED
+
+- Description: published when a directory-relevant account is created or
+  changes, so a subsystem holding its own copy of the directory can overwrite
+  it without waiting for a reconciliation. It carries the whole current state.
+  Written to the outbox in the same transaction as the change, so it only
+  leaves if the change commits.
+- Event Type: `USER_UPSERTED`
+- Event Version: `1`
+- Producer: `tema-01-users-service`
+- Known consumer: `tpi-notifications` (local copy of the directory).
+- Message key: `user_id`, so events of one user stay ordered.
+- Published when:
+  - a STUDENT, PROFESSOR or GESTOR account becomes `ACTIVE` (registration,
+    staff invitation, course validation, reconciliation or cohort invitation);
+  - the role changes;
+  - the account is deactivated (`account_status: DEACTIVATED`);
+  - the names are overwritten, which only happens when an unverified account
+    resumes its registration and is activated in the same step.
+- Never published for ADMIN accounts. A role change that makes an account ADMIN
+  publishes nothing, so a consumer keeps its previous copy until it reconciles.
+- Payload fields:
+  - `user_id`: string UUID, required.
+  - `first_names`: string, required.
+  - `last_names`: string, required.
+  - `role`: string, required (`STUDENT`, `PROFESSOR`, `GESTOR`).
+  - `account_status`: string, required (`ACTIVE`, `DEACTIVATED`).
+
+Example:
+
+```json
+{
+  "event_id": "8f3c1a2e-5b0d-4c7e-9a41-2d6f8e1b7c30",
+  "event_type": "USER_UPSERTED",
+  "event_version": 1,
+  "timestamp": "2026-10-22T14:05:00.000Z",
+  "producer": "tema-01-users-service",
+  "payload": {
+    "user_id": "3b7e5d1c-0a92-4f6b-8c13-7e4a9d2f5b68",
+    "first_names": "Sofía",
+    "last_names": "Gómez",
+    "role": "PROFESSOR",
+    "account_status": "ACTIVE"
+  }
+}
+```
+
 ### PASSWORD_CHANGED
 
 - Description: published when a password change is committed, either by the
