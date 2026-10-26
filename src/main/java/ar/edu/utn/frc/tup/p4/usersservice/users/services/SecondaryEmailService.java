@@ -188,7 +188,7 @@ public class SecondaryEmailService {
                 user.unlinkGoogle();
             }
             user.replaceSecondaryEmail(email);
-            if (user.isGoogleLinked()) {
+            if (user.isGoogleLinked() && email.equals(user.getGoogleEmail())) {
                 user.markSecondaryEmailVerified();
             }
             users.saveAndFlush(user);
@@ -311,7 +311,7 @@ public class SecondaryEmailService {
 
     // Whether saving the address would unlink the Google account.
     private static boolean unlinksGoogle(User user, String email) {
-        return user.isGoogleLinked() && !email.equals(user.getGoogleEmail());
+        return user.isGoogleLinked() && !user.isGoogleOnMainEmail() && !email.equals(user.getGoogleEmail());
     }
 
     private void issueVerification(User user, String email) {

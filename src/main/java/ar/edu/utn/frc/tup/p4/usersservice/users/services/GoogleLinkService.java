@@ -115,7 +115,7 @@ public class GoogleLinkService {
         if (users.findByGoogleSubAndDeletedAtIsNull(identity.subject()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
-        policy.reject(identity.email(), user.getEmail());
+        policy.rejectForGoogle(identity.email());
         if (users.takenBySomeoneElse(identity.email(), userId)) {
             throw ApiException.secondaryEmailTaken();
         }
@@ -161,7 +161,9 @@ public class GoogleLinkService {
             throw taken;
         }
         accountEvents.linked(userId, intent.sub(), intent.email(), replaced);
-        secondaryEmail.invalidateProofLink(userId);
+        if (!user.isGoogleOnMainEmail()) {
+            secondaryEmail.invalidateProofLink(userId);
+        }
         String stored = tokens.find(intentKey(userId)).orElse(null);
         OnRollback.run(() -> restoreIntent(userId, stored));
         tokens.consume(intentKey(userId));
@@ -194,7 +196,7 @@ public class GoogleLinkService {
         if (users.findByGoogleSubAndDeletedAtIsNull(intent.sub()).isPresent()) {
             throw ApiException.googleSubjectTaken();
         }
-        policy.reject(intent.email(), user.getEmail());
+        policy.rejectForGoogle(intent.email());
         if (users.takenBySomeoneElse(intent.email(), user.getId())) {
             throw ApiException.secondaryEmailTaken();
         }
@@ -204,8 +206,10 @@ public class GoogleLinkService {
     }
 
     // Whether linking the address would release a different backup address.
+    // The main e-mail is not a backup, so linking it leaves the backup alone.
     private static boolean replaces(User user, String email) {
-        return user.getSecondaryEmail() != null && !user.getSecondaryEmail().equals(email);
+        return !email.equalsIgnoreCase(user.getEmail())
+                && user.getSecondaryEmail() != null && !user.getSecondaryEmail().equals(email);
     }
 
     private static ApiException takenBy(DataIntegrityViolationException conflict) {
