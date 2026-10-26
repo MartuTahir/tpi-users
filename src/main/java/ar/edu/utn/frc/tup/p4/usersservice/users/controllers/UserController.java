@@ -218,7 +218,10 @@ public class UserController {
                         ACTIVE accounts only, newest first.
 
                         ADMIN sees the complete directory. GESTOR and PROFESSOR see only
-                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.""")
+                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.
+
+                        Each row carries avatar_url, a presigned read URL valid for one hour
+                        (null without a photo): do not store or cache it.""")
     @ApiResponse(responseCode = OK, description = "List of active accounts.")
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'GESTOR', 'PROFESSOR')")
