@@ -239,7 +239,7 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "role=ADMIN&userId=ignored",
+    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "roles=ADMIN&userId=ignored",
             "page=0&page=1&size=10&size=1", "page=&size=&_=1", "page=0&size=10&t=tracking"})
     void legacy_extras_and_repeated_paging_preserve_the_original_response(String parameters) throws Exception {
         User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
