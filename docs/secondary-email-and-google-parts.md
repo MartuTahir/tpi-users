@@ -79,7 +79,7 @@ Errores nuevos:
 | `type` | Cuándo | HTTP |
 |---|---|---|
 | `secondary-email-taken` | Ese correo es el secundario, verificado o no, de otra cuenta con `deleted_at` null | 409 |
-| `institutional-email` | Dominio institucional o subdominio, o el correo de la cuenta | 400 |
+| `institutional-email` | Dominio institucional o subdominio, o el correo de la cuenta. Para Google solo el dominio institucional: el correo de la cuenta se acepta y Google queda en el principal, sin ser el secundario | 400 |
 | `secondary-already-verified` | Reenviar cuando ya está verificado | 409 |
 | `secondary-not-found` | Reenviar o confirmar y no hay secundario guardado | 404 |
 | `pending-mismatch` | El `email` del confirm no es el del intent. No se consume el código | 400 |

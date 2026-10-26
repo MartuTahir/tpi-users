@@ -44,6 +44,19 @@ public class SecondaryEmailDomainPolicy {
         }
     }
 
+    /**
+     * Rejects an address that cannot be linked through Google. Unlike a backup
+     * address it may be the account's own: a person whose main e-mail is a Gmail
+     * links that same Gmail, which then is not stored as a backup.
+     *
+     * @param email the normalized address Google reported
+     */
+    public void rejectForGoogle(String email) {
+        if (email == null || institutional(domainOf(email))) {
+            throw ApiException.institutionalEmail();
+        }
+    }
+
     private boolean institutional(String domain) {
         if (domain == null) {
             return true;

@@ -549,14 +549,15 @@ public class User extends BaseSoftDeletableEntity {
     /**
      * Replaces the backup address and clears its proof. The previous address
      * is released in the same write. While Google is linked the backup address
-     * is Google's own, so only that address (or none) may be stored.
+     * is Google's own, so only that address (or none) may be stored, unless
+     * Google is on the main e-mail: then the backup address is independent.
      *
      * @param address the new backup address, already normalized
      * @throws IllegalStateException when Google is linked to a different address
      */
     public void replaceSecondaryEmail(String address) {
         String normalized = address.toLowerCase(Locale.ROOT);
-        if (googleSub != null && !normalized.equals(googleEmail)) {
+        if (googleSub != null && !normalized.equals(googleEmail) && !isGoogleOnMainEmail()) {
             throw new IllegalStateException("The backup address is Google's while a Google account is linked");
         }
         this.secondaryEmail = normalized;
@@ -601,7 +602,8 @@ public class User extends BaseSoftDeletableEntity {
     /**
      * Links a Google account. The address Google reported becomes the verified
      * backup address in the same write, and any other backup address is
-     * released: Google already proved the mailbox.
+     * released: Google already proved the mailbox. When that address is the main
+     * e-mail it is not a backup, and the backup address is left as it is.
      *
      * @param subject Google's stable id for the account
      * @param address the address Google reported, already normalized
@@ -610,9 +612,21 @@ public class User extends BaseSoftDeletableEntity {
         String normalized = address.toLowerCase(Locale.ROOT);
         this.googleSub = subject;
         this.googleEmail = normalized;
-        this.secondaryEmail = normalized;
-        this.secondaryEmailVerified = true;
+        if (!normalized.equalsIgnoreCase(email)) {
+            this.secondaryEmail = normalized;
+            this.secondaryEmailVerified = true;
+        }
         setUpdatedAt(Instant.now());
+    }
+
+    /**
+     * Whether the linked Google address is the account's main e-mail. Then Google
+     * is not the backup address and the backup address does not depend on it.
+     *
+     * @return {@code true} when Google is linked with the main e-mail
+     */
+    public boolean isGoogleOnMainEmail() {
+        return googleSub != null && googleEmail != null && googleEmail.equalsIgnoreCase(email);
     }
 
     /**
