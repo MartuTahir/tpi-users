@@ -55,9 +55,6 @@ public class UserCollectionService {
     }
 
     private UserListItemResponse project(User row) {
-        return new UserListItemResponse(row.getId().toString(), publicRefs.encode(row.getId()),
-                row.getFirstNames(), row.getLastNames(), row.getLegajo(),
-                row.getEmail(), row.getRole(), row.getAccountStatus(), row.getCreatedAt(),
-                images.readUrl(row.getAvatarRef()));
+        return UserListRows.of(row, publicRefs, images);
     }
 }

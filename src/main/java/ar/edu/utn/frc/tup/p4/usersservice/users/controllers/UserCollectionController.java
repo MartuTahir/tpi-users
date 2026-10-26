@@ -47,6 +47,7 @@ public class UserCollectionController {
             + "Role sorts by its persisted name (ADMIN, GESTOR, PROFESSOR, STUDENT), not by privilege level. "
             + "Role only narrows what the caller may already see: ADMIN sees every account, GESTOR and PROFESSOR only GESTOR and "
             + "PROFESSOR accounts, so asking them for another role returns an empty page, never a 403 or hidden rows. "
+            + "Each row carries avatar_url, a presigned read URL valid for one hour (null without a photo): do not store or cache it. "
             + "Invalid parameters and out-of-range pages return validation Problem Details (400).")
     public CollectionPageResponse<UserListItemResponse> list(@AuthenticationPrincipal GatewayPrincipal principal,
                                                             @RequestParam MultiValueMap<String, String> parameters) {
