@@ -931,6 +931,24 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_seed_version_ships_the_final_text_for_every_role_in_es_en_and_pt() throws Exception {
+        // V130 loads the final v1.0.0 text; pt is stored even though the frontend does not offer it yet.
+        String[][] expected = {
+                {"es", "Versión 1.0.0", "Términos y Condiciones de Uso"},
+                {"en", "Version 1.0.0", "Terms and Conditions of Use"},
+                {"pt", "Versão 1.0.0", "Termos e Condições de Uso"}};
+        for (String[] locale : expected) {
+            mvc.perform(get("/api/users/public/legal/terms/v1.0.0").param("locale", locale[0]))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.change_summary").value(containsString(locale[1])))
+                    .andExpect(jsonPath("$.sections.STUDENT").value(containsString(locale[2])))
+                    .andExpect(jsonPath("$.sections.PROFESSOR").value(containsString(locale[2])))
+                    .andExpect(jsonPath("$.sections.GESTOR").value(containsString(locale[2])))
+                    .andExpect(jsonPath("$.sections.ADMIN").value(containsString(locale[2])));
+        }
+    }
+
+    @Test
     void scenario_9_a_voluntary_revoke_ends_the_session_and_loops_on_next_login() throws Exception {
         TermsVersion active = publishNow(uniqueCode("v9"), null);
         User user = activeUser(email("s9"), active.getVersionCode());
