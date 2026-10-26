@@ -178,7 +178,7 @@ public class CredentialServiceImpl implements CredentialService {
     public void followGoogleEmail(UUID userId, String googleSub, String email) {
         User u = repo.findByIdAndDeletedAtIsNull(userId).orElseThrow(ApiException::invalidCredentials);
         String previous = u.getGoogleEmail();
-        // On the main e-mail the account's address is the one that counts, not what Google reports now.
+        // On purpose, not a bug: on the main e-mail the account's address counts, so a new Google address is ignored.
         if (!googleSub.equals(u.getGoogleSub()) || email.equals(previous) || u.isGoogleOnMainEmail()) {
             return;
         }

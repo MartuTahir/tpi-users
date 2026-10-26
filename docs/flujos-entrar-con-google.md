@@ -40,7 +40,7 @@ Desde la sesión institucional se puede sacar el Google. Eso solo quita la forma
 
 ## Cómo se afectan Google y el secundario
 
-Se puede tener solo Google, solo el secundario, los dos o ninguno. Cuando están los dos son el mismo correo, y quitar uno no borra el otro.
+Se puede tener solo Google, solo el secundario, los dos o ninguno. Cuando están los dos son el mismo correo, y quitar uno no borra el otro. La excepción es la cuenta cuyo correo principal es un Gmail y vincula ese mismo Gmail: ahí Google **no** pasa a ser el secundario, que queda libre y es independiente. Ver el apartado siguiente.
 
 | Si la persona... | Qué pasa con Google | Qué pasa con el secundario |
 |---|---|---|
@@ -48,6 +48,20 @@ Se puede tener solo Google, solo el secundario, los dos o ninguno. Cuando están
 | Vincula Google teniendo otro secundario | Queda vinculado, si acepta el aviso de reemplazo. | Se suelta el anterior y queda el Gmail. Si no acepta, no cambia nada. |
 | Desvincula Google | Se borra el vínculo. | Sigue activo y verificado. |
 | Quita el secundario | Sigue vinculado: se puede seguir entrando con Google. | Queda vacío. |
+
+### Cuando el correo principal es el Gmail de Google
+
+Si la cuenta se creó con `ana@gmail.com` como correo principal y vincula Google con ese mismo Gmail, Google queda vinculado pero **no se guarda como secundario**. Así la cuenta nunca tiene tres correos: el principal y, si quiere, un secundario.
+
+| Si la persona... | Qué pasa con Google | Qué pasa con el secundario |
+|---|---|---|
+| Vincula Google con el mismo Gmail del principal | Queda vinculado. El código llega a ese mismo Gmail. | No cambia: sigue vacío, o con el que ya tenía, sin aviso de reemplazo. |
+| Agrega o cambia el secundario | Sigue vinculado, sin aviso de desvinculación. | Queda con su propia verificación por enlace. No lo verifica Google. |
+| Quita el secundario | Sigue vinculado. | Queda vacío. |
+| Desvincula Google | Se borra el vínculo. | No cambia. |
+| Google informa después otra dirección | No se actualiza: la dirección que cuenta es la del correo principal. Es a propósito, no un error. | No cambia. |
+
+Vincular con un Gmail **distinto** del principal funciona como en la tabla anterior: ese Gmail pasa a ser el secundario. Un correo institucional como principal no se puede vincular como Google.
 | Carga un secundario distinto del de Google | Se desvincula, pero antes hay que aceptarlo. | El correo nuevo queda guardado, pendiente de verificar con su enlace. |
 | Vuelve a cargar el mismo Gmail de Google | No se desvincula y no hay aviso. | Con el código institucional queda verificado, sin enlace. |
 
