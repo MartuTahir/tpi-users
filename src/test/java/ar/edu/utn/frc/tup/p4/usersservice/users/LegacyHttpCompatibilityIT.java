@@ -239,7 +239,7 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "role=ADMIN&userId=ignored",
+    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "userId=ignored&t=one",
             "page=0&page=1&size=10&size=1", "page=&size=&_=1", "page=0&size=10&t=tracking"})
     void legacy_extras_and_repeated_paging_preserve_the_original_response(String parameters) throws Exception {
         User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
@@ -255,6 +255,17 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
             assertThat(read(route, parameters, manager)).isEqualTo(baseline);
             assertThat(read(route, "page=1&size=8&_1=a&_1=b", manager)).isEqualTo(read(route, "page=1&size=8", manager));
         }
+    }
+
+    /** The whitelist listing filters by role now; the access history still takes it as an ignored extra. */
+    @Test
+    void role_stays_an_ignored_extra_of_the_access_history() throws Exception {
+        User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
+        for (int index = 0; index < 12; index++) {
+            history.saveAndFlush(LoginHistory.create(manager.getId(), START.plusSeconds(index), "203.0.113.8", "own", "AR", "City"));
+        }
+        String route = "/me/access-history";
+        assertThat(read(route, "role=ADMIN&userId=ignored", manager)).isEqualTo(read(route, "", manager));
     }
 
     @Test
