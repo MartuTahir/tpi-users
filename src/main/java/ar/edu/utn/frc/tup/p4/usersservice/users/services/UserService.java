@@ -352,7 +352,7 @@ public class UserService {
         return users.stream()
                 .map(u -> new UserListItemResponse(u.getId().toString(), publicRefs.encode(u.getId()),
                         u.getFirstNames(), u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
-                        u.getAccountStatus(), u.getCreatedAt()))
+                        u.getAccountStatus(), u.getCreatedAt(), images.readUrl(u.getAvatarRef())))
                 .toList();
     }
 

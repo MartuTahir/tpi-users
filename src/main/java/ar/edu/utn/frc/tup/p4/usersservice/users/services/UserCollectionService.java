@@ -23,17 +23,21 @@ public class UserCollectionService {
     private final PaginationProperties pagination;
     /** Opaque reference of an account, for public URLs. */
     private final PublicRefCodec publicRefs;
+    /** Presigns the avatar read URL. */
+    private final ProfileImageStorage images;
 
     /**
      * @param repository account repository
      * @param properties collection settings
      * @param publicRefCodec opaque reference of an account
+     * @param imageStorage profile image storage
      */
     public UserCollectionService(UserRepository repository, PaginationProperties properties,
-                                 PublicRefCodec publicRefCodec) {
+                                 PublicRefCodec publicRefCodec, ProfileImageStorage imageStorage) {
         this.users = repository;
         this.pagination = properties;
         this.publicRefs = publicRefCodec;
+        this.images = imageStorage;
     }
 
     /**
@@ -53,6 +57,7 @@ public class UserCollectionService {
     private UserListItemResponse project(User row) {
         return new UserListItemResponse(row.getId().toString(), publicRefs.encode(row.getId()),
                 row.getFirstNames(), row.getLastNames(), row.getLegajo(),
-                row.getEmail(), row.getRole(), row.getAccountStatus(), row.getCreatedAt());
+                row.getEmail(), row.getRole(), row.getAccountStatus(), row.getCreatedAt(),
+                images.readUrl(row.getAvatarRef()));
     }
 }
