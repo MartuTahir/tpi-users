@@ -467,10 +467,7 @@ public class UserService {
         Page<User> result = repo.searchOrganizationDirectory(organizationId, visibleRoles, term,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("email"))));
         List<UserListItemResponse> items = result.getContent().stream()
-                .map(user -> new UserListItemResponse(user.getId().toString(),
-                        publicRefs.encode(user.getId()), user.getFirstNames(),
-                        user.getLastNames(), user.getLegajo(), user.getEmail(), user.getRole(),
-                        user.getAccountStatus(), user.getCreatedAt()))
+                .map(user -> UserListRows.of(user, publicRefs, images))
                 .toList();
         return new UserListPageResponse(items, result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
