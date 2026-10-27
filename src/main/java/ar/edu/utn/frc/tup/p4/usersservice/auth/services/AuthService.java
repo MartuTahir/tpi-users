@@ -239,6 +239,9 @@ public class AuthService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
+        // A forced password change ends every trusted device (DEC-56) a moment later, so offering to
+        // remember this browser now would only promise something that is revoked right away.
+        boolean offerRemember = trustedDevices.allowed() && !verifiedCredentials.mustChangePassword();
         String challengeId = UUID.randomUUID().toString();
         // The challenge and code must have the SAME lifetime. With a hardcoded
         // five-minute value, raising users.otp.two-factor-ttl to PT10M broke every
@@ -255,12 +258,12 @@ public class AuthService {
         if (method == SecondFactorMethod.TOTP) {
             return new LoginResult.Challenge(new LoginResponse(challengeId,
                     "Ingresá el código de tu app de autenticación.", null, null, false,
-                    SecondFactorMethod.TOTP, trustedDevices.allowed()));
+                    SecondFactorMethod.TOTP, offerRemember));
         }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
         return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
                 EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
-                SecondFactorMethod.EMAIL, trustedDevices.allowed()));
+                SecondFactorMethod.EMAIL, offerRemember));
     }
 
     /**

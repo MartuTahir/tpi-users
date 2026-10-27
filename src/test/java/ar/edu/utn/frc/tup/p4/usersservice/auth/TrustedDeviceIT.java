@@ -368,6 +368,19 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(audit(user, "TRUSTED_DEVICE_REMOVED", "SECURITY")).isEqualTo(2);
     }
 
+    @Test
+    void a_login_that_forces_a_password_change_does_not_offer_to_remember_the_device() throws Exception {
+        User user = newUser("td-pwd");
+        user.requirePasswordChange();
+        users.saveAndFlush(user);
+        Browser browser = windows();
+
+        HttpResponse<String> challenge = browser.login(user, PASSWORD, false);
+
+        assertThat(body(challenge).has("challenge_id")).isTrue();
+        assertThat(body(challenge).get("remember_device_allowed").asBoolean()).isFalse();
+    }
+
     // ---- the limit ----
 
     @Test
