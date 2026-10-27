@@ -246,6 +246,70 @@ class StaffInvitationHandlerTest {
     }
 
     @Test
+    void aBlankPhotoKeyIsNoPhotoAndDoesNotStopTheRegistration() {
+        when(tokens.stageRegistration(any(), any(), any(), any()))
+                .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
+
+        handler.register(formWithPhoto(""));
+
+        verify(avatars, never()).checkInvitationUpload(any(), any());
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
+    }
+
+    @Test
+    void aBlankStagedKeyPromotesNothing() {
+        when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
+        when(tokens.consumeRegistration(invitation.getId())).thenReturn(
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", " "));
+
+        handler.verifyOtp(TOKEN, "123456");
+
+        verify(avatars, never()).promoteInvitation(any(), any(), any());
+    }
+
+    @Test
+    void aPhotoThatIsGoneAtTheCodeStepDoesNotCostTheAccount() {
+        when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
+        when(tokens.consumeRegistration(invitation.getId())).thenReturn(
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", PENDING_KEY));
+        when(avatars.promoteInvitation(eq(TOKEN_HASH), eq(PENDING_KEY), any()))
+                .thenThrow(ApiException.avatarNotUploaded());
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getId()).isEqualTo(id);
+        assertThat(saved.getValue().getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(saved.getValue().getAvatarRef()).isNull();
+    }
+
+    @Test
+    void thePhotoUploadOfAnAccountThatCannotRegisterAnyMoreIsRefused() {
+        existing(AccountStatus.ACTIVE, false);
+
+        assertInvalid(() -> handler.avatarUpload(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest(
+                        TOKEN, "image/png", 1024L)));
+
+        verify(avatars, never()).requestInvitationUpload(any(), any(), anyLong());
+    }
+
+    @Test
+    void thePhotoUploadOfAPendingAccountIsAllowed() {
+        existing(AccountStatus.PENDING_EMAIL, false);
+        var presigned = new ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse(
+                "https://storage/put", PENDING_KEY, Instant.parse("2030-01-01T00:00:00Z"));
+        when(avatars.requestInvitationUpload(TOKEN_HASH, "image/png", 1024L)).thenReturn(presigned);
+
+        var response = handler.avatarUpload(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest(
+                        TOKEN, "image/png", 1024L));
+
+        assertThat(response.key()).isEqualTo(PENDING_KEY);
+    }
+
+    @Test
     void theStagedPhotoBecomesTheAvatarOfTheNewAccount() {
         when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(

@@ -22,9 +22,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +39,8 @@ import java.time.Duration;
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class StaffInvitationHandler {
+    /** Logger. */
+    private static final Logger LOG = LoggerFactory.getLogger(StaffInvitationHandler.class);
     /** Window for peek, verification, and resend attempt limits. */
     private static final Duration PEEK_RATE_WINDOW = Duration.ofMinutes(15);
     /** Window for registration attempt limits. */
@@ -168,8 +173,8 @@ public class StaffInvitationHandler {
         PasswordPolicy.validate(request.password());
         // Checked now, as the student registration does, so a bad photo is reported on the form
         // and not after the mailbox code. It also refuses a key of another invitation.
-        if (request.avatarKey() != null) {
-            avatars.checkInvitationUpload(TokenHashing.sha256Base64Url(request.token()), request.avatarKey());
+        if (StringUtils.hasText(request.avatarKey())) {
+            avatars.checkInvitationUpload(tokenHash(request.token()), request.avatarKey());
         }
         String passwordHash = encoder.encode(request.password());
         UUID existingUserId = existing.map(User::getId).orElse(null);
@@ -249,18 +254,35 @@ public class StaffInvitationHandler {
      */
     public InvitationAvatarUploadResponse avatarUpload(InvitationAvatarUploadRequest request) {
         tokens.enforceRateLimit("avatar", request.token(), AVATAR_RATE_WINDOW, AVATAR_RATE_LIMIT);
-        tokens.peek(request.token());
-        var upload = avatars.requestInvitationUpload(TokenHashing.sha256Base64Url(request.token()),
+        StaffInvitation invitation = tokens.peek(request.token());
+        // Only an invitation that can still register takes a photo: for an account that is
+        // already active, closed or gone the object would never be promoted.
+        Optional<User> existing = findExisting(invitation.getEmail());
+        if (existing.isPresent() && (existing.get().getDeletedAt() != null
+                || existing.get().getAccountStatus() != AccountStatus.PENDING_EMAIL)) {
+            throw ApiException.invalidInvitation();
+        }
+        var upload = avatars.requestInvitationUpload(tokenHash(request.token()),
                 request.contentType(), request.size());
         return new InvitationAvatarUploadResponse(upload.url(), upload.key(), upload.expiresAt());
     }
 
+    // Makes the staged photo the avatar. Best effort: the mailbox code was already accepted, so a
+    // photo that is gone by now (lifecycle rule, storage error) must not cost the person the
+    // account. They can add it later from the profile.
     private void promoteAvatar(User user, StaffInvitationTokenService.StageRegistration stage, String token) {
-        if (stage.avatarKey() == null) {
+        if (!StringUtils.hasText(stage.avatarKey())) {
             return;
         }
-        user.changeAvatar(avatars.promoteInvitation(TokenHashing.sha256Base64Url(token), stage.avatarKey(),
-                user.getId()));
+        try {
+            user.changeAvatar(avatars.promoteInvitation(tokenHash(token), stage.avatarKey(), user.getId()));
+        } catch (ApiException failure) {
+            LOG.warn("Staff registration kept without its photo: {}", failure.getCode());
+        }
+    }
+
+    private static String tokenHash(String token) {
+        return TokenHashing.sha256Base64Url(token);
     }
 
     private void queueOtp(StaffInvitation invitation, String code, String firstNames) {
