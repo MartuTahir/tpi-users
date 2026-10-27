@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeviceSignalsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.DeviceHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -40,18 +41,24 @@ public class DeviceHistoryService {
     /** Tells the current instant. */
     private final Clock clock;
 
+    /** Parameters Backoffice can change; the retention is one of them. */
+    private final DynamicParameters dynamicParameters;
+
     /**
      * @param deviceStore pairs of users and browsers
      * @param tokenStore sessions
      * @param properties retention and limits
      * @param systemClock tells the current instant
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public DeviceHistoryService(DeviceHistoryStore deviceStore, TokenStore tokenStore,
-                                DeviceHistoryProperties properties, @Qualifier("auditClock") Clock systemClock) {
+                                DeviceHistoryProperties properties, @Qualifier("auditClock") Clock systemClock,
+                                DynamicParameters dynamicParametersCache) {
         this.store = deviceStore;
         this.sessions = tokenStore;
         this.props = properties;
         this.clock = systemClock;
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /**
@@ -65,7 +72,7 @@ public class DeviceHistoryService {
             return;
         }
         try {
-            store.record(userId, deviceId, clock.instant(), props.retention());
+            store.record(userId, deviceId, clock.instant(), dynamicParameters.deviceHistoryRetention());
         } catch (RuntimeException ex) {
             LOG.warn("The device history could not be written for user {}", userId, ex);
         }

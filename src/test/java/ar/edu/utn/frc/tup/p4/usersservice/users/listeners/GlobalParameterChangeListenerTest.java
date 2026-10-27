@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.listeners;
 import ar.edu.utn.frc.tup.p4.usersservice.config.BackofficeClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GlobalParameterContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsRefresher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -43,7 +44,8 @@ class GlobalParameterChangeListenerTest {
     @BeforeEach
     void setUp() {
         refresher = mock(InstitutionalDomainsRefresher.class);
-        listener = new GlobalParameterChangeListener(mapper, contract, backoffice, DEVICES, refresher);
+        listener = new GlobalParameterChangeListener(mapper, contract, backoffice, DEVICES,
+                DynamicParametersFixture.defaults(), refresher);
     }
 
     private static String event(String paramKey, String valueJson, int version) {
@@ -93,6 +95,31 @@ class GlobalParameterChangeListenerTest {
 
         assertThat(annotation.groupId()).isEqualTo("${users.kafka.global-parameters.group-id}");
         assertThat(annotation.properties()).containsExactly("auto.offset.reset=latest");
+    }
+
+    @Test
+    void a_change_of_a_t01_parameter_asks_for_a_read() {
+        listener.consume(event("t01.jwt.refresh_ttl_days", "10", 2));
+
+        verify(refresher).requestRead();
+    }
+
+    @Test
+    void the_definition_of_a_t01_parameter_asks_for_a_read() {
+        listener.consume(event("t01.jwt.refresh_ttl_days", "7", 1)
+                .replace("GLOBAL_CONFIGURATION_CHANGED", "PARAMETER_DEFINITION_CREATED"));
+
+        verify(refresher).requestRead();
+    }
+
+    @Test
+    void the_definition_of_a_parameter_this_service_does_not_read_is_ignored() {
+        listener.consume(event("t10.unit.characters_limit", "250", 1)
+                .replace("GLOBAL_CONFIGURATION_CHANGED", "PARAMETER_DEFINITION_CREATED"));
+        listener.consume(event(DOMAIN_KEY, "[\"utn.edu.ar\"]", 1)
+                .replace("GLOBAL_CONFIGURATION_CHANGED", "PARAMETER_DEFINITION_CREATED"));
+
+        verifyNoInteractions(refresher);
     }
 
     @Test

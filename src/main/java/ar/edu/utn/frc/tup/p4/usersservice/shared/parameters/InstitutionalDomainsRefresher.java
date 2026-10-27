@@ -45,6 +45,9 @@ public class InstitutionalDomainsRefresher {
     /** DEC-56: the trusted-device limit read in the same cycle. */
     private final TrustedDeviceLimitProvider limits;
 
+    /** The t01.* parameters Backoffice can change, read in the same cycle. */
+    private final DynamicParameters dynamic;
+
     /** Backoffice key of the trusted-device limit; blank means it is not read. */
     private final String limitKey;
 
@@ -70,6 +73,7 @@ public class InstitutionalDomainsRefresher {
      * @param parameterClient fetches the parameter from Backoffice
      * @param domainsProvider the cache the fetched value reconciles
      * @param limitProvider the trusted-device limit cache
+     * @param dynamicParameters the t01.* parameters cache
      * @param refreshEvery time between periodic reads
      * @param minReadGap minimum time between the start of two reads
      */
@@ -77,9 +81,11 @@ public class InstitutionalDomainsRefresher {
     public InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
                                          InstitutionalDomainsProvider domainsProvider,
                                          TrustedDeviceLimitProvider limitProvider,
+                                         DynamicParameters dynamicParameters,
                                          @Value("${users.backoffice.refresh-interval:PT5M}") Duration refreshEvery,
                                          @Value("${users.backoffice.min-read-interval:PT30S}") Duration minReadGap) {
-        this(parameterClient, domainsProvider, limitProvider, refreshEvery, minReadGap,
+        this(parameterClient, domainsProvider, limitProvider, dynamicParameters,
+                new Schedule(refreshEvery, minReadGap),
                 Executors.newSingleThreadScheduledExecutor(task -> {
                     Thread thread = new Thread(task, "backoffice-parameters");
                     thread.setDaemon(true);
@@ -92,22 +98,24 @@ public class InstitutionalDomainsRefresher {
      * @param parameterClient fetches the parameter from Backoffice
      * @param domainsProvider the cache the fetched value reconciles
      * @param limitProvider the trusted-device limit cache
-     * @param refreshEvery time between periodic reads
-     * @param minReadGap minimum time between the start of two reads
+     * @param dynamicParameters the t01.* parameters cache
+     * @param schedule time between periodic reads and between the start of two reads
      * @param readWorker the thread the reads run on
      * @param timeSource source of "now"
      */
     InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
                                   InstitutionalDomainsProvider domainsProvider,
                                   TrustedDeviceLimitProvider limitProvider,
-                                  Duration refreshEvery, Duration minReadGap,
+                                  DynamicParameters dynamicParameters,
+                                  Schedule schedule,
                                   ScheduledExecutorService readWorker, Clock timeSource) {
         this.client = parameterClient;
         this.domains = domainsProvider;
         this.limits = limitProvider;
+        this.dynamic = dynamicParameters;
         this.limitKey = limitProvider.backofficeKey();
-        this.refreshInterval = refreshEvery;
-        this.minReadInterval = minReadGap;
+        this.refreshInterval = schedule.refreshEvery();
+        this.minReadInterval = schedule.minReadGap();
         this.worker = readWorker;
         this.clock = timeSource;
     }
@@ -158,6 +166,23 @@ public class InstitutionalDomainsRefresher {
                 requestRead();
             }
         });
+        // The t01.* parameters ride the same cycle too, one read per key.
+        for (String key : dynamic.keys()) {
+            client.fetchIntegerParameter(key).ifPresent(value -> {
+                if (dynamic.reconcile(key, value)) {
+                    requestRead();
+                }
+            });
+        }
+    }
+
+    /**
+     * How often the parameters are read.
+     *
+     * @param refreshEvery time between periodic reads
+     * @param minReadGap minimum time between the start of two reads
+     */
+    record Schedule(Duration refreshEvery, Duration minReadGap) {
     }
 
     /** Stops the read thread. */

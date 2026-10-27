@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
@@ -33,14 +34,19 @@ public class SessionCookieService {
     private final CookieProperties cookieProps;
     /** Configured TTLs for access and refresh tokens. */
     private final JwtProperties jwt;
+    /** Lifetimes Backoffice can change. */
+    private final DynamicParameters dynamicParameters;
 
     /**
      * @param cookieProperties whether cookies must be issued as Secure
      * @param jwtProperties configured TTLs for access and refresh tokens
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
-    public SessionCookieService(CookieProperties cookieProperties, JwtProperties jwtProperties) {
+    public SessionCookieService(CookieProperties cookieProperties, JwtProperties jwtProperties,
+                                DynamicParameters dynamicParametersCache) {
         this.cookieProps = cookieProperties;
         this.jwt = jwtProperties;
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /**
@@ -56,7 +62,7 @@ public class SessionCookieService {
      * @return the Set-Cookie header carrying the refresh token identifier
      */
     public ResponseCookie refresh(String refreshJti) {
-        return build(REFRESH_COOKIE, refreshJti, REFRESH_PATH, jwt.refreshTtl());
+        return build(REFRESH_COOKIE, refreshJti, REFRESH_PATH, dynamicParameters.refreshTtl());
     }
 
     /**
