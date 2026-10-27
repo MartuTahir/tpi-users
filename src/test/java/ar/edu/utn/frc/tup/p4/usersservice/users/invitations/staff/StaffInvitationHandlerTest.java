@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
@@ -31,6 +33,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -57,8 +60,9 @@ class StaffInvitationHandlerTest {
     private final NotificationEventPublisher mails = mock(NotificationEventPublisher.class);
     private final TermsVersionService terms = mock(TermsVersionService.class);
     private final TermsAcceptanceRecorder termsLog = mock(TermsAcceptanceRecorder.class);
+    private final AvatarService avatars = mock(AvatarService.class);
     private final StaffInvitationHandler handler = new StaffInvitationHandler(tokens, users, emailPolicy,
-            new StaffInvitationProperties(), encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class));
+            new StaffInvitationProperties(), encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class), avatars);
     private StaffInvitation invitation;
 
     @BeforeEach
@@ -83,7 +87,7 @@ class StaffInvitationHandlerTest {
     }
 
     private static StaffInvitationRegisterRequest form(String password, String confirmation, String terms) {
-        return new StaffInvitationRegisterRequest(TOKEN, "Ana", "Perez", password, confirmation, terms);
+        return new StaffInvitationRegisterRequest(TOKEN, "Ana", "Perez", password, confirmation, terms, null);
     }
 
     private static void assertInvalid(Runnable action) {
@@ -192,12 +196,173 @@ class StaffInvitationHandlerTest {
         verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), eq(pending.getId()));
     }
 
+    // ---- the photo ----
+
+    private static final String TOKEN_HASH = TokenHashing.sha256Base64Url(TOKEN);
+    private static final String PENDING_KEY =
+            "pending/invitation/" + TOKEN_HASH + "/" + UUID.randomUUID() + ".png";
+
+    private static StaffInvitationRegisterRequest formWithPhoto(String avatarKey) {
+        return new StaffInvitationRegisterRequest(TOKEN, "Ana", "Perez", PASSWORD, PASSWORD, "v7", avatarKey);
+    }
+
+    @Test
+    void thePeekCarriesTheInvitedEmailForTheReadOnlyField() {
+        assertThat(handler.peek(TOKEN).email()).isEqualTo(EMAIL);
+    }
+
+    @Test
+    void aPhotoOfThisInvitationIsStagedWithTheRegistration() {
+        when(tokens.stageRegistration(any(), any(), any(), any()))
+                .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
+
+        handler.register(formWithPhoto(PENDING_KEY));
+
+        verify(avatars).checkInvitationUpload(TOKEN_HASH, PENDING_KEY);
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
+    }
+
+    @Test
+    void aPhotoThatDoesNotPassTheCheckIsRefusedOnTheFormBeforeAnythingIsStaged() {
+        doThrow(ApiException.invalidAvatar("The uploaded file is not an allowed image type."))
+                .when(avatars).checkInvitationUpload(TOKEN_HASH, PENDING_KEY);
+
+        assertThatThrownBy(() -> handler.register(formWithPhoto(PENDING_KEY)))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidAvatar("x").getCode()));
+
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
+        verify(mails, never()).send(any(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    void withoutAPhotoNothingIsChecked() {
+        when(tokens.stageRegistration(any(), any(), any(), any()))
+                .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
+
+        handler.register(form(PASSWORD, PASSWORD, "v7"));
+
+        verify(avatars, never()).checkInvitationUpload(any(), any());
+    }
+
+    @Test
+    void aBlankPhotoKeyIsNoPhotoAndDoesNotStopTheRegistration() {
+        when(tokens.stageRegistration(any(), any(), any(), any()))
+                .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
+
+        handler.register(formWithPhoto(""));
+
+        verify(avatars, never()).checkInvitationUpload(any(), any());
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
+    }
+
+    @Test
+    void aBlankStagedKeyPromotesNothing() {
+        when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
+        when(tokens.consumeRegistration(invitation.getId())).thenReturn(
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", " "));
+
+        handler.verifyOtp(TOKEN, "123456");
+
+        verify(avatars, never()).promoteInvitation(any(), any(), any());
+    }
+
+    @Test
+    void aPhotoThatIsGoneAtTheCodeStepDoesNotCostTheAccount() {
+        when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
+        when(tokens.consumeRegistration(invitation.getId())).thenReturn(
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", PENDING_KEY));
+        when(avatars.promoteInvitation(eq(TOKEN_HASH), eq(PENDING_KEY), any()))
+                .thenThrow(ApiException.avatarNotUploaded());
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getId()).isEqualTo(id);
+        assertThat(saved.getValue().getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(saved.getValue().getAvatarRef()).isNull();
+    }
+
+    @Test
+    void thePhotoUploadOfAnAccountThatCannotRegisterAnyMoreIsRefused() {
+        existing(AccountStatus.ACTIVE, false);
+
+        assertInvalid(() -> handler.avatarUpload(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest(
+                        TOKEN, "image/png", 1024L)));
+
+        verify(avatars, never()).requestInvitationUpload(any(), any(), anyLong());
+    }
+
+    @Test
+    void thePhotoUploadOfAPendingAccountIsAllowed() {
+        existing(AccountStatus.PENDING_EMAIL, false);
+        var presigned = new ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse(
+                "https://storage/put", PENDING_KEY, Instant.parse("2030-01-01T00:00:00Z"));
+        when(avatars.requestInvitationUpload(TOKEN_HASH, "image/png", 1024L)).thenReturn(presigned);
+
+        var response = handler.avatarUpload(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest(
+                        TOKEN, "image/png", 1024L));
+
+        assertThat(response.key()).isEqualTo(PENDING_KEY);
+    }
+
+    @Test
+    void theStagedPhotoBecomesTheAvatarOfTheNewAccount() {
+        when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
+        when(tokens.consumeRegistration(invitation.getId())).thenReturn(
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", PENDING_KEY));
+        when(avatars.promoteInvitation(eq(TOKEN_HASH), eq(PENDING_KEY), any())).thenReturn("avatars/final.png");
+
+        handler.verifyOtp(TOKEN, "123456");
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getAvatarRef()).isEqualTo("avatars/final.png");
+    }
+
+    @Test
+    void withoutAPhotoNothingIsPromoted() {
+        codeIsRight();
+
+        handler.verifyOtp(TOKEN, "123456");
+
+        verify(avatars, never()).promoteInvitation(any(), any(), any());
+    }
+
+    @Test
+    void thePhotoUploadIsBoundToTheTokenAndNeedsALiveInvitation() {
+        var presigned = new ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse(
+                "https://storage/put", PENDING_KEY, Instant.parse("2030-01-01T00:00:00Z"));
+        when(avatars.requestInvitationUpload(TOKEN_HASH, "image/png", 1024L)).thenReturn(presigned);
+
+        var response = handler.avatarUpload(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest(
+                        TOKEN, "image/png", 1024L));
+
+        assertThat(response.key()).isEqualTo(PENDING_KEY);
+        assertThat(response.url()).isEqualTo("https://storage/put");
+    }
+
+    @Test
+    void thePhotoUploadOfAnInvalidInvitationIsRefused() {
+        when(tokens.peek("dead")).thenThrow(ApiException.invalidInvitation());
+
+        assertInvalid(() -> handler.avatarUpload(
+                new ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest(
+                        "dead", "image/png", 1024L)));
+
+        verify(avatars, never()).requestInvitationUpload(any(), any(), anyLong());
+    }
+
     // ---- proving the mailbox ----
 
     private void codeIsRight() {
         when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(
-                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7"));
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", null));
     }
 
     @Test
@@ -258,7 +423,7 @@ class StaffInvitationHandlerTest {
     void resendingMailsANewCodeWithTheStagedFirstName() {
         when(tokens.resend(TOKEN)).thenReturn(invitation);
         when(tokens.peekRegistration(invitation.getId())).thenReturn(
-                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7"));
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", null));
         when(tokens.issueOtp(invitation)).thenReturn("999999");
 
         handler.resendOtp(TOKEN);

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationPeekResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationResendOtpRequest;
@@ -55,9 +57,29 @@ public class StaffInvitationController {
     @PostMapping("/register")
     @Operation(summary = "Stages staff registration and sends a mailbox code")
     @ApiResponse(responseCode = "200", description = "`next_step`: `verify_email`.")
+    @ApiResponse(responseCode = "400",
+            description = "`type`: `invalid-avatar` or `avatar-not-uploaded` when `avatar_key` does not pass the photo check.")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationStepResponse register(@Valid @RequestBody StaffInvitationRegisterRequest request) {
         return handler.register(request);
+    }
+
+    /**
+     * Issues a presigned URL for the photo of an invited staff member.
+     * @param request the token, content type and size of the image
+     * @return the URL to PUT to, its key and expiry
+     */
+    @PostMapping("/avatar-upload")
+    @Operation(summary = "Issues a presigned URL for the staff member's photo, bound to the invitation")
+    @ApiResponse(responseCode = "200",
+            description = "URL to PUT the image to, the key to send at registration, and its expiry.")
+    @ApiResponse(responseCode = "400",
+            description = "`type`: `invalid-avatar` for a content type or size that is not allowed.")
+    @ApiResponse(responseCode = "404",
+            description = "`type`: `invalid-invitation`, also for an account that can no longer register.")
+    @ApiResponse(responseCode = "429", description = "`type`: `too-many-attempts`, ten uploads per token per hour.")
+    public InvitationAvatarUploadResponse avatarUpload(@Valid @RequestBody InvitationAvatarUploadRequest request) {
+        return handler.avatarUpload(request);
     }
 
     /**

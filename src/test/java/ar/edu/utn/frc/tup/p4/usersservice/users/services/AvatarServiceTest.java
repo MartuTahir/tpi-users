@@ -344,6 +344,54 @@ class AvatarServiceTest {
         }
     }
 
+    // ---- checkInvitationUpload ----
+
+    private static String invitationKey(String tokenHash) {
+        return "pending/invitation/" + tokenHash + "/" + UUID.randomUUID() + ".png";
+    }
+
+    @Test
+    void check_invitation_upload_accepts_a_real_image_and_promotes_nothing() {
+        String pending = invitationKey("invitation-hash");
+        headReturns("image/png", (long) PNG.length);
+        storedBytesAre(PNG);
+
+        service.checkInvitationUpload("invitation-hash", pending);
+
+        verify(s3, never()).copyObject(any(CopyObjectRequest.class));
+    }
+
+    @Test
+    void check_invitation_upload_refuses_a_file_whose_bytes_are_not_an_image() {
+        String pending = invitationKey("invitation-hash");
+        byte[] pdf = {'%', 'P', 'D', 'F', '-', '1', '.', '4', 0, 0, 0, 0};
+        headReturns("image/png", (long) pdf.length);
+        storedBytesAre(pdf);
+
+        assertThatThrownBy(() -> service.checkInvitationUpload("invitation-hash", pending))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.INVALID_AVATAR));
+    }
+
+    @Test
+    void check_invitation_upload_refuses_the_key_of_another_invitation() {
+        String foreign = invitationKey("someone-elses-hash");
+
+        assertThatThrownBy(() -> service.checkInvitationUpload("invitation-hash", foreign))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(ApiException.accessDenied().getCode()));
+        verify(s3, never()).headObject(any(HeadObjectRequest.class));
+    }
+
+    @Test
+    void check_invitation_upload_answers_400_when_the_object_was_never_uploaded() {
+        String pending = invitationKey("invitation-hash");
+        when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(NoSuchKeyException.builder()
+                .statusCode(404).build());
+
+        assertThatThrownBy(() -> service.checkInvitationUpload("invitation-hash", pending))
+                .satisfies(t -> assertApi(t, 400, ErrorTypes.AVATAR_NOT_UPLOADED));
+    }
+
     @Test
     void confirm_answers_400_when_the_object_was_never_uploaded() {
         when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(NoSuchKeyException.builder()
