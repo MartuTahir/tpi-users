@@ -82,6 +82,48 @@ class DynamicParametersTest {
     }
 
     @Test
+    void anotherLowerVersionReplacesTheOneWaitingForConfirmation() {
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, new IntegerParameterValue(10, 5));
+        IntegerParameterValue first = new IntegerParameterValue(3, 2);
+        IntegerParameterValue second = new IntegerParameterValue(4, 3);
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, first);
+
+        assertThat(parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, second)).isTrue();
+        assertThat(parameters.refreshTtl()).isEqualTo(Duration.ofDays(10));
+
+        // The first one no longer confirms anything: only the second is waiting.
+        assertThat(parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, second)).isFalse();
+        assertThat(parameters.refreshTtl()).isEqualTo(Duration.ofDays(4));
+    }
+
+    @Test
+    void aNewerReadClearsTheLowerOneWaitingForConfirmation() {
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, new IntegerParameterValue(10, 5));
+        IntegerParameterValue lower = new IntegerParameterValue(3, 2);
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, lower);
+
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, new IntegerParameterValue(12, 6));
+
+        assertThat(parameters.refreshTtl()).isEqualTo(Duration.ofDays(12));
+        // The old lower read must be confirmed again, not applied straight away.
+        assertThat(parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, lower)).isTrue();
+        assertThat(parameters.refreshTtl()).isEqualTo(Duration.ofDays(12));
+    }
+
+    @Test
+    void anOutOfRangeReadLeavesTheLowerOneWaiting() {
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, new IntegerParameterValue(10, 5));
+        IntegerParameterValue lower = new IntegerParameterValue(3, 2);
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, lower);
+
+        parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, new IntegerParameterValue(99, 2));
+
+        assertThat(parameters.refreshTtl()).isEqualTo(Duration.ofDays(10));
+        assertThat(parameters.reconcile(ParameterCatalog.JWT_REFRESH_TTL_DAYS, lower)).isFalse();
+        assertThat(parameters.refreshTtl()).isEqualTo(Duration.ofDays(3));
+    }
+
+    @Test
     void aKeyTheServiceDoesNotReadChangesNothing() {
         assertThat(parameters.tracks("t01.unknown.key")).isFalse();
         assertThat(parameters.tracks(null)).isFalse();

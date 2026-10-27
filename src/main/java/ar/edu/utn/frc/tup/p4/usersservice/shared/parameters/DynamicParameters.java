@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalogDeclaredPayload.ParameterCatalogEntry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -15,12 +16,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * The {@code t01.*} parameters Backoffice can change, held in memory. Like the trusted-device
  * limit, a value is overlaid only with what an authenticated Backoffice read answered, never
- * with the content of an event. Until then, and for any value that is out of its declared
- * range, the launch configuration answers, so the service never depends on Backoffice being up.
+ * with the content of an event. Until a valid value arrives the launch configuration answers,
+ * so the service never depends on Backoffice being up. A value out of its declared range is
+ * ignored, and so is a read that got no answer: whatever was applied last stays, because an
+ * unanswered read is also what a Backoffice outage looks like.
  *
  * <p>A lower version (a raced read or a reset Backoffice) applies only when the next read
  * answers the same value. A change applies to what is created or renewed from then on; nothing
@@ -33,9 +37,13 @@ public class DynamicParameters {
     /** Logs ignored values; the parameter is not a secret but is not echoed either. */
     private static final Logger LOG = LoggerFactory.getLogger(DynamicParameters.class);
 
+    /** The valid range of each key, read once from the catalog so a malformed entry fails at startup. */
+    private static final Map<String, Range> RANGES = ParameterCatalog.ENTRIES.stream()
+            .collect(Collectors.toUnmodifiableMap(ParameterCatalogEntry::paramKey, DynamicParameters::rangeOf));
+
     /** The keys this service reads, in the order the catalog declares them. */
     private static final List<String> TRACKED_KEYS = ParameterCatalog.ENTRIES.stream()
-            .map(entry -> entry.paramKey()).toList();
+            .map(ParameterCatalogEntry::paramKey).toList();
 
     /** What is applied now, by key. */
     private final Map<String, IntegerParameterValue> applied = new ConcurrentHashMap<>();
@@ -150,11 +158,21 @@ public class DynamicParameters {
     }
 
     private static boolean withinRange(String key, int value) {
-        return ParameterCatalog.ENTRIES.stream()
-                .filter(entry -> entry.paramKey().equals(key))
-                .findFirst()
-                .map(entry -> (Map<?, ?>) entry.validationRules())
-                .map(rules -> value >= (Integer) rules.get("min") && value <= (Integer) rules.get("max"))
-                .orElse(false);
+        Range range = RANGES.get(key);
+        return range != null && value >= range.min() && value <= range.max();
+    }
+
+    private static Range rangeOf(ParameterCatalogEntry entry) {
+        Map<?, ?> rules = (Map<?, ?>) entry.validationRules();
+        return new Range((Integer) rules.get("min"), (Integer) rules.get("max"));
+    }
+
+    /**
+     * Valid values of one parameter, both ends included.
+     *
+     * @param min smallest valid value
+     * @param max largest valid value
+     */
+    private record Range(int min, int max) {
     }
 }

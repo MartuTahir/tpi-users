@@ -93,22 +93,31 @@ public class GlobalParameterChangeListener {
             return;
         }
         String eventType = text(root.get("event_type"));
-        boolean changed = contract.eventType().equals(eventType);
-        // A definition created for a t01.* key is a hint too: the value starts to exist then.
-        boolean created = DEFINITION_CREATED.equals(eventType);
-        if (!changed && !created) {
+        if (!contract.eventType().equals(eventType) && !DEFINITION_CREATED.equals(eventType)) {
             LOG.info("KAFKA_EVENT_UNKNOWN eventType={}", eventType);
             return;
         }
         String paramKey = text(root.path("payload").get("param_key"));
-        boolean tracked = created
-                ? dynamic.tracks(paramKey)
-                : backoffice.domainKey().equals(paramKey) || isDeviceLimitKey(paramKey) || dynamic.tracks(paramKey);
-        if (!tracked) {
+        if (!isTracked(eventType, paramKey)) {
             LOG.info("KAFKA_EVENT_PARAMETER_NOT_TRACKED paramKey={}", paramKey);
             return;
         }
         refresher.requestRead();
+    }
+
+    /**
+     * A change can be for any tracked key. A definition created from the catalog can only
+     * be for a t01.* key: the domains and the device limit already exist in Backoffice.
+     *
+     * @param eventType the type of an event this listener handles
+     * @param paramKey the key the event is about
+     * @return whether the event asks for a read
+     */
+    private boolean isTracked(String eventType, String paramKey) {
+        if (DEFINITION_CREATED.equals(eventType)) {
+            return dynamic.tracks(paramKey);
+        }
+        return backoffice.domainKey().equals(paramKey) || isDeviceLimitKey(paramKey) || dynamic.tracks(paramKey);
     }
 
     private boolean isDeviceLimitKey(String paramKey) {

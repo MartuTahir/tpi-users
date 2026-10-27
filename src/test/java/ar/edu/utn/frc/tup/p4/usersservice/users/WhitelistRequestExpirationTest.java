@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
@@ -27,6 +30,20 @@ class WhitelistRequestExpirationTest {
 
     private WhitelistRequest pending() {
         return WhitelistRequest.create("PERSON@utn.edu.ar", UUID.randomUUID(), "Reason", NOW, NOW.plusSeconds(60));
+    }
+
+    @Test
+    void deadlineFollowsTheLifetimeBackofficeSets() {
+        DynamicParameters parameters = DynamicParametersFixture.defaults();
+        parameters.reconcile(ParameterCatalog.WHITELIST_REQUEST_EXPIRATION_DAYS, new IntegerParameterValue(3, 2));
+        WhitelistRequestProperties properties = new WhitelistRequestProperties(
+                Duration.ofHours(2), Duration.ofMinutes(5), Duration.ofMinutes(4), 100, false);
+        var service = new WhitelistRequestExpirationService(mock(WhitelistRequestRepository.class), properties,
+                Clock.fixed(NOW, ZoneOffset.UTC), parameters);
+
+        WhitelistRequest request = service.newRequest("PERSON@utn.edu.ar", UUID.randomUUID(), "Reason");
+
+        assertThat(request.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofDays(3)));
     }
 
     @Test

@@ -2,7 +2,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
@@ -36,9 +39,10 @@ import static org.mockito.Mockito.when;
 class StaffInvitationTokenServiceTest {
     private final StaffInvitationRepository repository = mock(StaffInvitationRepository.class);
     private final EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
+    private final DynamicParameters parameters = DynamicParametersFixture.defaults();
     private final StaffInvitationTokenService service = new StaffInvitationTokenService(repository, ephemeral,
             new StaffInvitationProperties(), new OtpProperties(Duration.ofMinutes(30), Duration.ofMinutes(5), 5),
-            new ObjectMapper(), DynamicParametersFixture.defaults());
+            new ObjectMapper(), parameters);
     private final UUID inviterId = UUID.randomUUID();
 
     @BeforeEach
@@ -310,6 +314,19 @@ class StaffInvitationTokenServiceTest {
         assertThat(invitation.getUserId()).isEqualTo(user);
         verify(ephemeral).save(eq("invit:staff:stage:" + invitation.getId()),
                 org.mockito.ArgumentMatchers.contains("\"passwordHash\":\"hash\""), any());
+    }
+
+    @Test
+    void theStagedRegistrationLivesAsLongAsTheInvitationBackofficeSets() {
+        StaffInvitation invitation = live();
+        parameters.reconcile(ParameterCatalog.STAFF_INVITATION_TTL_HOURS, new IntegerParameterValue(48, 2));
+        when(repository.findByTokenHashForUpdate(any())).thenReturn(Optional.of(invitation));
+        when(ephemeral.generateOneTimeCode(anyString(), any())).thenReturn("111111");
+
+        service.stageRegistration("a-token", form(), "hash", null);
+
+        verify(ephemeral).save(eq("invit:staff:stage:" + invitation.getId()), anyString(),
+                eq(Duration.ofHours(48)));
     }
 
     @Test
