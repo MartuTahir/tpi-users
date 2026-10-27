@@ -90,7 +90,11 @@ public class UserCollectionService {
         return CollectionPageResponse.from(users.findAll(query.predicate(), query.page()).map(this::project));
     }
 
-    /** Only the full account reader that also manages every role sees every role; the others see the staff. */
+    /**
+     * Only the full account reader that also manages every role sees every role; the others see the staff.
+     * @param effective permissions currently granted to the caller
+     * @return {@code true} when the caller can see every role
+     */
     private static boolean readsEveryRole(EffectivePermissionService.Snapshot effective) {
         return effective.permissions().contains(UsersPermissions.USERS_READ)
                 && effective.permissions().contains(UsersPermissions.USERS_CREATE);
