@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -21,7 +21,7 @@ class InvitationCodeStoreTest {
 
     private final EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
     private final InvitationCodeStore store = new InvitationCodeStore(
-            ephemeral, new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)));
+            ephemeral, DynamicParametersFixture.defaults());
 
     @Test
     void aMissingCounterReadsAsZero() {

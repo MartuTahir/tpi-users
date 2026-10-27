@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
@@ -37,7 +38,7 @@ class StaffInvitationTokenServiceTest {
     private final EphemeralTokenService ephemeral = mock(EphemeralTokenService.class);
     private final StaffInvitationTokenService service = new StaffInvitationTokenService(repository, ephemeral,
             new StaffInvitationProperties(), new OtpProperties(Duration.ofMinutes(30), Duration.ofMinutes(5), 5),
-            new ObjectMapper());
+            new ObjectMapper(), DynamicParametersFixture.defaults());
     private final UUID inviterId = UUID.randomUUID();
 
     @BeforeEach

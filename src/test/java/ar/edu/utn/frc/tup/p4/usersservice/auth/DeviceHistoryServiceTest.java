@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.DeviceHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -64,8 +66,10 @@ class DeviceHistoryServiceTest {
     FakeStore store = new FakeStore();
     TokenStore sessions = mock(TokenStore.class);
     DeviceHistoryProperties props = new DeviceHistoryProperties(Duration.ofDays(730), Duration.ofDays(730), 2);
+    DynamicParameters parameters = DynamicParametersFixture.of(Duration.ofDays(7), Duration.ofDays(7),
+            Duration.ofHours(168), Duration.ofDays(730), Duration.ofDays(7));
     DeviceHistoryService service = new DeviceHistoryService(store, sessions, props,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), parameters);
 
     UUID student = UUID.randomUUID();
 
@@ -240,7 +244,7 @@ class DeviceHistoryServiceTest {
         DeviceHistoryStore broken = mock(DeviceHistoryStore.class);
         doThrow(new IllegalStateException("redis down")).when(broken).record(any(), any(), any(), any());
         DeviceHistoryService fragile = new DeviceHistoryService(broken, sessions, props,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), parameters);
 
         assertThatCode(() -> fragile.recordLogin(student, DEVICE)).doesNotThrowAnyException();
     }

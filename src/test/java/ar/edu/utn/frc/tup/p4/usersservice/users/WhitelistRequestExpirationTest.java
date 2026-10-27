@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.RequestStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
@@ -33,7 +34,8 @@ class WhitelistRequestExpirationTest {
         WhitelistRequestProperties properties = new WhitelistRequestProperties(
                 Duration.ofHours(2), Duration.ofMinutes(5), Duration.ofMinutes(4), 100, false);
         var service = new WhitelistRequestExpirationService(mock(WhitelistRequestRepository.class), properties,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC), DynamicParametersFixture.of(Duration.ofDays(7), Duration.ofDays(7),
+                        Duration.ofHours(168), Duration.ofDays(365), Duration.ofHours(2)));
         WhitelistRequest request = service.newRequest("PERSON@utn.edu.ar", UUID.randomUUID(), "Reason");
         assertThat(request.getExpiresAt()).isEqualTo(NOW.plus(Duration.ofHours(2)));
         assertThat(request.getRequestedEmail()).isEqualTo("person@utn.edu.ar");

@@ -1,12 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
 
@@ -26,18 +25,18 @@ public class InvitationCodeStore {
     /** Stores the code and the attempt counter. */
     private final EphemeralTokenService ephemeral;
 
-    /** How long the counter lives: the same window as the invitation code. */
-    private final Duration window;
+    /** The counter lives as long as the invitation code, whatever Backoffice says now. */
+    private final DynamicParameters dynamicParameters;
 
     /**
      * @param ephemeralTokens the Redis boundary
-     * @param registrationProperties registration settings (invitation code TTL)
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public InvitationCodeStore(
             EphemeralTokenService ephemeralTokens,
-            RegistrationProperties registrationProperties) {
+            DynamicParameters dynamicParametersCache) {
         this.ephemeral = ephemeralTokens;
-        this.window = registrationProperties.invitationTtl();
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /**
@@ -79,7 +78,7 @@ public class InvitationCodeStore {
      */
     public OptionalLong recordAttempt(String email) {
         try {
-            return OptionalLong.of(ephemeral.increment(attemptsKey(email), window));
+            return OptionalLong.of(ephemeral.increment(attemptsKey(email), dynamicParameters.invitationTtl()));
         } catch (RuntimeException e) {
             LOG.warn("INVITATION_ATTEMPT_RECORD_FAILED cause={}", e.getClass().getSimpleName());
             return OptionalLong.empty();

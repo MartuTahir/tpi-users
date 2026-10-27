@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -44,6 +45,8 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
     private final EphemeralTokenService ephemeral;
     /** Stores the properties value. */
     private final StaffInvitationProperties properties;
+    /** Parameters Backoffice can change; the invitation lifetime is one of them. */
+    private final DynamicParameters dynamicParameters;
     /** Stores the otpProperties value. */
     private final OtpProperties otpProperties;
     /** Stores the objectMapper value. */
@@ -57,16 +60,18 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
      * @param invitationProperties invitation TTL and policy
      * @param otpConfig OTP lifetime
      * @param mapper JSON mapper for staged registration data
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public StaffInvitationTokenService(StaffInvitationRepository invitationRepository,
                                        EphemeralTokenService ephemeralTokenService,
                                        StaffInvitationProperties invitationProperties, OtpProperties otpConfig,
-                                       ObjectMapper mapper) {
+                                       ObjectMapper mapper, DynamicParameters dynamicParametersCache) {
         this.repository = invitationRepository;
         this.ephemeral = ephemeralTokenService;
         this.properties = invitationProperties;
         this.otpProperties = otpConfig;
         this.objectMapper = mapper;
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /** This implementation preserves the purpose contract for subclasses. */
@@ -92,7 +97,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         }
         String rawToken = newToken();
         StaffInvitation invitation = StaffInvitation.create(whitelistEntry, inviterId,
-                TokenHashing.sha256Base64Url(rawToken), Instant.now().plus(properties.ttl()));
+                TokenHashing.sha256Base64Url(rawToken), Instant.now().plus(dynamicParameters.staffInvitationTtl()));
         if (requestId != null) {
             invitation.associateRequest(requestId);
         }
@@ -260,7 +265,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         StageRegistration stage = new StageRegistration(request.firstNames(), request.lastNames(), passwordHash,
                 request.termsVersion());
         String serialized = serialize(stage);
-        ephemeral.save(stageKey(invitation), serialized, properties.ttl());
+        ephemeral.save(stageKey(invitation), serialized, dynamicParameters.staffInvitationTtl());
         OnRollback.run(() -> ephemeral.delete(stageKey(invitation)));
         return new Challenge(invitation, issueOtp(invitation));
     }
@@ -277,7 +282,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
                 .orElseThrow(ApiException::invalidInvitation);
         String key = stageKey(invitation);
         String serialized = ephemeral.consume(key).orElseThrow(ApiException::invalidInvitation);
-        OnRollback.run(() -> ephemeral.save(key, serialized, properties.ttl()));
+        OnRollback.run(() -> ephemeral.save(key, serialized, dynamicParameters.staffInvitationTtl()));
         try {
             return objectMapper.readValue(serialized, StageRegistration.class);
         } catch (JsonProcessingException exception) {
@@ -409,7 +414,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
 
     private Issued rotate(StaffInvitation invitation) {
         String nextToken = newToken();
-        invitation.rotateToken(TokenHashing.sha256Base64Url(nextToken), Instant.now().plus(properties.ttl()));
+        invitation.rotateToken(TokenHashing.sha256Base64Url(nextToken), Instant.now().plus(dynamicParameters.staffInvitationTtl()));
         repository.save(invitation);
         return new Issued(invitation, nextToken);
     }
