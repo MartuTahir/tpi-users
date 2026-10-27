@@ -106,6 +106,8 @@ class ApiExceptionErrorsTest {
                 .containsExactly(item("password", "USERS_PASSWORD_TOO_COMMON", Map.of()));
         assertThat(ApiException.passwordMismatch("The password confirmation does not match.").getErrors())
                 .containsExactly(item("password_confirmation", "USERS_PASSWORD_MISMATCH", Map.of()));
+        assertThat(ApiException.passwordSameAsCurrent("d").getErrors())
+                .containsExactly(item("new_password", "USERS_PASSWORD_SAME_AS_CURRENT", Map.of()));
     }
 
     @Test

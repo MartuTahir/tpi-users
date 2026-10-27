@@ -292,7 +292,7 @@ class StaffInvitationTokenServiceTest {
     // ---- the staged registration ----
 
     private static StaffInvitationRegisterRequest form() {
-        return new StaffInvitationRegisterRequest("tok", "Ana", "Perez", "pw", "pw", "v1");
+        return new StaffInvitationRegisterRequest("tok", "Ana", "Perez", "pw", "pw", "v1", null);
     }
 
     @Test

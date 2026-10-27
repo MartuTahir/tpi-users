@@ -3,10 +3,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationAvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationPeekResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
@@ -15,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
@@ -44,6 +48,10 @@ public class StaffInvitationHandler {
     private static final int VERIFY_RATE_LIMIT = 10;
     /** Maximum resend attempts per window. */
     private static final int RESEND_RATE_LIMIT = 3;
+    /** Maximum photo uploads per window and token. */
+    private static final int AVATAR_RATE_LIMIT = 10;
+    /** Window for photo upload limits. */
+    private static final Duration AVATAR_RATE_WINDOW = Duration.ofHours(1);
     /** Stores the tokens value. */
     private final StaffInvitationTokenService tokens;
     /** Stores the users value. */
@@ -62,6 +70,8 @@ public class StaffInvitationHandler {
     private final TermsAcceptanceRecorder termsLog;
     /** Publishes the directory copy of an account that just became ACTIVE. */
     private final UserUpsertedPublisher userUpserted;
+    /** Presigned photo uploads and their promotion to the final key. */
+    private final AvatarService avatars;
 
     /**
      * @param userRepository user accounts
@@ -73,6 +83,7 @@ public class StaffInvitationHandler {
      * @param termsVersionService reads the current ACTIVE terms version
      * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      * @param userUpsertedPublisher publishes the directory copy of an account that became ACTIVE
+     * @param avatarService presigned photo uploads and promotion
      */
     public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
                                   UserRepository userRepository,
@@ -82,7 +93,8 @@ public class StaffInvitationHandler {
                                   NotificationEventPublisher notificationPublisher,
                                   TermsVersionService termsVersionService,
                                   TermsAcceptanceRecorder termsAcceptanceRecorder,
-                                  UserUpsertedPublisher userUpsertedPublisher) {
+                                  UserUpsertedPublisher userUpsertedPublisher,
+                                  AvatarService avatarService) {
         this.tokens = invitationTokenService;
         this.users = userRepository;
         this.emailPolicy = institutionalEmailPolicy;
@@ -92,6 +104,7 @@ public class StaffInvitationHandler {
         this.termsVersions = termsVersionService;
         this.termsLog = termsAcceptanceRecorder;
         this.userUpserted = userUpsertedPublisher;
+        this.avatars = avatarService;
     }
 
     /**
@@ -109,12 +122,14 @@ public class StaffInvitationHandler {
             throw ApiException.invalidInvitation();
         }
         if (existing.filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE).isPresent()) {
-            return new StaffInvitationPeekResponse(invitation.getRole(), "sign_in", invitation.getExpiresAt());
+            return new StaffInvitationPeekResponse(invitation.getRole(), "sign_in", invitation.getExpiresAt(),
+                    invitation.getEmail());
         }
         if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED).isPresent()) {
             throw ApiException.invalidInvitation();
         }
-        return new StaffInvitationPeekResponse(invitation.getRole(), "register", invitation.getExpiresAt());
+        return new StaffInvitationPeekResponse(invitation.getRole(), "register", invitation.getExpiresAt(),
+                invitation.getEmail());
     }
 
     /**
@@ -151,6 +166,11 @@ public class StaffInvitationHandler {
             throw ApiException.passwordMismatch("The password confirmation does not match.");
         }
         PasswordPolicy.validate(request.password());
+        // Checked now, as the student registration does, so a bad photo is reported on the form
+        // and not after the mailbox code. It also refuses a key of another invitation.
+        if (request.avatarKey() != null) {
+            avatars.checkInvitationUpload(TokenHashing.sha256Base64Url(request.token()), request.avatarKey());
+        }
         String passwordHash = encoder.encode(request.password());
         UUID existingUserId = existing.map(User::getId).orElse(null);
         StaffInvitationTokenService.Challenge challenge = tokens.stageRegistration(request.token(), request,
@@ -184,6 +204,7 @@ public class StaffInvitationHandler {
                 throw ApiException.invalidInvitation();
             }
             user.resumeRegistration(stage.firstNames(), stage.lastNames(), null, stage.passwordHash());
+            promoteAvatar(user, stage, token);
             user.changeRole(invitation.getRole());
             user.activate();
             users.saveAndFlush(user);
@@ -192,6 +213,7 @@ public class StaffInvitationHandler {
         }
         User created = User.create(stage.firstNames(), stage.lastNames(), invitation.getEmail(),
                 stage.passwordHash(), invitation.getRole(), stage.termsVersion());
+        promoteAvatar(created, stage, token);
         created.activate();
         users.saveAndFlush(created);
         termsLog.recordSignUp(created);
@@ -216,6 +238,29 @@ public class StaffInvitationHandler {
                 throw exception;
             }
         }
+    }
+
+    /**
+     * Issues a presigned PUT for the photo of an invited staff member, bound to the token: only
+     * that token can promote the object later.
+     *
+     * @param request the token, content type and size of the image
+     * @return the URL to PUT to, its key and expiry
+     */
+    public InvitationAvatarUploadResponse avatarUpload(InvitationAvatarUploadRequest request) {
+        tokens.enforceRateLimit("avatar", request.token(), AVATAR_RATE_WINDOW, AVATAR_RATE_LIMIT);
+        tokens.peek(request.token());
+        var upload = avatars.requestInvitationUpload(TokenHashing.sha256Base64Url(request.token()),
+                request.contentType(), request.size());
+        return new InvitationAvatarUploadResponse(upload.url(), upload.key(), upload.expiresAt());
+    }
+
+    private void promoteAvatar(User user, StaffInvitationTokenService.StageRegistration stage, String token) {
+        if (stage.avatarKey() == null) {
+            return;
+        }
+        user.changeAvatar(avatars.promoteInvitation(TokenHashing.sha256Base64Url(token), stage.avatarKey(),
+                user.getId()));
     }
 
     private void queueOtp(StaffInvitation invitation, String code, String firstNames) {

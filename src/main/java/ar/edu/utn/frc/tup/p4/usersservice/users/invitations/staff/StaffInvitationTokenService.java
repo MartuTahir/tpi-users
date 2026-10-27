@@ -29,6 +29,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Defines StaffInvitationTokenService for staff invitations. */
+// The StageRegistration record documents one @param per component, past the 6-line CommentSize cap.
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class StaffInvitationTokenService implements InvitationPurposeHandler {
     /** Stores the TOKEN_BYTES value. */
@@ -258,7 +260,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         invitation.markOtpPending();
         repository.save(invitation);
         StageRegistration stage = new StageRegistration(request.firstNames(), request.lastNames(), passwordHash,
-                request.termsVersion());
+                request.termsVersion(), request.avatarKey());
         String serialized = serialize(stage);
         ephemeral.save(stageKey(invitation), serialized, properties.ttl());
         OnRollback.run(() -> ephemeral.delete(stageKey(invitation)));
@@ -444,5 +446,15 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
 
     public record Challenge(StaffInvitation invitation, String code) { }
 
-    public record StageRegistration(String firstNames, String lastNames, String passwordHash, String termsVersion) { }
+    /**
+     * The registration waiting for its mailbox code.
+     *
+     * @param firstNames the given names
+     * @param lastNames the family names
+     * @param passwordHash the hashed password
+     * @param termsVersion the terms version accepted
+     * @param avatarKey the pending photo upload, or null
+     */
+    public record StageRegistration(String firstNames, String lastNames, String passwordHash, String termsVersion,
+                                    String avatarKey) { }
 }
