@@ -17,8 +17,9 @@ import java.time.Instant;
  * @param role the account's role
  * @param accountStatus the account's current status
  * @param createdAt when the account was created
+ * @param avatarUrl presigned URL to read the avatar (valid for one hour), if any
  */
-// 8-component record: checkstyle requires one @param per component, which
+// 10-component record: checkstyle requires one @param per component, which
 // unavoidably exceeds PMD's 6-line CommentSize cap for a record this wide.
 @SuppressWarnings("PMD.CommentSize")
 public record UserListItemResponse(String id,
@@ -27,4 +28,5 @@ public record UserListItemResponse(String id,
                                    @JsonProperty("last_names") String lastNames,
                                    String legajo, String email, Role role,
                                    @JsonProperty("account_status") AccountStatus accountStatus,
-                                   @JsonProperty("created_at") Instant createdAt) { }
+                                   @JsonProperty("created_at") Instant createdAt,
+                                   @JsonProperty("avatar_url") String avatarUrl) { }

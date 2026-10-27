@@ -71,14 +71,10 @@ public record DirectoryQuery(Specification<User> predicate, PageRequest page) {
         // Role is ANDed with visibility: it only narrows.
         Specification<User> filtered = predicate.and(search(phrase))
                 .and((root, query, cb) -> legajo == null ? cb.conjunction() : cb.equal(root.get("legajo"), legajo))
-                .and(oneOf("accountStatus", statuses))
-                .and(oneOf(ROLE, requestedRoles))
+                .and(CollectionPredicates.oneOf("accountStatus", statuses))
+                .and(CollectionPredicates.oneOf(ROLE, requestedRoles))
                 .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
         return new DirectoryQuery(filtered, QueryPaging.page(input, sizes, SORTS, CREATED));
-    }
-
-    private static Specification<User> oneOf(String attribute, List<?> selected) {
-        return (root, query, cb) -> selected.isEmpty() ? cb.conjunction() : root.get(attribute).in(selected);
     }
 
     private static Specification<User> visible(Role role) {

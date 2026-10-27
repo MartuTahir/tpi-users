@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.queries;
 
 import org.springframework.data.jpa.domain.Specification;
 
+import java.util.List;
+
 /** Reusable predicates invoked only with repository-owned field names. */
 public final class CollectionPredicates {
     /** Literal LIKE escape character, independent of MySQL backslash mode. */
@@ -35,6 +37,16 @@ public final class CollectionPredicates {
      */
     public static <T> Specification<T> contains(String field, String text) {
         return (root, query, cb) -> text == null ? cb.conjunction() : cb.like(root.get(field), pattern(text), ESCAPE);
+    }
+
+    /**
+     * @param <T> entity type
+     * @param field reviewed entity attribute
+     * @param selected accepted values
+     * @return membership predicate, unrestricted when nothing is selected
+     */
+    public static <T> Specification<T> oneOf(String field, List<?> selected) {
+        return (root, query, cb) -> selected.isEmpty() ? cb.conjunction() : root.get(field).in(selected);
     }
 
     /**

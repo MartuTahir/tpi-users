@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GoogleLinkService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.SecondaryEmailService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -47,6 +48,7 @@ class GoogleLinkIT extends AbstractIntegrationTest {
     private static final String UNLINKED = "GOOGLE_ACCOUNT_UNLINKED";
 
     @Autowired GoogleLinkService google;
+    @Autowired CredentialService credentials;
     @Autowired SecondaryEmailService secondary;
     @Autowired UserRepository users;
     @Autowired OutboxRepository outbox;
@@ -179,6 +181,116 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         assertType(() -> google.request(second.getId(), credential(sub, gmail()), false),
                 ErrorTypes.GOOGLE_SUBJECT_TAKEN);
         assertThat(count(second.getId(), LINK)).isZero();
+    }
+
+    // ---- Google on the main e-mail ---------------------------------------------------------
+
+    @Test
+    void anAccountWhoseMainEmailIsGmailLinksThatSameGmailWithoutMakingItTheBackup() {
+        String main = "main-" + SUF + "@gmail.com";
+        User user = active(main);
+        String sub = sub();
+
+        var response = google.request(user.getId(), credential(sub, main), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+
+        assertThat(response.result()).isEqualTo(GoogleLinkResult.CODE_REQUIRED);
+        User stored = users.findById(user.getId()).orElseThrow();
+        assertThat(stored.getGoogleSub()).isEqualTo(sub);
+        assertThat(stored.getGoogleEmail()).isEqualTo(main);
+        assertThat(stored.isGoogleOnMainEmail()).isTrue();
+        assertThat(stored.getSecondaryEmail()).isNull();
+        assertThat(payload(latest(user.getId(), LINK)).get("to").asText()).isEqualTo(main);
+    }
+
+    @Test
+    void linkingTheMainGmailKeepsAnotherBackupAndAsksNoReplacement() {
+        String main = "keep-" + SUF + "@gmail.com";
+        String backup = gmail();
+        User user = verifiedBackup(main, backup);
+
+        google.request(user.getId(), credential(sub(), main), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+
+        User stored = users.findById(user.getId()).orElseThrow();
+        assertThat(stored.isGoogleOnMainEmail()).isTrue();
+        assertThat(stored.getSecondaryEmail()).isEqualTo(backup);
+        assertThat(stored.isSecondaryEmailVerified()).isTrue();
+    }
+
+    @Test
+    void withGoogleOnTheMainGmailAnotherBackupIsStoredWithoutUnlinkingGoogleAndNeedsItsOwnProof() {
+        String main = "indep-" + SUF + "@gmail.com";
+        User user = active(main);
+        google.request(user.getId(), credential(sub(), main), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+        String backup = gmail();
+
+        secondary.request(user.getId(), backup, false);
+        secondary.confirm(user.getId(), backup, codeOf(latest(user.getId(), CHANGE)));
+
+        User stored = users.findById(user.getId()).orElseThrow();
+        assertThat(stored.isGoogleLinked()).isTrue();
+        assertThat(stored.getGoogleEmail()).isEqualTo(main);
+        assertThat(stored.getSecondaryEmail()).isEqualTo(backup);
+        assertThat(stored.isSecondaryEmailVerified()).isFalse();
+        assertThat(count(user.getId(), UNLINKED)).isZero();
+    }
+
+    @Test
+    void unlinkingGoogleFromTheMainGmailKeepsTheBackup() {
+        String main = "unl-" + SUF + "@gmail.com";
+        String backup = gmail();
+        User user = verifiedBackup(main, backup);
+        google.request(user.getId(), credential(sub(), main), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+
+        google.unlink(user.getId());
+
+        User stored = users.findById(user.getId()).orElseThrow();
+        assertThat(stored.isGoogleLinked()).isFalse();
+        assertThat(stored.getSecondaryEmail()).isEqualTo(backup);
+    }
+
+    @Test
+    void theDatabaseAcceptsAnIndependentBackupOnlyWhenGoogleIsTheMainEmail() {
+        String main = "db-" + SUF + "@gmail.com";
+        User onMain = active(main);
+        User elsewhere = active("db-other-" + SUF + "@gmail.com");
+
+        assertThat(jdbc.update(
+                "update users set google_sub = ?, google_email = ?, secondary_email = ? where id = ?",
+                sub(), main, gmail(), onMain.getId().toString())).isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.update(
+                "update users set google_sub = ?, google_email = ?, secondary_email = ? where id = ?",
+                sub(), gmail(), gmail(), elsewhere.getId().toString()))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("chk_users_google_mirror");
+    }
+
+    @Test
+    void whenGoogleReportsAnotherAddressTheMainGmailAndTheBackupStayAsTheyAre() {
+        String main = "follow-" + SUF + "@gmail.com";
+        String backup = gmail();
+        String sub = sub();
+        User user = verifiedBackup(main, backup);
+        google.request(user.getId(), credential(sub, main), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+
+        credentials.followGoogleEmail(user.getId(), sub, gmail());
+
+        User stored = users.findById(user.getId()).orElseThrow();
+        assertThat(stored.getGoogleEmail()).isEqualTo(main);
+        assertThat(stored.getSecondaryEmail()).isEqualTo(backup);
+    }
+
+    @Test
+    void anInstitutionalMainEmailStillCannotBeLinkedAsGoogle() {
+        String main = "inst-" + SUF + "@utn.edu.ar";
+        User user = active(main);
+
+        assertType(() -> google.request(user.getId(), credential(sub(), main), false),
+                ErrorTypes.INSTITUTIONAL_EMAIL);
     }
 
     @Test

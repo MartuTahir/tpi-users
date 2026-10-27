@@ -17,13 +17,15 @@ import java.util.UUID;
  */
 public record WhitelistQuery(Specification<EmailWhitelist> predicate, PageRequest page) {
     /** New keys that opt into strict parsing on the existing endpoint. */
-    public static final Set<String> FILTER_KEYS = Set.of("email", "createdFrom", "createdTo", "sort", "direction");
+    public static final Set<String> FILTER_KEYS = Set.of("email", "role", "createdFrom", "createdTo", "sort", "direction");
     /** Email parameter and entity attribute. */
     private static final String EMAIL = "email";
+    /** Role parameter and entity attribute. */
+    private static final String ROLE = "role";
     /** Timestamp attribute and default sort key. */
     private static final String CREATED = "createdAt";
     /** Explicit public query keys. */
-    private static final Set<String> KEYS = Set.of("page", "size", "sort", "direction", EMAIL, "createdFrom", "createdTo");
+    private static final Set<String> KEYS = Set.of("page", "size", "sort", "direction", EMAIL, ROLE, "createdFrom", "createdTo");
     /** Reviewed public sort mapping. */
     private static final Map<String, List<String>> SORTS = Map.of(CREATED, List.of(CREATED), EMAIL, List.of(EMAIL));
 
@@ -47,6 +49,7 @@ public record WhitelistQuery(Specification<EmailWhitelist> predicate, PageReques
         QueryParameters input = new QueryParameters(parameters, KEYS);
         Specification<EmailWhitelist> predicate = CollectionPredicates.<EmailWhitelist>active()
                 .and(CollectionPredicates.contains(EMAIL, input.text(EMAIL, QueryParameters.EMAIL_LENGTH)))
+                .and(CollectionPredicates.oneOf(ROLE, input.categories(ROLE, Role.class)))
                 .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")))
                 .and((root, query, cb) -> organizationId == null
                         ? cb.isNull(root.get("organizationId"))

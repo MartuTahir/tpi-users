@@ -1,0 +1,65 @@
+package ar.edu.utn.frc.tup.p4.usersservice.users;
+
+import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.ProfileImageStorage;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserCollectionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.util.LinkedMultiValueMap;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+
+/** Both directory endpoints carry the presigned avatar URL, and only for accounts that have a photo. */
+class UserDirectoryAvatarIT extends AbstractIntegrationTest {
+
+    @Autowired UserService users;
+    @Autowired UserCollectionService collections;
+    @Autowired UserRepository repo;
+    @Autowired PasswordEncoder encoder;
+    @MockitoSpyBean ProfileImageStorage images;
+
+    @Test
+    void the_legacy_and_the_paged_directory_return_the_avatar_url_of_accounts_with_a_photo() {
+        User admin = repo.saveAndFlush(User.createAdmin("Ad", "Min", mail("avatar-admin"),
+                encoder.encode("validpassword1"), "v1"));
+        User withPhoto = student(mail("avatar-with"));
+        String ref = "avatars/" + withPhoto.getId() + "/a.png";
+        withPhoto.changeAvatar(ref);
+        repo.saveAndFlush(withPhoto);
+        User withoutPhoto = student(mail("avatar-without"));
+        doReturn("https://storage/avatar").when(images).readUrl(ref);
+
+        List<UserListItemResponse> legacy = users.list(admin.getId());
+        List<UserListItemResponse> paged = collections.list(admin.getId(), new LinkedMultiValueMap<>()).content();
+
+        for (List<UserListItemResponse> rows : List.of(legacy, paged)) {
+            assertThat(urlOf(rows, withPhoto)).isEqualTo("https://storage/avatar");
+            assertThat(urlOf(rows, withoutPhoto)).isNull();
+        }
+    }
+
+    private static String urlOf(List<UserListItemResponse> rows, User account) {
+        return rows.stream().filter(row -> row.id().equals(account.getId().toString()))
+                .findFirst().orElseThrow().avatarUrl();
+    }
+
+    private User student(String email) {
+        return repo.saveAndFlush(User.create("First", "Last", email, encoder.encode("validpassword1"),
+                Role.STUDENT, "v1"));
+    }
+
+    private static String mail(String prefix) {
+        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    }
+}

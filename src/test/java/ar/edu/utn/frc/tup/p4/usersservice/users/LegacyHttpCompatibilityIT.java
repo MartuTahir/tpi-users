@@ -145,9 +145,10 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
         for (JsonNode row : rows) {
             List<String> fields = new ArrayList<>();
             row.fieldNames().forEachRemaining(fields::add);
-            // public_ref is additive: the opaque reference a public URL uses instead of the id.
+            // public_ref and avatar_url are additive: the opaque reference a public URL uses instead of the id,
+            // and the presigned photo URL (null without a photo or storage).
             assertThat(fields).containsExactlyInAnyOrder("id", "public_ref", "first_names", "last_names", "legajo",
-                    "email", "role", "account_status", "created_at");
+                    "email", "role", "account_status", "created_at", "avatar_url");
             assertThat(row.get("legajo").isNull()).isTrue();
             for (String field : List.of("id", "public_ref", "first_names", "last_names", "email", "role", "account_status", "created_at")) {
                 assertThat(row.get(field).isTextual()).isTrue();
@@ -254,7 +255,7 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "role=ADMIN&userId=ignored",
+    @ValueSource(strings = {"_=123456", "_=1&_=2&t=one&t=two", "userId=ignored&t=one",
             "page=0&page=1&size=10&size=1", "page=&size=&_=1", "page=0&size=10&t=tracking"})
     void legacy_extras_and_repeated_paging_preserve_the_original_response(String parameters) throws Exception {
         User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
@@ -272,6 +273,17 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
             assertThat(read(route, parameters, manager)).isEqualTo(baseline);
             assertThat(read(route, "page=1&size=8&_1=a&_1=b", manager)).isEqualTo(read(route, "page=1&size=8", manager));
         }
+    }
+
+    /** The whitelist listing filters by role now; the access history still takes it as an ignored extra. */
+    @Test
+    void role_stays_an_ignored_extra_of_the_access_history() throws Exception {
+        User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
+        for (int index = 0; index < 12; index++) {
+            history.saveAndFlush(LoginHistory.create(manager.getId(), START.plusSeconds(index), "203.0.113.8", "own", "AR", "City"));
+        }
+        String route = "/me/access-history";
+        assertThat(read(route, "role=ADMIN&userId=ignored", manager)).isEqualTo(read(route, "", manager));
     }
 
     @Test

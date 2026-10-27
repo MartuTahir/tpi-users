@@ -245,7 +245,15 @@ public class UserController {
                         account status. `page` is zero-based and `size` is 1..100.
                         `users.users.read` or `users.directory.read` is required; a holder of only
                         the directory permission sees PROFESSOR and GESTOR rows. The role scope
-                        applies in either form.""")
+                        applies in either form.
+
+                        ACTIVE accounts only, newest first.
+
+                        ADMIN sees the complete directory. GESTOR and PROFESSOR see only
+                        PROFESSOR/GESTOR accounts, never ADMIN or STUDENT.
+
+                        Each row carries avatar_url, a presigned read URL valid for one hour
+                        (null without a photo): do not store or cache it.""")
     @ApiResponse(responseCode = OK, description = "Legacy array or a page when search/paging is requested.",
             content = @Content(schema = @Schema(oneOf = {UserListPageResponse.class,
                     UserListItemResponse[].class})))

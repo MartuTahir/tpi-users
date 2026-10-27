@@ -438,9 +438,7 @@ public class UserService {
                 : repo.findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
                         organizationId, List.of(Role.PROFESSOR, Role.GESTOR));
         return users.stream()
-                .map(u -> new UserListItemResponse(u.getId().toString(), publicRefs.encode(u.getId()),
-                        u.getFirstNames(), u.getLastNames(), u.getLegajo(), u.getEmail(), u.getRole(),
-                        u.getAccountStatus(), u.getCreatedAt()))
+                .map(u -> UserListRows.of(u, publicRefs, images))
                 .toList();
     }
 
