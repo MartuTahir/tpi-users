@@ -95,7 +95,7 @@ public final class PlatformAuthController {
         return switch (result) {
             case LoginResult.Challenge challenge -> challenge.response();
             case LoginResult.Session session -> {
-                cookies.writeTo(outgoing, session.tokens());
+                cookies.writeTo(outgoing, session.tokens(), SessionCookieService.Namespace.PLATFORM);
                 deviceCookies.write(outgoing, client);
                 yield SessionResponse.from(session.tokens(), true);
             }
@@ -125,7 +125,7 @@ public final class PlatformAuthController {
         ClientContext client = clientContext.resolve(incoming);
         VerifyResult verified = auth.verifyTwoFactor(request.challengeId(), request.code(), null, client,
                 request.rememberDevice(), trustedCookies.transport(incoming, outgoing));
-        cookies.writeTo(outgoing, verified.tokens());
+        cookies.writeTo(outgoing, verified.tokens(), SessionCookieService.Namespace.PLATFORM);
         deviceCookies.write(outgoing, client);
         return SessionResponse.from(verified.tokens(), verified.trustedDevice());
     }
@@ -138,13 +138,13 @@ public final class PlatformAuthController {
      */
     @PostMapping("/refresh")
     public SessionResponse refresh(
-            @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshToken,
+            @CookieValue(name = SessionCookieService.PLATFORM_REFRESH_COOKIE, required = false) String refreshToken,
             HttpServletResponse outgoing) {
         if (refreshToken == null || refreshToken.isBlank() || refreshToken.length() > MAX_REFRESH_TOKEN_LENGTH) {
             throw ApiException.sessionClosed();
         }
         TokenResponse tokens = auth.refresh(refreshToken, null);
-        cookies.writeTo(outgoing, tokens);
+        cookies.writeTo(outgoing, tokens, SessionCookieService.Namespace.PLATFORM);
         return SessionResponse.from(tokens);
     }
 
@@ -160,7 +160,7 @@ public final class PlatformAuthController {
                                  HttpServletRequest incoming, HttpServletResponse outgoing) {
         ClientContext client = clientContext.resolve(incoming);
         TokenResponse tokens = auth.loginWithGoogle(request.credential(), client);
-        cookies.writeTo(outgoing, tokens);
+        cookies.writeTo(outgoing, tokens, SessionCookieService.Namespace.PLATFORM);
         deviceCookies.write(outgoing, client);
         return SessionResponse.from(tokens);
     }

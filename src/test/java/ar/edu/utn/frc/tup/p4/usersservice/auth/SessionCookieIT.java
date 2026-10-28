@@ -114,11 +114,11 @@ class SessionCookieIT extends AbstractIntegrationTest {
         assertCommonAttributes(deviceCookie);
         assertThat(deviceCookie).contains("Path=/api/;");
 
-        String accessCookie = cookieFrom(verificationResponse, SessionCookieService.ACCESS_COOKIE);
+        String accessCookie = cookieFrom(verificationResponse, SessionCookieService.PLATFORM_ACCESS_COOKIE);
         assertCommonAttributes(accessCookie);
         assertThat(accessCookie).contains("Path=/;");
 
-        String refreshCookie = cookieFrom(verificationResponse, SessionCookieService.REFRESH_COOKIE);
+        String refreshCookie = cookieFrom(verificationResponse, SessionCookieService.PLATFORM_REFRESH_COOKIE);
         assertCommonAttributes(refreshCookie);
         assertThat(refreshCookie).contains("Path=/api/users/;");
     }
@@ -133,13 +133,13 @@ class SessionCookieIT extends AbstractIntegrationTest {
         var verificationResponse = post("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + otpSpy.lastCode() + "\"}");
         String refreshCookieValue = extractValue(
-                cookieFrom(verificationResponse, SessionCookieService.REFRESH_COOKIE));
+                cookieFrom(verificationResponse, SessionCookieService.PLATFORM_REFRESH_COOKIE));
 
         var refreshResponse = post("/api/users/public/platform/refresh", "",
-                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refreshCookieValue);
+                "Cookie", SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + refreshCookieValue);
 
         assertThat(refreshResponse.statusCode()).isEqualTo(200);
-        String newRefreshCookie = cookieFrom(refreshResponse, SessionCookieService.REFRESH_COOKIE);
+        String newRefreshCookie = cookieFrom(refreshResponse, SessionCookieService.PLATFORM_REFRESH_COOKIE);
         assertCommonAttributes(newRefreshCookie);
         assertThat(newRefreshCookie).contains("Path=/api/users/;");
         // It was rotated: the new jti differs from the one sent.
@@ -149,7 +149,7 @@ class SessionCookieIT extends AbstractIntegrationTest {
     @Test
     void malformedRefreshCookieReturnsClosedSessionWithoutReachingRedis() throws Exception {
         var refreshResponse = post("/api/users/public/platform/refresh", "",
-                "Cookie", SessionCookieService.REFRESH_COOKIE + "=not-a-uuid");
+                "Cookie", SessionCookieService.PLATFORM_REFRESH_COOKIE + "=not-a-uuid");
 
         assertThat(refreshResponse.statusCode()).isEqualTo(401);
         assertThat(refreshResponse.body()).contains("session-closed");
@@ -162,12 +162,13 @@ class SessionCookieIT extends AbstractIntegrationTest {
                 "validpassword1", null);
 
         var rejected = post("/api/users/public/auth/refresh", "{\"organization_slug\":\"tup\"}",
-                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh + "; "
+                        + SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + refresh);
 
         assertThat(rejected.statusCode()).isEqualTo(401);
         assertThat(rejected.headers().allValues("set-cookie")).isEmpty();
         var accepted = post("/api/users/public/platform/refresh", "",
-                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+                "Cookie", SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + refresh);
         assertThat(accepted.statusCode()).isEqualTo(200);
     }
 
@@ -184,8 +185,10 @@ class SessionCookieIT extends AbstractIntegrationTest {
         repo.saveAndFlush(user);
         String refresh = loginAndGetRefresh("/auth", user.getEmail(), "validpassword1", first.getSlug());
 
+        // The platform route reads its own cookie name, so the organization value is
+        // either absent there or, when forced into that name, rejected by namespace.
         var platformRejected = post("/api/users/public/platform/refresh", "",
-                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
+                "Cookie", SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + refresh);
         var crossOrganizationRejected = post("/api/users/public/auth/refresh",
                 "{\"organization_slug\":\"" + second.getSlug() + "\"}",
                 "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + refresh);
@@ -215,11 +218,14 @@ class SessionCookieIT extends AbstractIntegrationTest {
                     + "\",\"organization_slug\":\"" + organizationSlug + "\"}";
         var verified = post("/api/users/public" + namespace + "/2fa/verify", verifyBody);
         assertThat(verified.statusCode()).isEqualTo(200);
-        return extractValue(cookieFrom(verified, SessionCookieService.REFRESH_COOKIE));
+        String refreshCookie = organizationSlug == null
+                ? SessionCookieService.PLATFORM_REFRESH_COOKIE
+                : SessionCookieService.REFRESH_COOKIE;
+        return extractValue(cookieFrom(verified, refreshCookie));
     }
 
     @Test
-    void logoutClearsAccessAndRefreshCookiesWithZeroMaxAgeAndTheSamePath() throws Exception {
+    void platformLogoutClearsOnlyThePlatformCookiesWithZeroMaxAgeAndTheSamePath() throws Exception {
         User user = createActiveUser("cookie3" + SUF, "validpassword1");
 
         var logoutResponse = post("/api/users/auth/logout", "",
@@ -230,13 +236,97 @@ class SessionCookieIT extends AbstractIntegrationTest {
 
         assertThat(logoutResponse.statusCode()).isEqualTo(200);
 
-        String accessClear = cookieFrom(logoutResponse, SessionCookieService.ACCESS_COOKIE);
+        String accessClear = cookieFrom(logoutResponse, SessionCookieService.PLATFORM_ACCESS_COOKIE);
         assertCommonAttributes(accessClear);
         assertThat(accessClear).contains("Path=/;").contains("Max-Age=0");
 
-        String refreshClear = cookieFrom(logoutResponse, SessionCookieService.REFRESH_COOKIE);
+        String refreshClear = cookieFrom(logoutResponse, SessionCookieService.PLATFORM_REFRESH_COOKIE);
         assertCommonAttributes(refreshClear);
         assertThat(refreshClear).contains("Path=/api/users/;").contains("Max-Age=0");
+        assertThat(logoutResponse.headers().allValues("set-cookie"))
+                .noneMatch(c -> c.startsWith(SessionCookieService.ACCESS_COOKIE + "=")
+                        || c.startsWith(SessionCookieService.REFRESH_COOKIE + "="));
+    }
+
+    @Test
+    void organizationLogoutClearsOnlyTheOrganizationCookies() throws Exception {
+        Organization org = organizations.saveAndFlush(Organization.create(
+                "logout-" + UUID.randomUUID().toString().substring(0, 8), "Logout"));
+        User user = User.createForOrganization(org.getId(), "Ana", "Perez",
+                "logout-org" + SUF, encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(user);
+
+        var logoutResponse = post("/api/users/auth/logout", "",
+                IdentityHeaders.PRINCIPAL_TYPE, "user",
+                IdentityHeaders.USER_ID, user.getId().toString(),
+                IdentityHeaders.USER_ROLES, Role.STUDENT.name(),
+                IdentityHeaders.SESSION_ID, "test-session",
+                IdentityHeaders.ORGANIZATION_ID, org.getId().toString());
+
+        assertThat(logoutResponse.statusCode()).isEqualTo(200);
+        assertThat(cookieFrom(logoutResponse, SessionCookieService.ACCESS_COOKIE))
+                .contains("Path=/;").contains("Max-Age=0");
+        assertThat(cookieFrom(logoutResponse, SessionCookieService.REFRESH_COOKIE))
+                .contains("Path=/api/users/;").contains("Max-Age=0");
+        assertThat(logoutResponse.headers().allValues("set-cookie"))
+                .noneMatch(c -> c.startsWith(SessionCookieService.PLATFORM_ACCESS_COOKIE + "=")
+                        || c.startsWith(SessionCookieService.PLATFORM_REFRESH_COOKIE + "="));
+    }
+
+    @Test
+    void platformAndOrganizationSessionsShareOneCookieJarWithoutInterfering() throws Exception {
+        User platformUser = createActiveUser("jar-platform" + SUF, "validpassword1");
+        Organization org = organizations.saveAndFlush(Organization.create(
+                "jar-" + UUID.randomUUID().toString().substring(0, 8), "Jar"));
+        User orgUser = User.createForOrganization(org.getId(), "Ana", "Perez",
+                "jar-org" + SUF, encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        orgUser.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(orgUser);
+        String platformRefresh = loginAndGetRefresh("/platform", "jar-platform" + SUF, "validpassword1", null);
+        String orgRefresh = loginAndGetRefresh("/auth", orgUser.getEmail(), "validpassword1", org.getSlug());
+        // What the browser would send to /api/users/: both refresh cookies at once.
+        String jar = SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + platformRefresh + "; "
+                + SessionCookieService.REFRESH_COOKIE + "=" + orgRefresh;
+
+        var platformRefreshed = post("/api/users/public/platform/refresh", "", "Cookie", jar);
+        var orgRefreshed = post("/api/users/public/auth/refresh",
+                "{\"organization_slug\":\"" + org.getSlug() + "\"}", "Cookie", jar);
+
+        assertThat(platformRefreshed.statusCode()).isEqualTo(200);
+        assertThat(orgRefreshed.statusCode()).isEqualTo(200);
+        // Each response only rotates its own namespace.
+        assertThat(platformRefreshed.headers().allValues("set-cookie")).noneMatch(
+                c -> c.startsWith(SessionCookieService.ACCESS_COOKIE + "=")
+                        || c.startsWith(SessionCookieService.REFRESH_COOKIE + "="));
+        assertThat(orgRefreshed.headers().allValues("set-cookie")).noneMatch(
+                c -> c.startsWith(SessionCookieService.PLATFORM_ACCESS_COOKIE + "=")
+                        || c.startsWith(SessionCookieService.PLATFORM_REFRESH_COOKIE + "="));
+        String platformNext = extractValue(cookieFrom(platformRefreshed, SessionCookieService.PLATFORM_REFRESH_COOKIE));
+        String orgNext = extractValue(cookieFrom(orgRefreshed, SessionCookieService.REFRESH_COOKIE));
+
+        // Logging out of the platform session does not close the organization one.
+        var platformLogout = post("/api/users/auth/logout", "",
+                "Cookie", SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + platformNext,
+                IdentityHeaders.PRINCIPAL_TYPE, "user",
+                IdentityHeaders.USER_ID, platformUser.getId().toString(),
+                IdentityHeaders.USER_ROLES, Role.STUDENT.name(),
+                IdentityHeaders.SESSION_ID, "jar-platform-session");
+        assertThat(platformLogout.statusCode()).isEqualTo(200);
+        var orgStillWorks = post("/api/users/public/auth/refresh",
+                "{\"organization_slug\":\"" + org.getSlug() + "\"}",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + orgNext);
+        assertThat(orgStillWorks.statusCode()).isEqualTo(200);
+        String orgLast = extractValue(cookieFrom(orgStillWorks, SessionCookieService.REFRESH_COOKIE));
+
+        // The platform refresh died with its logout, and the organization one survives its own.
+        var platformGone = post("/api/users/public/platform/refresh", "",
+                "Cookie", SessionCookieService.PLATFORM_REFRESH_COOKIE + "=" + platformNext);
+        assertThat(platformGone.statusCode()).isEqualTo(401);
+        var orgStill = post("/api/users/public/auth/refresh",
+                "{\"organization_slug\":\"" + org.getSlug() + "\"}",
+                "Cookie", SessionCookieService.REFRESH_COOKIE + "=" + orgLast);
+        assertThat(orgStill.statusCode()).isEqualTo(200);
     }
 
     @Test

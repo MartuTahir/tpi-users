@@ -101,8 +101,8 @@ class GoogleLoginIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(header().stringValues("Set-Cookie",
                         org.hamcrest.Matchers.hasItems(
-                                 org.hamcrest.Matchers.startsWith("fu_at="),
-                                 org.hamcrest.Matchers.startsWith("fu_rt="),
+                                 org.hamcrest.Matchers.startsWith("fu_pat="),
+                                 org.hamcrest.Matchers.startsWith("fu_prt="),
                                  org.hamcrest.Matchers.startsWith("fu_did=" + device + ";"))))
                 .andReturn().getResponse();
         assertThat(response.getCookie("fu_did")).isNotNull().satisfies(cookie -> {

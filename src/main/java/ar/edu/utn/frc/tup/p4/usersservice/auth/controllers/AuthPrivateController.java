@@ -102,7 +102,8 @@ public class AuthPrivateController {
      * Closes a person's session and clears its session cookies.
      *
      * @param p authenticated gateway principal
-     * @param refreshJti optional refresh-token identifier from the session cookie
+     * @param organizationRefreshJti optional refresh-token identifier of an organization session
+     * @param platformRefreshJti optional refresh-token identifier of a platform session
      * @param response response receiving cookie-clearing headers
      */
     @Operation(summary = "Closes the session",
@@ -124,12 +125,23 @@ public class AuthPrivateController {
     @SkipAccountGate({SkipAccountGate.Gate.ACCOUNT_STATUS, SkipAccountGate.Gate.PASSWORD,
                       SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     public void logout(@AuthenticationPrincipal GatewayPrincipal p,
-                       @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false) String refreshJti,
+                       @CookieValue(name = SessionCookieService.REFRESH_COOKIE, required = false)
+                       String organizationRefreshJti,
+                       @CookieValue(name = SessionCookieService.PLATFORM_REFRESH_COOKIE, required = false)
+                       String platformRefreshJti,
                        HttpServletResponse response) {
         requirePersonWithSession(p);
+        // The access token says which namespace is closing: only that namespace's
+        // cookies are read and cleared, so the other session in the same browser
+        // keeps working.
+        SessionCookieService.Namespace namespace = p.organizationId() == null
+                ? SessionCookieService.Namespace.PLATFORM
+                : SessionCookieService.Namespace.ORGANIZATION;
+        String refreshJti = namespace == SessionCookieService.Namespace.PLATFORM
+                ? platformRefreshJti : organizationRefreshJti;
         auth.logout(p.id(), p.sessionId(), refreshJti);
-        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
-        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess(namespace).toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh(namespace).toString());
     }
 
     // Exempt from PASSWORD (it is that gate's way out) and from ONBOARDING too.
@@ -180,8 +192,11 @@ public class AuthPrivateController {
         // a public route — and the gateway rejects it with session-closed
         // before it ever reaches the login logic. The user can only escape by
         // wiping cookies by hand.
-        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess().toString());
-        response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh().toString());
+        // The change closes every session of the person, so both namespaces are dropped.
+        for (SessionCookieService.Namespace namespace : SessionCookieService.Namespace.values()) {
+            response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearAccess(namespace).toString());
+            response.addHeader(HttpHeaders.SET_COOKIE, cookies.clearRefresh(namespace).toString());
+        }
         // DEC-56: every trusted device of the user was revoked on the server (deleteSession);
         // drop the browser's own cookie too, best effort.
         trustedCookies.clear(response, p.id());
