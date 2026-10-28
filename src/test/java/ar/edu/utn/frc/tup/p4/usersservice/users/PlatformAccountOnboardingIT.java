@@ -99,8 +99,8 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
                         "code", otpSpy.lastCode())));
         assertThat(verified.statusCode()).isEqualTo(200);
         String access = verified.headers().allValues(HttpHeaders.SET_COOKIE).stream()
-                .filter(c -> c.startsWith("fu_at=")).findFirst().orElseThrow()
-                .split(";")[0].substring("fu_at=".length());
+                .filter(c -> c.startsWith("fu_pat=")).findFirst().orElseThrow()
+                .split(";")[0].substring("fu_pat=".length());
         return SignedJWT.parse(access).getJWTClaimsSet();
     }
 

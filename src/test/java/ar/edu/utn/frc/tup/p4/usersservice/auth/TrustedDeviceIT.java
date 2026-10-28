@@ -245,8 +245,8 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(body(again).has("challenge_id")).isFalse();
         assertThat(body(again).get("expires_in").asLong()).isPositive();
         assertThat(body(again).get("trusted_device").asBoolean()).isTrue();
-        assertThat(setCookie(again, SessionCookieService.ACCESS_COOKIE)).isNotBlank();
-        assertThat(setCookie(again, SessionCookieService.REFRESH_COOKIE)).isNotBlank();
+        assertThat(setCookie(again, SessionCookieService.PLATFORM_ACCESS_COOKIE)).isNotBlank();
+        assertThat(setCookie(again, SessionCookieService.PLATFORM_REFRESH_COOKIE)).isNotBlank();
         assertThat(browser.token(user)).isNotEqualTo(first);
         // No code was sent: the second factor was really skipped.
         assertThat(otpSpy.lastCode()).isEqualTo(codeBefore);
