@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import java.util.HashSet;
 import java.util.Set;
 
 /**
@@ -162,6 +163,10 @@ public enum FactoryPack {
         );
     }
     private static Set<String> professorPermissions() {
+        return combine(professorPermissionsPart1(), professorPermissionsPart2());
+    }
+
+    private static Set<String> professorPermissionsPart1() {
         return Set.of(
                 "accounting.accounts.read",
                 "accounting.cohort-economy.read",
@@ -262,7 +267,12 @@ public enum FactoryPack {
                 "notifications.ia-governance.acknowledge",
                 "notifications.ia-governance.read",
                 "notifications.moderation.read",
-                "notifications.poll-voters.read",
+                "notifications.poll-voters.read"
+        );
+    }
+
+    private static Set<String> professorPermissionsPart2() {
+        return Set.of(
                 "notifications.retained-chat.read",
                 "notifications.teacher-panel.read",
                 "practical-challenge.assessment-evidence.read",
@@ -325,9 +335,9 @@ public enum FactoryPack {
                 "theoretical-challenge.marketplace.read",
                 "theoretical-challenge.marketplace.write",
                 "users.directory.read",
-                "users.whitelist-requests.write");
+                "users.whitelist-requests.write"
+        );
     }
-
     private static Set<String> gestorPermissions() {
         return Set.of(
                 "accounting.accounts.read",
@@ -443,6 +453,10 @@ public enum FactoryPack {
     }
 
     private static Set<String> adminPermissions() {
+        return combine(adminPermissionsPart1(), adminPermissionsPart2());
+    }
+
+    private static Set<String> adminPermissionsPart1() {
         return Set.of(
                 "accounting.accounts.read",
                 "accounting.audit.read",
@@ -543,7 +557,12 @@ public enum FactoryPack {
                 "llm.provider-credential.write",
                 "llm.provider.read",
                 "llm.provider.write",
-                "llm.rag-admin.read",
+                "llm.rag-admin.read"
+        );
+    }
+
+    private static Set<String> adminPermissionsPart2() {
+        return Set.of(
                 "llm.rag-admin.write",
                 "llm.rag.read",
                 "llm.rag.write",
@@ -643,9 +662,9 @@ public enum FactoryPack {
                 "users.whitelist-requests.read",
                 "users.whitelist-requests.resolve",
                 "users.whitelist.read",
-                "users.whitelist.write");
+                "users.whitelist.write"
+        );
     }
-
     private static Set<String> platformPermissions() {
         return Set.of(
                 "backoffice.git.write",
@@ -669,6 +688,12 @@ public enum FactoryPack {
                 "sandbox.pipeline-target.read",
                 "sandbox.pipeline-target.write",
                 "users.platform-settings.write");
+    }
+
+    private static Set<String> combine(Set<String> first, Set<String> second) {
+        Set<String> combined = new HashSet<>(first);
+        combined.addAll(second);
+        return Set.copyOf(combined);
     }
 
     /**
