@@ -15,8 +15,7 @@ class FactoryPackTest {
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
     private static final Set<String> PLATFORM_SCOPED_SERVICE_PERMISSIONS = Set.of(
             "backoffice.git.write", "backoffice.global-parameters.read", "notifications.categories.write",
-            "notifications.templates.write", "notifications.triggers.write", "sandbox.grading-profile.write",
-            "sandbox.pipeline-target.read", "sandbox.pipeline-target.write", "users.platform-settings.write");
+            "notifications.templates.write", "notifications.triggers.write", "users.platform-settings.write");
 
     @Test
     void thereAreSixPacksAndTheRoleOnesAreTheFourRoles() {
@@ -72,30 +71,34 @@ class FactoryPackTest {
                 "llm.personal-key.write");
         assertThat(FactoryPack.PROFESSOR.permissions()).doesNotContain("users.users.read");
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.directory.read", "users.users.read");
-        assertThat(FactoryPack.GESTOR.permissions()).hasSize(114).contains(
+        assertThat(FactoryPack.GESTOR.permissions()).hasSize(115).contains(
                 "users.directory.read", "community.audit.read", "market.offer-status.write", "market.template.read",
+                "community.cohort-oversight.read",
                 "llm.course-agent.read", "llm.course-agent.write", "llm.personal-key.read",
                 "llm.personal-key.write");
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(201).contains(
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(207).contains(
                 "users.directory.read", "users.users.read", "community.audit.read", "notifications.mail-log.read", "market.offer-status.write",
-                "theoretical-challenge.correction.audit", "llm.course-admin.write");
-        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(201);
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(21);
+                "theoretical-challenge.correction.audit", "theoretical-challenge.integrity.audit",
+                "theoretical-challenge.item.audit", "community.cohort-oversight.read",
+                "sandbox.grading-profile.write", "sandbox.pipeline-target.read", "sandbox.pipeline-target.write",
+                "llm.course-admin.write");
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(207);
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(18);
     }
 
     @Test
     void gestorGetsTheHandoffPermissionsIncludingMarketplaceRead() {
-        assertThat(FactoryPack.GESTOR.permissions()).hasSize(114).contains(
+        assertThat(FactoryPack.GESTOR.permissions()).hasSize(115).contains(
                 "users.users.read", "users.users.write", "users.roles.write",
                 "backoffice.alerts.read", "backoffice.reports.read", "backoffice.reports.write",
                 "engine-challenge.marketplace.read", "notifications.moderation.read",
                 "community.moderator.write", "roadmap.challenge.read",
-                "course.attendances.read", "course.attendance.write");
+                "course.attendances.read", "course.attendance.write", "community.cohort-oversight.read");
     }
 
     @Test
     void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(201)
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(207)
                 .contains("users.organization.read", "users.organization.write")
                 .contains("backoffice.alerts.write", "backoffice.ingestion.read", "backoffice.parameter.read",
                         "engine-challenge.outbox.purge", "notifications.moderation-history.read",
@@ -158,19 +161,18 @@ class FactoryPackTest {
     void orgAdminDoesEverythingAdminDoesAndAdministersTheOrganization() {
         assertThat(FactoryPack.ORG_ADMIN.permissions()).isEqualTo(FactoryPack.ADMIN.permissions())
                 .contains("users.organization.write", "users.pack.write", "users.access.write")
-                .hasSize(201);
+                .hasSize(207);
     }
 
     @Test
     void theSuperAdminHoldsOnlyPlatformPermissions() {
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(21).containsExactlyInAnyOrder(
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(18).containsExactlyInAnyOrder(
                 "backoffice.git.write", "backoffice.global-parameters.read", "notifications.categories.write",
                 "notifications.templates.write", "notifications.triggers.write", "platform.access.read",
                 "platform.access.write", "platform.account.read", "platform.account.write",
                 "platform.base-packs.write", "platform.organization.read", "platform.organization.suspend",
                 "platform.organization.write", "platform.pack.write", "platform.support.access",
-                "platform.support.write", "platform.user-stats.read", "sandbox.grading-profile.write",
-                "sandbox.pipeline-target.read", "sandbox.pipeline-target.write", "users.platform-settings.write");
+                "platform.support.write", "platform.user-stats.read", "users.platform-settings.write");
     }
 
     @Test
