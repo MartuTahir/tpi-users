@@ -22,7 +22,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.UUID;
 
@@ -199,9 +198,7 @@ public class PendingCourseReconciler {
     private RosterMembership lookup(User user, String code, String email, UUID organizationId) {
         try {
             CourseRosterCheck result = roster.checkScoped(code, email, organizationId);
-            UUID sourceOrganizationId = roster.resolveRequestOrganization(result.organizationId(), organizationId);
-            return Objects.equals(organizationId, sourceOrganizationId)
-                    ? result.membership() : RosterMembership.NOT_MEMBER;
+            return result.membershipIn(organizationId);
         } catch (RuntimeException e) {
             LOG.warn("PENDING_COURSE_RECONCILE_USER_FAILED userId={} cause={}",
                     user.getId(), e.getClass().getSimpleName());

@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -55,15 +54,15 @@ class InvitationTokenServiceTest {
     @BeforeEach
     void setUp() {
         ephemeral = mock(EphemeralTokenService.class);
-        tokens = new InvitationTokenService(ephemeral, mapper, PROPS, new CourseOriginProperties(TUP_ID));
+        tokens = new InvitationTokenService(ephemeral, mapper, PROPS);
     }
 
     @Test
     void issuing_without_a_live_token_saves_token_index_and_cohort_set() {
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
 
-        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofHours(72), false);
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID));
 
         assertThat(issue.secret()).isNotBlank();
         assertThat(issue.ttl()).isEqualTo(Duration.ofHours(72));
@@ -86,11 +85,11 @@ class InvitationTokenServiceTest {
         InvitationProperties distinct = new InvitationProperties(5, 500, 500,
                 Duration.ofDays(30), Duration.ofDays(45), PROPS.rate());
         InvitationTokenService service = new InvitationTokenService(
-                ephemeral, mapper, distinct, new CourseOriginProperties(TUP_ID));
+                ephemeral, mapper, distinct);
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
 
-        service.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofDays(7), false);
+        service.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofDays(7), false, TUP_ID));
 
         // The set must live as long as the longest possible link (30 days),
         // not as long as the counter happens to live (45 days).
@@ -99,8 +98,8 @@ class InvitationTokenServiceTest {
 
     @Test
     void resend_false_over_a_live_token_reuses_it_and_sends_no_mail() throws Exception {
-        String live = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofDays(3), false).secret();
+        String live = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofDays(3), false, TUP_ID)).secret();
         String hash = TokenHashing.sha256Base64Url(live);
         InvitationTokenState state = new InvitationTokenState(1, InvitationKind.EXISTING, ENTRY,
                 COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(3)), TUP_ID);
@@ -109,8 +108,8 @@ class InvitationTokenServiceTest {
         when(ephemeral.find("invit:cohort-origin:" + COHORT)).thenReturn(Optional.of(TUP_ID.toString()));
         org.mockito.Mockito.clearInvocations(ephemeral);
 
-        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofDays(3), false);
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofDays(3), false, TUP_ID));
 
         assertThat(issue.secret()).isNull();
         assertThat(issue.ttl()).isNull();
@@ -125,8 +124,8 @@ class InvitationTokenServiceTest {
         when(ephemeral.consume("invit:index:" + COHORT + ":" + EMAIL)).thenReturn(Optional.of(oldHash));
         when(ephemeral.consume("invit:token:" + oldHash)).thenReturn(Optional.empty());
 
-        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofHours(72), true);
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), true, TUP_ID));
 
         verify(ephemeral).consume("invit:token:" + oldHash);
         verify(ephemeral).removeFromSet("invit:cohort:" + COHORT, oldHash);
@@ -142,8 +141,8 @@ class InvitationTokenServiceTest {
         tokens.recordCodeAttempt(COHORT, EMAIL);
         tokens.recordCodeAttempt(COHORT, EMAIL);
 
-        tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofHours(72), true);
+        tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), true, TUP_ID));
 
         verify(ephemeral, never()).delete("invit:attempts:" + COHORT + ":" + EMAIL);
     }
@@ -159,8 +158,8 @@ class InvitationTokenServiceTest {
                 .thenReturn(Optional.of(mapper.writeValueAsString(foreign)));
         when(ephemeral.consume(startsWith("invit:token:"))).thenReturn(Optional.empty());
 
-        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofHours(72), false);
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID));
 
         assertThat(issue.secret()).isNull();
         assertThat(issue.mailRequired()).isFalse();
@@ -178,8 +177,8 @@ class InvitationTokenServiceTest {
     void a_ttl_below_the_floor_is_clamped_up_and_logged() {
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
 
-        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofMinutes(10), false);
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofMinutes(10), false, TUP_ID));
 
         assertThat(issue.ttl()).isEqualTo(Duration.ofHours(1));
     }
@@ -188,8 +187,8 @@ class InvitationTokenServiceTest {
     void a_ttl_above_the_ceiling_is_clamped_down() {
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
 
-        InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
-                "Programacion IV", Duration.ofDays(90), false);
+        InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
+                "Programacion IV", Duration.ofDays(90), false, TUP_ID));
 
         assertThat(issue.ttl()).isEqualTo(PROPS.maxLinkTtl());
     }

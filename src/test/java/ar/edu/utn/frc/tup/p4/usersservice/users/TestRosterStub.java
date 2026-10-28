@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
@@ -22,23 +21,28 @@ public class TestRosterStub extends CourseRosterClient {
 
     private volatile RosterMembership answer = RosterMembership.MEMBER;
     private volatile UUID responseOrganizationId;
+    private volatile boolean omitOrganization;
     private volatile String lastInvitationCode;
     private volatile String lastEmail;
     private volatile UUID lastOrganizationId;
     private volatile boolean askedInsideTransaction;
 
-    public TestRosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props,
-                          CourseOriginProperties originProperties) {
-        super(serviceTokens, props, originProperties);
+    public TestRosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props) {
+        super(serviceTokens, props);
     }
 
     public void answer(RosterMembership next) { this.answer = next; }
 
+    /** Courses reports this organization instead of echoing the requested one. */
     public void responseOrganizationId(UUID next) { this.responseOrganizationId = next; }
+
+    /** Courses answers a member without naming any organization: a contract error, so UNAVAILABLE. */
+    public void omitResponseOrganization() { this.omitOrganization = true; }
 
     public void reset() {
         this.answer = RosterMembership.MEMBER;
         this.responseOrganizationId = null;
+        this.omitOrganization = false;
         this.lastInvitationCode = null;
         this.lastEmail = null;
         this.lastOrganizationId = null;
@@ -59,15 +63,20 @@ public class TestRosterStub extends CourseRosterClient {
         this.lastEmail = email;
         this.lastOrganizationId = organizationId;
         this.askedInsideTransaction = TransactionSynchronizationManager.isActualTransactionActive();
-        return new CourseRosterCheck(answer, responseOrganizationId);
+        if (answer != RosterMembership.MEMBER) {
+            return new CourseRosterCheck(answer, null);
+        }
+        if (omitOrganization) {
+            return new CourseRosterCheck(RosterMembership.UNAVAILABLE, null);
+        }
+        return new CourseRosterCheck(answer, responseOrganizationId != null ? responseOrganizationId : organizationId);
     }
 
     @TestConfiguration
     public static class Config {
         @Bean @Primary
-        TestRosterStub rosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props,
-                                  CourseOriginProperties originProperties) {
-            return new TestRosterStub(serviceTokens, props, originProperties);
+        TestRosterStub rosterStub(ServiceTokenProvider serviceTokens, CourseClientProperties props) {
+            return new TestRosterStub(serviceTokens, props);
         }
     }
 }

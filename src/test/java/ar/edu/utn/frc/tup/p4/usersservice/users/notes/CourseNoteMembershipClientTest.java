@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CourseNoteMembershipClientTest {
     private final UUID cohort = UUID.randomUUID();
     private final UUID person = UUID.randomUUID();
+    private final UUID organization = UUID.randomUUID();
     private HttpServer server;
     private CourseNoteMembershipClient client;
     private String body;
@@ -64,11 +65,18 @@ class CourseNoteMembershipClientTest {
 
     @Test
     void realHttpTransportUsesExistingAudienceScopeAndIndividualMembershipContract() {
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.ALLOWED);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.ALLOWED);
         assertThat(uri.get().getPath()).isEqualTo("/api/course/course-cohorts/" + cohort + "/membership");
-        assertThat(uri.get().getQuery()).isEqualTo("user_id=" + person);
+        assertThat(uri.get().getQuery()).isEqualTo("user_id=" + person + "&organization_id=" + organization);
         assertThat(authorization.get()).isEqualTo("Bearer test-service-token");
         assertThat(tokenRequest.get()).isEqualTo("course-service course.enrollment.read");
+    }
+
+    @Test
+    void neverCallsCoursesWithoutAnOrganization() {
+        uri.set(null);
+        assertThat(client.check(null, cohort, person)).isEqualTo(NoteMembershipClient.Access.DENIED);
+        assertThat(uri.get()).isNull();
     }
 
     @ParameterizedTest
@@ -78,41 +86,41 @@ class CourseNoteMembershipClientTest {
             "ARCHIVED,STUDENT,true,false,false", "DRAFT,STUDENT,true,false,false"})
     void deniesInactiveCohortsAndUnauthorizedRoles(String state, String role, boolean read, boolean write, boolean allowed) {
         body = membership(cohort, state, role, read, write);
-        assertThat(client.check(cohort, person)).isEqualTo(allowed
+        assertThat(client.check(organization, cohort, person)).isEqualTo(allowed
                 ? NoteMembershipClient.Access.ALLOWED : NoteMembershipClient.Access.DENIED);
     }
 
     @Test
     void mismatchedCohortAndMissingFieldsCannotGrantAccess() {
         body = membership(UUID.randomUUID(), "ACTIVE", "STUDENT", true, false);
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.DENIED);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.DENIED);
         body = "{}";
-        assertThat(client.check(cohort, person)).isNotEqualTo(NoteMembershipClient.Access.ALLOWED);
+        assertThat(client.check(organization, cohort, person)).isNotEqualTo(NoteMembershipClient.Access.ALLOWED);
     }
 
     @Test
     void unavailableMalformedAndNotFoundAllFailClosed() {
         status = 503;
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
         status = 403;
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
         status = 404;
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.DENIED);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.DENIED);
         status = 200;
         body = "not-json";
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
     }
 
     @Test
     void slowAuthorityIsCutOffAndNeverGrantsAccess() {
         delay = 1500;
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
     }
 
     @Test
     void malformedPermissionTypesAreUnavailableRatherThanCoercedIntoAuthority() {
         body = membership(cohort, "ACTIVE", "STUDENT", true, false).replace(":true", ":\"true\"");
-        assertThat(client.check(cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
+        assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.UNAVAILABLE);
     }
 
     private String membership(UUID id, String state, String role, boolean read, boolean write) {

@@ -1517,7 +1517,7 @@ order. Found rows always contain `id`, `found`, `first_names`, `last_names`,
 Missing, soft-deleted and non-`ACTIVE` accounts, and accounts of another
 organization, all return only `id` and `found: false`. A person reads in its
 gateway organization context; a service names its organization with
-`?organization_id=` (P9) and keeps the logged legacy TUP scope without it.
+`?organization_id=` (P9) and is rejected with `403 access-denied` without it.
 The endpoint reads all users in one query, and avatar URLs are
 locally presigned for one hour. Register the new scope in `tpi-system-compose`
 and re-seed each approved service client before consumers request it.

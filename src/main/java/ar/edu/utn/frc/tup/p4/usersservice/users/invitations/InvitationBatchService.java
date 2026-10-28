@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsClassifiedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsClassifiedPayload.ClassifiedEntryPayload;
@@ -63,8 +62,6 @@ public class InvitationBatchService {
     /** Resolves the trusted origin organization for this course batch. */
     private final OrganizationRepository organizations;
 
-    /** Temporary trusted source while Courses omits organization_id. */
-    private final CourseOriginProperties courseOrigin;
 
     /** Idempotency guard: records every processed event id (DEC-13). */
     private final ProcessedEventRepository processedEvents;
@@ -101,7 +98,6 @@ public class InvitationBatchService {
      * @param kafkaTopics topic catalogue
      * @param invitationProperties batch size and TTL ceiling
      * @param frontendUrl public URL of the frontend
-     * @param originProperties temporary trusted source until Courses sends organization_id
      */
     public InvitationBatchService(UserRepository userRepository,
                                   OrganizationRepository organizationRepository,
@@ -112,11 +108,9 @@ public class InvitationBatchService {
                                   NotificationEventPublisher notificationEventPublisher,
                                   KafkaTopicsProperties kafkaTopics,
                                   InvitationProperties invitationProperties,
-                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
-                                  CourseOriginProperties originProperties) {
+                                  @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.repo = userRepository;
         this.organizations = organizationRepository;
-        this.courseOrigin = originProperties;
         this.processedEvents = processedEventRepository;
         this.classifier = invitationClassifier;
         this.tokens = invitationTokenService;
@@ -236,11 +230,10 @@ public class InvitationBatchService {
     }
 
     private Organization originOrganization(UUID eventOrganizationId) {
-        UUID organizationId = courseOrigin.resolveEvent(eventOrganizationId);
-        if (organizationId == null) {
-            throw new IllegalStateException("Course origin organization is not configured");
+        if (eventOrganizationId == null) {
+            throw new IllegalStateException("Invitation event carries no organization_id");
         }
-        Organization origin = organizations.findById(organizationId)
+        Organization origin = organizations.findById(eventOrganizationId)
                 .orElseThrow(() -> new IllegalStateException("Course origin organization does not exist"));
         if (origin.getStatus() != Organization.Status.ACTIVE) {
             throw new IllegalStateException("Course origin organization is not active");

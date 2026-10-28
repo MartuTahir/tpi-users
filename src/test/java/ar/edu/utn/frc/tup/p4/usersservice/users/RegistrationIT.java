@@ -161,7 +161,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void student_registration_remains_PENDING_EMAIL_and_does_not_publish_STUDENT_REGISTERED_yet() {
         String email = uniqueEmail("registration");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
 
         String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getId().toString();
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
@@ -196,7 +196,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void student_registration_leaves_its_acceptance_in_the_persons_own_terms_log() {
         String email = uniqueEmail("terms-log");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
 
         User created = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow();
         var log = acceptances.findByUserIdAndDeletedAtIsNullOrderByOccurredAtDesc(
@@ -210,11 +210,11 @@ class RegistrationIT extends AbstractIntegrationTest {
     void activation_moves_to_PENDING_COURSE_and_only_then_publishes_STUDENT_REGISTERED() {
         String email = uniqueEmail("event");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
         String userId = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow().getId().toString();
 
         roster.answer(RosterMembership.NOT_MEMBER);
-        registration.activate(mailSpy.latestActivationToken());
+        registration.activate(mailSpy.latestActivationToken(), TUP_ID);
 
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
                 .extracting(u -> u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
@@ -279,12 +279,12 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = uniqueEmail("no-terms");
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", null))
+                "validpassword1", "PROG4-2026-A1", null, TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", "v0-old"))
+                "validpassword1", "PROG4-2026-A1", "v0-old", TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
 
@@ -296,7 +296,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = uniqueEmail("weak-password");
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "short", "PROG4-2026-A1", currentTermsVersion()))
+                "short", "PROG4-2026-A1", currentTermsVersion(), TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
@@ -305,10 +305,10 @@ class RegistrationIT extends AbstractIntegrationTest {
     void two_registrations_with_the_same_active_email_fail_with_conflict() {
         String email = uniqueEmail("duplicate");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
 
         assertThatThrownBy(() -> registration.registerStudent("Other", "Name", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.CONFLICT));
     }
@@ -340,7 +340,7 @@ class RegistrationIT extends AbstractIntegrationTest {
                 start.await();
                 try {
                     registration.registerStudent("Ana", "Perez", legajo, email,
-                            "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                            "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
                     successes.incrementAndGet();
                 } catch (RuntimeException e) {
                     losers.add(e);
@@ -375,7 +375,7 @@ class RegistrationIT extends AbstractIntegrationTest {
         String email = "outsider-" + UUID.randomUUID() + "@gmail.com";
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.EMAIL_NOT_WHITELISTED)
                 .satisfies(ex -> assertThat(((ApiException) ex).getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -387,7 +387,7 @@ class RegistrationIT extends AbstractIntegrationTest {
     void email_is_normalized_to_lowercase_during_registration() {
         String email = uniqueEmail("uppercase");
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email.toUpperCase(),
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
 
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).isPresent();
     }

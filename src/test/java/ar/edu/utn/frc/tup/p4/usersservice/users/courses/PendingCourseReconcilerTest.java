@@ -61,11 +61,6 @@ class PendingCourseReconcilerTest {
         when(ephemeral.find(anyString())).thenAnswer(i -> Optional.ofNullable(redis.get(i.<String>getArgument(0))));
         org.mockito.Mockito.doAnswer(i -> redis.put(i.getArgument(0), i.getArgument(1)))
                 .when(ephemeral).save(anyString(), anyString(), any(Duration.class));
-        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
-            UUID reported = invocation.getArgument(0);
-            UUID requested = invocation.getArgument(1);
-            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
-        });
         // Match the atomic Redis scripts used by production.
         when(ephemeral.increment(anyString(), any(Duration.class))).thenAnswer(i -> {
             long next = Long.parseLong(redis.getOrDefault(i.<String>getArgument(0), "0")) + 1;
@@ -259,7 +254,7 @@ class PendingCourseReconcilerTest {
         reconciler.reconcile();
         reconciler.reconcile();
 
-        verify(roster, never()).check(any(), any());
+        verify(roster, never()).checkScoped(any(), any(), any());
         assertThat(u.getReconcileGivenUpAt()).isNull();
         // Each overshoot returned its own reservation: the counter does not creep upwards.
         assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
@@ -518,7 +513,7 @@ class PendingCourseReconcilerTest {
 
         assertThatCode(() -> reconciler.reconcile()).doesNotThrowAnyException();
 
-        verify(roster, never()).check(any(), any());
+        verify(roster, never()).checkScoped(any(), any(), any());
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         // Redis failing is not the budget running out: the user is tried again next tick.
         assertThat(u.getReconcileGivenUpAt()).isNull();

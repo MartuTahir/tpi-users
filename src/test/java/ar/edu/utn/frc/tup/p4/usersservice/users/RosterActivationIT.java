@@ -65,9 +65,9 @@ class RosterActivationIT extends AbstractIntegrationTest {
         String email = "roster-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         roster.answer(RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, currentTermsVersion());
+                "validpassword1", INVITATION_CODE, currentTermsVersion(), TUP_ID);
         roster.answer(answer);
-        registration.activate(mailSpy.latestActivationToken());
+        registration.activate(mailSpy.latestActivationToken(), TUP_ID);
         return repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email).orElseThrow();
     }
 
@@ -247,7 +247,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
     void the_invitation_code_lives_for_the_configured_ttl() {
         String email = "ttl-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, currentTermsVersion());
+                "validpassword1", INVITATION_CODE, currentTermsVersion(), TUP_ID);
 
         Long seconds = redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email);
 
@@ -260,11 +260,11 @@ class RosterActivationIT extends AbstractIntegrationTest {
     void resending_the_activation_link_renews_the_invitation_code_ttl() {
         String email = "renew-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, currentTermsVersion());
+                "validpassword1", INVITATION_CODE, currentTermsVersion(), TUP_ID);
         redis.expire("invitacion:00000000-0000-4000-8000-000000000001:" + email, Duration.ofMinutes(5));
         assertThat(redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email)).isLessThanOrEqualTo(300L);
 
-        registration.resendActivation(email);
+        registration.resendActivation(email, TUP_ID);
 
         assertThat(redis.getExpire("invitacion:00000000-0000-4000-8000-000000000001:" + email))
                 .isGreaterThan(registrationProperties.invitationTtl().toSeconds() - 60);
@@ -279,7 +279,7 @@ class RosterActivationIT extends AbstractIntegrationTest {
         redis.opsForValue().set("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email, "7");
 
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", INVITATION_CODE, currentTermsVersion());
+                "validpassword1", INVITATION_CODE, currentTermsVersion(), TUP_ID);
 
         assertThat(redis.opsForValue().get("invitacion-intentos:00000000-0000-4000-8000-000000000001:" + email)).isNull();
     }

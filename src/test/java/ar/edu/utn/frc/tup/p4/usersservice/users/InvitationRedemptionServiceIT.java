@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -16,7 +17,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService.CourseCheck;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -51,11 +51,6 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean CourseRosterClient roster;
 
-    @BeforeEach
-    void resolveCoursesOriginFromItsResponse() {
-        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
-    }
-
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
@@ -71,8 +66,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String email = uniqueEmail("svc-unavailable");
         student(email, AccountStatus.ACTIVE);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
 
@@ -86,8 +81,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String email = uniqueEmail("svc-gone");
         User u = student(email, AccountStatus.ACTIVE);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         u.deactivate();
         repo.saveAndFlush(u);
 
@@ -107,8 +102,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String email = uniqueEmail("svc-rollback");
         student(email, AccountStatus.ACTIVE);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
@@ -125,8 +120,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String email = uniqueEmail("svc-lock-rollback");
         student(email, AccountStatus.ACTIVE);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         for (int attempt = 0; attempt < 4; attempt++) {
             tokens.recordCodeAttempt(cohort, email);
         }
@@ -157,10 +152,10 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         User u = student(email, AccountStatus.ACTIVE);
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
-        String firstToken = tokens.issueOrReuse(first, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
-        String secondToken = tokens.issueOrReuse(second, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String firstToken = tokens.issueOrReuse(new InvitationTokenSpec(first, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
+        String secondToken = tokens.issueOrReuse(new InvitationTokenSpec(second, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         TransactionTemplate tx = new TransactionTemplate(transactions);
@@ -182,8 +177,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         String email = uniqueEmail("svc-otp");
         student(email, AccountStatus.PENDING_EMAIL);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.RESUME,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.RESUME,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 

@@ -102,8 +102,8 @@ public class MiniProfileController {
                     organization answers `found: false`, like a missing one. A person reads in the
                     organization the gateway injects (a platform account in the platform namespace,
                     or in an organization through a current support session). A service names its
-                    organization with the `organization_id` query parameter (P9); calls without it
-                    keep the legacy TUP scope.
+                    organization with the `organization_id` query parameter (P9), which is required:
+                    a call without it is `403 access-denied`.
                     """)
     @ApiResponse(responseCode = "200", description = "One mini-profile row per distinct id.")
     @ApiResponse(responseCode = "400", description = "Invalid request body or UUID list. `type`: `validation`.")

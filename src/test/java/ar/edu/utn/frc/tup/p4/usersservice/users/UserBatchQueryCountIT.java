@@ -137,6 +137,7 @@ class UserBatchQueryCountIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "course-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.roster.read")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());

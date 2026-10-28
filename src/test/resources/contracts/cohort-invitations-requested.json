@@ -8,6 +8,7 @@
     "batch_id": "b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c",
     "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
     "course_name": "Programacion IV",
+    "organization_id": "00000000-0000-4000-8000-000000000001",
     "link_ttl_seconds": 604800,
     "resend": false,
     "entries": [

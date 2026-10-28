@@ -20,6 +20,9 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
  */
 class InputRuleErrorsTest {
 
+    private static final java.util.UUID ORGANIZATION_ID =
+            java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String PASSWORD = "password";
     private static final String QUERY = "q";
     private static final String UNIT = "unit";
@@ -99,8 +102,8 @@ class InputRuleErrorsTest {
     void the_search_term_is_too_short_or_too_long_without_changing_the_detail() {
         UserDirectoryService service = new UserDirectoryService(null);
 
-        ApiException shortTerm = catchThrowableOfType(ApiException.class, () -> service.search("a", 0, 20));
-        ApiException longTerm = catchThrowableOfType(ApiException.class, () -> service.search("x".repeat(101), 0, 20));
+        ApiException shortTerm = catchThrowableOfType(ApiException.class, () -> service.search("a", 0, 20, ORGANIZATION_ID));
+        ApiException longTerm = catchThrowableOfType(ApiException.class, () -> service.search("x".repeat(101), 0, 20, ORGANIZATION_ID));
 
         assertThat(shortTerm.getMessage()).isEqualTo("q must be 2..100 characters");
         assertThat(shortTerm.getErrors()).containsExactly(item(QUERY, "VALIDATION_TOO_SHORT", Map.of("min", 2, UNIT, "characters")));
@@ -113,7 +116,7 @@ class InputRuleErrorsTest {
         UserDirectoryService service = new UserDirectoryService(null);
 
         for (String blank : java.util.Arrays.asList(null, "", "   ")) {
-            ApiException error = catchThrowableOfType(ApiException.class, () -> service.search(blank, 0, 20));
+            ApiException error = catchThrowableOfType(ApiException.class, () -> service.search(blank, 0, 20, ORGANIZATION_ID));
 
             assertThat(error.getMessage()).isEqualTo("q is required.");
             assertThat(error.getStatus().value()).isEqualTo(400);
@@ -126,9 +129,9 @@ class InputRuleErrorsTest {
     void the_directory_paging_and_word_limits_name_their_field() {
         UserDirectoryService service = new UserDirectoryService(null);
 
-        ApiException page = catchThrowableOfType(ApiException.class, () -> service.search("ab", -1, 20));
-        ApiException size = catchThrowableOfType(ApiException.class, () -> service.search("ab", 0, 51));
-        ApiException words = catchThrowableOfType(ApiException.class, () -> service.search("a1 b2 c3 d4 e5", 0, 20));
+        ApiException page = catchThrowableOfType(ApiException.class, () -> service.search("ab", -1, 20, ORGANIZATION_ID));
+        ApiException size = catchThrowableOfType(ApiException.class, () -> service.search("ab", 0, 51, ORGANIZATION_ID));
+        ApiException words = catchThrowableOfType(ApiException.class, () -> service.search("a1 b2 c3 d4 e5", 0, 20, ORGANIZATION_ID));
 
         assertThat(page.getErrors()).containsExactly(item("page", "VALIDATION_OUT_OF_RANGE", Map.of("min", 0)));
         assertThat(size.getErrors()).containsExactly(

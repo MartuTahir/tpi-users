@@ -63,8 +63,11 @@ class OrganizationResourceGuardReadableScopeTest {
     }
 
     @Test
-    void aServiceWithoutOrganizationKeepsTheLegacyTupScope() {
-        assertThat(guard.requireReadableScope(service(null))).isEqualTo(TUP);
+    void aServiceWithoutOrganizationIsRejectedInsteadOfFallingBackToTup() {
+        assertThatThrownBy(() -> guard.requireReadableScope(service(null)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getType())
+                        .isEqualTo(ApiException.accessDenied().getType()));
     }
 
     @Test

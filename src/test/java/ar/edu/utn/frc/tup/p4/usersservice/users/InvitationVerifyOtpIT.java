@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -41,6 +42,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InvitationVerifyOtpIT extends AbstractIntegrationTest {
+
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final String BASE = "/api/users/public/invitations";
     private static final String PASSWORD = "Invitacion2026!";
@@ -111,8 +114,8 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
     @Test
     void the_correct_code_moves_the_account_to_PENDING_COURSE_and_publishes_REGISTERED() throws Exception {
         String email = uniqueEmail("otp-ok");
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         UUID userId = UUID.fromString(registerNew(token, email));
         String code = latestCode(userId);
 
@@ -135,8 +138,8 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
     @Test
     void a_wrong_code_is_400_invalid_code_and_changes_nothing() throws Exception {
         String email = uniqueEmail("otp-wrong");
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         UUID userId = UUID.fromString(registerNew(token, email));
 
         HttpResponse<String> response = post(BASE + "/verify-otp",
@@ -151,8 +154,8 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
     @Test
     void after_a_resend_the_old_code_stops_working_and_the_new_one_works() throws Exception {
         String email = uniqueEmail("otp-resend");
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         UUID userId = UUID.fromString(registerNew(token, email));
         String firstCode = latestCode(userId);
 
@@ -179,8 +182,8 @@ class InvitationVerifyOtpIT extends AbstractIntegrationTest {
         User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.PENDING_COURSE);
         repo.saveAndFlush(u);
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.RESUME, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.RESUME, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
 
         HttpResponse<String> response = post(BASE + "/resend-otp",
                 "{\"token\":\"" + token + "\",\"organization_slug\":\"tup\"}");

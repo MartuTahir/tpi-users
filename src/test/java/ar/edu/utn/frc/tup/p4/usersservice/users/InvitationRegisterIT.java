@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -43,6 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InvitationRegisterIT extends AbstractIntegrationTest {
 
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String REGISTER = "/api/users/public/invitations/register";
     private static final String PASSWORD = "Invitacion2026!";
 
@@ -63,8 +66,8 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     }
 
     private String issue(String email, InvitationKind kind) {
-        return tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(), kind,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        return tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(), kind,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
     }
 
     private HttpResponse<String> register(String body) throws Exception {

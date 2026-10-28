@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsClassifiedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.CohortInvitationsRequestedPayload;
@@ -28,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -38,6 +38,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -90,7 +91,7 @@ class InvitationBatchServiceTest {
         when(origin.getStatus()).thenReturn(Organization.Status.ACTIVE);
         when(organizations.findById(TUP_ID)).thenReturn(Optional.of(origin));
         service = new InvitationBatchService(repo, organizations, processed, classifier, tokens, events, mails,
-                topics, properties, "https://front.test", new CourseOriginProperties(TUP_ID));
+                topics, properties, "https://front.test");
     }
 
     private CohortInvitationsRequestedPayload batch(String... emails) {
@@ -98,7 +99,7 @@ class InvitationBatchServiceTest {
                 .map(email -> new InvitationEntryPayload(UUID.randomUUID(), email))
                 .toList();
         return new CohortInvitationsRequestedPayload(UUID.randomUUID(), COHORT, "Programacion IV",
-                604800, false, entries);
+                604800, false, entries, TUP_ID);
     }
 
     private InvitationTokenIssue issued(String email) {
@@ -194,7 +195,7 @@ class InvitationBatchServiceTest {
     }
 
     @Test
-    void an_organization_from_the_Courses_event_overrides_the_temporary_default() {
+    void the_organization_from_the_Courses_event_scopes_the_whole_batch() {
         when(processed.claim(anyString(), anyString())).thenReturn(true);
         Organization origin = mock(Organization.class);
         when(origin.getId()).thenReturn(OTHER_ORG_ID);
@@ -220,5 +221,36 @@ class InvitationBatchServiceTest {
         verify(mails).send(any(), anyString(), any(), any(), anyString(), anyString(), variables.capture());
         assertThat(variables.getValue().get("enlace").toString())
                 .startsWith("https://front.test/o/other-org/invitation#token=");
+    }
+
+    @Test
+    void an_event_without_any_organization_is_rejected_before_anything_is_claimed() {
+        CohortInvitationsRequestedPayload defaultBatch = batch("a@utn.edu.ar");
+        CohortInvitationsRequestedPayload noOrganization = new CohortInvitationsRequestedPayload(
+                defaultBatch.batchId(), defaultBatch.courseCohortId(), defaultBatch.courseName(),
+                defaultBatch.linkTtlSeconds(), defaultBatch.resend(), defaultBatch.entries(), null);
+
+        assertThatThrownBy(() -> service.handle(UUID.randomUUID(), noOrganization))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no organization_id");
+
+        verifyNoInteractions(processed, tokens, mails, events);
+    }
+
+    @Test
+    void an_organization_only_in_the_envelope_is_enough() {
+        when(processed.claim(anyString(), anyString())).thenReturn(true);
+        when(repo.findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection())).thenReturn(List.of());
+        when(classifier.classify(null)).thenReturn(InvitationClassification.of(InvitationKind.NEW));
+        when(tokens.issueOrReuse(any(InvitationTokenSpec.class))).thenAnswer(invocation ->
+                issued(invocation.getArgument(0, InvitationTokenSpec.class).email()));
+        CohortInvitationsRequestedPayload defaultBatch = batch("a@utn.edu.ar");
+        CohortInvitationsRequestedPayload noPayloadOrganization = new CohortInvitationsRequestedPayload(
+                defaultBatch.batchId(), defaultBatch.courseCohortId(), defaultBatch.courseName(),
+                defaultBatch.linkTtlSeconds(), defaultBatch.resend(), defaultBatch.entries(), null);
+
+        service.handle(UUID.randomUUID(), TUP_ID, noPayloadOrganization);
+
+        verify(repo).findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection());
     }
 }

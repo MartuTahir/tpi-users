@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -34,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InvitationPeekIT extends AbstractIntegrationTest {
 
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String PEEK = "/api/users/public/invitations/peek";
 
     @LocalServerPort int port;
@@ -43,8 +46,8 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
 
     private InvitationTokenIssue token(String email, InvitationKind kind) {
-        return tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(), kind,
-                "Programacion IV", Duration.ofHours(72), false);
+        return tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(), kind,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID));
     }
 
     private HttpResponse<String> peek(String token) throws Exception {

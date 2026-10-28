@@ -14,9 +14,10 @@ public interface NoteMembershipClient {
         UNAVAILABLE
     }
 
-    /** @param cohort candidate cohort
+    /** @param organization organization that owns the person's account; a missing one is never defaulted
+     * @param cohort candidate cohort
      * @param person individual whose membership must be verified
      * @return authoritative eligibility
      */
-    Access check(UUID cohort, UUID person);
+    Access check(UUID organization, UUID cohort, UUID person);
 }

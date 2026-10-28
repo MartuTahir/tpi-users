@@ -74,9 +74,9 @@ public class UserBatchController {
                         not expire with the access history retention, and it is not a general
                         activity timestamp.
 
-                        This legacy course facade is restricted to TUP while the course caller has
-                        no organization context. A contextual contract will be added with the source
-                        system's organization mapping.""")
+                        The service's `organization_id` query parameter (P9) scopes the lookup and is
+                        required: a call without it is rejected with `403 access-denied`. The
+                        organization is never accepted from the request body.""")
     @ApiResponse(responseCode = "200",
                  description = "One row per unique email in first-occurrence request order.")
     @ApiResponse(responseCode = "400",
@@ -85,14 +85,19 @@ public class UserBatchController {
     @ApiResponse(responseCode = "401",
                  description = "No validated gateway identity. `type`: `not-authenticated`.")
     @ApiResponse(responseCode = "403",
-                 description = "Caller is a person or lacks `users.roster.read`. `type`: `access-denied`.")
+                 description = "Caller is a person, lacks `users.roster.read` or sent no `organization_id`. "
+                         + "`type`: `access-denied`.")
     @ApiResponse(responseCode = "415",
                  description = "Unsupported Content-Type. `type`: `unsupported-media-type`.")
     @PreAuthorize("hasAuthority('users.roster.read')")
     @PostMapping("/by-emails")
-    public List<UserBatchResponse> byEmails(@Valid @RequestBody ByEmailsRequest request) {
+    public List<UserBatchResponse> byEmails(@AuthenticationPrincipal GatewayPrincipal principal,
+                                            @Valid @RequestBody ByEmailsRequest request) {
+        if (principal.organizationId() == null) {
+            throw ApiException.accessDenied();
+        }
         LOG.debug("Batch user lookup by emails: count={}", request.emails().size());
-        return batchService.byEmails(request.emails());
+        return batchService.byEmails(request.emails(), principal.organizationId());
     }
 
     /**

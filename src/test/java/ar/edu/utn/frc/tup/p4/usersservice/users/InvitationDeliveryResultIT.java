@@ -76,7 +76,7 @@ class InvitationDeliveryResultIT extends AbstractIntegrationTest {
         return """
                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
-                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV","organization_id":"00000000-0000-4000-8000-000000000001",
                            "link_ttl_seconds":604800,"resend":%s,"entries":[
                            {"roster_entry_id":"%s","email":"%s"}]}}
                """.formatted(UUID.randomUUID(), E1_PRODUCER, UUID.randomUUID(), cohort, resend,

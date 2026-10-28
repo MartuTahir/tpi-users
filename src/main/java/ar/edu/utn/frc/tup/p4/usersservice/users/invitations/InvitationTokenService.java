@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -97,23 +96,17 @@ public class InvitationTokenService {
     /** Invitation settings: TTL ceiling, attempt TTL and budget. */
     private final InvitationProperties properties;
 
-    /** Server-side origin used until Courses adds organization ownership. */
-    private final CourseOriginProperties courseOrigin;
-
     /**
  * @param ephemeralTokenService the Redis boundary of {@code users/}
  * @param objectMapper serializes the token data
  * @param invitationProperties invitation settings
- * @param originProperties trusted course organization source
  */
     public InvitationTokenService(EphemeralTokenService ephemeralTokenService,
                                   ObjectMapper objectMapper,
-                                  InvitationProperties invitationProperties,
-                                  CourseOriginProperties originProperties) {
+                                  InvitationProperties invitationProperties) {
         this.ephemeral = ephemeralTokenService;
         this.mapper = objectMapper;
         this.properties = invitationProperties;
-        this.courseOrigin = originProperties;
     }
 
     /**
@@ -123,27 +116,10 @@ public class InvitationTokenService {
      * {@code resend=true} the previous token is invalidated first, so two
      * links are never valid at once. The wrong-code counter is per
      * (cohort, e-mail) and survives the resend (contract rule 2): a fresh link
-     * never hands back a spent budget.
+     * never hands back a spent budget. The organization is the one the Courses
+     * event reported; there is no default.
      *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized destination e-mail
-     * @param rosterEntryId roster entry the link belongs to
-     * @param kind classification the token is issued for
-     * @param courseName course name stored for {@code peek}
-     * @param requestedTtl TTL requested by Cursos, clamped to the configured range
-     * @param resend whether the caller asks to replace links already sent
-     * @return the new or kept token, and whether a mail must be queued
-     */
-    @SuppressWarnings({COMMENT_SIZE, "PMD.ExcessiveParameterList"})
-    public InvitationTokenIssue issueOrReuse(UUID courseCohortId, String email, UUID rosterEntryId,
-                                             InvitationKind kind, String courseName,
-                                             Duration requestedTtl, boolean resend) {
-        return issueOrReuse(new InvitationTokenSpec(courseCohortId, email, rosterEntryId, kind,
-                courseName, requestedTtl, resend, courseOrigin.courseOriginOrganizationId()));
-    }
-
-    /** Issues or reuses a token whose organization is already trusted by its caller.
-     * @param spec token data from the trusted Courses event and server configuration
+     * @param spec token data from the Courses event
      * @return the new or kept token, and whether a mail must be queued
      */
     public InvitationTokenIssue issueOrReuse(InvitationTokenSpec spec) {

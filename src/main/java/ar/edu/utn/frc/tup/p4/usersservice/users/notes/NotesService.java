@@ -152,7 +152,7 @@ public class NotesService {
             return false;
         }
         long deadline = System.nanoTime() + MEMBERSHIP_BUDGET.toNanos();
-        NoteMembershipClient.Access own = memberships.check(cohort, requester.getId());
+        NoteMembershipClient.Access own = memberships.check(requester.getOrganizationId(), cohort, requester.getId());
         if (own != NoteMembershipClient.Access.ALLOWED) {
             return own == NoteMembershipClient.Access.UNAVAILABLE;
         }
@@ -167,7 +167,7 @@ public class NotesService {
                 return true;
             }
             if (account.getAccountStatus() == AccountStatus.ACTIVE && academicRole(account)) {
-                NoteMembershipClient.Access access = memberships.check(cohort, account.getId());
+                NoteMembershipClient.Access access = memberships.check(account.getOrganizationId(), cohort, account.getId());
                 if (access == NoteMembershipClient.Access.ALLOWED) {
                     authorized.add(account.getId());
                 }

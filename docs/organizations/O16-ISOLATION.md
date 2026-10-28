@@ -6,10 +6,10 @@ asserts its organization with the `organization_id` query parameter (platform
 contract P9, the same one Courses applies in `OrganizationScope`): the gateway
 strips `X-Organization-Id` for service tokens, so the header never reaches Users
 for a service. A value that is not a UUID, or that contradicts an organization
-header, leaves the request unauthenticated. Legacy service calls without the
-parameter keep the fixed TUP organization where the directory contract already
-had it, and every such fallback is logged at `WARN` so the remaining clients can
-be found. The contextual email route requires the organization. Request bodies
+header, leaves the request unauthenticated. A service call without the
+parameter is rejected with `403 access-denied` on every route that reads inside
+an organization (directory search, identity lookup, batch by ids, mini profiles
+and both email lookups); there is no default organization. Request bodies
 never choose an organization, and the query parameter is ignored for persons. An
 ordinary resource target ID in another organization uses the same
 `route-not-found` problem as an absent or inactive target.
@@ -21,13 +21,13 @@ ordinary resource target ID in another organization uses the same
 | `GET /api/users/me` | Read the authenticated user's persisted namespace, including a platform account only when the context is also null. |
 | `PATCH /api/users/me/onboarding` | Update only the authenticated user's own row in the persisted namespace. |
 | `GET /api/users/profile/{id}` | Read a target only in the person's validated organization or the service's validated organization. A service that sends `organization_id` gets the ordinary check in that organization; a service without it resolves the active account globally by ID; platform accounts stay unreadable to services. |
-| `GET /api/users/profile/{id}/mini` | Apply the same target-row check before returning the small profile; a legacy service without context is scoped to TUP. |
-| `POST /api/users/profile/mini/by-ids` | Find only accounts of the caller's organization (the person's gateway context, or the service's `?organization_id=`); other accounts answer `found: false`. A legacy service without context is scoped to TUP. |
+| `GET /api/users/profile/{id}/mini` | Apply the same target-row check before returning the small profile; a service without context receives `403 access-denied`. |
+| `POST /api/users/profile/mini/by-ids` | Find only accounts of the caller's organization (the person's gateway context, or the service's `?organization_id=`); other accounts answer `found: false`. A service without context receives `403 access-denied`. |
 | `GET /api/users/profile/{id}/git-author` | Same rule as `GET /api/users/profile/{id}`: a service without context resolves the account globally by ID, so Practical can start an attempt for a student of any organization. |
 | `GET /api/users` | Directory queries filter by the validated organization before mapping rows. |
-| `GET /api/users/search` | Search only active users in the service organization, or TUP for legacy callers without context. |
-| `GET /api/users/lookup/{userId}` | Resolve one ID only in the service organization, or TUP for legacy callers without context. |
-| `POST /api/users/by-ids` | Resolve each ID only in the service organization; cross-organization IDs return `found: false`. |
+| `GET /api/users/search` | Search only active users in the service organization; a service without context receives `403 access-denied`. |
+| `GET /api/users/lookup/{userId}` | Resolve one ID only in the service organization; a service without context receives `403 access-denied`. |
+| `POST /api/users/by-ids` | Resolve each ID only in the service organization; cross-organization IDs return `found: false`. A service without context receives `403 access-denied`. |
 | `GET /api/users/active-ids` | Each row names its `organization_id` (`items`); a service that asserts `?organization_id=` gets only that organization. Without it the list stays platform-wide (DEC-T15 fan-out). |
 | `POST /api/users` | Create an administrator using the acting administrator's persisted organization. |
 | `DELETE /api/users/{id}` | Check the actor and target rows belong to the same organization before reauthentication or mutation. |
@@ -46,7 +46,7 @@ ordinary resource target ID in another organization uses the same
 | `GET /api/users/me/notification-preferences` | Read the current user's preferences in their persisted namespace. |
 | `PUT /api/users/me/notification-preferences/{key}` | Update only the current user's preference; support sessions cannot write. |
 | `GET /api/users/admin/audit` | Filter audit rows and page totals by the caller's persisted organization before returning data. |
-| `POST /api/users/by-emails` | Preserve the legacy course facade, fixed to TUP. |
+| `POST /api/users/by-emails` | Same contract as the contextual route: requires the service `?organization_id=` and rejects a call without it with `403 access-denied`. |
 | `POST /api/users/by-emails/contextual` | Require service organization context and classify each email only inside that organization. |
 | `GET /api/users/internal/authz/users/{id}/permissions` | For a service caller with `users.authz.read`, resolve the active account globally by ID; the response carries that account's organization. |
 | `GET /api/users/internal/notification-preferences/{userId}` | Read preferences only for a subject in the service's validated organization. |
@@ -64,7 +64,7 @@ The gateway admits this route only for a service token with Users as its
 audience and the `users.authz.read` scope. A person token or a service token
 without that scope receives `403`. This lookup is the only organization guard
 exception: Users resolves the active account globally from `user_id`, without
-using `X-Organization-Id` and without falling back to TUP. A missing or deleted
+using `X-Organization-Id`. A missing or deleted
 account receives the uniform `404` response.
 
 The response includes the target account's `organization_id`; it is `null` for
@@ -74,9 +74,9 @@ not change the organization checks on any other Users endpoint.
 
 ## Email lookup contract
 
-The old `/by-emails` path stays TUP-scoped while its course caller has no
-organization mapping. New service integrations use `/by-emails/contextual` and
-must send `?organization_id=` (P9). Both routes preserve first
+`/by-emails` and `/by-emails/contextual` share one contract: the service must send
+`?organization_id=` (P9) and a call without it is rejected with
+`403 access-denied`. Both routes preserve first
 occurrence order, deduplicate case-insensitively, and return one row per unique
 email. If the same email exists in organizations A and B, each contextual call
 returns only that organization's user ID, status, and last login. Whitelist
