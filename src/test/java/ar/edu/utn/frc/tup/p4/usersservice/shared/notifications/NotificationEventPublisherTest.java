@@ -155,10 +155,12 @@ class NotificationEventPublisherTest {
     }
 
     @Test
-    void the_legacy_tup_organization_keeps_the_platform_mail_brand() throws Exception {
+    void an_organization_without_its_own_branding_keeps_the_platform_mail_brand() throws Exception {
         UUID userId = UUID.randomUUID();
-        UUID tupId = UUID.fromString("00000000-0000-4000-8000-000000000001");
-        when(outbox.userOrganization(userId)).thenReturn(tupId);
+        Organization unbranded = Organization.create("uba", "Universidad de Buenos Aires");
+        UUID organizationId = unbranded.getId();
+        when(outbox.userOrganization(userId)).thenReturn(organizationId);
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(unbranded));
 
         publisher().send(EmailType.TWO_FACTOR_CODE, userId, "ana@frc.utn.edu.ar",
                 Map.of("firstNames", "Ana", "code", "123456"));
@@ -167,7 +169,7 @@ class NotificationEventPublisherTest {
                 envelopeCaptor.capture(), eq("user"), eq(userId), jsonCaptor.capture());
 
         JsonNode root = NOTIFICATIONS_MIRROR.readTree(jsonCaptor.getValue());
-        assertThat(root.path("organization_id").asText()).isEqualTo(tupId.toString());
+        assertThat(root.path("organization_id").asText()).isEqualTo(organizationId.toString());
         assertThat(root.path("payload").has("organization")).isFalse();
     }
 
