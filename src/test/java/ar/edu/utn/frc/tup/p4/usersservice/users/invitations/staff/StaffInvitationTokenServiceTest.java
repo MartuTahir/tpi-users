@@ -185,7 +185,7 @@ class StaffInvitationTokenServiceTest {
 
         assertThat(revoked.getState()).isEqualTo(StaffInvitationState.REVOKED);
         verify(repository).save(invitation);
-        verify(ephemeral).delete("invit:staff:otp:" + invitation.getWhitelistEntryId());
+        verify(ephemeral).delete("invit:staff:otp:platform:" + invitation.getWhitelistEntryId());
     }
 
     @Test
@@ -209,7 +209,7 @@ class StaffInvitationTokenServiceTest {
         service.revokeByWhitelistEntryId(UUID.randomUUID());
 
         assertThat(invitation.getState()).isEqualTo(StaffInvitationState.REVOKED);
-        verify(ephemeral).delete("invit:staff:otp:" + invitation.getWhitelistEntryId());
+        verify(ephemeral).delete("invit:staff:otp:platform:" + invitation.getWhitelistEntryId());
     }
 
     @Test
@@ -268,7 +268,7 @@ class StaffInvitationTokenServiceTest {
         StaffInvitation consumed = service.consumeAfterOtp("a-token", "123456");
 
         assertThat(consumed.getState()).isEqualTo(StaffInvitationState.VERIFIED);
-        verify(ephemeral).verifyOneTimeCode("invit:staff:otp:" + invitation.getWhitelistEntryId(), "123456");
+        verify(ephemeral).verifyOneTimeCode("invit:staff:otp:platform:" + invitation.getWhitelistEntryId(), "123456");
     }
 
     @Test
@@ -290,7 +290,7 @@ class StaffInvitationTokenServiceTest {
 
         assertThat(service.issueOtp(invitation)).isEqualTo("654321");
 
-        verify(ephemeral).generateOneTimeCode("invit:staff:otp:" + invitation.getWhitelistEntryId(),
+        verify(ephemeral).generateOneTimeCode("invit:staff:otp:platform:" + invitation.getWhitelistEntryId(),
                 Duration.ofMinutes(30));
     }
 
@@ -312,7 +312,7 @@ class StaffInvitationTokenServiceTest {
         assertThat(challenge.code()).isEqualTo("111111");
         assertThat(invitation.getState()).isEqualTo(StaffInvitationState.OTP_PENDING);
         assertThat(invitation.getUserId()).isEqualTo(user);
-        verify(ephemeral).save(eq("invit:staff:stage:" + invitation.getId()),
+        verify(ephemeral).save(eq("invit:staff:stage:platform:" + invitation.getId()),
                 org.mockito.ArgumentMatchers.contains("\"passwordHash\":\"hash\""), any());
     }
 
@@ -325,7 +325,7 @@ class StaffInvitationTokenServiceTest {
 
         service.stageRegistration("a-token", form(), "hash", null);
 
-        verify(ephemeral).save(eq("invit:staff:stage:" + invitation.getId()), anyString(),
+        verify(ephemeral).save(eq("invit:staff:stage:platform:" + invitation.getId()), anyString(),
                 eq(Duration.ofHours(48)));
     }
 

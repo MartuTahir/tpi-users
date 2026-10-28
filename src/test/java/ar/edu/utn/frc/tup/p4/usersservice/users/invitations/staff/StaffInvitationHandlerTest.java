@@ -81,6 +81,8 @@ class StaffInvitationHandlerTest {
                 EmailWhitelist.createForOrganization(ORGANIZATION_ID, EMAIL, Role.PROFESSOR, UUID.randomUUID()),
                 UUID.randomUUID(), "a".repeat(43), Instant.parse("2030-01-01T00:00:00Z"));
         when(tokens.peek(TOKEN, ORGANIZATION_ID)).thenReturn(invitation);
+        // The platform flow (no organization) peeks the same invitation by token alone.
+        when(tokens.peek(TOKEN)).thenReturn(invitation);
         when(encoder.encode(PASSWORD)).thenReturn("hashed");
         TermsVersion active = mock(TermsVersion.class);
         when(active.getVersionCode()).thenReturn("v7");
@@ -224,13 +226,13 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aPhotoOfThisInvitationIsStagedWithTheRegistration() {
-        when(tokens.stageRegistration(any(), any(), any(), any(), any()))
+        when(tokens.stageRegistration(any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
         handler.register(formWithPhoto(PENDING_KEY));
 
         verify(avatars).checkInvitationUpload(TOKEN_HASH, PENDING_KEY);
-        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any(), any());
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
     }
 
     @Test
@@ -242,13 +244,13 @@ class StaffInvitationHandlerTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidAvatar("x").getCode()));
 
-        verify(tokens, never()).stageRegistration(any(), any(), any(), any(), any());
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
         verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), any());
     }
 
     @Test
     void withoutAPhotoNothingIsChecked() {
-        when(tokens.stageRegistration(any(), any(), any(), any(), any()))
+        when(tokens.stageRegistration(any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
         handler.register(form(PASSWORD, PASSWORD, "v7"));
@@ -258,13 +260,13 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aBlankPhotoKeyIsNoPhotoAndDoesNotStopTheRegistration() {
-        when(tokens.stageRegistration(any(), any(), any(), any(), any()))
+        when(tokens.stageRegistration(any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
         handler.register(formWithPhoto(""));
 
         verify(avatars, never()).checkInvitationUpload(any(), any());
-        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any(), any());
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
     }
 
     @Test
@@ -371,6 +373,7 @@ class StaffInvitationHandlerTest {
     // ---- proving the mailbox ----
 
     private void codeIsRight() {
+        when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
         when(tokens.consumeAfterOtp(TOKEN, "123456", ORGANIZATION_ID)).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(
                 new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", null));

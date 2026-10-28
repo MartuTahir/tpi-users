@@ -52,7 +52,7 @@ class InvitationCodeStoreTest {
     @Test
     void theAttemptsCounterLivesAsLongAsTheInvitationBackofficeSets() {
         parameters.reconcile(ParameterCatalog.REGISTRATION_INVITATION_TTL_DAYS, new IntegerParameterValue(10, 2));
-        when(ephemeral.increment("invitacion-intentos:a@utn.edu.ar", Duration.ofDays(10))).thenReturn(1L);
+        when(ephemeral.increment("invitacion-intentos:platform:a@utn.edu.ar", Duration.ofDays(10))).thenReturn(1L);
 
         assertThat(store.recordAttempt("a@utn.edu.ar")).hasValue(1L);
     }
