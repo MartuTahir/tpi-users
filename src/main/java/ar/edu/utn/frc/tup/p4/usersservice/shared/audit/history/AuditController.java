@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -14,7 +15,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -104,8 +104,7 @@ public class AuditController {
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Bad paging or date range.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.audit.read') or "
-            + "(hasRole('ADMIN') and @usersAuthorization.platformNamespace(authentication))")
+    @RequirePermission(value = "users.audit.read", legacyRoles = {"ADMIN"})
     public AuditPageResponse list(
             @AuthenticationPrincipal GatewayPrincipal principal,
             @Parameter(description = "Kinds of entity to include. Repeat the parameter "

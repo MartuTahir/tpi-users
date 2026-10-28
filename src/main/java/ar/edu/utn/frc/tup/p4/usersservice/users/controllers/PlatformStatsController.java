@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse;
@@ -10,7 +11,6 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,7 +41,7 @@ public class PlatformStatsController {
      * @return counts only, across every organization
      */
     @GetMapping
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'platform.user-stats.read')")
+    @RequirePermission(value = "platform.user-stats.read", legacyRoles = {"ADMIN"})
     @Operation(summary = "Platform-wide user statistics (platform.user-stats.read)", description = """
             Same response as `GET /admin/stats`, but counting the accounts of every organization.
             Requires `platform.user-stats.read` in a platform session (no organization). A session of an

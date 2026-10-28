@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CollectionPageResponse;
@@ -9,7 +10,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.RequestCollectionServic
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/whitelist/requests")
 @Tag(name = "Whitelist")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
-@PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.read')")
+@RequirePermission(value = "users.whitelist-requests.read", legacyRoles = {"ADMIN", "GESTOR"})
 public class RequestCollectionController {
     /** Filtered request reads. */
     private final RequestCollectionService requests;

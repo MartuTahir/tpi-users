@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AddEmailRequest;
@@ -19,7 +20,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -51,10 +51,6 @@ public class WhitelistController {
 
     /** Successful response code shared by whitelist operations. */
     private static final String HTTP_OK = "200";
-    /** Authorization expression shared by administrator and manager operations. */
-    private static final String ADMIN_OR_MANAGER =
-            "@usersAuthorization.allowed(authentication, 'users.whitelist.write')";
-
     /** Applies whitelist and authorization-request business rules. */
     private final WhitelistService whitelist;
 
@@ -92,7 +88,7 @@ public class WhitelistController {
             `type`: `already-registered` when an account with that role already exists.
             `type`: `already-registered-other-role` (with `current_role`) when the account has another role.""")
     @PostMapping
-    @PreAuthorize(ADMIN_OR_MANAGER)
+    @RequirePermission(value = "users.whitelist.write", legacyRoles = {"ADMIN", "GESTOR"})
     public WhitelistEntryCreatedResponse add(@AuthenticationPrincipal GatewayPrincipal p,
                                              @Valid @RequestBody AddEmailRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);
@@ -121,7 +117,7 @@ public class WhitelistController {
     @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist.read')")
+    @RequirePermission(value = "users.whitelist.read", legacyRoles = {"ADMIN", "GESTOR"})
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = QueryPaging.LEGACY_DEFAULT_SIZE_PARAMETER) int size,
@@ -146,7 +142,7 @@ public class WhitelistController {
                         authorization to register and does not deactivate anyone.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Removed.")
     @DeleteMapping("/{id}")
-    @PreAuthorize(ADMIN_OR_MANAGER)
+    @RequirePermission(value = "users.whitelist.write", legacyRoles = {"ADMIN", "GESTOR"})
     public void remove(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
         organizationGuard.requireWritableOrganizationActor(p);
         whitelist.remove(p.id(), id);
@@ -172,7 +168,7 @@ public class WhitelistController {
             `type`: `already-registered` when that email already belongs to a professor.
             `type`: `already-registered-other-role` (with `current_role`) when it belongs to another role.""")
     @PostMapping("/requests")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.write')")
+    @RequirePermission(value = "users.whitelist-requests.write", legacyRoles = {"PROFESSOR"})
     public WhitelistRequestCreatedResponse request(@AuthenticationPrincipal GatewayPrincipal p,
                                                    @Valid @RequestBody CreateWhitelistRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);
@@ -194,7 +190,7 @@ public class WhitelistController {
             `created_at`, `expires_at`, and additive nullable `resolved_at` (approval/rejection timestamp).
             Status is PENDING, APPROVED, REJECTED, or EXPIRED. The response remains a complete array.""")
     @GetMapping("/requests")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.read')")
+    @RequirePermission(value = "users.whitelist-requests.read", legacyRoles = {"ADMIN", "GESTOR"})
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
         UUID organizationId = organizationGuard.requireReadableTenant(p);
         return whitelist.listRequests(p.id(), organizationId);
@@ -216,10 +212,10 @@ public class WhitelistController {
     @ApiResponse(responseCode = "400", description = """
              `type`: `validation`. Missing `rejection_reason` for a rejection, an already resolved
              request, or an email already authorized in the whitelist under another role.
-             `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
-             even if the expiration job has not run yet.""")
+            `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
+            even if the expiration job has not run yet.""")
     @PatchMapping("/requests/{id}")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.whitelist-requests.resolve')")
+    @RequirePermission(value = "users.whitelist-requests.resolve", legacyRoles = {"ADMIN", "GESTOR"})
     public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                         @Valid @RequestBody ResolveWhitelistRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);

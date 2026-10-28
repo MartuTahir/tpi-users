@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.CreateTermsVersionRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.LegalSettingsResponse;
@@ -20,7 +21,6 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -51,7 +51,7 @@ import java.util.UUID;
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}/admin/legal")
-@PreAuthorize("hasRole('ADMIN')")
+@RequirePermission(value = "users.legal-terms.read", legacyRoles = {"ADMIN"})
 @SuppressWarnings("PMD.CommentSize")
 public class LegalAdminController {
 
@@ -122,6 +122,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Duplicate code or missing fallback locale.")
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/terms-versions")
+    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
     public Map<String, String> create(@Valid @RequestBody CreateTermsVersionRequest r) {
         UUID id = termsVersions.createDraft(r.versionCode(), r.sections(), r.changeSummary());
         return Map.of("id", id.toString());
@@ -139,6 +140,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-draft`.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/terms-versions/{id}")
+    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
     public void edit(@PathVariable UUID id, @Valid @RequestBody TermsVersionContentRequest r) {
         termsVersions.editDraft(id, r.sections(), r.changeSummary());
     }
@@ -157,6 +159,7 @@ public class LegalAdminController {
             `type`: `terms-cooldown-not-elapsed` (body has `next_allowed_date`),
             `terms-version-already-scheduled`, or `terms-version-not-draft`.""")
     @PostMapping("/terms-versions/{id}/schedule")
+    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
     public void schedule(@PathVariable UUID id, @Valid @RequestBody ScheduleTermsVersionRequest r) {
         termsVersions.schedule(id, r.versionCode(), r.effectiveFrom(), r.enforcementDate());
     }
@@ -171,6 +174,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-scheduled`.")
     @PostMapping("/terms-versions/{id}/cancel")
+    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
     public void cancel(@PathVariable UUID id) {
         termsVersions.cancelSchedule(id);
     }
@@ -186,6 +190,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-deletable`.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @DeleteMapping("/terms-versions/{id}")
+    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
     public void delete(@PathVariable UUID id) {
         termsVersions.deleteDraft(id);
     }
@@ -210,6 +215,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = "204", description = "Updated.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/settings")
+    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
     public void updateSettings(@Valid @RequestBody UpdateLegalSettingsRequest r) {
         settings.update(r.minDaysBetweenVersions(), r.fallbackLocale());
     }

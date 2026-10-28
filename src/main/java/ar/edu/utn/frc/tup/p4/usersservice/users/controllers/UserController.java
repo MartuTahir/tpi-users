@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.gates.SkipAccountGate;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
@@ -258,7 +259,7 @@ public class UserController {
             content = @Content(schema = @Schema(oneOf = {UserListPageResponse.class,
                     UserListItemResponse[].class})))
     @GetMapping
-    @PreAuthorize("@usersAuthorization.allowedAny(authentication, 'users.users.read', 'users.directory.read')")
+    @RequirePermission(value = "users.directory.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public Object list(@AuthenticationPrincipal GatewayPrincipal p,
                        @RequestParam(required = false) String q,
                        @RequestParam(required = false) Integer page,
@@ -285,7 +286,7 @@ public class UserController {
     @ApiResponse(responseCode = OK, description = "The other active administrators, names only.")
     @ApiResponse(responseCode = FORBIDDEN, description = "`type`: `access-denied`. A STUDENT, or a service token.")
     @GetMapping("/admin-contacts")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.directory.read')")
+    @RequirePermission(value = "users.directory.read", legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public List<AdminContactResponse> adminContacts(@AuthenticationPrincipal GatewayPrincipal p) {
         return users.adminContacts(p.id(), organizationGuard.requireReadableOrganization(p));
     }
@@ -309,7 +310,7 @@ public class UserController {
     @ApiResponse(responseCode = OK, description = "Created. Returns the `id`.")
     @ApiResponse(responseCode = "409", description = "`type`: `duplicate-email`.")
     @PostMapping
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.create')")
+    @RequirePermission(value = "users.users.create", legacyRoles = {"ADMIN"})
     public Map<String, String> create(@AuthenticationPrincipal GatewayPrincipal p,
                                       @Valid @RequestBody CreateUserRequest r) {
         UUID organizationId = organizationGuard.requireWritableOrganizationActor(p);
@@ -355,7 +356,7 @@ public class UserController {
     @ApiResponse(responseCode = "409", description = """
             `type`: `last-admin`. The platform cannot be left without an active ADMIN.""")
     @DeleteMapping("/{id}")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.users.write')")
+    @RequirePermission(value = "users.users.write", legacyRoles = {"ADMIN", "GESTOR"})
     public void deactivate(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody AdminDeactivationRequest req) {
         UUID organizationId = organizationGuard.requireWritableTarget(p, id);
@@ -385,7 +386,7 @@ public class UserController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. A GESTOR attempted to exceed the PROFESSOR/GESTOR scope.")
     @ApiResponse(responseCode = "409", description = "`type`: `last-admin`.")
     @PatchMapping("/{id}/role")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.roles.write')")
+    @RequirePermission(value = "users.roles.write", legacyRoles = {"ADMIN", "GESTOR"})
     public void changeRole(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                            @Valid @RequestBody RoleChangeRequest req) {
         UUID organizationId = organizationGuard.requireWritableTarget(p, id);

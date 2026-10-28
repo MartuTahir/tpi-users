@@ -85,13 +85,13 @@ public class WhitelistService {
     /** Repository of the whitelist requests under review. */
     private final WhitelistRequestRepository requests;
 
-    /** User repository, used to find the reviewers and the requester. */
+    /** User repository, used to find active actors and requesters. */
     private final UserRepository users;
     /** Builds organization-specific URLs for staff invitation messages. */
     private final OrganizationRepository organizations;
 
-    /** Shared database-backed reviewer policy. */
-    private final ReviewerAuthorization reviewers;
+    /** Loads the active actor used by organization and ownership rules. */
+    private final ActiveActorLookup reviewers;
 
     /** Publisher that queues the notification emails. */
     private final NotificationEventPublisher mails;
@@ -141,7 +141,7 @@ public class WhitelistService {
      * @param invitationPolicy actor-to-target role policy
      * @param invitationConfig invitation configuration
      * @param emailPolicy institutional address validation
-     * @param reviewerAuthorization persisted ADMIN/GESTOR authorization
+     * @param activeActorLookup loads the active persisted actor
      * @param organizationRepository resolves organization-specific invitation links
      * @param actorPermissions effective permissions of the acting person
      */
@@ -160,13 +160,13 @@ public class WhitelistService {
                             InstitutionalEmailPolicy emailPolicy,
                             OrganizationRepository organizationRepository,
                             ActorPermissions actorPermissions,
-                            ReviewerAuthorization reviewerAuthorization,
+                            ActiveActorLookup activeActorLookup,
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
         this.whitelist = whitelistRepository;
         this.requests = requestRepository;
         this.users = userRepository;
         this.organizations = organizationRepository;
-        this.reviewers = reviewerAuthorization;
+        this.reviewers = activeActorLookup;
         this.mails = mailPublisher;
         this.events = eventPublisher;
         this.topics = topicProperties;
@@ -214,7 +214,7 @@ public class WhitelistService {
         this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
                 topicProperties, expirationService, staffNotificationPort, invitationTokenService,
                 invitationPolicy, invitationConfig, emailPolicy, null, actorPermissions,
-                new ReviewerAuthorization(userRepository), frontendUrl);
+                new ActiveActorLookup(userRepository), frontendUrl);
     }
 
     /**
@@ -246,7 +246,7 @@ public class WhitelistService {
                 new StaffInvitationProperties(), new InstitutionalEmailPolicy(
                         new InstitutionalDomainsProvider(new RegistrationProperties(List.of("frc.utn.edu.ar"),
                                 java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS)))), null, actorPermissions,
-                new ReviewerAuthorization(userRepository), frontendUrl);
+                new ActiveActorLookup(userRepository), frontendUrl);
     }
 
     /**
@@ -300,7 +300,7 @@ public class WhitelistService {
     @Transactional
     public UUID add(UUID actor, String email, String rawRole) {
         permissions.require(actor, UsersPermissions.WHITELIST_WRITE);
-        User actorUser = requireAdminOrManager(actor);
+        User actorUser = requireActor(actor);
         // `rawRole` stays a raw string here, not the enum, for the same reason
         // it stays raw in AddEmailRequest: an invalid enum value at the HTTP
         // boundary would fail Jackson deserialization before Bean Validation
@@ -409,7 +409,7 @@ public class WhitelistService {
     @Transactional
     public void remove(UUID actor, UUID id) {
         permissions.require(actor, UsersPermissions.WHITELIST_WRITE);
-        User actorUser = requireAdminOrManager(actor);
+        User actorUser = requireActor(actor);
         requireOrganizationActor(actorUser);
         EmailWhitelist e = whitelist.findByIdAndDeletedAtIsNull(id)
                 .filter(entry -> Objects.equals(entry.getOrganizationId(), actorUser.getOrganizationId()))
@@ -806,12 +806,12 @@ public class WhitelistService {
     }
 
     /**
-     * Retains service-level authorization for direct callers as well as HTTP endpoints.
+     * Loads the persisted actor after the permission check at the service boundary.
      * @param actorId the id of the caller to check
-     * @return the active persisted user whose role was authorized
+     * @return the active persisted user
      */
-    private User requireAdminOrManager(UUID actorId) {
-        return reviewers.requireReviewer(actorId);
+    private User requireActor(UUID actorId) {
+        return reviewers.requireActiveActor(actorId);
     }
 
     private static void requireOrganizationActor(User actor) {
