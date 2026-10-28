@@ -119,12 +119,12 @@ public enum FactoryPack {
                 "engine-challenge.my-attempt.read",
                 "engine-challenge.node-attempt.read",
                 "engine-challenge.progress.read",
-                "llm.budget.read",
                 "llm.conversation.read",
                 "llm.conversation.write",
                 "llm.evaluation.appeal",
-                "llm.evaluation.read",
-                "llm.rag.read",
+                "llm.my-budget.read",
+                "llm.my-evaluation.read",
+                "llm.my-rag.read",
                 "market.assigned-market.read",
                 "market.auction.bid",
                 "market.auction.read",
@@ -158,9 +158,9 @@ public enum FactoryPack {
                 "roadmap.reading.write",
                 "theoretical-challenge.attempt.read",
                 "theoretical-challenge.attempt.write",
-                "theoretical-challenge.telemetry.write");
+                "theoretical-challenge.telemetry.write"
+        );
     }
-
     private static Set<String> professorPermissions() {
         return Set.of(
                 "accounting.accounts.read",
