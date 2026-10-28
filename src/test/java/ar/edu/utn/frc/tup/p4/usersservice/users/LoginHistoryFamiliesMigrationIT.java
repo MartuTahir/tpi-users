@@ -12,17 +12,50 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * V181 backfills {@code browser_family}/{@code os_family} on rows written before
- * it, so the new-device EXISTS queries never see NULL families after deploy
- * (HU #4076). A legacy row inserted at V180 with a known user agent must resolve
- * to the same families the Java normalizer derives at runtime.
+ * V102 creates and backfills the family columns; V181 only backfills rows
+ * inserted after V102, so the two versions can run in the shared stream. The
+ * SQL rules must match the Java normalizer (HU #4076).
  */
 class LoginHistoryFamiliesMigrationIT extends AbstractIntegrationTest {
 
     @Test
+    void a_fresh_database_migrates_from_v1_through_latest_with_one_family_schema() {
+        String schema = "login_history_fresh_" + UUID.randomUUID().toString().replace("-", "");
+        JdbcTemplate admin = new JdbcTemplate(
+                new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword()));
+        admin.execute("CREATE DATABASE " + schema);
+        String url = MYSQL.getJdbcUrl().replace("/" + MYSQL.getDatabaseName(), "/" + schema);
+
+        Flyway.configure().dataSource(url, "root", MYSQL.getPassword()).load().migrate();
+
+        JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url, "root", MYSQL.getPassword()));
+        assertThat(jdbc.queryForObject("""
+                SELECT version FROM flyway_schema_history
+                WHERE version IS NOT NULL ORDER BY installed_rank LIMIT 1
+                """, String.class)).isEqualTo("1");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM flyway_schema_history
+                WHERE version IN ('102', '181') AND success = 1
+                """, Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.columns
+                WHERE table_schema = DATABASE() AND table_name = 'login_history'
+                  AND column_name IN ('browser_family', 'os_family')
+                """, Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics
+                WHERE table_schema = DATABASE() AND table_name = 'login_history'
+                  AND index_name IN ('idx_login_history_user_device', 'idx_login_history_user_place')
+                """, Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE success = 0", Integer.class)).isZero();
+    }
+
+    @Test
     void a_database_at_v180_backfills_families_on_apply_of_v181() {
         String schema = "login_history_families_" + UUID.randomUUID().toString().replace("-", "");
-        JdbcTemplate admin = new JdbcTemplate(new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword()));
+        JdbcTemplate admin = new JdbcTemplate(
+                new DriverManagerDataSource(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword()));
         admin.execute("CREATE DATABASE " + schema);
         String url = MYSQL.getJdbcUrl().replace("/" + MYSQL.getDatabaseName(), "/" + schema);
         Flyway.configure().dataSource(url, "root", MYSQL.getPassword())
