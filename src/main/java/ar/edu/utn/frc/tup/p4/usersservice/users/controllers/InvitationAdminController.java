@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationRevocationService;
@@ -9,7 +10,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -64,7 +64,7 @@ public class InvitationAdminController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.invitations.write')")
+    @RequirePermission(value = "users.invitations.write", legacyRoles = {"ADMIN"})
     public void revoke(@RequestParam("course_cohort_id") UUID courseCohortId,
                        @RequestParam(name = "email", required = false) String email,
                        @AuthenticationPrincipal GatewayPrincipal principal) {

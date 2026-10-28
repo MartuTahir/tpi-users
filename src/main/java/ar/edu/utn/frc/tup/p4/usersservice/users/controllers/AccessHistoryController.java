@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessHistoryPageResponse;
@@ -113,7 +114,7 @@ public class AccessHistoryController {
     @ApiResponse(responseCode = "403", description = """
             `type`: `access-denied`. The caller is not ADMIN, or the target user does not exist.""")
     @GetMapping("/{id}/access-history")
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.access-history.read')")
+    @RequirePermission(value = "users.access-history.read", legacyRoles = {"ADMIN"})
     public AccessHistoryPageResponse userHistory(
             @AuthenticationPrincipal GatewayPrincipal principal,
             @PathVariable UUID id,

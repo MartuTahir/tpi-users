@@ -1,12 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -50,7 +50,7 @@ public class StaffInvitationAdminController {
      */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.staff-invitations.write')")
+    @RequirePermission(value = "users.staff-invitations.write", legacyRoles = {"ADMIN", "GESTOR"})
     public void revoke(@AuthenticationPrincipal GatewayPrincipal actor, @PathVariable UUID id) {
         organizationGuard.requireWritableOrganizationActor(actor);
         whitelist.revokeInvitation(actor.id(), id);
@@ -65,7 +65,7 @@ public class StaffInvitationAdminController {
      */
     @PostMapping("/{id}/resend")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @PreAuthorize("@usersAuthorization.allowed(authentication, 'users.staff-invitations.write')")
+    @RequirePermission(value = "users.staff-invitations.write", legacyRoles = {"ADMIN", "GESTOR"})
     public StaffInvitationResponse resend(@AuthenticationPrincipal GatewayPrincipal actor, @PathVariable UUID id) {
         organizationGuard.requireWritableOrganizationActor(actor);
         whitelist.resendInvitation(actor.id(), id);

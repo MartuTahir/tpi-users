@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSetting;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitLinkSettingResponse;
@@ -9,7 +10,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -59,7 +59,7 @@ public class PlatformSettingsController {
     @ApiResponse(responseCode = HTTP_OK, description = "Returns `git_link_required`, `updated_at`, `updated_by`, `updated_by_name`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @GetMapping("/git-link")
-    @PreAuthorize("hasRole('ADMIN')")
+    @RequirePermission(value = "users.platform-settings.write", legacyRoles = {"ADMIN"})
     public GitLinkSettingResponse gitLink() {
         return settings.gitLink();
     }
@@ -83,7 +83,7 @@ public class PlatformSettingsController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. The caller is not ADMIN.")
     @ApiResponse(responseCode = "409", description = "`type`: `conflict`. Another change was saved first; reload and retry.")
     @PutMapping("/git-link")
-    @PreAuthorize("hasRole('ADMIN')")
+    @RequirePermission(value = "users.platform-settings.write", legacyRoles = {"ADMIN"})
     public GitLinkSettingResponse changeGitLink(@Valid @RequestBody GitLinkSetting r) {
         return settings.changeGitLinkRequired(r.gitLinkRequired());
     }

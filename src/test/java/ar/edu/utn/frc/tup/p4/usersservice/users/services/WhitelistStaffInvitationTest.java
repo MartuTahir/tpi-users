@@ -78,7 +78,7 @@ class WhitelistStaffInvitationTest {
                         new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
                 organizations,
                 FactoryPackActors.of(id -> users.findByIdAndDeletedAtIsNull(id).map(User::getRole)),
-                new ReviewerAuthorization(users), "https://app.example");
+                new ActiveActorLookup(users), "https://app.example");
     }
 
     private UUID actor(Role role) {

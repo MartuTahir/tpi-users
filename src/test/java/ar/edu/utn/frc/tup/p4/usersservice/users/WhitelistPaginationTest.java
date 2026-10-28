@@ -22,7 +22,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.StaffNotificationPort;
-import ar.edu.utn.frc.tup.p4.usersservice.users.services.ReviewerAuthorization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.ActiveActorLookup;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistRequestExpirationService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationResourceGuard;
@@ -88,7 +88,7 @@ class WhitelistPaginationTest {
                     new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)))),
             null,
             actorPermissions,
-            new ReviewerAuthorization(users), "https://app.example");
+            new ActiveActorLookup(users), "https://app.example");
     private MockMvc mvc;
 
     @BeforeEach
