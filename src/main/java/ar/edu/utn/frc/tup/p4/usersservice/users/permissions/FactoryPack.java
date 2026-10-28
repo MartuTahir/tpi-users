@@ -95,7 +95,7 @@ public enum FactoryPack {
                 "accounting.inventory-self.read",
                 "accounting.inventory-summary.read",
                 "accounting.inventory.write",
-                "accounting.lives.read",
+                "accounting.lives-self.read",
                 "community.answer.write",
                 "community.author.read",
                 "community.cohort.read",
@@ -108,10 +108,16 @@ public enum FactoryPack {
                 "community.report.write",
                 "community.vote.write",
                 "course.attendance.self",
+                "course.cohort-parameters.read",
+                "course.cohort.configure",
                 "course.cohort.read",
+                "course.cohort.write",
+                "course.content-repository.write",
                 "course.content.read",
                 "course.enrollment.self",
+                "course.enrollments.read",
                 "course.progress.self",
+                "course.section-settings.write",
                 "course.surveys.respond",
                 "engine-challenge.attempt-history.read",
                 "engine-challenge.attempt.read",
@@ -161,9 +167,9 @@ public enum FactoryPack {
                 "roadmap.reading.write",
                 "theoretical-challenge.attempt.read",
                 "theoretical-challenge.attempt.write",
-                "theoretical-challenge.telemetry.write"
-        );
+                "theoretical-challenge.telemetry.write");
     }
+
     private static Set<String> professorPermissions() {
         return combine(professorPermissionsPart1(), professorPermissionsPart2());
     }
@@ -173,6 +179,7 @@ public enum FactoryPack {
                 "accounting.accounts.read",
                 "accounting.cohort-economy.read",
                 "backoffice.alerts.read",
+                "backoffice.alerts.write",
                 "backoffice.csat.read",
                 "backoffice.parameter.read",
                 "backoffice.reports.read",
@@ -195,13 +202,19 @@ public enum FactoryPack {
                 "community.vote.write",
                 "course.attendance.write",
                 "course.attendances.read",
+                "course.cohort-creation.write",
+                "course.cohort-git.read",
+                "course.cohort-parameters.read",
+                "course.cohort-summary.read",
                 "course.cohort.configure",
                 "course.cohort.read",
                 "course.cohort.write",
+                "course.content-repository.write",
                 "course.content.read",
                 "course.content.write",
                 "course.course-base.read",
                 "course.course-base.write",
+                "course.effective-restrictions.read",
                 "course.enrollment.write",
                 "course.enrollments.read",
                 "course.git-installation.write",
@@ -209,6 +222,7 @@ public enum FactoryPack {
                 "course.institution.read",
                 "course.invitations.read",
                 "course.invitations.write",
+                "course.section-settings.write",
                 "course.surveys.read",
                 "engine-challenge.attempt-history.read",
                 "engine-challenge.attempt-queue.read",
@@ -252,7 +266,11 @@ public enum FactoryPack {
                 "llm.skill.write",
                 "market.assigned-market.read",
                 "market.auction-management.read",
-                "market.auction.read",
+                "market.auction.read");
+    }
+
+    private static Set<String> professorPermissionsPart2() {
+        return Set.of(
                 "market.auction.write",
                 "market.catalog-management.read",
                 "market.chest.read",
@@ -276,12 +294,7 @@ public enum FactoryPack {
                 "notifications.ia-governance.read",
                 "notifications.moderation.read",
                 "notifications.participant-directory.read",
-                "notifications.poll-voters.read"
-        );
-    }
-
-    private static Set<String> professorPermissionsPart2() {
-        return Set.of(
+                "notifications.poll-voters.read",
                 "notifications.retained-chat.read",
                 "notifications.teacher-panel.read",
                 "practical-challenge.assessment-evidence.read",
@@ -348,15 +361,13 @@ public enum FactoryPack {
                 "theoretical-challenge.marketplace.read",
                 "theoretical-challenge.marketplace.write",
                 "users.directory.read",
-                "users.whitelist-requests.write"
-        );
+                "users.whitelist-requests.write");
     }
+
     private static Set<String> gestorPermissions() {
         return Set.of(
                 "accounting.accounts.read",
                 "accounting.cohort-economy.read",
-                "backoffice.alerts.read",
-                "backoffice.reports.read",
                 "backoffice.reports.write",
                 "community.answer.write",
                 "community.audit.read",
@@ -377,13 +388,20 @@ public enum FactoryPack {
                 "community.vote.write",
                 "course.attendance.write",
                 "course.attendances.read",
+                "course.cohort-creation.write",
+                "course.cohort-git.read",
+                "course.cohort-parameters.read",
+                "course.cohort-professors.read",
+                "course.cohort-summary.read",
                 "course.cohort.configure",
                 "course.cohort.read",
                 "course.cohort.write",
+                "course.content-repository.write",
                 "course.content.read",
                 "course.content.write",
                 "course.course-base.read",
                 "course.course-base.write",
+                "course.effective-restrictions.read",
                 "course.enrollment.write",
                 "course.enrollments.read",
                 "course.git-installation.write",
@@ -394,6 +412,7 @@ public enum FactoryPack {
                 "course.invitations.write",
                 "course.memberships.replay",
                 "course.professor-invitation.write",
+                "course.section-settings.write",
                 "course.stats.read",
                 "course.surveys.read",
                 "course.surveys.write",
@@ -467,8 +486,7 @@ public enum FactoryPack {
                 "users.whitelist-requests.read",
                 "users.whitelist-requests.resolve",
                 "users.whitelist.read",
-                "users.whitelist.write"
-        );
+                "users.whitelist.write");
     }
 
     private static Set<String> adminPermissions() {
@@ -487,9 +505,12 @@ public enum FactoryPack {
                 "accounting.inventory.read",
                 "accounting.lives.read",
                 "accounting.reconciliation.read",
+                "backoffice.alert-history.read",
+                "backoffice.alert-management.write",
                 "backoffice.alerts.read",
                 "backoffice.alerts.write",
                 "backoffice.audit.read",
+                "backoffice.csat-platform.read",
                 "backoffice.csat.read",
                 "backoffice.ingestion.read",
                 "backoffice.llm.write",
@@ -497,6 +518,7 @@ public enum FactoryPack {
                 "backoffice.overview.read",
                 "backoffice.parameter.read",
                 "backoffice.parameters.write",
+                "backoffice.report-contracts.read",
                 "backoffice.reports.read",
                 "backoffice.reports.write",
                 "backoffice.settings.write",
@@ -517,14 +539,22 @@ public enum FactoryPack {
                 "community.report.resolve",
                 "community.report.write",
                 "community.vote.write",
+                "course.cohort-git.read",
+                "course.cohort-parameters.read",
+                "course.cohort-professors.read",
+                "course.cohort-summary.read",
                 "course.cohort.read",
-                "course.cohort.write",
+                "course.content-audit.read",
+                "course.content-repository.write",
+                "course.content.read",
                 "course.course-base.read",
                 "course.course-base.write",
+                "course.effective-restrictions.read",
                 "course.enrollments.read",
                 "course.institution.read",
                 "course.institution.write",
                 "course.invitations.read",
+                "course.section-settings.write",
                 "course.stats.read",
                 "course.surveys.read",
                 "course.surveys.resend",
@@ -574,16 +604,15 @@ public enum FactoryPack {
                 "llm.moderation.write",
                 "llm.policy.read",
                 "llm.policy.write",
-                "llm.provider-credential.read",
-                "llm.provider-credential.write",
-                "llm.provider.read",
-                "llm.provider.write",
-                "llm.rag-admin.read"
-        );
+                "llm.provider-credential.read");
     }
 
     private static Set<String> adminPermissionsPart2() {
         return Set.of(
+                "llm.provider-credential.write",
+                "llm.provider.read",
+                "llm.provider.write",
+                "llm.rag-admin.read",
                 "llm.rag-admin.write",
                 "llm.rag.read",
                 "llm.rag.write",
@@ -689,9 +718,9 @@ public enum FactoryPack {
                 "users.whitelist-requests.read",
                 "users.whitelist-requests.resolve",
                 "users.whitelist.read",
-                "users.whitelist.write"
-        );
+                "users.whitelist.write");
     }
+
     private static Set<String> platformPermissions() {
         return Set.of(
                 "backoffice.git.write",
@@ -711,8 +740,7 @@ public enum FactoryPack {
                 "platform.support.access",
                 "platform.support.write",
                 "platform.user-stats.read",
-                "users.platform-settings.write"
-        );
+                "users.platform-settings.write");
     }
 
     private static Set<String> combine(Set<String> first, Set<String> second) {
