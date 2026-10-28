@@ -213,6 +213,8 @@ class UsersRoleEquivalenceTest {
         PERMISSION_OF.values().forEach(needed::addAll);
         needed.add("users.organization.read");
         needed.add("users.organization.write");
+        // This permission controls the admin-wide directory projection after the route gate.
+        needed.add("users.users.read");
         List<FactoryPack> rolePacks = List.of(FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR,
                 FactoryPack.ADMIN);
 
