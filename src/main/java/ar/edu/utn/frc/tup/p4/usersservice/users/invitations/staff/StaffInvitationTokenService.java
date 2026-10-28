@@ -31,7 +31,6 @@ import java.util.UUID;
 
 /** Defines StaffInvitationTokenService for staff invitations. */
 // The StageRegistration record documents one @param per component, past the 6-line CommentSize cap.
-@SuppressWarnings("PMD.CommentSize")
 @Service
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Invite, OTP, and registration challenge share a lifecycle.
 public class StaffInvitationTokenService implements InvitationPurposeHandler {
@@ -347,7 +346,7 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         invitation.markOtpPending();
         repository.save(invitation);
         StageRegistration stage = new StageRegistration(request.firstNames(), request.lastNames(), passwordHash,
-                request.termsVersion());
+                request.termsVersion(), request.avatarKey());
         String serialized = serialize(stage);
         ephemeral.save(stageKey(invitation), serialized, properties.ttl());
         OnRollback.run(() -> ephemeral.delete(stageKey(invitation)));

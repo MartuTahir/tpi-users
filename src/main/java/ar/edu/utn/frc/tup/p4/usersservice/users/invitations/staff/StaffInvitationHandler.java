@@ -360,7 +360,7 @@ public class StaffInvitationHandler {
         StaffInvitation invitation = tokens.peek(request.token());
         // Only an invitation that can still register takes a photo: for an account that is
         // already active, closed or gone the object would never be promoted.
-        Optional<User> existing = findExisting(invitation.getEmail());
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.isPresent() && (existing.get().getDeletedAt() != null
                 || existing.get().getAccountStatus() != AccountStatus.PENDING_EMAIL)) {
             throw ApiException.invalidInvitation();
