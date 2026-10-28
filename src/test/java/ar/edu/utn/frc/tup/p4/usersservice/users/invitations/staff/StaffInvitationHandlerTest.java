@@ -224,13 +224,13 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aPhotoOfThisInvitationIsStagedWithTheRegistration() {
-        when(tokens.stageRegistration(any(), any(), any(), any()))
+        when(tokens.stageRegistration(any(), any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
         handler.register(formWithPhoto(PENDING_KEY));
 
         verify(avatars).checkInvitationUpload(TOKEN_HASH, PENDING_KEY);
-        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any(), any());
     }
 
     @Test
@@ -242,13 +242,13 @@ class StaffInvitationHandlerTest {
                 .isInstanceOfSatisfying(ApiException.class,
                         e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidAvatar("x").getCode()));
 
-        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
-        verify(mails, never()).send(any(), anyString(), any(), anyString(), any());
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any(), any());
+        verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), any());
     }
 
     @Test
     void withoutAPhotoNothingIsChecked() {
-        when(tokens.stageRegistration(any(), any(), any(), any()))
+        when(tokens.stageRegistration(any(), any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
         handler.register(form(PASSWORD, PASSWORD, "v7"));
@@ -258,13 +258,13 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aBlankPhotoKeyIsNoPhotoAndDoesNotStopTheRegistration() {
-        when(tokens.stageRegistration(any(), any(), any(), any()))
+        when(tokens.stageRegistration(any(), any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
         handler.register(formWithPhoto(""));
 
         verify(avatars, never()).checkInvitationUpload(any(), any());
-        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any());
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), any(), any());
     }
 
     @Test
