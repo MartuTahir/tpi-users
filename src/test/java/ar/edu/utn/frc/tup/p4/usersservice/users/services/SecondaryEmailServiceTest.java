@@ -325,6 +325,18 @@ class SecondaryEmailServiceTest {
                         String.valueOf(vars.get("enlace")).startsWith("https://app.example/o/utn/secondary-email?token=")));
     }
 
+    @Test
+    void resendingFromAPlatformAccountLinksUnderThePlatformEntry() {
+        ReflectionTestUtils.setField(user, "organizationId", null);
+        user.replaceSecondaryEmail(BACKUP);
+
+        service.resend(user.getId());
+
+        verify(mails).send(eq(EmailType.SECONDARY_EMAIL_VERIFICATION), eq(user.getId()), eq(BACKUP),
+                org.mockito.ArgumentMatchers.argThat(vars ->
+                        String.valueOf(vars.get("enlace")).startsWith("https://app.example/platform/secondary-email?token=")));
+    }
+
     // ---- the proof link ----
 
     @Test
