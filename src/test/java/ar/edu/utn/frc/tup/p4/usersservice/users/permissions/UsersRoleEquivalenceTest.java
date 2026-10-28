@@ -215,6 +215,8 @@ class UsersRoleEquivalenceTest {
         needed.add("users.organization.write");
         // This permission controls the admin-wide directory projection after the route gate.
         needed.add("users.users.read");
+        // These permissions guard the pack and account-access administration endpoints.
+        needed.addAll(Set.of("users.access.read", "users.access.write", "users.pack.read", "users.pack.write"));
         List<FactoryPack> rolePacks = List.of(FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR,
                 FactoryPack.ADMIN);
 
