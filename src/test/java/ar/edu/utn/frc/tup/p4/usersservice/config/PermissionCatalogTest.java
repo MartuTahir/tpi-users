@@ -188,7 +188,8 @@ class PermissionCatalogTest {
         assertThat(catalog.find("course.surveys.read")).get()
                 .extracting(PermissionCatalog.Entry::defaultPacks)
                 .isEqualTo(java.util.List.of("ADMIN", "GESTOR", "PROFESSOR"));
-        assertThat(catalog.find("course.cohort.read").orElseThrow().defaultPacks()).isEmpty();
+        assertThat(catalog.find("course.cohort.read").orElseThrow().defaultPacks())
+                .isEqualTo(java.util.List.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT"));
         String withoutDefaults = resource("compose-catalogue.json")
                 .replace(",\n      \"default_packs\": [\n        \"PLATFORM_SUPER_ADMIN\"\n      ]", "");
         assertThatThrownBy(() -> PermissionCatalog.parse(withoutDefaults))
