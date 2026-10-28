@@ -31,6 +31,7 @@ import java.util.UUID;
  * @param deliveryUpdatedAt moment of the last applied result, null while queued
  * @param deliveryReason provider reason of the last applied result, nullable
  * @param mailEventId {@code event_id} of the E4 mail carrying this link, nullable
+ * @param organizationId trusted organization of origin for this invitation
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record InvitationTokenState(
@@ -44,7 +45,8 @@ public record InvitationTokenState(
         InvitationDeliveryStatus deliveryStatus,
         Instant deliveryUpdatedAt,
         String deliveryReason,
-        UUID mailEventId) {
+        UUID mailEventId,
+        @JsonProperty("organization_id") UUID organizationId) {
 
     /**
      * Version this service writes today. Adding fields does not bump it: the
@@ -69,6 +71,7 @@ public record InvitationTokenState(
         Objects.requireNonNull(email, "email is required");
         Objects.requireNonNull(courseName, "courseName is required");
         Objects.requireNonNull(expiresAt, "expiresAt is required");
+        Objects.requireNonNull(organizationId, "organizationId is required");
         if (deliveryStatus == null) {
             // A state written before E5 was consumed has no delivery fields:
             // its mail is queued by definition.
@@ -87,11 +90,13 @@ public record InvitationTokenState(
      * @param address normalized e-mail the link was sent to
      * @param name name shown to the student
      * @param expiry real expiry of the link
+     * @param organization trusted organization of origin for this invitation
      */
     public InvitationTokenState(int formatVersion, InvitationKind classification, UUID entryId,
-                                UUID cohortId, String address, String name, Instant expiry) {
+                                UUID cohortId, String address, String name, Instant expiry,
+                                UUID organization) {
         this(formatVersion, classification, entryId, cohortId, address, name, expiry,
-                InvitationDeliveryStatus.QUEUED, null, null, null);
+                InvitationDeliveryStatus.QUEUED, null, null, null, organization);
     }
 
     /**
@@ -113,7 +118,7 @@ public record InvitationTokenState(
      */
     public InvitationTokenState withDelivery(InvitationDeliveryStatus status, Instant occurredAt, String reason) {
         return new InvitationTokenState(version, kind, rosterEntryId, courseCohortId, email,
-                courseName, expiresAt, status, occurredAt, reason, mailEventId);
+                courseName, expiresAt, status, occurredAt, reason, mailEventId, organizationId);
     }
 
     /**
@@ -125,6 +130,7 @@ public record InvitationTokenState(
      */
     public InvitationTokenState withMail(UUID eventId) {
         return new InvitationTokenState(version, kind, rosterEntryId, courseCohortId, email,
-                courseName, expiresAt, deliveryStatus, deliveryUpdatedAt, deliveryReason, eventId);
+                courseName, expiresAt, deliveryStatus, deliveryUpdatedAt, deliveryReason, eventId,
+                organizationId);
     }
 }

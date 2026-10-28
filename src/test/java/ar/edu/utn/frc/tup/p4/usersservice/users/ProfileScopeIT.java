@@ -42,6 +42,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProfileScopeIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @LocalServerPort int port;
     @Autowired UserRepository repo;
     @Autowired ObjectMapper objectMapper;
@@ -65,14 +77,14 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     }
 
     private UUID persistActive(String firstNames, String lastNames, String github, Role role) {
-        User u = User.create(firstNames, lastNames, "scope-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(TUP_ID, firstNames, lastNames,
+                "scope-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.setLegajo("L" + UUID.randomUUID().toString().substring(0, 12));
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
         u.mirrorGithubUsername(github);
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     private HttpResponse<String> asService(String scopes) throws IOException, InterruptedException {
@@ -92,6 +104,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, "PROFESSOR"));
     }
 
@@ -99,6 +112,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, student.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, "STUDENT"));
     }
 

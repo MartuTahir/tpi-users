@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse;
@@ -10,7 +11,6 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/admin/stats")
 @Tag(name = "Admin stats")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
-@PreAuthorize("hasAnyRole('ADMIN', 'GESTOR')")
 public class AdminStatsController {
     /** Aggregate reads. */
     private final AdminStatsService service;
@@ -34,13 +33,17 @@ public class AdminStatsController {
     }
 
     /**
-     * @param principal existing reviewer
+     * @param principal authenticated caller and trusted organization scope
      * @param parameters optional {@code from} and {@code to}
      * @return counts only
      */
     @GetMapping
-    @Operation(summary = "Aggregate user statistics (ADMIN/GESTOR)", description = """
+    @RequirePermission(value = "users.stats.read", legacyRoles = {"ADMIN", "GESTOR"})
+    @Operation(summary = "Aggregate user statistics (users.stats.read)", description = """
             Counts only, never people or emails.
+            Requires `users.stats.read` and counts only the caller's organization (the gateway's
+            organization header); under another organization the answer is 404. Platform-wide totals are
+            available from `GET /platform/stats` with `platform.user-stats.read`.
             `users.by_status`: ACTIVE, PENDING_ACTIVATION (pending email or pending course) and
             DISABLED (deactivated accounts, which are also logically deleted). `total` is their sum.
             `users.by_role`: live accounts only, so it leaves out the DISABLED ones and can sum to less
@@ -71,6 +74,6 @@ public class AdminStatsController {
             schema = @Schema(type = "string", format = "date-time"))
     public AdminStatsResponse stats(@AuthenticationPrincipal GatewayPrincipal principal,
                                     @RequestParam MultiValueMap<String, String> parameters) {
-        return service.stats(principal.id(), parameters);
+        return service.stats(principal.id(), principal.organizationId(), parameters);
     }
 }

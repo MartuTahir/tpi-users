@@ -94,15 +94,15 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         String device = UUID.randomUUID().toString();
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        var response = http.perform(post("/api/users/public/auth/google")
+        var response = http.perform(post("/api/users/public/platform/google")
                         .cookie(new Cookie("fu_did", device))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().stringValues("Set-Cookie",
                         org.hamcrest.Matchers.hasItems(
-                                 org.hamcrest.Matchers.startsWith("fu_at="),
-                                 org.hamcrest.Matchers.startsWith("fu_rt="),
+                                 org.hamcrest.Matchers.startsWith("fu_pat="),
+                                 org.hamcrest.Matchers.startsWith("fu_prt="),
                                  org.hamcrest.Matchers.startsWith("fu_did=" + device + ";"))))
                 .andReturn().getResponse();
         assertThat(response.getCookie("fu_did")).isNotNull().satisfies(cookie -> {
@@ -120,12 +120,12 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     void theHttpRouteAnswersTheTypesTheFrontendBranchesOn() throws Exception {
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        http.perform(post("/api/users/public/auth/google")
+        http.perform(post("/api/users/public/platform/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub(), gmail()) + "\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.type").value("https://tpi.utn.frc/errors/google-not-linked"));
-        http.perform(post("/api/users/public/auth/google")
+        http.perform(post("/api/users/public/platform/google")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"nope\"}"))
                 .andExpect(status().isBadRequest())
@@ -141,7 +141,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
                 ErrorTypes.GOOGLE_NOT_LINKED);
 
         assertThat(users.count()).isEqualTo(before);
-        assertThat(users.findBySecondaryEmailAndDeletedAtIsNull(gmail)).isEmpty();
+        assertThat(users.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(null, gmail)).isEmpty();
     }
 
     @Test

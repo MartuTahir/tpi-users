@@ -10,6 +10,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.OrganizationResourcePolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
@@ -212,6 +215,42 @@ class DeviceHistoryServiceTest {
     }
 
     @Test
+    void third_party_device_history_and_class_inputs_are_limited_to_the_organization() {
+        UUID organizationId = UUID.randomUUID();
+        User current = account(organizationId, "current@example.test");
+        User classmate = account(organizationId, "classmate@example.test");
+        User cohortStudent = account(organizationId, "cohort@example.test");
+        User otherOrganizationStudent = account(UUID.randomUUID(), "other@example.test");
+        OrganizationResourcePolicy resourcePolicy = mock(OrganizationResourcePolicy.class);
+        when(sessions.findSession(current.getId(), SID)).thenReturn(Optional.empty());
+        when(resourcePolicy.existingUserIds(eq(organizationId), any()))
+                .thenAnswer(invocation -> {
+                    @SuppressWarnings("unchecked")
+                    java.util.Collection<UUID> requested = invocation.getArgument(1);
+                    return List.of(current, classmate, cohortStudent).stream()
+                            .map(User::getId).filter(requested::contains).toList();
+                });
+        store.byUser.put(current.getId(), new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(1))));
+        store.byUser.put(classmate.getId(), new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(2))));
+        store.byUser.put(cohortStudent.getId(), new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(3))));
+        store.byUser.put(otherOrganizationStudent.getId(),
+                new HashMap<>(Map.of(DEVICE, NOW.minusSeconds(4))));
+        DeviceHistoryService scoped = new DeviceHistoryService(store, sessions, props,
+                Clock.fixed(NOW, ZoneOffset.UTC), resourcePolicy, parameters);
+        DeviceSignalsRequest request = new DeviceSignalsRequest(current.getId(), DEVICE, SID,
+                List.of(classmate.getId(), otherOrganizationStudent.getId()),
+                List.of(cohortStudent.getId(), otherOrganizationStudent.getId()));
+
+        DeviceSignalsResponse response = scoped.signals(request, organizationId);
+
+        assertThat(response.deviceUsedByOtherStudentIds())
+                .containsExactlyInAnyOrder(classmate.getId(), cohortStudent.getId())
+                .doesNotContain(otherOrganizationStudent.getId());
+        assertThat(response.deviceSharedInClassWith()).containsExactly(classmate.getId());
+        assertThat(response.deviceUsedByCohortStudent()).isTrue();
+    }
+
+    @Test
     void without_a_device_only_the_known_devices_are_answered() {
         sessionStartedAt(SESSION_START);
         store.byUser.put(student, new HashMap<>(Map.of(OTHER_DEVICE, NOW.minus(Duration.ofDays(9)))));
@@ -260,5 +299,10 @@ class DeviceHistoryServiceTest {
         service.recordLogin(student, DEVICE);
 
         assertThat(store.lastRetention).isEqualTo(Duration.ofDays(100));
+    }
+
+    private User account(UUID organizationId, String email) {
+        return User.createForOrganization(organizationId, "Device", "Student", email,
+                "$2a$12$h", Role.STUDENT, "v1");
     }
 }

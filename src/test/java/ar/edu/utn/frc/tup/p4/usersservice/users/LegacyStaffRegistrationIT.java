@@ -34,6 +34,6 @@ class LegacyStaffRegistrationIT extends AbstractIntegrationTest {
         assertThat(absent).isNotNull();
         assertThat(authorized.getType()).isEqualTo(absent.getType());
         assertThat(authorized.getStatus()).isEqualTo(absent.getStatus());
-        assertThat(users.findByEmailAndDeletedAtIsNull(authorizedEmail)).isEmpty();
+        assertThat(users.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, authorizedEmail)).isEmpty();
     }
 }

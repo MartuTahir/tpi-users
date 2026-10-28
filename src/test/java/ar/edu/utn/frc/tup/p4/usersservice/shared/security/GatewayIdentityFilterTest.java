@@ -53,12 +53,15 @@ class GatewayIdentityFilterTest {
         req.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
         req.addHeader(IdentityHeaders.SERVICE_ID, "courses-service");
         req.addHeader(IdentityHeaders.SERVICE_SCOPES, "MS,users.profile.read");
+        UUID organizationId = UUID.randomUUID();
+        req.addHeader(IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
 
         Authentication auth = run(req);
 
         assertThat(auth.getAuthorities()).extracting(GrantedAuthority::getAuthority)
                 .containsExactlyInAnyOrder("ROLE_MS", "users.profile.read");
         assertThat(((GatewayPrincipal) auth.getPrincipal()).serviceId()).isEqualTo("courses-service");
+        assertThat(((GatewayPrincipal) auth.getPrincipal()).organizationId()).isEqualTo(organizationId);
         assertThat(((GatewayPrincipal) auth.getPrincipal()).isPerson()).isFalse();
     }
 
@@ -79,5 +82,62 @@ class GatewayIdentityFilterTest {
 
         assertThat(run(req).getAuthorities()).extracting(GrantedAuthority::getAuthority)
                 .containsExactlyInAnyOrder("ROLE_STUDENT", "ROLE_PROFESSOR");
+    }
+
+    private static MockHttpServletRequest serviceRequest() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
+        req.addHeader(IdentityHeaders.SERVICE_ID, "notifications-service");
+        req.addHeader(IdentityHeaders.SERVICE_SCOPES, "MS,users.directory.by-ids");
+        return req;
+    }
+
+    @Test
+    void a_service_asserts_its_organization_with_the_organization_id_query_parameter() throws Exception {
+        // P9: the gateway strips X-Organization-Id for service tokens, so the
+        // query parameter is the only way a service names its organization.
+        UUID organizationId = UUID.randomUUID();
+        MockHttpServletRequest req = serviceRequest();
+        req.setParameter(GatewayIdentityFilter.ORGANIZATION_PARAM, organizationId.toString());
+
+        GatewayPrincipal principal = (GatewayPrincipal) run(req).getPrincipal();
+
+        assertThat(principal.isService()).isTrue();
+        assertThat(principal.organizationId()).isEqualTo(organizationId);
+    }
+
+    @Test
+    void a_service_without_the_parameter_keeps_no_organization_context() throws Exception {
+        GatewayPrincipal principal = (GatewayPrincipal) run(serviceRequest()).getPrincipal();
+
+        assertThat(principal.organizationId()).isNull();
+    }
+
+    @Test
+    void a_service_with_an_invalid_organization_id_is_not_authenticated() throws Exception {
+        MockHttpServletRequest req = serviceRequest();
+        req.setParameter(GatewayIdentityFilter.ORGANIZATION_PARAM, "not-a-uuid");
+
+        assertThat(run(req)).isNull();
+    }
+
+    @Test
+    void a_service_whose_parameter_contradicts_the_organization_header_is_not_authenticated() throws Exception {
+        MockHttpServletRequest req = serviceRequest();
+        req.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
+        req.setParameter(GatewayIdentityFilter.ORGANIZATION_PARAM, UUID.randomUUID().toString());
+
+        assertThat(run(req)).isNull();
+    }
+
+    @Test
+    void a_person_cannot_choose_an_organization_with_the_query_parameter() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
+        req.addHeader(IdentityHeaders.USER_ID, UUID.randomUUID().toString());
+        req.addHeader(IdentityHeaders.USER_ROLES, "STUDENT");
+        req.setParameter(GatewayIdentityFilter.ORGANIZATION_PARAM, UUID.randomUUID().toString());
+
+        assertThat(((GatewayPrincipal) run(req).getPrincipal()).organizationId()).isNull();
     }
 }

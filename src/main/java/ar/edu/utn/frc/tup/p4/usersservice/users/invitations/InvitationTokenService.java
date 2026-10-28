@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
@@ -17,6 +18,7 @@ import java.util.Base64;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Magic-link tokens for course invitations. Lives in {@code users/}, so it
@@ -56,6 +58,11 @@ public class InvitationTokenService {
     /** Key prefix of the wrong-code counter, per (cohort, e-mail). */
     private static final String ATTEMPTS_PREFIX = "invit:attempts:";
 
+    /** Key prefix of the persisted trusted organization for one course cohort. */
+    private static final String COHORT_ORIGIN_PREFIX = "invit:cohort-origin:";
+    /** A cohort's persisted link states may describe only one organization. */
+    private static final int MAX_COHORT_ORIGINS = 1;
+
     /** Key prefix of the revocation set, per cohort. */
     private static final String COHORT_PREFIX = "invit:cohort:";
 
@@ -90,17 +97,23 @@ public class InvitationTokenService {
     /** Invitation settings: TTL ceiling, attempt TTL and budget. */
     private final InvitationProperties properties;
 
+    /** Server-side origin used until Courses adds organization ownership. */
+    private final CourseOriginProperties courseOrigin;
+
     /**
-     * @param ephemeralTokenService the Redis boundary of {@code users/}
-     * @param objectMapper serializes the token data
-     * @param invitationProperties invitation settings
-     */
+ * @param ephemeralTokenService the Redis boundary of {@code users/}
+ * @param objectMapper serializes the token data
+ * @param invitationProperties invitation settings
+ * @param originProperties trusted course organization source
+ */
     public InvitationTokenService(EphemeralTokenService ephemeralTokenService,
                                   ObjectMapper objectMapper,
-                                  InvitationProperties invitationProperties) {
+                                  InvitationProperties invitationProperties,
+                                  CourseOriginProperties originProperties) {
         this.ephemeral = ephemeralTokenService;
         this.mapper = objectMapper;
         this.properties = invitationProperties;
+        this.courseOrigin = originProperties;
     }
 
     /**
@@ -125,6 +138,27 @@ public class InvitationTokenService {
     public InvitationTokenIssue issueOrReuse(UUID courseCohortId, String email, UUID rosterEntryId,
                                              InvitationKind kind, String courseName,
                                              Duration requestedTtl, boolean resend) {
+        return issueOrReuse(new InvitationTokenSpec(courseCohortId, email, rosterEntryId, kind,
+                courseName, requestedTtl, resend, courseOrigin.courseOriginOrganizationId()));
+    }
+
+    /** Issues or reuses a token whose organization is already trusted by its caller.
+     * @param spec token data from the trusted Courses event and server configuration
+     * @return the new or kept token, and whether a mail must be queued
+     */
+    public InvitationTokenIssue issueOrReuse(InvitationTokenSpec spec) {
+        UUID courseCohortId = spec.courseCohortId();
+        String email = spec.email();
+        UUID rosterEntryId = spec.rosterEntryId();
+        InvitationKind kind = spec.kind();
+        String courseName = spec.courseName();
+        Duration requestedTtl = spec.requestedTtl();
+        boolean resend = spec.resend();
+        UUID organizationId = spec.organizationId();
+        if (organizationId == null) {
+            throw new IllegalArgumentException("organizationId is required for course invitations");
+        }
+        persistCohortOrganization(courseCohortId, organizationId);
         String indexKey = indexKey(courseCohortId, email);
         if (resend) {
             invalidate(indexKey, courseCohortId);
@@ -141,7 +175,7 @@ public class InvitationTokenService {
 
         Duration ttl = effectiveTtl(requestedTtl);
         InvitationTokenState state = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
-                kind, rosterEntryId, courseCohortId, email, courseName, Instant.now().plus(ttl));
+                kind, rosterEntryId, courseCohortId, email, courseName, Instant.now().plus(ttl), organizationId);
         String token = generateToken();
         String hash = TokenHashing.sha256Base64Url(token);
         ephemeral.save(tokenKey(hash), write(state), ttl);
@@ -380,14 +414,14 @@ public class InvitationTokenService {
     }
 
     /**
-     * Deletes one token this process just wrote, plus its index when it still
-     * points at that token, and its member of the cohort set. The index is
-     * checked first so a concurrent rotation's index is never removed.
-     *
-     * @param courseCohortId cohort the token belongs to
-     * @param indexKey live-token index of the pair
-     * @param hash hash of the token to discard
-     */
+ * Deletes one token this process just wrote, plus its index when it still
+ * points at that token, and its member of the cohort set. The index is
+ * checked first so a concurrent rotation's index is never removed.
+ *
+ * @param courseCohortId cohort the token belongs to
+ * @param indexKey live-token index of the pair
+ * @param hash hash of the token to discard
+ */
     private void discardIssuedToken(UUID courseCohortId, String indexKey, String hash) {
         deleteLink(hash);
         if (ephemeral.find(indexKey).filter(hash::equals).isPresent()) {
@@ -397,23 +431,53 @@ public class InvitationTokenService {
     }
 
     /**
-     * Reads the token behind a link without consuming it, so opening the page
-     * does not burn the link (mail scanners visit it).
-     *
-     * @param token the plaintext token from the link
-     * @return the token state, or empty when it is unknown, expired or corrupt
-     */
+ * Reads the token behind a link without consuming it, so opening the page
+ * does not burn the link (mail scanners visit it).
+ *
+ * @param token the plaintext token from the link
+ * @return the token state, or empty when it is unknown, expired or corrupt
+ */
     public Optional<InvitationTokenState> peek(String token) {
         return findState(tokenKey(TokenHashing.sha256Base64Url(token)));
     }
 
-    /**
-     * Reads and deletes the token in one atomic step, so exactly one caller
-     * can redeem a link, however many times it is submitted.
-     *
-     * @param token the plaintext token from the link
-     * @return the consumed token state, or empty when it is unknown or expired
+    /** Resolves a cohort's persisted organization for audit events.
+     * @param courseCohortId cohort being revoked
+     * @return unique persisted origin, or empty when no source was stored
      */
+    public Optional<UUID> organizationForCohort(UUID courseCohortId) {
+        Set<UUID> origins = ephemeral.members(cohortKey(courseCohortId)).stream()
+                .map(hash -> findState(tokenKey(hash)))
+                .flatMap(Optional::stream)
+                .filter(state -> courseCohortId.equals(state.courseCohortId()))
+                .map(InvitationTokenState::organizationId)
+                .collect(Collectors.toSet());
+        if (origins.size() > MAX_COHORT_ORIGINS) {
+            throw new IllegalStateException("Invitation cohort has conflicting persisted organizations");
+        }
+        Optional<UUID> storedOrigin = ephemeral.find(cohortOriginKey(courseCohortId))
+                .map(InvitationTokenService::parseOrganizationId);
+        Optional<UUID> tokenOrigin = origins.stream().findFirst();
+        if (storedOrigin.isEmpty() && tokenOrigin.isEmpty()) {
+            return Optional.empty();
+        }
+        if (storedOrigin.isPresent() && tokenOrigin.isPresent() && !storedOrigin.get().equals(tokenOrigin.get())) {
+            throw new IllegalStateException("Invitation cohort origin does not match its live tokens");
+        }
+        UUID origin = storedOrigin.orElseGet(tokenOrigin::orElseThrow);
+        if (storedOrigin.isEmpty()) {
+            persistCohortOrganization(courseCohortId, origin);
+        }
+        return Optional.of(origin);
+    }
+
+    /**
+ * Reads and deletes the token in one atomic step, so exactly one caller
+ * can redeem a link, however many times it is submitted.
+ *
+ * @param token the plaintext token from the link
+ * @return the consumed token state, or empty when it is unknown or expired
+ */
     public Optional<InvitationTokenState> consume(String token) {
         return consumeState(tokenKey(TokenHashing.sha256Base64Url(token)));
     }
@@ -433,6 +497,7 @@ public class InvitationTokenService {
             return;
         }
         String hash = TokenHashing.sha256Base64Url(token);
+        persistCohortOrganization(state.courseCohortId(), state.organizationId());
         ephemeral.save(tokenKey(hash), write(state), remaining);
         ephemeral.save(indexKey(state.courseCohortId(), state.email()), hash, remaining);
         if (state.mailEventId() != null) {
@@ -442,10 +507,10 @@ public class InvitationTokenService {
     }
 
     /**
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     * @return wrong codes already counted, 0 when none
-     */
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ * @return wrong codes already counted, 0 when none
+ */
     public int codeAttempts(UUID courseCohortId, String email) {
         return ephemeral.find(attemptsKey(courseCohortId, email))
                 .map(InvitationTokenService::parse)
@@ -453,40 +518,40 @@ public class InvitationTokenService {
     }
 
     /**
-     * Counts one wrong invitation code. The counter is per (cohort, e-mail)
-     * and survives a resend, so re-sending a link never hands back attempts
-     * (contract rule 2).
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     * @return the count AFTER this attempt
-     */
+ * Counts one wrong invitation code. The counter is per (cohort, e-mail)
+ * and survives a resend, so re-sending a link never hands back attempts
+ * (contract rule 2).
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ * @return the count AFTER this attempt
+ */
     public int recordCodeAttempt(UUID courseCohortId, String email) {
         long attempts = ephemeral.increment(attemptsKey(courseCohortId, email), properties.attemptsTtl());
         return (int) attempts;
     }
 
     /**
-     * Clears the wrong-code counter of an invitation after a correct code, so
-     * a successful redeem leaves no budget behind.
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     */
+ * Clears the wrong-code counter of an invitation after a correct code, so
+ * a successful redeem leaves no budget behind.
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ */
     public void clearCodeAttempts(UUID courseCohortId, String email) {
         ephemeral.delete(attemptsKey(courseCohortId, email));
     }
 
     /**
-     * Revokes the live token of one (cohort, e-mail): deletes the token and
-     * its index. The wrong-code counter survives, like it does across a
-     * resend (contract rule 2): revoking a leaked link and issuing a new one
-     * must never hand back a spent budget. Idempotent: revoking what is gone
-     * is a no-op.
-     *
-     * @param courseCohortId cohort the invitation belongs to
-     * @param email normalized e-mail of the student
-     */
+ * Revokes the live token of one (cohort, e-mail): deletes the token and
+ * its index. The wrong-code counter survives, like it does across a
+ * resend (contract rule 2): revoking a leaked link and issuing a new one
+ * must never hand back a spent budget. Idempotent: revoking what is gone
+ * is a no-op.
+ *
+ * @param courseCohortId cohort the invitation belongs to
+ * @param email normalized e-mail of the student
+ */
     public void revoke(UUID courseCohortId, String email) {
         String indexKey = indexKey(courseCohortId, email);
         ephemeral.consume(indexKey).ifPresent(hash -> {
@@ -496,15 +561,15 @@ public class InvitationTokenService {
     }
 
     /**
-     * Revokes every live token of a cohort using the secondary index, never
-     * SCAN or KEYS (the boundary exposes neither). Tokens whose state already
-     * expired are skipped: their index expires with them. The wrong-code
-     * counters survive the revocation (contract rule 2): a later resend must
-     * not return a spent budget.
-     *
-     * @param courseCohortId cohort whose links are revoked
-     * @return how many live tokens were deleted
-     */
+ * Revokes every live token of a cohort using the secondary index, never
+ * SCAN or KEYS (the boundary exposes neither). Tokens whose state already
+ * expired are skipped: their index expires with them. The wrong-code
+ * counters survive the revocation (contract rule 2): a later resend must
+ * not return a spent budget.
+ *
+ * @param courseCohortId cohort whose links are revoked
+ * @return how many live tokens were deleted
+ */
     public int revokeCohort(UUID courseCohortId) {
         Set<String> hashes = ephemeral.members(cohortKey(courseCohortId));
         int revoked = 0;
@@ -635,8 +700,31 @@ public class InvitationTokenService {
         return ATTEMPTS_PREFIX + courseCohortId + ":" + email;
     }
 
+    private void persistCohortOrganization(UUID courseCohortId, UUID organizationId) {
+        String key = cohortOriginKey(courseCohortId);
+        Optional<String> stored = ephemeral.find(key);
+        if (stored.isPresent() && !parseOrganizationId(stored.get()).equals(organizationId)) {
+            throw new IllegalStateException("Invitation cohort origin conflicts with its persisted source");
+        }
+        if (stored.isEmpty()) {
+            ephemeral.save(key, organizationId.toString(), properties.maxLinkTtl());
+        }
+    }
+
+    private static UUID parseOrganizationId(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Invitation cohort origin is unreadable", exception);
+        }
+    }
+
     private static String cohortKey(UUID courseCohortId) {
         return COHORT_PREFIX + courseCohortId;
+    }
+
+    private static String cohortOriginKey(UUID courseCohortId) {
+        return COHORT_ORIGIN_PREFIX + courseCohortId;
     }
 
     private static String mailKey(UUID mailEventId) {

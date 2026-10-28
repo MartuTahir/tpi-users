@@ -38,4 +38,18 @@ class AuditSnapshotsTest {
         assertThat(AuditSnapshots.SERVICE_CLIENT_CURRENT.names()).doesNotContain("secret_hash");
         assertThat(AuditSnapshots.STAFF_INVITATION_CURRENT.names()).doesNotContain("token_hash");
     }
+
+    @Test
+    void organization_scoped_kinds_show_their_organization_and_platform_only_kinds_do_not() {
+        assertThat(AuditSnapshots.USER_HISTORY.names()).contains("organization_id");
+        assertThat(AuditSnapshots.USER_CURRENT.names()).contains("organization_id");
+        assertThat(AuditSnapshots.WHITELIST_ENTRY_CURRENT.names()).contains("organization_id");
+        assertThat(AuditSnapshots.WHITELIST_REQUEST_CURRENT.names()).contains("organization_id");
+        assertThat(AuditSnapshots.GIT_PROVIDER_LINK_CURRENT.names()).contains("organization_id");
+        assertThat(AuditSnapshots.STAFF_INVITATION_HISTORY.names()).contains("organization_id");
+        assertThat(AuditSnapshots.STAFF_INVITATION_CURRENT.names()).contains("organization_id");
+        assertThat(AuditSnapshots.SERVICE_CLIENT_CURRENT.names()).doesNotContain("organization_id");
+        assertThat(AuditSnapshots.PLATFORM_SETTINGS_CURRENT.names()).doesNotContain("organization_id");
+        assertThat(AuditSnapshots.LEGAL_SETTINGS_CURRENT.names()).doesNotContain("organization_id");
+    }
 }

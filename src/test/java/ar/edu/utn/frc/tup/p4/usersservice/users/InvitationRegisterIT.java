@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -47,12 +49,13 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired TermsAcceptanceRepository acceptances;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
 
     private String uniqueEmail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+        return prefix + "-" + UUID.randomUUID() + "@frc.utn.edu.ar";
     }
 
     private String uniqueLegajo() {
@@ -76,7 +79,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     private String body(String token, String legajo, String terms) {
         return """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",
-                "password":"%s","terms_version":"%s"}
+                "password":"%s","terms_version":"%s","organization_slug":"tup"}
                """.formatted(token, legajo, PASSWORD, terms);
     }
 
@@ -88,7 +91,11 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     }
 
     private User byEmail(String email) {
-        return repo.findByEmailIn(List.of(email)).stream().findFirst().orElseThrow();
+        return repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email)).stream().findFirst().orElseThrow();
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     @Test
@@ -139,7 +146,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         assertThat(register(body(token, uniqueLegajo(), "v1.0.0")).statusCode()).isEqualTo(200);
         assertThat(register(body(token, uniqueLegajo(), "v1.0.0")).statusCode()).isEqualTo(200);
 
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).hasSize(1);
         assertThat(byEmail(email).getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
     }
 
@@ -148,7 +155,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         String email = uniqueEmail("register-resume");
         String oldLegajo = uniqueLegajo();
         String newLegajo = uniqueLegajo();
-        User existing = User.create("Vieja", "Fila", email, "$2a$12$h", Role.STUDENT, "v1");
+        User existing = User.createForOrganization(tup().getId(), "Vieja", "Fila", email, "$2a$12$h", Role.STUDENT, "v1");
         existing.setLegajo(oldLegajo);
         repo.saveAndFlush(existing);
         String token = issue(email, InvitationKind.RESUME);
@@ -156,7 +163,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
         HttpResponse<String> response = register(body(token, newLegajo, "v1.0.0"));
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).hasSize(1);
         User resumed = byEmail(email);
         assertThat(resumed.getId()).isEqualTo(existing.getId());
         assertThat(resumed.getLegajo()).isEqualTo(newLegajo);
@@ -167,7 +174,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @Test
     void a_PENDING_COURSE_resume_answers_READY_FOR_CODE_without_writing() throws Exception {
         String email = uniqueEmail("register-course");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.forceStatusForTest(AccountStatus.PENDING_COURSE);
         repo.saveAndFlush(u);
@@ -183,7 +190,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @Test
     void an_ACTIVE_account_answers_READY_FOR_CODE_without_writing() throws Exception {
         String email = uniqueEmail("register-active");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         String token = issue(email, InvitationKind.EXISTING);
@@ -198,7 +205,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @Test
     void a_legajo_of_any_other_account_is_409() throws Exception {
         String takenLegajo = uniqueLegajo();
-        User other = User.create("Otra", "Cuenta", uniqueEmail("register-other"),
+        User other = User.createForOrganization(tup().getId(), "Otra", "Cuenta", uniqueEmail("register-other"),
                 "$2a$12$h", Role.STUDENT, "v1");
         other.setLegajo(takenLegajo);
         repo.saveAndFlush(other);
@@ -209,7 +216,7 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(409);
         assertThat(response.body()).contains("/errors/duplicate-legajo");
-        assertThat(repo.findByEmailIn(List.of(email))).isEmpty();
+        assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).isEmpty();
     }
 
     @Test
@@ -237,18 +244,18 @@ class InvitationRegisterIT extends AbstractIntegrationTest {
     @Test
     void a_deactivated_account_is_the_generic_404_and_is_never_recreated() throws Exception {
         String email = uniqueEmail("register-gone");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         u.deactivate();
         repo.saveAndFlush(u);
         String token = issue(email, InvitationKind.EXISTING);
-        long rowsBefore = repo.findByEmailIn(List.of(email)).size();
+        long rowsBefore = repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email)).size();
 
         HttpResponse<String> response = register(body(token, uniqueLegajo(), "v1"));
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.body()).contains("/errors/invalid-invitation");
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize((int) rowsBefore);
+        assertThat(repo.findByOrganizationIdAndEmailIn(tup().getId(), List.of(email))).hasSize((int) rowsBefore);
     }
 }

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -15,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.InvitationRedemptionService.CourseCheck;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -40,6 +42,7 @@ import static org.mockito.Mockito.when;
 class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
 
     private static final String CODE = "PROG4-2026";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired InvitationRedemptionService redemption;
     @Autowired InvitationTokenService tokens;
@@ -48,12 +51,17 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean CourseRosterClient roster;
 
+    @BeforeEach
+    void resolveCoursesOriginFromItsResponse() {
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
 
     private User student(String email, AccountStatus status) {
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(TUP_ID, "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(status);
         return repo.saveAndFlush(u);
     }
@@ -65,9 +73,10 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.UNAVAILABLE);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
 
-        assertThat(redemption.verifyCourseCode(token, CODE)).isEqualTo(CourseCheck.UNAVAILABLE);
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.UNAVAILABLE);
         assertThat(tokens.peek(token)).isPresent();
         assertThat(tokens.codeAttempts(cohort, email)).isZero();
     }
@@ -82,14 +91,14 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         u.deactivate();
         repo.saveAndFlush(u);
 
-        assertThat(redemption.verifyCourseCode(token, CODE)).isEqualTo(CourseCheck.INVALID_TOKEN);
+        assertThat(redemption.verifyCourseCode(token, CODE, TUP_ID)).isEqualTo(CourseCheck.INVALID_TOKEN);
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status ->
-                redemption.redeem(token)))
+                redemption.redeem(token, TUP_ID)))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getType())
                 .isEqualTo(ErrorTypes.INVALID_INVITATION);
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
-        assertThat(repo.findByEmailIn(List.of(email)).get(0).getAccountStatus())
+        assertThat(repo.findByOrganizationIdAndEmailIn(TUP_ID, List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(TUP_ID, List.of(email)).get(0).getAccountStatus())
                 .isEqualTo(AccountStatus.DEACTIVATED);
     }
 
@@ -100,10 +109,11 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
-            redemption.redeem(token);
+            redemption.redeem(token, TUP_ID);
             throw new IllegalStateException("forced failure after the consume");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -120,7 +130,8 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         for (int attempt = 0; attempt < 4; attempt++) {
             tokens.recordCodeAttempt(cohort, email);
         }
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID));
         doAnswer(invocation -> {
             OutboxEvent event = invocation.getArgument(0);
             if ("COHORT_INVITATION_PROGRESS".equals(event.getEventType())) {
@@ -130,7 +141,7 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         }).when(outbox).save(any(OutboxEvent.class));
 
         // The message proves the injected failure fired, not some other IllegalStateException.
-        assertThatThrownBy(() -> redemption.verifyCourseCode(token, CODE))
+        assertThatThrownBy(() -> redemption.verifyCourseCode(token, CODE, TUP_ID))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("forced outbox failure");
 
@@ -150,16 +161,17 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
                 "Programacion IV", Duration.ofHours(72), false).secret();
         String secondToken = tokens.issueOrReuse(second, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         TransactionTemplate tx = new TransactionTemplate(transactions);
 
         UUID firstRedeemed = tx.execute(status -> {
-            redemption.redeem(firstToken);
-            return redemption.redeem(secondToken);
+            redemption.redeem(firstToken, TUP_ID);
+            return redemption.redeem(secondToken, TUP_ID);
         });
 
         assertThat(firstRedeemed).isEqualTo(u.getId());
-        assertThat(repo.findByEmailIn(List.of(email))).hasSize(1);
+        assertThat(repo.findByOrganizationIdAndEmailIn(TUP_ID, List.of(email))).hasSize(1);
         assertThat(outbox.findAll()).filteredOn(e -> "COHORT_INVITATION_PROGRESS".equals(e.getEventType()))
                 .filteredOn(e -> first.equals(e.getAggregateId()) || second.equals(e.getAggregateId()))
                 .hasSize(2);
@@ -172,10 +184,11 @@ class InvitationRedemptionServiceIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.RESUME,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status ->
-                redemption.redeem(token)))
+                redemption.redeem(token, TUP_ID)))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getType())
                 .isEqualTo(ErrorTypes.PENDING_ACCOUNT);

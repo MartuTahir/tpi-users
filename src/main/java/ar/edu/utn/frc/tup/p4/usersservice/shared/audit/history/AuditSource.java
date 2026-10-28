@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * One kind of audited entity as the log sees it: the history table with the
@@ -40,20 +41,29 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
     /** Columns a current row shows. */
     private final AuditSnapshots.Columns<E> currentColumns;
 
+    /** Whether the rows belong to an organization; false for platform-only kinds. */
+    private final boolean scoped;
+
     // One @param per collaborator exceeds PMD's 6-line CommentSize cap.
     AuditSource(AuditEntityType entityType, AuditRecordRepository<H> historyRepository,
                 Class<E> entityClass, CurrentStateReader reader,
-                AuditSnapshots.Columns<H> historyShown, AuditSnapshots.Columns<E> currentShown) {
+                AuditSnapshots.Columns<H> historyShown, AuditSnapshots.Columns<E> currentShown,
+                boolean organizationScoped) {
         this.kind = entityType;
         this.history = historyRepository;
         this.currentType = entityClass;
         this.currentState = reader;
         this.historyColumns = historyShown;
         this.currentColumns = currentShown;
+        this.scoped = organizationScoped;
     }
 
     AuditEntityType type() {
         return kind;
+    }
+
+    boolean isOrganizationScoped() {
+        return scoped;
     }
 
     /**
@@ -63,16 +73,20 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
      * @param filter the search filters
      * @param window how many of the newest entries of each table to read
      * @param into where the entries go
-     * @return how many entries match in all
+     * @param organizationId organization of the caller, or null for the platform
+     * @return how many entries match in all; zero for a platform-only kind asked by an organization
      */
-    long collect(AuditFilter filter, PageRequest window, List<AuditEntryResponse> into) {
-        Page<H> past = history.findAll(matching(filter), window);
+    long collect(AuditFilter filter, PageRequest window, List<AuditEntryResponse> into, UUID organizationId) {
+        if (OrganizationScope.hidden(scoped, organizationId)) {
+            return 0;
+        }
+        Page<H> past = history.findAll(matching(filter, scoped, organizationId), window);
         past.forEach(row -> into.add(new AuditEntryResponse(
                 kind, row.getEntityId(), row.getVersion(), row.getUpdatedAt(),
                 row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
                 historyColumns.of(row), false, null)));
 
-        CurrentStateReader.Found<E> now = currentState.read(currentType, filter, window.getPageSize());
+        CurrentStateReader.Found<E> now = currentState.read(currentType, filter, window.getPageSize(), scoped, organizationId);
         now.rows().forEach(row -> into.add(new AuditEntryResponse(
                 kind, row.getId(), null, row.getUpdatedAt(),
                 row.getLastUpdatedUser(), row.getLastUpdatedService(), row.getLastUpdatedTraceId(),
@@ -107,9 +121,11 @@ final class AuditSource<H extends AuditRecord, E extends BaseAuditableEntity> {
                 .toList();
     }
 
-    private static <T extends AuditRecord> Specification<T> matching(AuditFilter filter) {
+    private static <T extends AuditRecord> Specification<T> matching(AuditFilter filter, boolean scoped,
+                                                                     UUID organizationId) {
         return (root, query, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
+            OrganizationScope.restrict(predicates, builder, root, scoped, organizationId);
             if (filter.entityId() != null) {
                 predicates.add(builder.equal(root.get("entityId"), filter.entityId()));
             }

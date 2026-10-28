@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.NotificationPreference;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -27,6 +28,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
 
     private static final String BASE = "/api/users";
     private static final String REQUESTED = "STAFF_ACCESS_REQUESTED";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired
     private WebApplicationContext context;
@@ -50,6 +52,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
 
         mvc.perform(get(BASE + "/me/notification-preferences")
                         .header("X-Principal-Type", "user").header("X-User-Id", userId)
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.preferences.length()").value(3))
@@ -61,6 +64,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
 
         mvc.perform(put(BASE + "/me/notification-preferences/" + REQUESTED)
                         .header("X-Principal-Type", "user").header("X-User-Id", userId)
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "STUDENT")
                         .contentType("application/json").content("{\"enabled\":false}"))
                 .andExpect(status().isOk())
@@ -72,6 +76,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
 
         mvc.perform(put(BASE + "/me/notification-preferences/UNKNOWN")
                         .header("X-Principal-Type", "user").header("X-User-Id", userId)
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "STUDENT")
                         .contentType("application/json").content("{\"enabled\":true}"))
                 .andExpect(status().isBadRequest())
@@ -79,6 +84,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
 
         mvc.perform(get(BASE + "/internal/notification-preferences/" + userId)
                         .header("X-Principal-Type", "user").header("X-User-Id", userId)
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
@@ -89,6 +95,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
         mvc.perform(get(BASE + "/internal/notification-preferences/" + userId)
                         .header("X-Principal-Type", "service").header("X-Service-Id", "notifier")
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-Service-Scopes", "MS,users.notification-preferences.read"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.user_id").value(userId.toString()))
@@ -98,13 +105,15 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
 
         mvc.perform(get(BASE + "/internal/notification-preferences/" + UUID.randomUUID())
                         .header("X-Principal-Type", "service").header("X-Service-Id", "notifier")
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-Service-Scopes", "MS,users.notification-preferences.read"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.type").value(ErrorTypes.USER_NOT_FOUND.toString()));
+                .andExpect(jsonPath("$.type").value(ErrorTypes.ROUTE_NOT_FOUND.toString()));
     }
 
     private UUID activeUserId() {
-        User user = User.create("Preference", "Owner", "pref-" + UUID.randomUUID() + "@utn.edu.ar",
+        User user = User.createForOrganization(TUP_ID, "Preference", "Owner",
+                "pref-" + UUID.randomUUID() + "@utn.edu.ar",
                 passwordEncoder.encode("strong-password-1"), Role.STUDENT, "terms-v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);

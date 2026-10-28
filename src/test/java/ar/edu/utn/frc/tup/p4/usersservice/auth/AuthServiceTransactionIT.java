@@ -79,7 +79,7 @@ class AuthServiceTransactionIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         owner = users.saveAndFlush(user).getId();
         String challenge = UUID.randomUUID().toString();
-        ephemeral.save("desafio:" + challenge, owner.toString(), Duration.ofMinutes(5));
+        ephemeral.save("desafio:platform:" + challenge, owner.toString(), Duration.ofMinutes(5));
         doAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             jdbc.update("UPDATE users SET first_names = 'Verified' WHERE id = ?", owner.toString());

@@ -59,7 +59,7 @@ class UserBatchRepositoryIT extends AbstractIntegrationTest {
         deleted.deactivate();
         users.saveAndFlush(deleted);
 
-        List<User> found = users.findByActiveEmailIn(
+        List<User> found = users.findByActiveEmailIn(null,
                 List.of(activeEmail.toUpperCase(Locale.ROOT), deletedEmail, missingEmail));
 
         assertThat(found)
@@ -81,7 +81,7 @@ class UserBatchRepositoryIT extends AbstractIntegrationTest {
         removed.remove();
         whitelist.saveAndFlush(removed);
 
-        List<String> found = whitelist.findActiveEmailsIn(
+        List<String> found = whitelist.findActiveEmailsIn(null,
                 List.of(activeEmail.toUpperCase(Locale.ROOT), removedEmail, missingEmail));
 
         assertThat(found).containsExactly(activeEmail);

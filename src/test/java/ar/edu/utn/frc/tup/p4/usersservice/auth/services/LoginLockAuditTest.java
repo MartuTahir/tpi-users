@@ -32,7 +32,8 @@ import static org.mockito.Mockito.when;
 class LoginLockAuditTest {
 
     private static final String EMAIL = "ana@utn.edu.ar";
-    private static final String MARKER = "audit:login-locked:" + EMAIL;
+    private static final UUID ORGANIZATION = UUID.randomUUID();
+    private static final String MARKER = "audit:login-locked:" + ORGANIZATION + ":" + EMAIL;
     private static final String AUDIT_TOPIC = "identity.audit.events";
     private static final Instant NOW = Instant.parse("2026-10-23T10:00:00Z");
     private static final Duration LOCK = Duration.ofSeconds(30);
@@ -49,7 +50,7 @@ class LoginLockAuditTest {
     void theFirstRefusalOfAnExistingAccount() {
         when(topics.identityAuditEvents()).thenReturn(AUDIT_TOPIC);
         when(ephemeral.increment(eq(MARKER), any())).thenReturn(1L);
-        when(credentials.findForPasswordReset(EMAIL)).thenReturn(new ResetData(user, EMAIL, "Ana"));
+        when(credentials.findForPasswordReset(EMAIL, ORGANIZATION)).thenReturn(new ResetData(user, EMAIL, "Ana"));
     }
 
     private void publishFails() {
@@ -59,7 +60,7 @@ class LoginLockAuditTest {
 
     @Test
     void the_first_refusal_of_a_lock_is_written_with_the_time_of_the_injected_clock() {
-        audit.locked(EMAIL, LOCK);
+        audit.locked(EMAIL, ORGANIZATION, LOCK);
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(events).publish(eq(AUDIT_TOPIC), eq(user.toString()), eq("LOGIN_LOCKED"), eq(1), eq("user"),
@@ -73,17 +74,17 @@ class LoginLockAuditTest {
     void the_rest_of_the_same_lock_writes_nothing_and_does_not_even_look_the_account_up() {
         when(ephemeral.increment(eq(MARKER), any())).thenReturn(2L);
 
-        audit.locked(EMAIL, LOCK);
+        audit.locked(EMAIL, ORGANIZATION, LOCK);
 
         verifyNoInteractions(events);
-        verify(credentials, never()).findForPasswordReset(any());
+        verify(credentials, never()).findForPasswordReset(any(), any());
     }
 
     @Test
     void an_address_without_an_account_writes_nothing_and_keeps_its_marker() {
-        when(credentials.findForPasswordReset(EMAIL)).thenReturn(null);
+        when(credentials.findForPasswordReset(EMAIL, ORGANIZATION)).thenReturn(null);
 
-        audit.locked(EMAIL, LOCK);
+        audit.locked(EMAIL, ORGANIZATION, LOCK);
 
         verifyNoInteractions(events);
         verify(ephemeral, never()).delete(any());
@@ -93,7 +94,7 @@ class LoginLockAuditTest {
     void a_failed_write_releases_the_marker_so_the_next_refusal_of_that_lock_tries_again() {
         publishFails();
 
-        assertThatCode(() -> audit.locked(EMAIL, LOCK)).doesNotThrowAnyException();
+        assertThatCode(() -> audit.locked(EMAIL, ORGANIZATION, LOCK)).doesNotThrowAnyException();
 
         verify(ephemeral).delete(MARKER);
     }
@@ -103,6 +104,6 @@ class LoginLockAuditTest {
         publishFails();
         doThrow(new IllegalStateException("redis unavailable")).when(ephemeral).delete(MARKER);
 
-        assertThatCode(() -> audit.locked(EMAIL, LOCK)).doesNotThrowAnyException();
+        assertThatCode(() -> audit.locked(EMAIL, ORGANIZATION, LOCK)).doesNotThrowAnyException();
     }
 }

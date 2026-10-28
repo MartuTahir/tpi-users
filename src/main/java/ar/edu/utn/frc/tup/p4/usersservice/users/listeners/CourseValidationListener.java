@@ -17,6 +17,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 
 import java.util.Map;
 import java.util.UUID;
@@ -71,12 +73,36 @@ public class CourseValidationListener {
      * Kafka listener for course-validation results. Validates the envelope's
      * type/version/producer against the configured contract, guards against
      * duplicate delivery (DEC-13), and activates the account.
-     * @param message the raw Kafka record value, a JSON-encoded EventEnvelope
+     * @param record the Kafka record with its event value and trace headers
      */
     @KafkaListener(topics = "${users.kafka.topics.courses-events}")
     @Transactional
+    public void consumeRecord(ConsumerRecord<String, String> record) {
+        try (ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext.Scope ignored =
+                     ar.edu.utn.frc.tup.p4.usersservice.shared.events.MDCTraceContext.open(
+                             header(record, "traceparent"), header(record, "X-Request-Id"))) {
+            consume(record.value());
+        }
+    }
+
+    private static String header(ConsumerRecord<String, String> record, String name) {
+        Header header = record.headers().lastHeader(name);
+        return header == null ? null : new String(header.value(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Direct listener entry for tests that do not create a Kafka record.
+     * @param message raw serialized event
+     */
+    @Transactional
     public void consume(String message) {
+        consumeMessage(message);
+    }
+
+    private void consumeMessage(String message) {
         JsonNode root = readRoot(message);
+        if (root == null) {
+            throw new CourseEventPoisonException("Course validation event is empty");
+        }
         if (!contract.eventType().equals(text(root.get(EVENT_TYPE)))) {
             LOG.info(
                     "KAFKA_EVENT_UNKNOWN eventId={} eventType={}",
@@ -137,6 +163,13 @@ public class CourseValidationListener {
         User user = repo.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Course validation user does not exist: " + userId));
+        UUID envelopeOrganizationId = parseOrganizationId(root.get("organization_id"));
+        if (envelopeOrganizationId == null) {
+            throw new CourseEventPoisonException("Course validation organization_id is required");
+        }
+        if (!envelopeOrganizationId.equals(user.getOrganizationId())) {
+            throw new CourseEventPoisonException("Course validation organization does not match the account");
+        }
         // DEC-13: claim returns whether the id was inserted. A duplicate does
         // not throw, so this transaction is not left rollback-only. The user
         // is loaded first: a missing account is not marked as processed.
@@ -164,6 +197,17 @@ public class CourseValidationListener {
         userUpserted.publish(user);
         mails.send(EmailType.WHITELISTING_RESOLVED, user.getId(), user.getEmail(),
                 Map.of("firstNames", user.getFirstNames()));
+    }
+
+    private UUID parseOrganizationId(JsonNode value) {
+        if (value == null || !value.isTextual()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value.textValue());
+        } catch (IllegalArgumentException exception) {
+            throw new CourseEventPoisonException("Course validation organization_id is invalid", exception);
+        }
     }
 
     /**

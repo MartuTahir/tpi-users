@@ -6,10 +6,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LoginHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserProfileDetailsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialServiceImpl;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.impl.CredentialRepositories;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -57,7 +59,7 @@ class LoginTimingTest {
         PasswordEncoder encoder = new BCryptPasswordEncoder(BCRYPT_COST);
         UserRepository repository = repositoryWithOneActiveUser(encoder);
         CredentialService credentials = new CredentialServiceImpl(
-                repository,
+                new CredentialRepositories(repository, mock(OrganizationRepository.class)),
                 encoder,
                 new UniformCostPasswordVerifier(encoder),
                 mock(UserProfileDetailsService.class),
@@ -97,9 +99,9 @@ class LoginTimingTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
 
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findByEmailAndDeletedAtIsNull(EXISTING_EMAIL))
+        when(repository.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, EXISTING_EMAIL))
                 .thenReturn(Optional.of(user));
-        when(repository.findByEmailAndDeletedAtIsNull(UNKNOWN_EMAIL))
+        when(repository.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, UNKNOWN_EMAIL))
                 .thenReturn(Optional.empty());
         return repository;
     }
@@ -114,7 +116,7 @@ class LoginTimingTest {
     private long measureRejectedLogin(CredentialService credentials, String email) {
         long startedAt = System.nanoTime();
         CredentialService.VerifiedCredentials result =
-                credentials.verifyCredentials(email, REJECTED_PASSWORD);
+                credentials.verifyCredentials(email, REJECTED_PASSWORD, null);
         long elapsed = System.nanoTime() - startedAt;
         assertThat(result).isNull();
         return elapsed;

@@ -23,7 +23,8 @@ import java.util.UUID;
 /** Persistence for {@link User} accounts, active rows only unless noted. */
 // The cursor query documents one @param per filter and cursor argument, which
 // takes more than the six comment lines PMD allows.
-@SuppressWarnings("PMD.CommentSize")
+// Organization-scoped JPQL queries intentionally share one named parameter.
+@SuppressWarnings({"PMD.CommentSize", "PMD.AvoidDuplicateLiterals"})
 public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificationExecutor<User> {
 
     /**
@@ -47,28 +48,36 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     /**
      * Resolves security-alert recipients without exposing account entities to auth.
      * @param userId recovered account to exclude
-     * @return other eligible administrator accounts, kept within users
+     * @param organizationId organization scope, or null for platform accounts
+     * @return other eligible administrator accounts in that namespace
      */
     @Query("select u from User u where u.id <> :userId and u.role = ADMIN"
-            + " and u.accountStatus = ACTIVE and u.deletedAt is null order by u.id")
-    List<User> emergencyAlertRecipients(@Param("userId") UUID userId);
+            + " and u.accountStatus = ACTIVE and u.deletedAt is null"
+            + " and ((:organizationId is null and u.organizationId is null)"
+            + " or u.organizationId = :organizationId) order by u.id")
+    List<User> emergencyAlertRecipients(@Param("userId") UUID userId,
+                                        @Param("organizationId") UUID organizationId);
 
     /**
      * Staff chat contacts (DEC-57): other active administrators, by name.
      * @param callerId account to exclude (the caller)
-     * @return active ADMINs except the caller, ordered by last, first names, id
+     * @param organizationId organization of the caller, or null for platform accounts
+     * @return active ADMINs of that namespace except the caller, ordered by last, first names, id
      */
     @Query("select u from User u where u.id <> :callerId and u.role = ADMIN"
             + " and u.accountStatus = ACTIVE and u.deletedAt is null"
+            + " and ((:organizationId is null and u.organizationId is null)"
+            + " or u.organizationId = :organizationId)"
             + " order by u.lastNames, u.firstNames, u.id")
-    List<User> adminContacts(@Param("callerId") UUID callerId);
+    List<User> adminContacts(@Param("callerId") UUID callerId, @Param("organizationId") UUID organizationId);
 
     /**
      * Active account by email, for login and duplicate-email checks.
      * @param email the email to look up
      * @return the matching active account, if any
+     * @param organizationId the organization identifier that scopes the operation.
      */
-    Optional<User> findByEmailAndDeletedAtIsNull(String email);
+    Optional<User> findByOrganizationIdAndEmailAndDeletedAtIsNull(UUID organizationId, String email);
 
     /**
      * Every row that ever used one of these e-mails, NO deleted-at filter:
@@ -76,16 +85,19 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
      * keep the newest row per e-mail; batches arrive normalized.
      * @param emails the normalized e-mails to look up
      * @return the matching rows, deactivated ones included
+     * @param organizationId the organization identifier that scopes the operation.
      */
-    List<User> findByEmailIn(Collection<String> emails);
+    List<User> findByOrganizationIdAndEmailIn(UUID organizationId, Collection<String> emails);
 
     /**
      * Active account that already stores this backup address, verified or not.
      *
      * @param secondaryEmail the normalized backup address
      * @return the matching active account, if any
+     * @param organizationId the organization identifier that scopes the operation.
      */
-    Optional<User> findBySecondaryEmailAndDeletedAtIsNull(String secondaryEmail);
+    Optional<User> findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(UUID organizationId,
+                                                                           String secondaryEmail);
 
     /**
      * Whether another active account already uses the address, as its login
@@ -94,12 +106,13 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
      * @param email the normalized address
      * @param userId the account allowed to keep that address
      * @return true when some other active account already holds it
+     * @param organizationId the organization identifier that scopes the operation.
      */
-    default boolean takenBySomeoneElse(String email, UUID userId) {
-        return findBySecondaryEmailAndDeletedAtIsNull(email)
+    default boolean takenBySomeoneElse(UUID organizationId, String email, UUID userId) {
+        return findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(organizationId, email)
                 .filter(other -> !other.getId().equals(userId))
                 .isPresent()
-                || findByEmailAndDeletedAtIsNull(email)
+                || findByOrganizationIdAndEmailAndDeletedAtIsNull(organizationId, email)
                 .filter(other -> !other.getId().equals(userId))
                 .isPresent();
     }
@@ -109,26 +122,33 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
      *
      * @param googleSub Google's stable id for the account
      * @return the matching active account, if any
+     * @param organizationId the organization identifier that scopes the operation.
      */
-    Optional<User> findByGoogleSubAndDeletedAtIsNull(String googleSub);
+    Optional<User> findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(UUID organizationId, String googleSub);
 
     /**
      * Batch lookup of active accounts through the indexed generated column.
      *
      * @param emails non-empty collection of normalized emails
      * @return active accounts matching any of the supplied emails
+     * @param organizationId the organization identifier that scopes the operation.
      */
-    @Query(value = "select * from users where active_email in (:emails)", nativeQuery = true)
-    List<User> findByActiveEmailIn(@Param("emails") Collection<String> emails);
+    @SuppressWarnings("PMD.AvoidDuplicateLiterals")
+    @Query("select u from User u where u.activeEmail in :emails "
+            + "and ((:organizationId is null and u.organizationId is null) "
+            + "or u.organizationId = :organizationId)")
+    List<User> findByActiveEmailIn(@Param("organizationId") UUID organizationId,
+                                   @Param("emails") Collection<String> emails);
 
     /**
      * Duplicate-legajo check for registration (DEC-50). The key is unique
-     * across the whole history, not only active rows: uq_users_legajo is the
-     * guard when two registrations race.
+     * within the organization's whole history, not only active rows; the
+     * organization and platform unique indexes guard concurrent registrations.
+     * @param organizationId the account organization, or null for platform
      * @param legajo the student number to look up
      * @return whether any account already holds that legajo
      */
-    boolean existsByLegajo(String legajo);
+    boolean existsByOrganizationIdAndLegajo(UUID organizationId, String legajo);
 
     /**
      * @param id the account id to look up
@@ -137,11 +157,34 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     Optional<User> findByIdAndDeletedAtIsNull(UUID id);
 
     /**
+     * Non-deleted account in one organization namespace.
+     * @param organizationId the organization context
+     * @param id the account identifier
+     * @return the account only when it belongs to the requested organization
+     */
+    Optional<User> findByOrganizationIdAndIdAndDeletedAtIsNull(UUID organizationId, UUID id);
+
+    /**
+     * Non-deleted accounts among the given ids, restricted to one organization.
+     * @param organizationId the organization context
+     * @param ids the account identifiers to resolve
+     * @return matching accounts in the requested organization
+     */
+    List<User> findByOrganizationIdAndIdInAndDeletedAtIsNull(UUID organizationId, Collection<UUID> ids);
+
+    /**
      * Active accounts, newest first. Named query: avoids Spring Data's
      * count-then-paged method detection.
      * @return active accounts ordered by creation date, newest first
      */
     List<User> findByDeletedAtIsNullOrderByCreatedAtDesc();
+
+    /**
+     * Active accounts in one organization, newest first.
+     * @param organizationId organization scope, or null for platform accounts
+     * @return active accounts in that namespace
+     */
+    List<User> findByOrganizationIdAndDeletedAtIsNullOrderByCreatedAtDesc(UUID organizationId);
 
     /**
      * Active accounts restricted to the given roles, newest first. Used to
@@ -152,10 +195,105 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
     List<User> findByRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(List<Role> roles);
 
     /**
+     * Active accounts of selected roles in one organization, newest first.
+     * @param organizationId organization scope, or null for platform accounts
+     * @param roles roles to include
+     * @return matching active accounts in that namespace
+     */
+    List<User> findByOrganizationIdAndRoleInAndDeletedAtIsNullOrderByCreatedAtDesc(
+            UUID organizationId, List<Role> roles);
+
+    /** Search a permitted organization account directory page by name, e-mail, or legajo.
+     * @param organizationId the trusted organization context
+     * @param roles roles visible to this actor
+     * @param query trimmed search term, or null for all accounts
+     * @param pageable page index, size and stable ordering
+     * @return matching non-deleted accounts
+     */
+    @Query("""
+            select u from User u
+            where u.organizationId = :organizationId and u.deletedAt is null and u.role in :roles
+            and (:query is null
+                or lower(u.firstNames) like lower(concat('%', :query, '%'))
+                or lower(u.lastNames) like lower(concat('%', :query, '%'))
+                or lower(u.email) like lower(concat('%', :query, '%'))
+                or lower(u.legajo) like lower(concat('%', :query, '%')))
+            """)
+    Page<User> searchOrganizationDirectory(@Param("organizationId") UUID organizationId,
+                                           @Param("roles") Collection<Role> roles,
+                                           @Param("query") String query,
+                                           Pageable pageable);
+
+    /** Search platform accounts by name or e-mail without crossing into organizations.
+     * @param query trimmed search term, or null for all platform accounts
+     * @param pageable page index, size and stable ordering
+     * @return matching non-deleted platform accounts
+     */
+    @Query("""
+            select u from User u
+            where u.organizationId is null and u.deletedAt is null
+            and (:query is null
+                or lower(u.firstNames) like lower(concat('%', :query, '%'))
+                or lower(u.lastNames) like lower(concat('%', :query, '%'))
+                or lower(u.email) like lower(concat('%', :query, '%')))
+            """)
+    Page<User> searchPlatformDirectory(@Param("query") String query, Pageable pageable);
+
+    /** Platform accounts visible to platform account administration.
+     * @param pageable pagination and stable sort
+     * @return one page of non-deleted platform accounts
+     */
+    Page<User> findByOrganizationIdIsNullAndDeletedAtIsNull(Pageable pageable);
+
+    /** Locks all non-deleted platform accounts while the final super-admin is protected.
+     * @return locked platform accounts
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select user from User user where user.organizationId is null and user.deletedAt is null order by user.id")
+    List<User> lockPlatformAccounts();
+
+    /**
      * @param role the role to count
      * @return count of active accounts with this role
      */
     long countByRoleAndDeletedAtIsNull(Role role);
+
+    /**
+     * Counts active accounts in the platform namespace only.
+     *
+     * @param role account role to count
+     * @return number of active platform accounts with that role
+     */
+    long countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role role);
+
+    /**
+     * Counts active accounts of one role in an organization namespace.
+     *
+     * @param organizationId organization to count
+     * @param role account role to count
+     * @return number of active accounts with that role in the organization
+     */
+    long countByOrganizationIdAndRoleAndDeletedAtIsNull(UUID organizationId, Role role);
+
+    /**
+     * Reads primary email addresses only for active accounts in one organization.
+     * @param organizationId organization scope
+     * @param accountStatus lifecycle status to include
+     * @return primary email addresses, without account identity fields
+     */
+    @Query("select user.email from User user where user.organizationId = :organizationId "
+            + "and user.accountStatus = :accountStatus and user.deletedAt is null")
+    List<String> findActiveEmailsByOrganizationId(@Param("organizationId") UUID organizationId,
+                                                  @Param("accountStatus") AccountStatus accountStatus);
+
+    /**
+     * Finds active account identifiers that belong to an organization.
+     *
+     * @param orgId organization to list
+     * @return active account identifiers in that organization
+     */
+    @Query("select u.id from User u where u.organizationId = :orgId and u.deletedAt is null")
+    List<UUID> findActiveIdsByOrganizationId(@Param("orgId") UUID orgId);
 
     /**
      * Locks active accounts with {@code role} (DEC-20 rule 5) so a concurrent
@@ -166,10 +304,24 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
      * @return the ids of the active accounts under lock
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u.id from User u where u.role = :role and u.deletedAt is null")
+    @Query("select u.id from User u where u.role = :role and u.organizationId is null and u.deletedAt is null")
     List<UUID> lockActive(@Param("role") Role role);
 
     /**
+     * Locks active accounts of one role inside an organization before a write.
+     * @param organizationId organization scope
+     * @param role the role to count and lock
+     * @return the ids of the active accounts under lock
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u.id from User u where u.organizationId = :organizationId "
+            + "and u.role = :role and u.deletedAt is null")
+    List<UUID> lockActiveForOrganization(@Param("organizationId") UUID organizationId,
+                                         @Param("role") Role role);
+
+    /**
+     * Next batch of active accounts after a (creation time, id) cursor, oldest
+     * first: a cursor, not an offset, so rows leaving the set do not shift it.
      * Next batch of active accounts the reconciler has not given up on, after a
      * (creation time, id) cursor, oldest first: a cursor, not an offset, so rows
      * leaving the set do not shift it.
@@ -205,10 +357,12 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
      * @param w4 fourth escaped word, or empty
      * @param pageable the zero-based page request, unsorted
      * @return the matching page
+     * @param organizationId the organization identifier that scopes the operation.
      */
     @Query(value = """
-            select * from users
+            select users.*, active_email as activeEmail from users
             where deleted_at is null and account_status = 'ACTIVE'
+            and ((:organizationId is null and organization_id is null) or organization_id = :organizationId)
             and (
                    ((first_names like concat(:w1, '%')
                        or last_names like concat(:w1, '%')
@@ -232,6 +386,7 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
             countQuery = """
             select count(*) from users
             where deleted_at is null and account_status = 'ACTIVE'
+            and ((:organizationId is null and organization_id is null) or organization_id = :organizationId)
             and (
                    ((first_names like concat(:w1, '%')
                        or last_names like concat(:w1, '%')
@@ -252,19 +407,37 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
                    or legajo like concat(:whole, '%') or active_email like concat(:whole, '%'))
             """,
             nativeQuery = true)
-    Page<User> searchActive(@Param("whole") String whole, @Param("w1") String w1, @Param("w2") String w2,
+    Page<User> searchActive(@Param("organizationId") String organizationId,
+            @Param("whole") String whole, @Param("w1") String w1, @Param("w2") String w2,
             @Param("w3") String w3, @Param("w4") String w4, Pageable pageable);
 
     /**
-     * Ids of every ACTIVE, non-deleted account, any role - the base list a
-     * mass-notification fan-out (DEC-T15) needs. Ordered by id for stable
-     * pagination across calls, same idiom as {@link #emergencyAlertRecipients}.
+     * Id and organization of every ACTIVE, non-deleted account, any role - the
+     * base list a mass-notification fan-out (DEC-T15) needs. Ordered by id for
+     * stable pagination across calls, same idiom as {@link #emergencyAlertRecipients}.
      *
      * @param pageable paging parameters
-     * @return a page of ids
+     * @return a page of accounts
      */
-    @Query("select u.id from User u where u.accountStatus = ACTIVE and u.deletedAt is null order by u.id")
-    Page<UUID> findActiveIds(Pageable pageable);
+    @Query(value = "select u.id as id, u.organizationId as organizationId from User u "
+            + "where u.accountStatus = ACTIVE and u.deletedAt is null order by u.id",
+            countQuery = "select count(u) from User u where u.accountStatus = ACTIVE and u.deletedAt is null")
+    Page<ActiveAccountRow> findActiveAccounts(Pageable pageable);
+
+    /**
+     * Same as {@link #findActiveAccounts}, limited to one organization.
+     *
+     * @param organizationId organization to list
+     * @param pageable paging parameters
+     * @return a page of accounts of that organization
+     */
+    @Query(value = "select u.id as id, u.organizationId as organizationId from User u "
+            + "where u.organizationId = :organizationId and u.accountStatus = ACTIVE and u.deletedAt is null "
+            + "order by u.id",
+            countQuery = "select count(u) from User u where u.organizationId = :organizationId "
+                    + "and u.accountStatus = ACTIVE and u.deletedAt is null")
+    Page<ActiveAccountRow> findActiveAccountsByOrganizationId(@Param("organizationId") UUID organizationId,
+                                                              Pageable pageable);
 
     /**
      * Non-deleted accounts among the given ids, in any account status.
@@ -308,6 +481,8 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
 
     /**
      * Active admins and managers, with one preference flag when a row exists.
+     * Reviewers are restricted to the request's organization, including the platform namespace.
+     * @param organizationId organization owning the request, null for platform scope
      * A missing flag is null and means the notice stays on.
      * @param roles the roles allowed to review a request
      * @param key the preference that can turn the notice off
@@ -319,8 +494,11 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
             left join NotificationPreference p
                 on p.userId = u.id and p.preferenceKey = :key
             where u.deletedAt is null and u.role in :roles
+              and ((:organizationId is null and u.organizationId is null)
+                   or u.organizationId = :organizationId)
             """)
-    List<ReviewerNotice> findActiveReviewersWithPreference(@Param("roles") Collection<Role> roles,
+    List<ReviewerNotice> findActiveReviewersWithPreference(@Param("organizationId") UUID organizationId,
+                                                            @Param("roles") Collection<Role> roles,
                                                             @Param("key") PreferenceKey key);
 
     /**

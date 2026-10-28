@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.InvitationTokenRevokedPayload;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,8 +51,30 @@ public class InvitationRevocationService {
      */
     @Transactional
     public void revoke(UUID courseCohortId, String email, UUID actor) {
+        UUID sourceOrganizationId = tokens.organizationForCohort(courseCohortId)
+                .orElseThrow(() -> new IllegalStateException("The cohort has no persisted organization."));
+        revoke(courseCohortId, email, actor, sourceOrganizationId);
+    }
+
+    /** Revokes only invitations whose persisted organization matches the trusted caller context.
+     * @param courseCohortId cohort whose links are revoked
+     * @param email address to revoke, or null for the whole cohort
+     * @param actor authenticated administrator
+     * @param organizationId trusted gateway organization context
+     */
+    @Transactional
+    public void revoke(UUID courseCohortId, String email, UUID actor, UUID organizationId) {
+        UUID sourceOrganizationId = tokens.organizationForCohort(courseCohortId).orElse(null);
+        if (sourceOrganizationId == null) {
+            return;
+        }
+        if (!sourceOrganizationId.equals(organizationId)) {
+            throw ApiException.routeNotFound();
+        }
         events.publish(topics.identityAuditEvents(), courseCohortId.toString(),
-                "INVITATION_TOKEN_REVOKED", 1, "course-cohort", courseCohortId,
+                "INVITATION_TOKEN_REVOKED", 1,
+                new AccountEventPublisher.EventSource("course-cohort", courseCohortId,
+                        sourceOrganizationId),
                 new InvitationTokenRevokedPayload(courseCohortId, email, actor, Instant.now()));
         if (email == null || email.isBlank()) {
             tokens.revokeCohort(courseCohortId);

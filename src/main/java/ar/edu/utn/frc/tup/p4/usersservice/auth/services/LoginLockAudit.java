@@ -89,16 +89,18 @@ public class LoginLockAudit {
      * the first refusal of each lock and ignores the rest.
      *
      * @param email the address that is locked, in lowercase
+     * @param organizationId organization the login was attempted in, or null for the platform
      * @param remaining how long the lock lasts
      */
     @SuppressWarnings("PMD.AvoidCatchingGenericException")
-    public void locked(String email, Duration remaining) {
+    public void locked(String email, UUID organizationId, Duration remaining) {
+        String marker = REPORTED_PREFIX + (organizationId == null ? "platform" : organizationId) + ":" + email;
         try {
             // The marker lives as long as the lock, so each lock is reported once.
-            if (ephemeral.increment(REPORTED_PREFIX + email, remaining) != FIRST_REFUSAL) {
+            if (ephemeral.increment(marker, remaining) != FIRST_REFUSAL) {
                 return;
             }
-            var account = credentials.findForPasswordReset(email);
+            var account = credentials.findForPasswordReset(email, organizationId);
             if (account == null) {
                 return;
             }
@@ -110,7 +112,7 @@ public class LoginLockAudit {
             LOG.warn("LOGIN_LOCKED audit event could not be written: {}", failure.getClass().getSimpleName());
             // The marker was taken before the write: release it, or the rest of this lock
             // would see it as already reported and never audit it.
-            release(REPORTED_PREFIX + email);
+            release(marker);
         }
     }
 

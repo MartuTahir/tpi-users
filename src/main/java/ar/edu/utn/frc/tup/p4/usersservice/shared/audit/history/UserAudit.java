@@ -8,8 +8,11 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Snapshot of a {@code users} row taken right before one of its updates.
@@ -21,6 +24,11 @@ import java.time.Instant;
 @Table(name = "users_audit")
 @SuppressWarnings({"PMD.TooManyFields", "PMD.AtLeastOneConstructor"})
 public class UserAudit extends AuditRecord {
+
+    /** Organization scope at the time of the snapshot, or null for platform. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
 
     /** First names. */
     @Column(name = "first_names")
@@ -113,197 +121,205 @@ public class UserAudit extends AuditRecord {
     private Instant deletedAt;
 
     /**
-     * JPA only: audit rows are never created by the application.
-     */
+ * JPA only: audit rows are never created by the application.
+ */
     protected UserAudit() {
         // Empty: JPA instantiates entities through this constructor.
     }
 
     /**
-     * Returns the first names.
-     *
-     * @return the first names
-     */
+ * Returns the first names.
+ *
+ * @return the first names
+ */
     public String getFirstNames() {
         return firstNames;
     }
 
     /**
-     * Returns the last names.
-     *
-     * @return the last names
-     */
+ * Returns the last names.
+ *
+ * @return the last names
+ */
     public String getLastNames() {
         return lastNames;
     }
 
     /**
-     * Returns the student file number.
-     *
-     * @return the file number, or {@code null} when there is none
-     */
+ * Returns the student file number.
+ *
+ * @return the file number, or {@code null} when there is none
+ */
     public String getLegajo() {
         return legajo;
     }
 
     /**
-     * Returns the email address.
-     *
-     * @return the email
-     */
+ * Returns the email address.
+ *
+ * @return the email
+ */
     public String getEmail() {
         return email;
     }
 
     /**
-     * Returns the backup address at the time of the snapshot.
-     *
-     * @return the address, or {@code null}
-     */
+ * Returns the organization scope at the time of the snapshot.
+ * @return the captured organization identifier, or null for platform accounts
+ */
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    /**
+ * Returns the backup address at the time of the snapshot.
+ *
+ * @return the address, or {@code null}
+ */
     public String getSecondaryEmail() {
         return secondaryEmail;
     }
 
     /**
-     * Whether the backup address was verified at the time of the snapshot.
-     *
-     * @return {@code true} when it was verified
-     */
+ * Whether the backup address was verified at the time of the snapshot.
+ *
+ * @return {@code true} when it was verified
+ */
     public boolean isSecondaryEmailVerified() {
         return secondaryEmailVerified;
     }
 
     /**
-     * Returns Google's id for the linked account at the time of the snapshot.
-     *
-     * @return the {@code sub}, or {@code null}
-     */
+ * Returns Google's id for the linked account at the time of the snapshot.
+ *
+ * @return the {@code sub}, or {@code null}
+ */
     public String getGoogleSub() {
         return googleSub;
     }
 
     /**
-     * Returns the address Google reported at the time of the snapshot.
-     *
-     * @return the address, or {@code null}
-     */
+ * Returns the address Google reported at the time of the snapshot.
+ *
+ * @return the address, or {@code null}
+ */
     public String getGoogleEmail() {
         return googleEmail;
     }
 
     /**
-     * Returns the role of the user.
-     *
-     * @return the role
-     */
+ * Returns the role of the user.
+ *
+ * @return the role
+ */
     public Role getRole() {
         return role;
     }
 
     /**
-     * Returns the account status.
-     *
-     * @return the account status
-     */
+ * Returns the account status.
+ *
+ * @return the account status
+ */
     public AccountStatus getAccountStatus() {
         return accountStatus;
     }
 
     /**
-     * Tells whether the email was verified.
-     *
-     * @return {@code true} when it was
-     */
+ * Tells whether the email was verified.
+ *
+ * @return {@code true} when it was
+ */
     public boolean isEmailVerified() {
         return emailVerified;
     }
 
     /**
-     * Tells whether the user had to change the password.
-     *
-     * @return {@code true} when a change was required
-     */
+ * Tells whether the user had to change the password.
+ *
+ * @return {@code true} when a change was required
+ */
     public boolean isMustChangePassword() {
         return mustChangePassword;
     }
 
     /**
-     * Returns the GitHub username.
-     *
-     * @return the username, or {@code null} when none was linked
-     */
+ * Returns the GitHub username.
+ *
+ * @return the username, or {@code null} when none was linked
+ */
     public String getGithubUsername() {
         return githubUsername;
     }
 
     /**
-     * Returns the profile picture reference.
-     *
-     * @return the reference, or {@code null} when there was none
-     */
+ * Returns the profile picture reference.
+ *
+ * @return the reference, or {@code null} when there was none
+ */
     public String getAvatarRef() {
         return avatarRef;
     }
 
     /**
-     * Returns the profile banner reference.
-     *
-     * @return the reference, or {@code null} when there was none
-     */
+ * Returns the profile banner reference.
+ *
+ * @return the reference, or {@code null} when there was none
+ */
     public String getBannerRef() {
         return bannerRef;
     }
 
     /**
-     * Tells whether the user had not logged in yet.
-     *
-     * @return {@code true} before the first login
-     */
+ * Tells whether the user had not logged in yet.
+ *
+ * @return {@code true} before the first login
+ */
     public boolean isFirstLogin() {
         return firstLogin;
     }
 
     /**
-     * Tells whether the guided tour was completed.
-     *
-     * @return {@code true} when it was
-     */
+ * Tells whether the guided tour was completed.
+ *
+ * @return {@code true} when it was
+ */
     public boolean isGuidedTourCompleted() {
         return guidedTourCompleted;
     }
 
     /**
-     * Returns the terms version the user had accepted.
-     *
-     * @return the version, or {@code null} when none was accepted
-     */
+ * Returns the terms version the user had accepted.
+ *
+ * @return the version, or {@code null} when none was accepted
+ */
     public String getAcceptedTermsVersion() {
         return acceptedTermsVersion;
     }
 
     /**
-     * Returns when the terms were accepted.
-     *
-     * @return the acceptance instant, or {@code null} when none was accepted
-     */
+ * Returns when the terms were accepted.
+ *
+ * @return the acceptance instant, or {@code null} when none was accepted
+ */
     public Instant getTermsAcceptedAt() {
         return termsAcceptedAt;
     }
 
     /**
-     * Returns when the password was last changed.
-     *
-     * @return the instant, or {@code null} if it was never changed
-     */
+ * Returns when the password was last changed.
+ *
+ * @return the instant, or {@code null} if it was never changed
+ */
     public Instant getPasswordChangedAt() {
         return passwordChangedAt;
     }
 
     /**
-     * Returns when the user was logically deleted.
-     *
-     * @return the deletion instant, or {@code null} when the user was active
-     */
+ * Returns when the user was logically deleted.
+ *
+ * @return the deletion instant, or {@code null} when the user was active
+ */
     public Instant getDeletedAt() {
         return deletedAt;
     }

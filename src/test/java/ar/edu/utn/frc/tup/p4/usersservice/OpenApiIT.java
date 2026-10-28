@@ -65,11 +65,19 @@ class OpenApiIT extends AbstractIntegrationTest {
      */
     private static final List<String> RUTAS = List.of(
             "/api/users/public/auth/login",
+            "/api/users/public/auth/google",
+            "/api/users/public/auth/2fa/alternate",
             "/api/users/public/auth/2fa/verify",
             "/api/users/public/auth/refresh",
             "/api/users/public/auth/token",
             "/api/users/public/auth/password/reset",
+            "/api/users/public/auth/password/reset/secondary",
             "/api/users/public/auth/password/reset/confirm",
+            "/api/users/public/platform/login",
+            "/api/users/public/platform/google",
+            "/api/users/public/platform/2fa/verify",
+            "/api/users/public/platform/password/reset",
+            "/api/users/public/organizations/{slug}",
             "/api/users/public/registration/student",
             "/api/users/public/registration/professor",
             "/api/users/public/registration/activate",
@@ -143,10 +151,25 @@ class OpenApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void account_directories_document_search_paging_and_legacy_organization_shape() throws Exception {
+        JsonNode spec = JSON.readTree(get(SPEC).body());
+        JsonNode organization = spec.path("paths").path("/api/users").path("get");
+        JsonNode platform = spec.path("paths").path("/api/users/platform/accounts").path("get");
+
+        assertThat(organization.path("parameters").toString()).contains("\"name\":\"q\"")
+                .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
+        assertThat(organization.path("description").asText()).contains("legacy JSON array")
+                .contains("total_elements").contains("role").contains("account status");
+        assertThat(platform.path("parameters").toString()).contains("\"name\":\"q\"")
+                .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
+        assertThat(platform.path("description").asText()).contains("first name")
+                .contains("e-mail").contains("role").contains("status");
+    }
+
+    @Test
     void batch_mini_profile_documents_alternative_security_and_row_variants() throws Exception {
         JsonNode spec = JSON.readTree(get(SPEC).body());
         JsonNode operation = spec.path("paths").path("/api/users/profile/mini/by-ids").path("post");
-
         assertThat(operation.isMissingNode()).isFalse();
 
         JsonNode security = operation.path("security");

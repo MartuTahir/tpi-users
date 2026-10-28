@@ -71,6 +71,17 @@ public class NotificationPreferenceService {
         return Map.copyOf(result);
     }
 
+    /** Reads preferences only when the account belongs to the trusted namespace.
+     * @param userId account whose preferences are requested
+     * @param organizationId trusted organization scope
+     * @return resolved preferences
+     */
+    public Map<PreferenceKey, Boolean> getPreferences(UUID userId, UUID organizationId) {
+        users.findByOrganizationIdAndIdAndDeletedAtIsNull(organizationId, userId)
+                .orElseThrow(ApiException::routeNotFound);
+        return getPreferences(userId);
+    }
+
     /**
      * Reads one key. A missing row uses the key's default.
      * @param userId owner of the preference

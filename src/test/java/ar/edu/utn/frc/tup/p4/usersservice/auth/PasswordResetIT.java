@@ -5,17 +5,21 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -38,16 +42,63 @@ class PasswordResetIT extends AbstractIntegrationTest {
     @Autowired PasswordService passwords;
     @Autowired CredentialService credentials;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired TokenStore store;
     @Autowired TestResetSpy spy;      // captures the token, like TestOtpSpy
                                       // (RESET_PASSWORD only; see Step 4)
     @Autowired RollbackWrapper wrapper;
+    @Value("${users.front-url}") String frontendUrl;
 
     private User createUser(String email) {
         User user = User.create("Ana", "P", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(user);
+    }
+
+    @Test
+    void organizationResetLinkUsesTheConfiguredFrontendAndSlug() {
+        Organization organization = organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE)
+                .orElseThrow();
+        String email = "org-reset-" + UUID.randomUUID() + "@frc.utn.edu.ar";
+        User user = User.createForOrganization(organization.getId(), "Ana", "P", email,
+                encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(user);
+        store.saveSession(user.getId(), "org-reset-session", Duration.ofMinutes(10));
+
+        CredentialService.OrganizationContext context =
+                new CredentialService.OrganizationContext(organization.getId(), organization.getSlug());
+        passwords.requestReset(email, context);
+
+        JsonNode mail = outboxPayload(findOutboxEvent(user.getId(), "EMAIL_RESET_PASSWORD"));
+        String link = mail.path("variables").path("enlace").asText();
+        assertThat(link).startsWith(frontendUrl + "/o/" + organization.getSlug() + "/reset?token=");
+        assertThat(link.substring(link.indexOf("?token=") + "?token=".length()))
+                .matches("[A-Za-z0-9_-]{43}");
+
+        passwords.confirmReset(spy.lastToken(), "newvalidpassword1", context);
+        assertThat(credentials.verifyCredentials(email, "newvalidpassword1", organization.getId())).isNotNull();
+        assertThat(credentials.verifyCredentials(email, "validpassword1", organization.getId())).isNull();
+        assertThat(store.findSessionId(user.getId())).isEmpty();
+    }
+
+    @Test
+    void organizationPasswordChangeKeepsTheAccountNamespaceAndClosesItsSessions() {
+        Organization organization = organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE)
+                .orElseThrow();
+        String email = "org-change-" + UUID.randomUUID() + "@frc.utn.edu.ar";
+        User user = User.createForOrganization(organization.getId(), "Ana", "P", email,
+                encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        repo.saveAndFlush(user);
+        store.saveSession(user.getId(), "org-change-session", Duration.ofMinutes(10));
+
+        passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
+
+        assertThat(credentials.verifyCredentials(email, "newvalidpassword1", organization.getId())).isNotNull();
+        assertThat(credentials.verifyCredentials(email, "validpassword1", organization.getId())).isNull();
+        assertThat(store.findSessionId(user.getId())).isEmpty();
     }
 
     @Test
@@ -66,8 +117,8 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.requestReset("res2" + SUF);
         passwords.confirmReset(spy.lastToken(), "newvalidpassword1");
 
-        assertThat(credentials.verifyCredentials("res2" + SUF, "newvalidpassword1")).isNotNull();
-        assertThat(credentials.verifyCredentials("res2" + SUF, "validpassword1")).isNull();
+        assertThat(credentials.verifyCredentials("res2" + SUF, "newvalidpassword1", null)).isNotNull();
+        assertThat(credentials.verifyCredentials("res2" + SUF, "validpassword1", null)).isNull();
         // A changed password has to close the old sessions.
         assertThat(store.findSessionId(user.getId())).isEmpty();
     }
@@ -79,8 +130,10 @@ class PasswordResetIT extends AbstractIntegrationTest {
         String token = spy.lastToken();
 
         passwords.confirmReset(token, "newvalidpassword1");
+        // The frontend reset page branches on invalid-code; an unknown or used link must not differ.
         assertThatThrownBy(() -> passwords.confirmReset(token, "anothervalidpassword2"))
-                .isInstanceOf(ApiException.class);
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType().toString()).endsWith("invalid-code"));
     }
 
     @Test
@@ -103,9 +156,9 @@ class PasswordResetIT extends AbstractIntegrationTest {
 
         // The password did NOT change AND the same token is still valid. This
         // is the bug DEC-47 fixes.
-        assertThat(credentials.verifyCredentials("fix2" + SUF, "validpassword1")).isNotNull();
+        assertThat(credentials.verifyCredentials("fix2" + SUF, "validpassword1", null)).isNotNull();
         passwords.confirmReset(token, "newvalidpassword1");
-        assertThat(credentials.verifyCredentials("fix2" + SUF, "newvalidpassword1")).isNotNull();
+        assertThat(credentials.verifyCredentials("fix2" + SUF, "newvalidpassword1", null)).isNotNull();
     }
 
     @Test
@@ -114,7 +167,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThatThrownBy(() -> passwords.change(user.getId(), "wrongpassword12", "newvalidpassword1"))
                 .isInstanceOf(ApiException.class);
         passwords.change(user.getId(), "validpassword1", "newvalidpassword1");
-        assertThat(credentials.verifyCredentials("res5" + SUF, "newvalidpassword1")).isNotNull();
+        assertThat(credentials.verifyCredentials("res5" + SUF, "newvalidpassword1", null)).isNotNull();
     }
 
     @Test

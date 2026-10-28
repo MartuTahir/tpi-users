@@ -285,6 +285,9 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         // rotated marker, take it as a replay and answer SESSION_CLOSED.
         ApiException second = capture(() -> auth.refresh(tokens.refreshToken()));
         assertThat(second.getType()).isEqualTo(ErrorTypes.PENDING_ACCOUNT);
+        // A retry within the reuse grace would answer the same way, so the
+        // token itself must still be there, unconsumed.
+        assertThat(store.refresh(refreshJti(tokens.refreshToken()))).isPresent();
     }
 
     @Test
@@ -296,7 +299,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         // that the account exists and is pending. The family check has to win.
         User user = userIn(AccountStatus.PENDING_COURSE, "famrev" + SUF);
         var tokens = auth.issueTokenPair(user.getId());
-        String familyId = store.refresh(tokens.refreshToken()).orElseThrow().familyId();
+        String familyId = store.refresh(refreshJti(tokens.refreshToken())).orElseThrow().familyId();
         store.revokeFamily(familyId);
 
         user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
@@ -338,6 +341,9 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         // the rotated marker and answer SESSION_CLOSED instead.
         ApiException second = capture(() -> auth.refresh(tokens.refreshToken()));
         assertThat(second.getType()).isEqualTo(ErrorTypes.INVALID_CREDENTIALS);
+        // A retry within the reuse grace would answer the same way, so the
+        // token itself must still be there, unconsumed.
+        assertThat(store.refresh(refreshJti(tokens.refreshToken()))).isPresent();
     }
 
     /**
@@ -351,5 +357,9 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
             return exception;
         }
         throw new AssertionError("The login was expected to be refused and it was not");
+    }
+
+    private static String refreshJti(String refreshToken) {
+        return refreshToken;
     }
 }

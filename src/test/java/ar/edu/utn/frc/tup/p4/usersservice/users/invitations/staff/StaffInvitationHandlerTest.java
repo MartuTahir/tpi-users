@@ -13,7 +13,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
@@ -49,6 +52,7 @@ import static org.mockito.Mockito.when;
  */
 class StaffInvitationHandlerTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final String EMAIL = "ana@frc.utn.edu.ar";
     private static final String TOKEN = "raw-token";
     private static final String PASSWORD = "A-valid-password-1";
@@ -63,12 +67,21 @@ class StaffInvitationHandlerTest {
     private final AvatarService avatars = mock(AvatarService.class);
     private final StaffInvitationHandler handler = new StaffInvitationHandler(tokens, users, emailPolicy,
             new StaffInvitationProperties(), encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class), avatars);
+    private final UserEmailScopeGuard emailScopeGuard = mock(UserEmailScopeGuard.class);
+    private final InitialPackAssignment initialPacks = mock(InitialPackAssignment.class);
+    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private StaffInvitation invitation;
 
     @BeforeEach
     void anInvitationIsLive() {
-        invitation = StaffInvitation.create(EmailWhitelist.create(EMAIL, Role.PROFESSOR, UUID.randomUUID()),
+        ReflectionTestUtils.setField(handler, "emailScopeGuard", emailScopeGuard);
+        ReflectionTestUtils.setField(handler, "initialPacks", initialPacks);
+        ReflectionTestUtils.setField(handler, "organizations", organizations);
+        invitation = StaffInvitation.create(
+                EmailWhitelist.createForOrganization(ORGANIZATION_ID, EMAIL, Role.PROFESSOR, UUID.randomUUID()),
                 UUID.randomUUID(), "a".repeat(43), Instant.parse("2030-01-01T00:00:00Z"));
+        when(tokens.peek(TOKEN, ORGANIZATION_ID)).thenReturn(invitation);
+        // The platform flow (no organization) peeks the same invitation by token alone.
         when(tokens.peek(TOKEN)).thenReturn(invitation);
         when(encoder.encode(PASSWORD)).thenReturn("hashed");
         TermsVersion active = mock(TermsVersion.class);
@@ -77,12 +90,12 @@ class StaffInvitationHandlerTest {
     }
 
     private User existing(AccountStatus status, boolean deleted) {
-        User user = User.create("Ana", "Perez", EMAIL, "$2a$12$h", Role.PROFESSOR, "v1");
+        User user = User.createForOrganization(ORGANIZATION_ID, "Ana", "Perez", EMAIL, "$2a$12$h", Role.PROFESSOR, "v1");
         ReflectionTestUtils.setField(user, "accountStatus", status);
         if (deleted) {
             ReflectionTestUtils.setField(user, "deletedAt", Instant.now());
         }
-        when(users.findByEmailIn(List.of(EMAIL))).thenReturn(List.of(user));
+        when(users.findByOrganizationIdAndEmailIn(ORGANIZATION_ID, List.of(EMAIL))).thenReturn(List.of(user));
         return user;
     }
 
@@ -99,27 +112,27 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aNewPersonIsSentToRegisterAndTheLinkCountsAsAPeek() {
-        var response = handler.peek(TOKEN);
+        var response = handler.peek(TOKEN, ORGANIZATION_ID);
 
         assertThat(response.nextStep()).isEqualTo("register");
         assertThat(response.role()).isEqualTo(Role.PROFESSOR);
-        verify(tokens).enforceRateLimit(eq("peek"), eq(TOKEN), any(), eq(120));
+        verify(tokens).enforceRateLimit(eq("peek"), eq(TOKEN), any(), eq(120), eq(ORGANIZATION_ID));
     }
 
     @Test
     void anActiveAccountIsSentToSignIn() {
         existing(AccountStatus.ACTIVE, false);
 
-        assertThat(handler.peek(TOKEN).nextStep()).isEqualTo("sign_in");
+        assertThat(handler.peek(TOKEN, ORGANIZATION_ID).nextStep()).isEqualTo("sign_in");
     }
 
     @Test
     void aDeletedOrDeactivatedAccountIsNeverInvitedBack() {
         existing(AccountStatus.ACTIVE, true);
-        assertInvalid(() -> handler.peek(TOKEN));
+        assertInvalid(() -> handler.peek(TOKEN, ORGANIZATION_ID));
 
         existing(AccountStatus.DEACTIVATED, false);
-        assertInvalid(() -> handler.peek(TOKEN));
+        assertInvalid(() -> handler.peek(TOKEN, ORGANIZATION_ID));
     }
 
     // ---- filling the form ----
@@ -128,72 +141,72 @@ class StaffInvitationHandlerTest {
     void anActiveAccountThatRegistersAgainIsSentToSignIn() {
         existing(AccountStatus.ACTIVE, false);
 
-        assertThat(handler.register(form(PASSWORD, PASSWORD, "v7")).nextStep()).isEqualTo("sign_in");
+        assertThat(handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID).nextStep()).isEqualTo("sign_in");
 
-        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any(), any());
     }
 
     @Test
     void aDeletedOrDeactivatedAccountCannotRegisterAgain() {
         existing(AccountStatus.ACTIVE, true);
-        assertInvalid(() -> handler.register(form(PASSWORD, PASSWORD, "v7")));
+        assertInvalid(() -> handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID));
 
         existing(AccountStatus.DEACTIVATED, false);
-        assertInvalid(() -> handler.register(form(PASSWORD, PASSWORD, "v7")));
+        assertInvalid(() -> handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID));
     }
 
     @Test
     void anAddressOutsideTheInstitutionIsRefusedForStaff() {
-        doThrow(ApiException.accessDenied()).when(emailPolicy).validate(EMAIL);
+        doThrow(ApiException.accessDenied()).when(emailPolicy).validate(EMAIL, ORGANIZATION_ID);
 
-        assertThatThrownBy(() -> handler.register(form(PASSWORD, PASSWORD, "v7"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID)).isInstanceOf(ApiException.class);
 
-        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any(), any());
     }
 
     @Test
     void theTermsHaveToBeTheOnesInForceNow() {
-        assertThatThrownBy(() -> handler.register(form(PASSWORD, PASSWORD, "v6")))
+        assertThatThrownBy(() -> handler.register(form(PASSWORD, PASSWORD, "v6"), ORGANIZATION_ID))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode())
                         .isEqualTo(ApiException.termsVersionOutdated("x", "v7").getCode()));
 
         when(terms.getActiveVersion()).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> handler.register(form(PASSWORD, PASSWORD, "v7")))
+        assertThatThrownBy(() -> handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class);
     }
 
     @Test
     void aPasswordThatDoesNotMatchItsConfirmationOrIsTooWeakIsRefused() {
-        assertThatThrownBy(() -> handler.register(form(PASSWORD, "something-else", "v7")))
+        assertThatThrownBy(() -> handler.register(form(PASSWORD, "something-else", "v7"), ORGANIZATION_ID))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode())
                         .isEqualTo(ApiException.passwordMismatch("x").getCode()));
-        assertThatThrownBy(() -> handler.register(form("weak", "weak", "v7"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> handler.register(form("weak", "weak", "v7"), ORGANIZATION_ID)).isInstanceOf(ApiException.class);
 
         verify(encoder, never()).encode(anyString());
-        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any(), any());
     }
 
     @Test
     void aValidFormStagesTheRegistrationWithTheHashAndMailsTheCode() {
         StaffInvitationTokenService.Challenge challenge =
                 new StaffInvitationTokenService.Challenge(invitation, "654321");
-        when(tokens.stageRegistration(eq(TOKEN), any(), eq("hashed"), eq(null))).thenReturn(challenge);
+        when(tokens.stageRegistration(eq(TOKEN), any(), eq("hashed"), eq(null), eq(ORGANIZATION_ID))).thenReturn(challenge);
 
-        assertThat(handler.register(form(PASSWORD, PASSWORD, "v7")).nextStep()).isEqualTo("verify_email");
+        assertThat(handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID).nextStep()).isEqualTo("verify_email");
 
-        verify(mails).send(eq(EmailType.TWO_FACTOR_CODE), eq("staff-invitation"), eq(invitation.getId()), eq(EMAIL),
+        verify(mails).send(eq(EmailType.TWO_FACTOR_CODE), eq("staff-invitation"), eq(invitation.getId()), eq(ORGANIZATION_ID), eq(EMAIL),
                 eq(Map.of("firstNames", "Ana", "code", "654321")));
     }
 
     @Test
     void aPendingAccountKeepsItsIdWhenTheRegistrationIsStaged() {
         User pending = existing(AccountStatus.PENDING_EMAIL, false);
-        when(tokens.stageRegistration(any(), any(), any(), eq(pending.getId())))
+        when(tokens.stageRegistration(any(), any(), any(), eq(pending.getId()), eq(ORGANIZATION_ID)))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
-        handler.register(form(PASSWORD, PASSWORD, "v7"));
+        handler.register(form(PASSWORD, PASSWORD, "v7"), ORGANIZATION_ID);
 
-        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), eq(pending.getId()));
+        verify(tokens).stageRegistration(eq(TOKEN), any(), eq("hashed"), eq(pending.getId()), eq(ORGANIZATION_ID));
     }
 
     // ---- the photo ----
@@ -232,7 +245,7 @@ class StaffInvitationHandlerTest {
                         e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidAvatar("x").getCode()));
 
         verify(tokens, never()).stageRegistration(any(), any(), any(), any());
-        verify(mails, never()).send(any(), anyString(), any(), anyString(), any());
+        verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), any());
     }
 
     @Test
@@ -361,6 +374,7 @@ class StaffInvitationHandlerTest {
 
     private void codeIsRight() {
         when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
+        when(tokens.consumeAfterOtp(TOKEN, "123456", ORGANIZATION_ID)).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(
                 new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", null));
     }
@@ -369,7 +383,7 @@ class StaffInvitationHandlerTest {
     void aNewPersonGetsAnActiveAccountAndTheirTermsAreLogged() {
         codeIsRight();
 
-        UUID id = handler.verifyOtp(TOKEN, "123456");
+        UUID id = handler.verifyOtp(TOKEN, "123456", ORGANIZATION_ID);
 
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
         verify(users).saveAndFlush(saved.capture());
@@ -378,7 +392,9 @@ class StaffInvitationHandlerTest {
         assertThat(saved.getValue().getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(saved.getValue().getEmail()).isEqualTo(EMAIL);
         verify(termsLog).recordSignUp(saved.getValue());
-        verify(tokens).enforceRateLimit(eq("verify-otp"), eq(TOKEN), any(), eq(10));
+        assertThat(saved.getValue().getOrganizationId()).isEqualTo(ORGANIZATION_ID);
+        verify(initialPacks).forNewAccount(id, ORGANIZATION_ID, Role.PROFESSOR);
+        verify(tokens).enforceRateLimit(eq("verify-otp"), eq(TOKEN), any(), eq(10), eq(ORGANIZATION_ID));
     }
 
     @Test
@@ -386,7 +402,7 @@ class StaffInvitationHandlerTest {
         codeIsRight();
         User pending = existing(AccountStatus.PENDING_EMAIL, false);
 
-        UUID id = handler.verifyOtp(TOKEN, "123456");
+        UUID id = handler.verifyOtp(TOKEN, "123456", ORGANIZATION_ID);
 
         assertThat(id).isEqualTo(pending.getId());
         assertThat(pending.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
@@ -400,7 +416,7 @@ class StaffInvitationHandlerTest {
         codeIsRight();
         existing(AccountStatus.ACTIVE, false);
 
-        assertThat(handler.verifyOtp(TOKEN, "123456")).isNull();
+        assertThat(handler.verifyOtp(TOKEN, "123456", ORGANIZATION_ID)).isNull();
 
         verify(users, never()).saveAndFlush(any());
     }
@@ -409,10 +425,10 @@ class StaffInvitationHandlerTest {
     void aDeletedOrOtherwiseClosedAccountCannotBeActivated() {
         codeIsRight();
         existing(AccountStatus.PENDING_EMAIL, true);
-        assertInvalid(() -> handler.verifyOtp(TOKEN, "123456"));
+        assertInvalid(() -> handler.verifyOtp(TOKEN, "123456", ORGANIZATION_ID));
 
         existing(AccountStatus.DEACTIVATED, false);
-        assertInvalid(() -> handler.verifyOtp(TOKEN, "123456"));
+        assertInvalid(() -> handler.verifyOtp(TOKEN, "123456", ORGANIZATION_ID));
 
         verify(users, never()).saveAndFlush(any());
     }
@@ -421,32 +437,32 @@ class StaffInvitationHandlerTest {
 
     @Test
     void resendingMailsANewCodeWithTheStagedFirstName() {
-        when(tokens.resend(TOKEN)).thenReturn(invitation);
+        when(tokens.resend(TOKEN, ORGANIZATION_ID)).thenReturn(invitation);
         when(tokens.peekRegistration(invitation.getId())).thenReturn(
                 new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", null));
         when(tokens.issueOtp(invitation)).thenReturn("999999");
 
-        handler.resendOtp(TOKEN);
+        handler.resendOtp(TOKEN, ORGANIZATION_ID);
 
-        verify(mails).send(eq(EmailType.TWO_FACTOR_CODE), eq("staff-invitation"), eq(invitation.getId()), eq(EMAIL),
+        verify(mails).send(eq(EmailType.TWO_FACTOR_CODE), eq("staff-invitation"), eq(invitation.getId()), eq(ORGANIZATION_ID), eq(EMAIL),
                 eq(Map.of("firstNames", "Ana", "code", "999999")));
-        verify(tokens).enforceRateLimit(eq("resend-otp"), eq(TOKEN), any(), eq(3));
+        verify(tokens).enforceRateLimit(eq("resend-otp"), eq(TOKEN), any(), eq(3), eq(ORGANIZATION_ID));
     }
 
     @Test
     void anInvalidInvitationIsAnsweredLikeAnythingElseAndMailsNothing() {
-        when(tokens.resend(TOKEN)).thenThrow(ApiException.invalidInvitation());
+        when(tokens.resend(TOKEN, ORGANIZATION_ID)).thenThrow(ApiException.invalidInvitation());
 
-        handler.resendOtp(TOKEN);
+        handler.resendOtp(TOKEN, ORGANIZATION_ID);
 
-        verify(mails, never()).send(any(), anyString(), any(), anyString(), any());
+        verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), any());
     }
 
     @Test
     void anyOtherFailureWhileResendingIsNotHidden() {
-        when(tokens.resend(TOKEN)).thenThrow(ApiException.invitationLocked());
+        when(tokens.resend(TOKEN, ORGANIZATION_ID)).thenThrow(ApiException.invitationLocked());
 
-        assertThatThrownBy(() -> handler.resendOtp(TOKEN)).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> handler.resendOtp(TOKEN, ORGANIZATION_ID)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getCode()).isEqualTo(ApiException.invitationLocked().getCode()));
     }
 }

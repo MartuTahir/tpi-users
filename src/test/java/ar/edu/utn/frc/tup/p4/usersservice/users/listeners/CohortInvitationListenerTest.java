@@ -68,7 +68,7 @@ class CohortInvitationListenerTest {
     void the_ceiling_itself_is_accepted() {
         listener.consume(eventWithEntries(MAX_ENTRIES));
 
-        verify(batches).handle(any(), any());
+        verify(batches).handle(any(), any(), any());
     }
 
     @Test
@@ -82,13 +82,28 @@ class CohortInvitationListenerTest {
 
         listener.consume(legacyEnvelope);
 
-        verify(batches, never()).handle(any(), any());
+        verify(batches, never()).handle(any(), any(), any());
     }
 
     @Test
     void one_entry_above_the_ceiling_is_poison() {
         assertThatThrownBy(() -> listener.consume(eventWithEntries(MAX_ENTRIES + 1)))
                 .isInstanceOf(CourseEventPoisonException.class);
-        verify(batches, never()).handle(any(), any());
+        verify(batches, never()).handle(any(), any(), any());
+    }
+
+    @Test
+    void envelope_and_payload_organization_must_match_before_the_batch_is_applied() {
+        String mismatch = """
+                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
+                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
+                 "organization_id":"00000000-0000-4000-8000-000000000001",
+                 "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                            "organization_id":"00000000-0000-4000-8000-000000000002",
+                            "link_ttl_seconds":604800,"resend":false,"entries":[]}}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+
+        assertThatThrownBy(() -> listener.consume(mismatch)).isInstanceOf(CourseEventPoisonException.class);
+        verify(batches, never()).handle(any(), any(), any());
     }
 }

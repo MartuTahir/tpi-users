@@ -32,13 +32,14 @@ class UserServiceAdminContactsTest {
     @Test
     void passes_the_caller_to_the_query_and_keeps_its_order() {
         UUID caller = UUID.randomUUID();
+        UUID organization = UUID.randomUUID();
         User ana = admin("Ana", "Alfa");
         User bea = admin("Bea", "Zeta");
-        when(repo.adminContacts(caller)).thenReturn(List.of(ana, bea));
+        when(repo.adminContacts(caller, organization)).thenReturn(List.of(ana, bea));
 
-        List<AdminContactResponse> contacts = service.adminContacts(caller);
+        List<AdminContactResponse> contacts = service.adminContacts(caller, organization);
 
-        verify(repo).adminContacts(caller);
+        verify(repo).adminContacts(caller, organization);
         assertThat(contacts).extracting(AdminContactResponse::id)
                 .containsExactly(ana.getId().toString(), bea.getId().toString());
     }
@@ -46,18 +47,20 @@ class UserServiceAdminContactsTest {
     @Test
     void maps_only_id_and_names() {
         UUID caller = UUID.randomUUID();
+        UUID organization = UUID.randomUUID();
         User ana = admin("Ana Maria", "Alfa Beta");
-        when(repo.adminContacts(caller)).thenReturn(List.of(ana));
+        when(repo.adminContacts(caller, organization)).thenReturn(List.of(ana));
 
-        assertThat(service.adminContacts(caller)).containsExactly(
+        assertThat(service.adminContacts(caller, organization)).containsExactly(
                 new AdminContactResponse(ana.getId().toString(), "Ana Maria", "Alfa Beta"));
     }
 
     @Test
     void an_empty_result_is_an_empty_list() {
         UUID caller = UUID.randomUUID();
-        when(repo.adminContacts(caller)).thenReturn(List.of());
+        UUID organization = UUID.randomUUID();
+        when(repo.adminContacts(caller, organization)).thenReturn(List.of());
 
-        assertThat(service.adminContacts(caller)).isEmpty();
+        assertThat(service.adminContacts(caller, organization)).isEmpty();
     }
 }

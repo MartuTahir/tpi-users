@@ -31,6 +31,17 @@ class JwtPropertiesTest {
                     assertThat(context.getStartupFailure()).isNull();
                     assertThat(context.getBean(JwtProperties.class).refreshTtl())
                             .isEqualTo(Duration.ofDays(7));
+                    assertThat(context.getBean(JwtProperties.class).refreshReuseGrace())
+                            .isEqualTo(Duration.ofSeconds(30));
+                });
+    }
+
+    @Test
+    void aZeroReuseGraceBindsAndTurnsTheGraceOff() {
+        runner.withPropertyValues("users.jwt.refresh-reuse-grace=PT0S")
+                .run(context -> {
+                    assertThat(context.getStartupFailure()).isNull();
+                    assertThat(context.getBean(JwtProperties.class).refreshReuseGrace()).isZero();
                 });
     }
 
@@ -39,7 +50,8 @@ class JwtPropertiesTest {
             "access-ttl,accessTtl,PT0S",
             "refresh-ttl,refreshTtl,PT0S",
             "service-ttl,serviceTtl,PT0S",
-            "refresh-ttl,refreshTtl,-PT1S"
+            "refresh-ttl,refreshTtl,-PT1S",
+            "refresh-reuse-grace,refreshReuseGrace,-PT1S"
     })
     void aNonPositiveLifetimeFailsStartup(String property, String field, String value) {
         runner.withPropertyValues("users.jwt." + property + "=" + value)

@@ -1,13 +1,15 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ActivateAccountRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ResendCodeRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationActivationRequests;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationStudentRegistrationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffRegistrationRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StudentRegistrationRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationEntryService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -21,15 +23,25 @@ import static org.mockito.Mockito.when;
 class RegistrationControllerTest {
 
     private final RegistrationService registration = mock(RegistrationService.class);
-    private final RegistrationController controller = new RegistrationController(registration);
+    private final OrganizationEntryService organizations = mock(OrganizationEntryService.class);
+    private final RegistrationController controller = new RegistrationController(registration, organizations);
+    private final UUID organizationId = UUID.randomUUID();
+
+    private void organizationIsActive() {
+        Organization organization = mock(Organization.class);
+        when(organization.getId()).thenReturn(organizationId);
+        when(organizations.requireActive("tup")).thenReturn(organization);
+    }
 
     @Test
     void aStudentRegistrationPassesEachFieldInItsOwnPlace() {
-        controller.registerStudent(new StudentRegistrationRequest("Ana Maria", "Perez Gomez", "12345",
-                "ana@utn.edu.ar", "a-password", "INVITE-CODE", "v7"));
+        organizationIsActive();
+
+        controller.registerStudent(new OrganizationStudentRegistrationRequest("Ana Maria", "Perez Gomez", "12345",
+                "ana@utn.edu.ar", "a-password", "INVITE-CODE", "v7", "tup"));
 
         verify(registration).registerStudent("Ana Maria", "Perez Gomez", "12345", "ana@utn.edu.ar",
-                "a-password", "INVITE-CODE", "v7");
+                "a-password", "INVITE-CODE", "v7", organizationId);
     }
 
     @Test
@@ -47,19 +59,22 @@ class RegistrationControllerTest {
     }
 
     @Test
-    void activatingPassesOnlyTheToken() {
+    void activatingPassesTheTokenAndTheResolvedOrganization() {
         String token = "a".repeat(43);
+        organizationIsActive();
 
-        controller.activate(new ActivateAccountRequest(token));
+        controller.activate(new OrganizationActivationRequests.Activate(token, "tup"));
 
-        verify(registration).activate(token);
+        verify(registration).activate(token, organizationId);
     }
 
     @Test
     void resendingAnswersWithTheMessageTheServiceGave() {
-        when(registration.resendActivation("ana@utn.edu.ar")).thenReturn("if it exists, we sent it");
+        organizationIsActive();
+        when(registration.resendActivation("ana@utn.edu.ar", organizationId)).thenReturn("if it exists, we sent it");
 
-        Map<String, String> answer = controller.resendActivation(new ResendCodeRequest("ana@utn.edu.ar"));
+        Map<String, String> answer = controller.resendActivation(
+                new OrganizationActivationRequests.Resend("ana@utn.edu.ar", "tup"));
 
         assertThat(answer).containsExactly(Map.entry("message", "if it exists, we sent it"));
     }

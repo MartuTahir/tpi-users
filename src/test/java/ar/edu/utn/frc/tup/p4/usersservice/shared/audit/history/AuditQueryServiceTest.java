@@ -13,7 +13,7 @@ class AuditQueryServiceTest {
 
     private static AuditSource<UserAudit, User> userSource() {
         return new AuditSource<>(AuditEntityType.USER, mock(UserAuditRepository.class), User.class,
-                mock(CurrentStateReader.class), AuditSnapshots.USER_HISTORY, AuditSnapshots.USER_CURRENT);
+                mock(CurrentStateReader.class), AuditSnapshots.USER_HISTORY, AuditSnapshots.USER_CURRENT, true);
     }
 
     @Test

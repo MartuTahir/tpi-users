@@ -4,6 +4,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -35,6 +37,15 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     private static final String SERVICE_PRINCIPAL = "service";
 
     /**
+     * Query parameter a service uses to assert the organization of its call
+     * (platform contract P9, the same one Courses applies in OrganizationScope).
+     */
+    public static final String ORGANIZATION_PARAM = "organization_id";
+
+    /** Logger recording only the service id of a rejected organization assertion. */
+    private static final Logger LOG = LoggerFactory.getLogger(GatewayIdentityFilter.class);
+
+    /**
      * Authenticates the request from the gateway headers, if present.
      *
      * @param req the incoming request
@@ -50,17 +61,44 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         if (USER_PRINCIPAL.equals(principalType)) {
             authenticate(new GatewayPrincipal(USER_PRINCIPAL,
                             UUID.fromString(req.getHeader(IdentityHeaders.USER_ID)), null,
-                            req.getHeader(IdentityHeaders.SESSION_ID)),
+                            req.getHeader(IdentityHeaders.SESSION_ID), organizationIdFrom(req)),
                     rolesFrom(req.getHeader(IdentityHeaders.USER_ROLES)));
         } else if (SERVICE_PRINCIPAL.equals(principalType)) {
-            authenticate(new GatewayPrincipal(SERVICE_PRINCIPAL, null,
-                            req.getHeader(IdentityHeaders.SERVICE_ID), null),
-                    scopesFrom(req.getHeader(IdentityHeaders.SERVICE_SCOPES)));
+            authenticateService(req);
         }
         // Third case: no headers -> public route.
         // It does not authenticate and does not fail.
 
         chain.doFilter(req, res);
+    }
+
+    /**
+     * P9: the gateway strips {@code X-Organization-Id} for service tokens, so a
+     * service asserts its organization with {@code ?organization_id=}. A value
+     * that is not a UUID, or that contradicts an organization header, leaves the
+     * request unauthenticated instead of silently falling back to TUP.
+     *
+     * @param req the incoming request
+     */
+    private void authenticateService(HttpServletRequest req) {
+        String serviceId = req.getHeader(IdentityHeaders.SERVICE_ID);
+        UUID headerOrganization;
+        UUID assertedOrganization;
+        try {
+            headerOrganization = organizationIdFrom(req);
+            assertedOrganization = parse(req.getParameter(ORGANIZATION_PARAM));
+        } catch (IllegalArgumentException invalid) {
+            LOG.warn("Service organization assertion rejected: service={} reason=invalid-uuid", serviceId);
+            return;
+        }
+        if (headerOrganization != null && assertedOrganization != null
+                && !headerOrganization.equals(assertedOrganization)) {
+            LOG.warn("Service organization assertion rejected: service={} reason=header-mismatch", serviceId);
+            return;
+        }
+        UUID organizationId = headerOrganization != null ? headerOrganization : assertedOrganization;
+        authenticate(new GatewayPrincipal(SERVICE_PRINCIPAL, null, serviceId, null, organizationId),
+                scopesFrom(req.getHeader(IdentityHeaders.SERVICE_SCOPES)));
     }
 
     private void authenticate(GatewayPrincipal principal, List<GrantedAuthority> authorities) {
@@ -98,5 +136,13 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
             return List.of();
         }
         return Arrays.stream(header.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    }
+
+    private UUID organizationIdFrom(HttpServletRequest request) {
+        return parse(request.getHeader(IdentityHeaders.ORGANIZATION_ID));
+    }
+
+    private static UUID parse(String organizationId) {
+        return organizationId == null || organizationId.isBlank() ? null : UUID.fromString(organizationId.trim());
     }
 }

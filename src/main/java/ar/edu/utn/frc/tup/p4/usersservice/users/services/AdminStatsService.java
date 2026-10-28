@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse.SignupBuc
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminStatsResponse.UserCounts;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.users.queries.QueryParameters.DateRange;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserStatsRepository;
@@ -26,6 +28,8 @@ import java.util.UUID;
  * Aggregate user statistics for the global dashboard.
  * "Active" means at least one successful login in the window. A window cannot
  * reach back further than the login history retention (older logins are purged).
+ * A person of an organization sees the totals of that organization only; only a
+ * platform account holding {@code platform.user-stats.read} sees every organization.
  */
 @Service
 @Transactional(readOnly = true)
@@ -49,32 +53,33 @@ public class AdminStatsService {
     /** Rounding factor for one decimal place. */
     private static final double TENTH = 10.0;
 
-    /** Persisted ADMIN/GESTOR policy. */
-    private final ReviewerAuthorization reviewers;
+    /** Effective permissions and organization of the caller. */
+    private final EffectivePermissionService permissions;
     /** Aggregate queries. */
     private final UserStatsRepository counts;
     /** Application clock. */
     private final Clock clock;
 
     /**
-     * @param reviewerAuthorization persisted ADMIN/GESTOR policy
+     * @param effectivePermissionService effective permissions and organization of the caller
      * @param statsRepository aggregate queries
      * @param utcClock application clock
      */
-    public AdminStatsService(ReviewerAuthorization reviewerAuthorization, UserStatsRepository statsRepository,
+    public AdminStatsService(EffectivePermissionService effectivePermissionService, UserStatsRepository statsRepository,
                              Clock utcClock) {
-        reviewers = reviewerAuthorization;
+        permissions = effectivePermissionService;
         counts = statsRepository;
         clock = utcClock;
     }
 
     /**
-     * @param actor existing reviewer
+     * @param actor the caller
+     * @param organizationId trusted gateway organization of the request, null in the platform namespace
      * @param parameters optional {@code from} (inclusive), {@code to} (exclusive), UTC
      * @return counts only, never people
      */
-    public AdminStatsResponse stats(UUID actor, MultiValueMap<String, String> parameters) {
-        reviewers.requireReviewer(actor);
+    public AdminStatsResponse stats(UUID actor, UUID organizationId, MultiValueMap<String, String> parameters) {
+        UUID scope = scope(actor, organizationId);
         Instant now = clock.instant();
         DateRange range = new QueryParameters(parameters, Set.of("from", "to")).range("from", "to");
         Instant to = range.to() != null ? range.to() : now;
@@ -86,20 +91,39 @@ public class AdminStatsService {
             throw ApiException.validation("The date range cannot exceed 366 days.");
         }
 
-        Map<String, Long> byRole = withAllKeys(Role.values(), counts.countByRole());
-        Map<String, Long> byStatus = publicStatuses(counts.countByStatus());
+        Map<String, Long> byRole = withAllKeys(Role.values(), counts.countByRole(scope));
+        Map<String, Long> byStatus = publicStatuses(counts.countByStatus(scope));
         long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
-        var signups = counts.countSignupsByWeek(from, to).entrySet().stream()
+        var signups = counts.countSignupsByWeek(from, to, scope).entrySet().stream()
                 .map(e -> new SignupBucket(e.getKey(), e.getValue())).toList();
-        ActiveUsers active = counts.countActiveWindows(now.minus(DAY), now.minus(WEEK), now.minus(MONTH));
+        ActiveUsers active = counts.countActiveWindows(now.minus(DAY), now.minus(WEEK), now.minus(MONTH), scope);
 
         long activeAccounts = byStatus.get("ACTIVE");
         boolean enoughSample = activeAccounts >= MIN_SAMPLE;
         Double twoFactorPct = enoughSample
-                ? Math.round(counts.countActiveWithSecondFactor() * PERCENT / activeAccounts * TENTH) / TENTH
+                ? Math.round(counts.countActiveWithSecondFactor(scope) * PERCENT / activeAccounts * TENTH) / TENTH
                 : null;
         return new AdminStatsResponse(now, total == 0 ? "NO_DATA" : null, new UserCounts(total, byRole, byStatus),
                 signups, active, twoFactorPct, enoughSample ? null : INSUFFICIENT_SAMPLE);
+    }
+
+    // The organization whose totals the caller may read; null means every organization, which only a platform
+    // account with the platform code gets. A person asking under another organization than their own gets the
+    // 404 of the other organization-scoped reads, never a total of it.
+    private UUID scope(UUID actor, UUID organizationId) {
+        EffectivePermissionService.Snapshot snapshot = permissions.snapshot(actor)
+                .orElseThrow(ApiException::accessDenied);
+        if (snapshot.organizationId() == null && organizationId == null
+                && snapshot.permissions().contains(UsersPermissions.PLATFORM_USER_STATS_READ)) {
+            return null;
+        }
+        if (!snapshot.permissions().contains(UsersPermissions.STATS_READ)) {
+            throw ApiException.accessDenied();
+        }
+        if (organizationId == null || !organizationId.equals(snapshot.organizationId())) {
+            throw ApiException.routeNotFound();
+        }
+        return organizationId;
     }
 
     // Maps the internal account states to the names the dashboard contract uses.

@@ -1,10 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ActivateAccountRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ResendCodeRequest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationActivationRequests;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationStudentRegistrationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffRegistrationRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StudentRegistrationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationEntryService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -35,22 +36,26 @@ public class RegistrationController {
 
     /** Service handling registration business logic. */
     private final RegistrationService registration;
+    /** Resolves active organizations selected by registration requests. */
+    private final OrganizationEntryService organizations;
 
-    /**
-     * Constructs a new registration controller.
+    /** Creates the public registration controller.
      *
-     * @param registrationService service handling registration logic
+     * @param registrationService registration business logic
+     * @param organizationEntryService resolver for public organization slugs
      */
-    public RegistrationController(RegistrationService registrationService) {
+    public RegistrationController(RegistrationService registrationService,
+                                  OrganizationEntryService organizationEntryService) {
         this.registration = registrationService;
+        this.organizations = organizationEntryService;
     }
 
     /**
-     * Self-registers a new student account.
-     * Subclasses may override this method to customize registration behavior.
-     *
-     * @param r request containing student registration data
-     */
+ * Self-registers a new student account.
+ * Subclasses may override this method to customize registration behavior.
+ *
+ * @param r request containing student registration data
+ */
     @Operation(summary = "Student self-registration",
                description = """
                         Requires a valid `invitationCode`: a student cannot register independently.
@@ -71,17 +76,18 @@ public class RegistrationController {
             the email, the legajo is unique across the whole history: a deactivated
             account keeps it, so it cannot be registered again.""")
     @PostMapping("/student")
-    public void registerStudent(@Valid @RequestBody StudentRegistrationRequest r) {
+    public void registerStudent(@Valid @RequestBody OrganizationStudentRegistrationRequest r) {
+        Organization organization = organizations.requireActive(r.organizationSlug());
         registration.registerStudent(r.firstNames(), r.lastNames(), r.legajo(), r.email(),
-                r.password(), r.invitationCode(), r.termsVersion());
+                r.password(), r.invitationCode(), r.termsVersion(), organization.getId());
     }
 
     /**
-     * Self-registers a new professor account based on whitelist.
-     * Subclasses may override this method to customize registration behavior.
-     *
-     * @param r request containing professor registration data
-     */
+ * Self-registers a new professor account based on whitelist.
+ * Subclasses may override this method to customize registration behavior.
+ *
+ * @param r request containing professor registration data
+ */
     @Operation(summary = "Professor self-registration",
                description = "Removed. A professor joins only from a staff invitation link.")
     @ApiResponse(responseCode = "410", description = "`type`: `endpoint-removed`.")
@@ -92,11 +98,11 @@ public class RegistrationController {
     }
 
     /**
-     * Self-registers a new manager account based on whitelist.
-     * Subclasses may override this method to customize registration behavior.
-     *
-     * @param r request containing manager registration data
-     */
+ * Self-registers a new manager account based on whitelist.
+ * Subclasses may override this method to customize registration behavior.
+ *
+ * @param r request containing manager registration data
+ */
     @Operation(summary = "Manager self-registration",
                description = "Removed. A manager joins only from a staff invitation link.")
     @ApiResponse(responseCode = "410", description = "`type`: `endpoint-removed`.")
@@ -107,14 +113,14 @@ public class RegistrationController {
     }
 
     /**
-     * Activates an account using the verification token sent via email.
-     * Subclasses may override this method to customize activation behavior.
-     *
-     * @param r activation request containing the link token
-     */
+ * Activates an account using the verification token sent via email.
+ * Subclasses may override this method to customize activation behavior.
+ *
+ * @param r activation request containing the link token
+ */
     @Operation(summary = "Activates the account with the link token",
                description = """
-                        **This is deliberately POST rather than GET.** The email link points to a
+ **This is deliberately POST rather than GET.** The email link points to a
                         frontend screen, which calls this endpoint. Institutional email scanners
                         consume a `GET /activate?token=...` before the person can click it, leaving
                         the account activated, or the token consumed, before anyone opens it.
@@ -126,20 +132,21 @@ public class RegistrationController {
             `type`: `invalid-link` (or `validation` if the token has an invalid format).
             The same error is returned for an expired, already used, or nonexistent link.""")
     @PostMapping("/activate")
-    public void activate(@Valid @RequestBody ActivateAccountRequest r) {
-        registration.activate(r.token());
+    public void activate(@Valid @RequestBody OrganizationActivationRequests.Activate r) {
+        Organization organization = organizations.requireActive(r.organizationSlug());
+        registration.activate(r.token(), organization.getId());
     }
 
     /**
-     * Resends the activation link to the user's registered email address.
-     * Subclasses may override this method to customize resend behavior.
-     *
-     * @param r request containing the destination email address
-     * @return map containing confirmation message
-     */
+ * Resends the activation link to the user's registered email address.
+ * Subclasses may override this method to customize resend behavior.
+ *
+ * @param r request containing the destination email address
+ * @return map containing confirmation message
+ */
     @Operation(summary = "Resends the activation link",
                description = """
-                        **Returns the SAME response whether or not the account exists**
+ **Returns the SAME response whether or not the account exists**
                         (non-negotiable 5). Different responses would become an oracle for finding
                         registered addresses.
 
@@ -151,7 +158,8 @@ public class RegistrationController {
                     field is deprecated: the front builds the text itself and the field will be
                     removed.""")
     @PostMapping("/resend-activation")
-    public Map<String, String> resendActivation(@Valid @RequestBody ResendCodeRequest r) {
-        return Map.of("message", registration.resendActivation(r.email()));
+    public Map<String, String> resendActivation(@Valid @RequestBody OrganizationActivationRequests.Resend r) {
+        Organization organization = organizations.requireActive(r.organizationSlug());
+        return Map.of("message", registration.resendActivation(r.email(), organization.getId()));
     }
 }

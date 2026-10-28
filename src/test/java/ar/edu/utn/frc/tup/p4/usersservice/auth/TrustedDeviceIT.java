@@ -11,7 +11,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -55,8 +57,8 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
     private static final String SUF = "-" + UUID.randomUUID() + "@utn.edu.ar";
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String LOGIN = "/api/users/public/auth/login";
-    private static final String VERIFY = "/api/users/public/auth/2fa/verify";
+    private static final String LOGIN = "/api/users/public/platform/login";
+    private static final String VERIFY = "/api/users/public/platform/2fa/verify";
     private static final String DEVICES = "/api/users/auth/trusted-devices";
     private static final String CHROME_WINDOWS =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36";
@@ -65,6 +67,7 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired TermsVersionRepository terms;
     @Autowired PasswordEncoder encoder;
     @Autowired TestOtpSpy otpSpy;
     @Autowired CookieProperties cookieProperties;
@@ -83,7 +86,8 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
     }
 
     private User newUser(String tag) {
-        User user = User.create("Ana", "Perez", tag + SUF, encoder.encode(PASSWORD), Role.STUDENT, "v1");
+        User user = User.create("Ana", "Perez", tag + SUF, encoder.encode(PASSWORD), Role.STUDENT,
+                terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow().getVersionCode());
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();
@@ -241,8 +245,8 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(body(again).has("challenge_id")).isFalse();
         assertThat(body(again).get("expires_in").asLong()).isPositive();
         assertThat(body(again).get("trusted_device").asBoolean()).isTrue();
-        assertThat(setCookie(again, SessionCookieService.ACCESS_COOKIE)).isNotBlank();
-        assertThat(setCookie(again, SessionCookieService.REFRESH_COOKIE)).isNotBlank();
+        assertThat(setCookie(again, SessionCookieService.PLATFORM_ACCESS_COOKIE)).isNotBlank();
+        assertThat(setCookie(again, SessionCookieService.PLATFORM_REFRESH_COOKIE)).isNotBlank();
         assertThat(browser.token(user)).isNotEqualTo(first);
         // No code was sent: the second factor was really skipped.
         assertThat(otpSpy.lastCode()).isEqualTo(codeBefore);

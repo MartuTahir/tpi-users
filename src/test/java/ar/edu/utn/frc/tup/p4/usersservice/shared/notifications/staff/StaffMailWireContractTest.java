@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventWire;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.NotificationPreferenceService;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class StaffMailWireContractTest {
 
@@ -27,17 +30,23 @@ class StaffMailWireContractTest {
     void eventUsesExistingSnakeCaseEnvelopeAndSecretOnlyInInvitationEmail() {
         AccountEventPublisher outbox = mock(AccountEventPublisher.class);
         NotificationEventWire wire = new NotificationEventWire();
+        OrganizationRepository organizations = mock(OrganizationRepository.class);
+        UserRepository users = mock(UserRepository.class);
         NotificationEventPublisher mails = new NotificationEventPublisher(outbox,
-                new KafkaTopicsProperties("users", "notifications", "audit", "courses"), wire);
+                new KafkaTopicsProperties("users", "notifications", "audit", "courses"), wire, organizations);
         NotificationPreferenceService preferences = mock(NotificationPreferenceService.class);
         StaffNotificationAdapter adapter = new StaffNotificationAdapter(mails,
-                mock(UserRepository.class), preferences);
+                users, preferences);
         UUID invitationId = UUID.randomUUID();
+        Organization organization = Organization.create("uba", "Universidad de Buenos Aires");
+        organization.updateBranding("UBA", "https://uba.example/logo.svg", "#345678");
+        UUID organizationId = organization.getId();
+        when(organizations.findById(organizationId)).thenReturn(java.util.Optional.of(organization));
         String rawLink = "https://front.example/staff-invitation#token=raw-secret";
         ArgumentCaptor<EventEnvelope<?>> envelope = ArgumentCaptor.forClass(EventEnvelope.class);
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
 
-        adapter.staffInvitationIssued(invitationId, "invitee@utn.edu.ar", Role.GESTOR,
+        adapter.staffInvitationIssued(invitationId, organizationId, "invitee@utn.edu.ar", Role.GESTOR,
                 "Alicia", rawLink, Instant.parse("2026-10-16T12:00:00Z"));
 
         verify(outbox).publishSerialized(eq("notifications"), eq(invitationId.toString()),
@@ -50,6 +59,11 @@ class StaffMailWireContractTest {
         assertThat(json).contains("\"event_id\":\"" + sent.eventId() + "\"");
         assertThat(json).contains("\"event_id\"", "\"event_type\"", "\"event_version\"",
                 "\"timestamp\"", "\"producer\"", "\"payload\"", "\"to\"", "\"variables\"");
+        assertThat(json).contains("\"organization_id\":\"" + organizationId + "\"");
+        assertThat(json).contains(
+                "\"organization\":{\"display_name\":\"UBA\","
+                        + "\"logo_url\":\"https://uba.example/logo.svg\","
+                        + "\"primary_color\":\"#345678\"}");
         assertThat(json).contains("\"enlace\":\"" + rawLink + "\"")
                 .contains("\"firstNames\":\"Alicia\"")
                 .contains("\"role\":\"GESTOR\"")

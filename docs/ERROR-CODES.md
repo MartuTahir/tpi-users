@@ -224,6 +224,18 @@ Sign-up, the e-mail whitelist and duplicates.
 | `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE` | 400 | `validation` | — | The e-mail of the request is already whitelisted under another role. | Show the inline message; handle it from the whitelist. |
 | `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED` | 400 | `validation` | — | The whitelist request was already approved or rejected. | Refresh the request list. |
 
+### Permissions & organization access (5)
+
+Permission assignment and organization-administration rules.
+
+| `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
+|---|---|---|---|---|---|
+| `USERS_PERMISSION_ESCALATION` | 403 | `permission-escalation` | — | A change would give an account a permission the actor does not hold. | Keep the change disabled and show the access-denied message. |
+| `USERS_UNKNOWN_PERMISSION` | 422 | `unknown-permission` | — | A permission code is not present in the closed catalogue. The base pack edits (`/platform/base-packs/{key}/permissions/{code}`) answer it with 400, since the code is in the path. | Reload the catalogue and report a configuration mismatch. |
+| `USERS_PERMISSION_WRONG_SCOPE` | 422 | `permission-wrong-scope` | — | A permission or pack belongs to a different account scope. | Do not retry the same assignment. |
+| `USERS_LAST_ORG_ADMIN` | 409 | `last-org-admin` | — | An operation would leave an organization without an active administrator. | Keep the action disabled until another administrator is assigned. |
+| `USERS_PERMISSION_CONFLICT` | 409 | `permission-conflict` | — | A permission change conflicts with the current pack or grant state. | Reload effective access and retry if the conflict is resolved. |
+
 ### Git provider linking (10)
 
 Linking a GitHub or Bitbucket account to the user.
@@ -354,7 +366,7 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 
 <!-- catalog:end -->
 
-Totals: 99 constants in `UsersErrorCode`, 99 rows above, each exactly once.
+Totals: 104 constants in `UsersErrorCode`, 104 rows above, each exactly once.
 Of them, `USERS_SESSION_SUPERSEDED` and `USERS_TERMS_VERSION_NOT_ACCEPTABLE` are
 defined but no endpoint emits them today (see *Not emitted today*).
 

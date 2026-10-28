@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
@@ -33,6 +36,7 @@ class OutboxIT extends AbstractIntegrationTest {
 
     @Autowired AccountEventPublisher publisher;
     @Autowired OutboxRepository outbox;
+    @PersistenceContext EntityManager entityManager;
     @Autowired TransactionTemplate tx;
 
     @Test
@@ -48,13 +52,13 @@ class OutboxIT extends AbstractIntegrationTest {
         // measures a delta against `outbox.count()` instead of asserting on the
         // entire table.
         String topic = "topico.test." + UUID.randomUUID();
-        UUID aggregateId = UUID.randomUUID();
+        UUID aggregateId = createPlatformSource().getId();
         publisher.publish(
                 topic,
                 aggregateId.toString(),
                 "TEST_EVENT",
                 1,
-                "test-aggregate",
+                "user",
                 aggregateId,
                 new Payload("value"));
 
@@ -74,7 +78,7 @@ class OutboxIT extends AbstractIntegrationTest {
     @Test
     @Transactional
     void account_events_use_snake_case_envelopes_and_payloads() throws Exception {
-        UUID aggregateId = UUID.randomUUID();
+        UUID aggregateId = createPlatformSource().getId();
         List<Object> payloads = List.of(
                 new ar.edu.utn.frc.tup.p4.usersservice.users.services.RegistrationService.StudentRegisteredPayload(
                         aggregateId.toString(), "S-123", "invite-1", "student@utn.edu.ar"),
@@ -93,13 +97,15 @@ class OutboxIT extends AbstractIntegrationTest {
         for (int i = 0; i < payloads.size(); i++) {
             String topic = "snake-case-test." + UUID.randomUUID();
             publisher.publish(topic, aggregateId.toString(), types.get(i), 1,
-                    "test-aggregate", aggregateId, payloads.get(i));
+                    "user", aggregateId, payloads.get(i));
             String value = outbox.findAll().stream()
                     .filter(event -> topic.equals(event.getDestinationTopic()))
                     .findFirst().orElseThrow().getPayload();
             var envelope = json.readTree(value);
             assertThat(fieldNames(envelope)).containsExactlyInAnyOrder(
-                    "event_id", "event_type", "event_version", "timestamp", "producer", "payload");
+                    "event_id", "event_type", "event_version", "timestamp", "producer",
+                    "organization_id", "payload");
+            assertThat(envelope.get("organization_id").isNull()).isTrue();
             JsonNode payload = envelope.path("payload");
             assertThat(fieldNames(payload)).containsExactlyInAnyOrderElementsOf(expectedKeys.get(i));
             assertThat(value).doesNotContain("eventId", "eventType", "eventVersion", "userId", "studentNumber",
@@ -124,19 +130,27 @@ class OutboxIT extends AbstractIntegrationTest {
         long before = outbox.count();
 
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
-            UUID aggregateId = UUID.randomUUID();
+            UUID aggregateId = createPlatformSource().getId();
             publisher.publish(
                     "test-events",
                     aggregateId.toString(),
                     "TEST_EVENT",
                     1,
-                    "test-aggregate",
+                    "user",
                     aggregateId,
                     new Payload("x"));
             throw new IllegalStateException("intentional rollback");
         })).isInstanceOf(IllegalStateException.class);
 
         assertThat(outbox.count()).isEqualTo(before);
+    }
+
+    private User createPlatformSource() {
+        String email = "outbox-" + UUID.randomUUID() + "@example.test";
+        User source = User.createAdmin("Outbox", "Source", email, "encoded", "v1");
+        entityManager.persist(source);
+        entityManager.flush();
+        return source;
     }
 
     @Test

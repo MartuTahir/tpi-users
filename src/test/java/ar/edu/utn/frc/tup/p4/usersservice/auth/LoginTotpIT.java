@@ -121,14 +121,14 @@ class LoginTotpIT extends AbstractIntegrationTest {
     }
 
     private JsonNode login(User user) throws Exception {
-        HttpResponse<String> response = post("/api/users/public/auth/login",
+        HttpResponse<String> response = post("/api/users/public/platform/login",
                 "{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}");
         assertThat(response.statusCode()).isEqualTo(200);
         return JSON.readTree(response.body());
     }
 
     private HttpResponse<String> verify(String challengeId, String code) throws Exception {
-        return post("/api/users/public/auth/2fa/verify",
+        return post("/api/users/public/platform/2fa/verify",
                 "{\"challenge_id\":\"" + challengeId + "\",\"code\":\"" + code + "\"}");
     }
 
@@ -221,8 +221,8 @@ class LoginTotpIT extends AbstractIntegrationTest {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JSON.readTree(response.body()).fieldNames()).toIterable().containsExactlyInAnyOrder("expires_in", "trusted_device");
         assertThat(response.headers().allValues("Set-Cookie")).hasSize(3)
-                .anyMatch(cookie -> cookie.startsWith("fu_at=") && cookie.contains("Path=/;"))
-                .anyMatch(cookie -> cookie.startsWith("fu_rt=") && cookie.contains("Path=/api/users/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_pat=") && cookie.contains("Path=/;"))
+                .anyMatch(cookie -> cookie.startsWith("fu_prt=") && cookie.contains("Path=/api/users/;"))
                 .allSatisfy(cookie -> {
                     assertThat(cookie).contains("HttpOnly", "SameSite=Strict", "Max-Age=");
                     assertThat(cookie.contains("Secure")).isEqualTo(cookieProperties.secure());
@@ -266,9 +266,9 @@ class LoginTotpIT extends AbstractIntegrationTest {
         User user = userWithTotp().user();
         String challenge = login(user).get("challenge_id").asText();
 
-        HttpResponse<String> forApp = post("/api/users/public/auth/2fa/alternate",
+        HttpResponse<String> forApp = post("/api/users/public/platform/2fa/alternate",
                 "{\"challenge_id\":\"" + challenge + "\",\"channel\":\"INSTITUTIONAL\"}");
-        HttpResponse<String> unknown = post("/api/users/public/auth/2fa/alternate",
+        HttpResponse<String> unknown = post("/api/users/public/platform/2fa/alternate",
                 "{\"challenge_id\":\"" + UUID.randomUUID() + "\",\"channel\":\"INSTITUTIONAL\"}");
 
         assertThat(forApp.statusCode()).isEqualTo(unknown.statusCode()).isEqualTo(400);

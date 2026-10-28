@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,8 +51,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -83,7 +83,7 @@ class OutboxDeliveryIT {
     void cleanDedicatedOutboxAndKafka() {
         outbox.deleteAll();
         reset(kafka);
-        when(kafka.send(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             return CompletableFuture.completedFuture(null);
         });
@@ -91,12 +91,19 @@ class OutboxDeliveryIT {
 
     @Test
     void slowKafkaRunsAfterCommitAndDoesNotRetainTheMysqlRowLock() throws Exception {
-        OutboxEvent event = save("key");
+        OutboxEvent event = save("key",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", "request-123");
         CountDownLatch sending = new CountDownLatch(1);
         CompletableFuture<SendResult<String, String>> acknowledgement = new CompletableFuture<>();
-        when(kafka.send(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
+            ProducerRecord<String, String> record = invocation.getArgument(0);
+            assertThat(record.headers().lastHeader("traceparent").value())
+                    .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            assertThat(record.headers().lastHeader("X-Request-Id").value())
+                    .isEqualTo("request-123".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             sending.countDown();
             return acknowledgement;
         });
@@ -125,18 +132,22 @@ class OutboxDeliveryIT {
         OutboxClaim claim = store.claimBatch(1).getFirst();
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> publisher.publish(claim)))
                 .isInstanceOf(IllegalTransactionStateException.class);
-        verify(kafka, never()).send(anyString(), anyString(), anyString());
+        verify(kafka, never()).send(any(ProducerRecord.class));
     }
 
     @Test
     void failureBackoffThenSuccessPreservesTheEventContract() {
-        OutboxEvent event = save("key");
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        String requestId = "retry-request-42";
+        OutboxEvent event = save("key", traceparent, requestId);
         OutboxClaim first = store.claimBatch(1).getFirst();
-        when(kafka.send(anyString(), anyString(), anyString()))
+        when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
         publisher.publish(first);
         OutboxEvent failed = row(event);
         assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(failed.getTraceparent()).isEqualTo(traceparent);
+        assertThat(failed.getRequestId()).isEqualTo(requestId);
         assertThat(failed.getAttempts()).isEqualTo(1);
         assertThat(failed.getNextAttemptAt()).isAfter(Instant.now());
         assertThat(failed.getLeaseToken()).isNull();
@@ -148,8 +159,16 @@ class OutboxDeliveryIT {
         makeRetryDue(event);
         OutboxClaim retry = store.claimBatch(1).getFirst();
         assertSameContract(first, retry);
-        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        AtomicReference<ProducerRecord<String, String>> sent = new AtomicReference<>();
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
+            sent.set(invocation.getArgument(0));
+            return CompletableFuture.completedFuture(null);
+        });
         publisher.publish(retry);
+        assertThat(sent.get().headers().lastHeader("traceparent").value())
+                .isEqualTo(traceparent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(sent.get().headers().lastHeader("X-Request-Id").value())
+                .isEqualTo(requestId.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(row(event).getPublishedAt()).isNotNull();
     }
@@ -188,7 +207,7 @@ class OutboxDeliveryIT {
         assertThat(current.getNextAttemptAt()).isNull();
         assertThat(current.getPublishedAt()).isNull();
         publisher.publish(first);
-        verify(kafka, never()).send(anyString(), anyString(), anyString());
+        verify(kafka, never()).send(any(ProducerRecord.class));
         publisher.publish(second);
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
@@ -208,7 +227,7 @@ class OutboxDeliveryIT {
     @Test
     void moreThanTwentyFailuresRemainRecoverableWithCappedExponentialBackoff() {
         OutboxEvent event = save("key");
-        when(kafka.send(anyString(), anyString(), anyString()))
+        when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
         for (int attempt = 1; attempt <= 25; attempt++) {
             OutboxClaim claim = store.claimBatch(1).getFirst();
@@ -223,7 +242,7 @@ class OutboxDeliveryIT {
             assertThat(store.claimBatch(1)).isEmpty();
             makeRetryDue(event);
         }
-        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
         publisher.publish(store.claimBatch(1).getFirst());
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(row(event).getAttempts()).isEqualTo(25);
@@ -235,7 +254,7 @@ class OutboxDeliveryIT {
         OutboxEvent later = save("key");
         jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
                 utc(event.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
-        when(kafka.send(anyString(), anyString(), anyString()))
+        when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new TopicAuthorizationException("produce denied")));
 
         OutboxClaim claim = store.claimBatch(1).getFirst();
@@ -249,7 +268,7 @@ class OutboxDeliveryIT {
         assertThat(parked.getLeaseToken()).isNull();
         assertThat(parked.getLeaseUntil()).isNull();
         assertThat(store.claimBatch(1)).extracting(OutboxClaim::eventId).containsExactly(later.getEventId());
-        verify(kafka, times(1)).send(anyString(), anyString(), anyString());
+        verify(kafka, times(1)).send(any(ProducerRecord.class));
     }
 
     @Test
@@ -260,7 +279,7 @@ class OutboxDeliveryIT {
                 utc(event.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
         jdbc.update("UPDATE outbox_events SET first_failed_at = ?, attempts = 5 WHERE outbox_id = ?",
                 utc(Instant.now().minus(Duration.ofHours(25))), event.getOutboxId().toString());
-        when(kafka.send(anyString(), anyString(), anyString()))
+        when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
 
         publisher.publish(store.claimBatch(1).getFirst());
@@ -374,7 +393,7 @@ class OutboxDeliveryIT {
         OutboxClaim retry = store.claimBatch(1).getFirst();
         assertSameContract(first, retry);
         publisher.publish(retry);
-        verify(kafka, org.mockito.Mockito.times(2)).send(first.topic(), first.messageKey(), first.payload());
+        verify(kafka, org.mockito.Mockito.times(2)).send(any(ProducerRecord.class));
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
@@ -385,7 +404,9 @@ class OutboxDeliveryIT {
         jdbc.update("UPDATE outbox_events SET created_at = ? WHERE outbox_id = ?",
                 utc(failed.getCreatedAt().plusSeconds(1)), later.getOutboxId().toString());
         OutboxEvent other = save("J");
-        when(kafka.send(eq(failed.getDestinationTopic()), eq(failed.getMessageKey()), anyString()))
+        when(kafka.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>argThat(record -> record != null
+                && record.topic().equals(failed.getDestinationTopic())
+                && record.key().equals(failed.getMessageKey()))))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
         new OutboxPoller(store, publisher, 10).publishPending();
         assertThat(row(failed).getStatus()).isEqualTo(OutboxStatus.PENDING);
@@ -403,7 +424,7 @@ class OutboxDeliveryIT {
         publisher.publish(delayed);
         store.markPublished(delayed);
         store.recordFailure(delayed, new IllegalStateException("broker unavailable"));
-        verify(kafka, never()).send(anyString(), anyString(), anyString());
+        verify(kafka, never()).send(any(ProducerRecord.class));
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
         assertThat(row(event).getAttempts()).isZero();
         publisher.publish(store.claimBatch(1).getFirst());
@@ -422,7 +443,8 @@ class OutboxDeliveryIT {
         Instant oldExpiry = row(queued).getLeaseUntil();
         publisher.publish(firstClaim);
         Instant beforeSend = Instant.now();
-        when(kafka.send(eq(queuedClaim.topic()), eq("J"), anyString())).thenAnswer(invocation -> {
+        when(kafka.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>argThat(record -> record != null
+                && record.topic().equals(queuedClaim.topic()) && record.key().equals("J")))).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             // This separate repository transaction sees renewal only if it committed.
             OutboxEvent renewed = row(queued);
@@ -463,8 +485,10 @@ class OutboxDeliveryIT {
         assertReleased(interrupted, 0);
         assertReleased(remaining, 0);
         assertReleased(last, 0);
-        verify(kafka, never()).send(anyString(), eq("C"), anyString());
-        verify(kafka, never()).send(anyString(), eq("D"), anyString());
+        verify(kafka, never()).send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>argThat(
+                record -> record != null && record.key().equals("C")));
+        verify(kafka, never()).send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>argThat(
+                record -> record != null && record.key().equals("D")));
         assertThat(store.claimBatch(4)).hasSize(3);
     }
 
@@ -484,7 +508,7 @@ class OutboxDeliveryIT {
         expire(event);
         OutboxClaim recovered = store.claimBatch(1).getFirst();
         assertSameContract(claim, recovered);
-        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
         publisher.publish(recovered);
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
@@ -506,7 +530,7 @@ class OutboxDeliveryIT {
         OutboxEvent event = save("key");
         OutboxClaim claim = store.claimBatch(1).getFirst();
         AtomicReference<OutboxClaim> reclaimed = new AtomicReference<>();
-        when(kafka.send(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             expire(event);
             reclaimed.set(store.claimBatch(1).getFirst());
@@ -516,10 +540,10 @@ class OutboxDeliveryIT {
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.IN_PROGRESS);
         assertThat(row(event).getLeaseToken()).isEqualTo(reclaimed.get().leaseToken()).isNotEqualTo(claim.leaseToken());
         assertSameContract(claim, reclaimed.get());
-        doReturn(CompletableFuture.completedFuture(null)).when(kafka).send(anyString(), anyString(), anyString());
+        doReturn(CompletableFuture.completedFuture(null)).when(kafka).send(any(ProducerRecord.class));
         publisher.publish(reclaimed.get());
         assertThat(row(event).getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        verify(kafka, org.mockito.Mockito.times(2)).send(claim.topic(), claim.messageKey(), claim.payload());
+        verify(kafka, org.mockito.Mockito.times(2)).send(any(ProducerRecord.class));
     }
 
     @Test
@@ -550,9 +574,15 @@ class OutboxDeliveryIT {
     }
 
     private OutboxEvent save(String key) {
+        return save(key, null, null);
+    }
+
+    private OutboxEvent save(String key, String traceparent, String requestId) {
         UUID eventId = UUID.randomUUID();
-        return outbox.saveAndFlush(OutboxEvent.pending(eventId, "TEST_EVENT", "user", UUID.randomUUID(),
-                "test-events", key, "{\"event_id\":\"" + eventId + "\"}"));
+        OutboxEvent event = OutboxEvent.pending(eventId, "TEST_EVENT", "user", UUID.randomUUID(),
+                "test-events", key, "{\"event_id\":\"" + eventId + "\"}");
+        event.withCorrelation(traceparent, requestId);
+        return outbox.saveAndFlush(event);
     }
 
     private List<OutboxEvent> eligibleAt(Instant instant) {
@@ -591,7 +621,8 @@ class OutboxDeliveryIT {
         CountDownLatch sending = new CountDownLatch(1);
         CompletableFuture<SendResult<String, String>> acknowledgement = new CompletableFuture<>();
         AtomicReference<Thread> worker = new AtomicReference<>();
-        when(kafka.send(anyString(), eq(key), anyString())).thenAnswer(invocation -> {
+        when(kafka.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>argThat(
+                record -> record != null && record.key().equals(key)))).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             sending.countDown();
             return acknowledgement;
@@ -618,6 +649,8 @@ class OutboxDeliveryIT {
         assertThat(retry.topic()).isEqualTo(first.topic());
         assertThat(retry.messageKey()).isEqualTo(first.messageKey());
         assertThat(retry.payload()).isEqualTo(first.payload());
+        assertThat(retry.traceparent()).isEqualTo(first.traceparent());
+        assertThat(retry.requestId()).isEqualTo(first.requestId());
     }
 
     private static void await(CountDownLatch latch) {

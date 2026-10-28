@@ -1514,8 +1514,11 @@ That scope does not grant `GET /api/users/profile/{id}` or the single mini-profi
 route. The response is an array with one row per distinct id in first-appearance
 order. Found rows always contain `id`, `found`, `first_names`, `last_names`,
 `github_username` and `avatar_url`; optional values are explicit `null`s.
-Missing, soft-deleted and non-`ACTIVE` accounts all return only `id` and
-`found: false`. The endpoint reads all users in one query, and avatar URLs are
+Missing, soft-deleted and non-`ACTIVE` accounts, and accounts of another
+organization, all return only `id` and `found: false`. A person reads in its
+gateway organization context; a service names its organization with
+`?organization_id=` (P9) and keeps the logged legacy TUP scope without it.
+The endpoint reads all users in one query, and avatar URLs are
 locally presigned for one hour. Register the new scope in `tpi-system-compose`
 and re-seed each approved service client before consumers request it.
 
@@ -1790,6 +1793,12 @@ La aceptación de Términos y Condiciones es **obligatoria en el alta** y es **c
 - Se guarda **la versión**, no un booleano suelto: si el texto cambia, hay que saber qué aceptó cada persona.
 
 El **texto** de los T&C (que debe cubrir los cuatro puntos de `RF-NFR-09`) es contenido, no código — **`TODO-14`**: quién lo redacta y dónde se sirve no está definido en ningún documento.
+
+### Staff invitation registration contract
+
+For staff invitations, the unauthenticated `GET /api/users/public/legal/terms` endpoint returns HTTP 200 with `{ "version": "<current version>", "texto": "<Markdown text>" }`. The text is loaded from `legal/terms-<version>.md`; the endpoint has no locale query parameter and does not return sections. Keep the visibly marked DEC-31 mock in place until the product/legal owner supplies approved wording; Users does not own that content.
+
+The separate staff invitation endpoint, `POST /api/users/public/staff-invitations/register`, requires `token`, `first_names`, `last_names`, `password`, `password_confirmation`, `terms_version`, and `organization_slug`. This DTO has no acceptance boolean: the frontend presents the terms and collects acceptance in the UI, then sends the returned `version` as `terms_version`. Users requires a nonblank version equal to the current version, returns `400 validation` for a missing or stale version, and stores the accepted version with the account. The frontend can render the mock and allow acceptance without a backend legal-text change.
 
 ---
 

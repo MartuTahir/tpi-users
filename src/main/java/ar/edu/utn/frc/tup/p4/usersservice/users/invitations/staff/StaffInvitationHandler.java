@@ -18,9 +18,17 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserUpsertedPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,8 +44,8 @@ import java.time.Duration;
 
 /** Defines StaffInvitationHandler for staff invitations. */
 // The constructor documents one @param per dependency, which exceeds PMD's 6-line CommentSize cap.
-@SuppressWarnings("PMD.CommentSize")
 @Service
+@SuppressWarnings({"PMD.GodClass", "PMD.CommentSize"})
 public class StaffInvitationHandler {
     /** Logger. */
     private static final Logger LOG = LoggerFactory.getLogger(StaffInvitationHandler.class);
@@ -69,6 +77,7 @@ public class StaffInvitationHandler {
     private final PasswordEncoder encoder;
     /** Stores the mails value. */
     private final NotificationEventPublisher mails;
+
     /** Reads the live ACTIVE terms version, never a fixed property (DEC-T01/T05). */
     private final TermsVersionService termsVersions;
     /** Logs the acceptance the new account signs up with (DEC-T13). */
@@ -77,6 +86,20 @@ public class StaffInvitationHandler {
     private final UserUpsertedPublisher userUpserted;
     /** Presigned photo uploads and their promotion to the final key. */
     private final AvatarService avatars;
+
+    /** Serializes platform/organization primary-email claims. */
+    @Autowired
+    private UserEmailScopeGuard emailScopeGuard;
+
+    /** Gives a new account the pack of its role. */
+    @Autowired
+    private InitialPackAssignment initialPacks;
+    /** Maps the unique platform onboarding invitation to its organization. */
+    @Autowired
+    private OrganizationRepository organizations;
+    /** Revalidates the inviter's authority when a queued initial invitation is redeemed. */
+    @Autowired
+    private EffectivePermissionService effectivePermissions;
 
     /**
      * @param userRepository user accounts
@@ -120,9 +143,20 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public StaffInvitationPeekResponse peek(String rawToken) {
-        tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT);
-        StaffInvitation invitation = tokens.peek(rawToken);
-        Optional<User> existing = findExisting(invitation.getEmail());
+        return peek(rawToken, null);
+    }
+
+    /**
+     * Reads a staff invitation only under the selected organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param rawToken the plaintext token from the invitation link.
+     * @return the public invitation details.
+     */
+    @Transactional
+    public StaffInvitationPeekResponse peek(String rawToken, UUID organizationId) {
+        tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT, organizationId);
+        StaffInvitation invitation = organizationId == null ? tokens.peek(rawToken) : tokens.peek(rawToken, organizationId);
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
         }
@@ -130,7 +164,8 @@ public class StaffInvitationHandler {
             return new StaffInvitationPeekResponse(invitation.getRole(), "sign_in", invitation.getExpiresAt(),
                     invitation.getEmail());
         }
-        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED).isPresent()) {
+        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED
+                || user.getAccountStatus() == AccountStatus.SUSPENDED).isPresent()) {
             throw ApiException.invalidInvitation();
         }
         return new StaffInvitationPeekResponse(invitation.getRole(), "register", invitation.getExpiresAt(),
@@ -145,19 +180,34 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public StaffInvitationStepResponse register(StaffInvitationRegisterRequest request) {
-        tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT);
-        StaffInvitation invitation = tokens.peek(request.token());
-        Optional<User> existing = findExisting(invitation.getEmail());
+        return register(request, null);
+    }
+
+    /**
+     * Registers a staff invite only in the selected organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param request the request data to process.
+     * @return the next invitation step.
+     */
+    @Transactional
+    public StaffInvitationStepResponse register(StaffInvitationRegisterRequest request, UUID organizationId) {
+        tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT, organizationId);
+        StaffInvitation invitation = organizationId == null
+                ? tokens.peek(request.token()) : tokens.peek(request.token(), organizationId);
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
         }
         if (existing.filter(user -> user.getAccountStatus() == AccountStatus.ACTIVE).isPresent()) {
             return new StaffInvitationStepResponse("sign_in");
         }
-        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED).isPresent()) {
+        if (existing.filter(user -> user.getAccountStatus() == AccountStatus.DEACTIVATED
+                || user.getAccountStatus() == AccountStatus.SUSPENDED).isPresent()) {
             throw ApiException.invalidInvitation();
         }
-        if (properties.institutionalEmailRequired(invitation.getRole())) {
+        if (invitation.getOrganizationId() != null) {
+            emailPolicy.validate(invitation.getEmail(), invitation.getOrganizationId());
+        } else if (properties.institutionalEmailRequired(invitation.getRole())) {
             emailPolicy.validate(invitation.getEmail());
         }
         // DEC-T01/T05: read from the live ACTIVE row, never a fixed property.
@@ -178,8 +228,9 @@ public class StaffInvitationHandler {
         }
         String passwordHash = encoder.encode(request.password());
         UUID existingUserId = existing.map(User::getId).orElse(null);
-        StaffInvitationTokenService.Challenge challenge = tokens.stageRegistration(request.token(), request,
-                passwordHash, existingUserId);
+        StaffInvitationTokenService.Challenge challenge = organizationId == null
+                ? tokens.stageRegistration(request.token(), request, passwordHash, existingUserId)
+                : tokens.stageRegistration(request.token(), request, passwordHash, existingUserId, organizationId);
         queueOtp(challenge.invitation(), challenge.code(), request.firstNames());
         return new StaffInvitationStepResponse("verify_email");
     }
@@ -193,10 +244,28 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public UUID verifyOtp(String token, String code) {
-        tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT);
-        StaffInvitation invitation = tokens.consumeAfterOtp(token, code);
+        return verifyOtp(token, code, null);
+    }
+
+    /**
+     * Verifies a staff invitation OTP only in the selected organization.
+     * @param code the verification code supplied by the account holder.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param token the token presented by the caller.
+     * @return the identifier of the registered account.
+     */
+    @Transactional
+    public UUID verifyOtp(String token, String code, UUID organizationId) {
+        tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT, organizationId);
+        StaffInvitation pending = organizationId == null
+                ? tokens.peek(token) : tokens.peek(token, organizationId);
+        if (pending.getOrganizationId() != null) {
+            emailPolicy.validate(pending.getEmail(), pending.getOrganizationId());
+        }
+        StaffInvitation invitation = organizationId == null
+                ? tokens.consumeAfterOtp(token, code) : tokens.consumeAfterOtp(token, code, organizationId);
         StaffInvitationTokenService.StageRegistration stage = tokens.consumeRegistration(invitation.getId());
-        Optional<User> existing = findExisting(invitation.getEmail());
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
         }
@@ -213,17 +282,40 @@ public class StaffInvitationHandler {
             user.changeRole(invitation.getRole());
             user.activate();
             users.saveAndFlush(user);
+            assignInitialOrganizationAdmin(invitation, user);
             userUpserted.publish(user);
             return user.getId();
         }
-        User created = User.create(stage.firstNames(), stage.lastNames(), invitation.getEmail(),
+        User created = User.createForOrganization(invitation.getOrganizationId(),
+                stage.firstNames(), stage.lastNames(), invitation.getEmail(),
                 stage.passwordHash(), invitation.getRole(), stage.termsVersion());
         promoteAvatar(created, stage, token);
         created.activate();
+        emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
         users.saveAndFlush(created);
+        initialPacks.forNewAccount(created.getId(), created.getOrganizationId(), created.getRole());
+        assignInitialOrganizationAdmin(invitation, created);
         termsLog.recordSignUp(created);
         userUpserted.publish(created);
         return created.getId();
+    }
+
+    private void assignInitialOrganizationAdmin(StaffInvitation invitation, User user) {
+        Organization organization = organizations.findByInitialAdminInvitationId(invitation.getId()).orElse(null);
+        if (organization == null) {
+            return;
+        }
+        if (!organization.getId().equals(user.getOrganizationId())) {
+            throw ApiException.invalidInvitation();
+        }
+        boolean stillAuthorized = effectivePermissions.snapshot(invitation.getInviterId())
+                .filter(snapshot -> snapshot.organizationId() == null)
+                .filter(snapshot -> snapshot.permissions().contains(UsersPermissions.PLATFORM_ORGANIZATION_WRITE))
+                .isPresent();
+        if (!stillAuthorized) {
+            throw ApiException.accessDenied();
+        }
+        initialPacks.give(user.getId(), FactoryPack.ORG_ADMIN, invitation.getInviterId(), organization.getId());
     }
 
     /**
@@ -233,9 +325,20 @@ public class StaffInvitationHandler {
      */
     @Transactional
     public void resendOtp(String rawToken) {
-        tokens.enforceRateLimit("resend-otp", rawToken, PEEK_RATE_WINDOW, RESEND_RATE_LIMIT);
+        resendOtp(rawToken, null);
+    }
+
+    /**
+     * Resends a staff invitation OTP only in the selected organization.
+     * @param organizationId the organization identifier that scopes the operation.
+     * @param rawToken the plaintext token from the invitation link.
+     */
+    @Transactional
+    public void resendOtp(String rawToken, UUID organizationId) {
+        tokens.enforceRateLimit("resend-otp", rawToken, PEEK_RATE_WINDOW, RESEND_RATE_LIMIT, organizationId);
         try {
-            StaffInvitation invitation = tokens.resend(rawToken);
+            StaffInvitation invitation = organizationId == null
+                    ? tokens.resend(rawToken) : tokens.resend(rawToken, organizationId);
             StaffInvitationTokenService.StageRegistration stage = tokens.peekRegistration(invitation.getId());
             queueOtp(invitation, tokens.issueOtp(invitation), stage.firstNames());
         } catch (ApiException exception) {
@@ -257,7 +360,7 @@ public class StaffInvitationHandler {
         StaffInvitation invitation = tokens.peek(request.token());
         // Only an invitation that can still register takes a photo: for an account that is
         // already active, closed or gone the object would never be promoted.
-        Optional<User> existing = findExisting(invitation.getEmail());
+        Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.isPresent() && (existing.get().getDeletedAt() != null
                 || existing.get().getAccountStatus() != AccountStatus.PENDING_EMAIL)) {
             throw ApiException.invalidInvitation();
@@ -286,12 +389,13 @@ public class StaffInvitationHandler {
     }
 
     private void queueOtp(StaffInvitation invitation, String code, String firstNames) {
-        mails.send(EmailType.TWO_FACTOR_CODE, "staff-invitation", invitation.getId(), invitation.getEmail(),
+        mails.send(EmailType.TWO_FACTOR_CODE, "staff-invitation", invitation.getId(),
+                invitation.getOrganizationId(), invitation.getEmail(),
                 Map.of("firstNames", firstNames, "code", code));
     }
 
-    private Optional<User> findExisting(String email) {
-        return users.findByEmailIn(java.util.List.of(email)).stream()
+    private Optional<User> findExisting(UUID organizationId, String email) {
+        return users.findByOrganizationIdAndEmailIn(organizationId, java.util.List.of(email)).stream()
                 .max(java.util.Comparator.comparing(User::getCreatedAt));
     }
 }

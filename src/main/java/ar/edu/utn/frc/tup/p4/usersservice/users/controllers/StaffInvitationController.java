@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterReque
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationResendOtpRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationHandler;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationEntryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -25,13 +26,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class StaffInvitationController {
     /** Stores the handler value. */
     private final StaffInvitationHandler handler;
+    /** Resolves active organizations selected by staff invitation requests. */
+    private final OrganizationEntryService organizations;
 
     /**
      * Creates the public invitation controller.
      * @param invitationHandler public invitation use cases
+     * @param organizationEntryService resolver for the public organization context
      */
-    public StaffInvitationController(StaffInvitationHandler invitationHandler) {
+    public StaffInvitationController(StaffInvitationHandler invitationHandler,
+                                     OrganizationEntryService organizationEntryService) {
         this.handler = invitationHandler;
+        this.organizations = organizationEntryService;
     }
 
     /**
@@ -45,7 +51,7 @@ public class StaffInvitationController {
     @ApiResponse(responseCode = "200", description = "Invitation role, next step, and expiry.")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationPeekResponse peek(@Valid @RequestBody StaffInvitationResendOtpRequest request) {
-        return handler.peek(request.token());
+        return handler.peek(request.token(), organizations.requireActive(request.organizationSlug()).getId());
     }
 
     /**
@@ -61,7 +67,7 @@ public class StaffInvitationController {
             description = "`type`: `invalid-avatar` or `avatar-not-uploaded` when `avatar_key` does not pass the photo check.")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationStepResponse register(@Valid @RequestBody StaffInvitationRegisterRequest request) {
-        return handler.register(request);
+        return handler.register(request, organizations.requireActive(request.organizationSlug()).getId());
     }
 
     /**
@@ -92,7 +98,7 @@ public class StaffInvitationController {
     @Operation(summary = "Resends the generic invitation mailbox challenge")
     @ApiResponse(responseCode = "202", description = "Accepted with an empty response body.")
     public ResponseEntity<Void> resend(@Valid @RequestBody StaffInvitationResendOtpRequest request) {
-        handler.resendOtp(request.token());
+        handler.resendOtp(request.token(), organizations.requireActive(request.organizationSlug()).getId());
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
     }
 }

@@ -15,6 +15,7 @@ import jakarta.validation.constraints.NotBlank;
  * @param password the initial password
  * @param termsVersion the accepted terms version
  * @param avatarKey key of an avatar uploaded against this token, or null
+ * @param organizationSlug slug that selects the organization for registration
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record InvitationRegisterRequest(
@@ -24,5 +25,22 @@ public record InvitationRegisterRequest(
         @NotBlank String legajo,
         @NotBlank String password,
         @NotBlank @JsonProperty("terms_version") String termsVersion,
-        @JsonProperty("avatar_key") String avatarKey) {
+        @JsonProperty("avatar_key") String avatarKey,
+        @NotBlank @JsonProperty("organization_slug") String organizationSlug) {
+    /** Preserves the platform request constructor for legacy callers.
+     *
+     * @param legacyToken invitation token
+     * @param givenNames account holder’s first names
+     * @param familyNames account holder’s last names
+     * @param registrationNumber student registration number
+     * @param initialPassword initial password
+     * @param acceptedTermsVersion accepted terms version
+     * @param uploadedAvatarKey avatar object key, if present
+     */
+    public InvitationRegisterRequest(String legacyToken, String givenNames, String familyNames,
+                                     String registrationNumber, String initialPassword,
+                                     String acceptedTermsVersion, String uploadedAvatarKey) {
+        this(legacyToken, givenNames, familyNames, registrationNumber, initialPassword,
+                acceptedTermsVersion, uploadedAvatarKey, null);
+    }
 }

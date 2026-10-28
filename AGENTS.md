@@ -138,6 +138,10 @@ sees the `X-*` headers.
 | `docs/SPEC-users-service.md` | The decisions (`DEC-xx`) and the reasoning behind them |
 | `docs/invitations-runbook.md` | Invitation flow on-call guide: revocation, stuck outbox, TTL, secret retention |
 | `docs/SPEC-totp-second-factor.md` | The authenticator-app second factor: decisions, flows, tests |
+| `docs/SPEC-roles-to-permissions.md` | The move from roles to permissions: decisions, model, tasks and open points |
+| `docs/P0-permission-catalogue.md` | The person-permission catalogue: codes, owners, renames |
+| `docs/runbooks/integrating-the-authz-starter.md` | For a service team: the order of the work to enforce permissions and what the platform gives you |
+| `docs/runbooks/permission-catalogue.md` | Why Users does not start with an invalid permission catalogue and how to change it |
 | `docs/SPEC-invitation-delivery-result.md` | Invitation mail delivery results (E5): decisions, state model, tests |
 | `docs/runbooks/totp-lockout.md` | A user is locked out by TOTP, or the encryption key is lost |
 | `docs/SPEC-terms-of-service.md` | Versionable Terms and Conditions: decisions, the TERMS gate, activation, API |

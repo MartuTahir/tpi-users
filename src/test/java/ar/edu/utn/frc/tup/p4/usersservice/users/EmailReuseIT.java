@@ -27,7 +27,7 @@ class EmailReuseIT extends AbstractIntegrationTest {
                 User.create("Ana", "Perez", "reuse@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1"));
 
         assertThat(second.getId()).isNotEqualTo(first.getId());
-        assertThat(repo.findByEmailAndDeletedAtIsNull("reuse@utn.edu.ar"))
+        assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, "reuse@utn.edu.ar"))
                 .get().extracting(User::getId).isEqualTo(second.getId());
     }
 

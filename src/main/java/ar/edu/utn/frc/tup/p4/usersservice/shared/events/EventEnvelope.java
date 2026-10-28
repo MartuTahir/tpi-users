@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
  * @param eventVersion the schema version of the event
  * @param timestamp    when the event was created
  * @param producer     the service that produced the event
+ * @param organizationId organization that owns the source row, null for platform rows
  * @param payload      the event payload
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -29,6 +30,7 @@ public record EventEnvelope<T>(
         int eventVersion,
         Instant timestamp,
         String producer,
+        UUID organizationId,
         T payload) {
 
     /** Producer identifier of the users service. */
@@ -75,12 +77,28 @@ public record EventEnvelope<T>(
      * @return the created envelope
      */
     public static <T> EventEnvelope<T> create(String eventType, int eventVersion, T payload) {
+        return create(eventType, eventVersion, null, payload);
+    }
+
+    /**
+     * Creates an envelope carrying the organization resolved from its source context.
+     *
+     * @param eventType the event type
+     * @param eventVersion the event schema version
+     * @param organizationId organization scope of the source, or null for a platform row
+     * @param payload event-specific payload
+     * @param <T> payload type
+     * @return the created envelope
+     */
+    public static <T> EventEnvelope<T> create(
+            String eventType, int eventVersion, UUID organizationId, T payload) {
         return new EventEnvelope<>(
                 UUID.randomUUID(),
                 eventType,
                 eventVersion,
                 Instant.now(),
                 PRODUCER,
+                organizationId,
                 payload);
     }
 }

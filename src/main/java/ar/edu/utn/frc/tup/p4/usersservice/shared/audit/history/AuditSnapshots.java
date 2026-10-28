@@ -26,6 +26,9 @@ public final class AuditSnapshots {
     /** Snapshot key of the logical-deletion instant. */
     private static final String DELETED_AT = "deleted_at";
 
+    /** Snapshot key of an entity's organization identifier. */
+    private static final String ORGANIZATION_ID = "organization_id";
+
     /** Snapshot key of an email address. */
     private static final String EMAIL = "email";
 
@@ -34,6 +37,7 @@ public final class AuditSnapshots {
 
     /** Columns of {@code users} history rows. */
     public static final Columns<UserAudit> USER_HISTORY = new Columns<UserAudit>()
+            .with(ORGANIZATION_ID, UserAudit::getOrganizationId)
             .with("first_names", UserAudit::getFirstNames)
             .with("last_names", UserAudit::getLastNames)
             .with("legajo", UserAudit::getLegajo)
@@ -51,6 +55,7 @@ public final class AuditSnapshots {
 
     /** Columns of the current {@code users} row. */
     public static final Columns<User> USER_CURRENT = new Columns<User>()
+            .with(ORGANIZATION_ID, User::getOrganizationId)
             .with("first_names", User::getFirstNames)
             .with("last_names", User::getLastNames)
             .with("legajo", User::getLegajo)
@@ -69,6 +74,7 @@ public final class AuditSnapshots {
     /** Columns of {@code email_whitelist} history rows. */
     public static final Columns<EmailWhitelistAudit> WHITELIST_ENTRY_HISTORY =
             new Columns<EmailWhitelistAudit>()
+                    .with(ORGANIZATION_ID, EmailWhitelistAudit::getOrganizationId)
                     .with(EMAIL, EmailWhitelistAudit::getEmail)
                     .with(ROLE, EmailWhitelistAudit::getRole)
                     .with("added_by", EmailWhitelistAudit::getAddedBy)
@@ -76,6 +82,7 @@ public final class AuditSnapshots {
 
     /** Columns of the current {@code email_whitelist} row. */
     public static final Columns<EmailWhitelist> WHITELIST_ENTRY_CURRENT = new Columns<EmailWhitelist>()
+            .with(ORGANIZATION_ID, EmailWhitelist::getOrganizationId)
             .with(EMAIL, EmailWhitelist::getEmail)
             .with(ROLE, EmailWhitelist::getRole)
             .with("added_by", EmailWhitelist::getAddedBy)
@@ -84,6 +91,7 @@ public final class AuditSnapshots {
     /** Columns of {@code whitelist_requests} history rows. */
     public static final Columns<WhitelistRequestAudit> WHITELIST_REQUEST_HISTORY =
             new Columns<WhitelistRequestAudit>()
+                    .with(ORGANIZATION_ID, WhitelistRequestAudit::getOrganizationId)
                     .with("requested_email", WhitelistRequestAudit::getRequestedEmail)
                     .with("requested_by", WhitelistRequestAudit::getRequestedBy)
                     .with("reason", WhitelistRequestAudit::getReason)
@@ -95,6 +103,7 @@ public final class AuditSnapshots {
     /** Columns of the current {@code whitelist_requests} row. */
     public static final Columns<WhitelistRequest> WHITELIST_REQUEST_CURRENT =
             new Columns<WhitelistRequest>()
+                    .with(ORGANIZATION_ID, WhitelistRequest::getOrganizationId)
                     .with("requested_email", WhitelistRequest::getRequestedEmail)
                     .with("requested_by", WhitelistRequest::getRequestedBy)
                     .with("reason", WhitelistRequest::getReason)
@@ -119,6 +128,7 @@ public final class AuditSnapshots {
     /** Columns of {@code user_git_provider_links} history rows. */
     public static final Columns<GitProviderLinkAudit> GIT_PROVIDER_LINK_HISTORY =
             new Columns<GitProviderLinkAudit>()
+                    .with(ORGANIZATION_ID, GitProviderLinkAudit::getOrganizationId)
                     .with("user_id", GitProviderLinkAudit::getUserId)
                     .with("provider", GitProviderLinkAudit::getProvider)
                     .with("external_user_id", GitProviderLinkAudit::getExternalUserId)
@@ -128,6 +138,7 @@ public final class AuditSnapshots {
     /** Columns of the current {@code user_git_provider_links} row. */
     public static final Columns<GitProviderLink> GIT_PROVIDER_LINK_CURRENT =
             new Columns<GitProviderLink>()
+                    .with(ORGANIZATION_ID, GitProviderLink::getOrganizationId)
                     .with("user_id", GitProviderLink::getUserId)
                     .with("provider", GitProviderLink::getProvider)
                     .with("external_user_id", GitProviderLink::getExternalUserId)
@@ -158,6 +169,7 @@ public final class AuditSnapshots {
     /** Columns of {@code staff_invitations} history rows; never the token hash. */
     public static final Columns<StaffInvitationAudit> STAFF_INVITATION_HISTORY =
             new Columns<StaffInvitationAudit>()
+                    .with(ORGANIZATION_ID, StaffInvitationAudit::getOrganizationId)
                     .with("whitelist_entry_id", StaffInvitationAudit::getWhitelistEntryId)
                     .with(EMAIL, StaffInvitationAudit::getEmail)
                     .with(ROLE, StaffInvitationAudit::getRole)
@@ -171,6 +183,7 @@ public final class AuditSnapshots {
     /** Columns of the current {@code staff_invitations} row; never the token hash. */
     public static final Columns<StaffInvitation> STAFF_INVITATION_CURRENT =
             new Columns<StaffInvitation>()
+                    .with(ORGANIZATION_ID, StaffInvitation::getOrganizationId)
                     .with("whitelist_entry_id", StaffInvitation::getWhitelistEntryId)
                     .with(EMAIL, StaffInvitation::getEmail)
                     .with(ROLE, StaffInvitation::getRole)

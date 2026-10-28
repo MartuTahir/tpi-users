@@ -9,6 +9,7 @@ import org.springframework.util.MultiValueMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * @param predicate filtered visible collection
@@ -34,13 +35,27 @@ public record WhitelistQuery(Specification<EmailWhitelist> predicate, PageReques
      * @return database query including existing visibility
      */
     public static WhitelistQuery from(MultiValueMap<String, String> parameters, Role actorRole) {
+        return from(parameters, null, actorRole == Role.ADMIN);
+    }
+
+    /**
+     * @param parameters client parameters
+     * @param organizationId trusted organization scope, or null for platform rows
+     * @param includeEveryRole whether the actor can see administrator entries
+     * @return database query including organization and permission visibility
+     */
+    public static WhitelistQuery from(MultiValueMap<String, String> parameters, UUID organizationId,
+                                      boolean includeEveryRole) {
         QueryParameters input = new QueryParameters(parameters, KEYS);
         Specification<EmailWhitelist> predicate = CollectionPredicates.<EmailWhitelist>active()
                 .and(CollectionPredicates.contains(EMAIL, input.text(EMAIL, QueryParameters.EMAIL_LENGTH)))
                 .and(CollectionPredicates.oneOf(ROLE, input.categories(ROLE, Role.class)))
-                .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")));
-        if (actorRole != Role.ADMIN) {
-            predicate = predicate.and((root, query, cb) -> root.get(ROLE).in(Role.GESTOR, Role.PROFESSOR));
+                .and(CollectionPredicates.between(CREATED, input.range("createdFrom", "createdTo")))
+                .and((root, query, cb) -> organizationId == null
+                        ? cb.isNull(root.get("organizationId"))
+                        : cb.equal(root.get("organizationId"), organizationId));
+        if (!includeEveryRole) {
+            predicate = predicate.and((root, query, cb) -> root.get("role").in(Role.GESTOR, Role.PROFESSOR));
         }
         return new WhitelistQuery(predicate, QueryPaging.page(input, QueryPaging.LEGACY_SIZES, SORTS, CREATED));
     }

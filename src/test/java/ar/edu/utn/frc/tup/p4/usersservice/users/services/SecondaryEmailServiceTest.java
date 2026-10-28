@@ -9,13 +9,16 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEvent
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.SecondaryEmailRequestResult;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -48,6 +51,8 @@ class SecondaryEmailServiceTest {
     private static final Duration WINDOW = Duration.ofMinutes(15);
 
     private final UserRepository users = mock(UserRepository.class);
+    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
+    private final UUID organizationId = UUID.randomUUID();
     private final EphemeralTokenService tokens = mock(EphemeralTokenService.class);
     private final NotificationEventPublisher mails = mock(NotificationEventPublisher.class);
     private final GoogleAccountEvents events = mock(GoogleAccountEvents.class);
@@ -58,11 +63,15 @@ class SecondaryEmailServiceTest {
 
     @BeforeEach
     void wire() {
-        service = new SecondaryEmailService(users, tokens, mails, events, policy,
+        service = new SecondaryEmailService(users, organizations, tokens, mails, events, policy,
                 new RateLimitProperties(5, WINDOW, 3, WINDOW, 5, WINDOW, 3, WINDOW, 5, WINDOW, 20, WINDOW),
                 new OtpProperties(Duration.ofMinutes(30), Duration.ofMinutes(5), 5), mapper,
                 "https://app.example");
         user = User.create("Ana", "Perez", "ana@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        ReflectionTestUtils.setField(user, "organizationId", organizationId);
+        Organization organization = mock(Organization.class);
+        when(organization.getSlug()).thenReturn("utn");
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
         when(users.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
     }
@@ -93,7 +102,7 @@ class SecondaryEmailServiceTest {
 
     @Test
     void anAddressThatBelongsToSomeoneElseIsRefused() {
-        when(users.takenBySomeoneElse(BACKUP, user.getId())).thenReturn(true);
+        when(users.takenBySomeoneElse(organizationId, BACKUP, user.getId())).thenReturn(true);
 
         assertCode(() -> service.request(user.getId(), BACKUP), ApiException.secondaryEmailTaken());
 
@@ -102,7 +111,7 @@ class SecondaryEmailServiceTest {
 
     @Test
     void theDomainPolicyHasTheFirstWord() {
-        doThrow(ApiException.secondaryEmailTaken()).when(policy).reject(anyString(), anyString());
+        doThrow(ApiException.secondaryEmailTaken()).when(policy).reject(anyString(), anyString(), eq(organizationId));
 
         assertThatThrownBy(() -> service.request(user.getId(), BACKUP)).isInstanceOf(ApiException.class);
 
@@ -201,7 +210,7 @@ class SecondaryEmailServiceTest {
     @Test
     void anAddressTakenInTheMeantimeIsRefused() throws Exception {
         pendingIntent(BACKUP, false);
-        when(users.takenBySomeoneElse(BACKUP, user.getId())).thenReturn(true);
+        when(users.takenBySomeoneElse(organizationId, BACKUP, user.getId())).thenReturn(true);
 
         assertCode(() -> service.confirm(user.getId(), BACKUP, "123456"), ApiException.secondaryEmailTaken());
 
@@ -313,7 +322,19 @@ class SecondaryEmailServiceTest {
         verify(tokens).consume("secondary-verify:old-digest");
         verify(mails).send(eq(EmailType.SECONDARY_EMAIL_VERIFICATION), eq(user.getId()), eq(BACKUP),
                 org.mockito.ArgumentMatchers.argThat(vars ->
-                        String.valueOf(vars.get("enlace")).startsWith("https://app.example/secondary-email?token=")));
+                        String.valueOf(vars.get("enlace")).startsWith("https://app.example/o/utn/secondary-email?token=")));
+    }
+
+    @Test
+    void resendingFromAPlatformAccountLinksUnderThePlatformEntry() {
+        ReflectionTestUtils.setField(user, "organizationId", null);
+        user.replaceSecondaryEmail(BACKUP);
+
+        service.resend(user.getId());
+
+        verify(mails).send(eq(EmailType.SECONDARY_EMAIL_VERIFICATION), eq(user.getId()), eq(BACKUP),
+                org.mockito.ArgumentMatchers.argThat(vars ->
+                        String.valueOf(vars.get("enlace")).startsWith("https://app.example/platform/secondary-email?token=")));
     }
 
     // ---- the proof link ----

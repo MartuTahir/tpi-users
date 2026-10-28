@@ -8,9 +8,15 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AdminDeactivationRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,6 +28,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -44,8 +51,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(TestOtpSpy.Config.class)   // every deactivation needs a REAL second factor
 class AdminRulesIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @Autowired UserService users;
     @Autowired UserRepository repo;
+    @Autowired PermissionPackRepository permissionPacks;
+    @Autowired UserPackAssignmentRepository packAssignments;
+    @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired SecondFactorProvider secondFactor;
     @Autowired TestOtpSpy otpSpy;
@@ -58,17 +78,34 @@ class AdminRulesIT extends AbstractIntegrationTest {
                 .toList();
         activeAdmins.forEach(User::deactivate);
         repo.saveAllAndFlush(activeAdmins);
+        String slug = "ar" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        organizationId = organizations.save(Organization.create(slug, "Admin rules " + slug)).getId();
     }
 
     private User admin(String email) {
-        User u = User.createAdmin("Ad", "Min", email, encoder.encode("validpassword1"), "v1");
+        User u = User.createAdminForOrganization(organizationId, "Ad", "Min", email,
+                encoder.encode("validpassword1"), "v1");
         u.changePassword(encoder.encode("validpassword1"));   // clears mustChangePassword
-        return repo.saveAndFlush(u);
+        return withPack(repo.saveAndFlush(u));
+    }
+
+    private java.util.UUID organizationId;
+
+    // Each test uses its own organization so directory assertions stay isolated.
+    private User inOrganization(Role role, String email) {
+        User u = role == Role.ADMIN
+                ? User.createAdminForOrganization(organizationId, "First", "Last", email,
+                        encoder.encode("validpassword1"), "v1")
+                : User.createForOrganization(organizationId, "First", "Last", email,
+                        encoder.encode("validpassword1"), role, "v1");
+        u.forceStatusForTest(ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus.ACTIVE);
+        return withPack(repo.saveAndFlush(u));
     }
 
     private User withRole(Role role, String email) {
-        User u = User.create("First", "Last", email, encoder.encode("validpassword1"), role, "v1");
-        return repo.saveAndFlush(u);
+        User u = User.createForOrganization(organizationId, "First", "Last", email,
+                encoder.encode("validpassword1"), role, "v1");
+        return withPack(repo.saveAndFlush(u));
     }
 
     /**
@@ -357,14 +394,22 @@ class AdminRulesIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void a_GESTOR_can_move_accounts_between_PROFESSOR_and_GESTOR() {
+    void a_GESTOR_can_move_accounts_between_PROFESSOR_and_GESTOR_without_replacing_the_pack() {
         User manager = withRole(Role.GESTOR, "manager-role-ok@utn.edu.ar");
         User professor = withRole(Role.PROFESSOR, "target-role-ok@utn.edu.ar");
+        UUID professorPack = permissionPacks.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(
+                FactoryPack.PROFESSOR.name()).orElseThrow().getId();
+        List<UUID> assignedPacks = packAssignments.findByUserId(professor.getId()).stream()
+                .map(UserPackAssignment::getPackId).toList();
+
+        assertThat(assignedPacks).containsExactly(professorPack);
 
         users.changeRole(manager.getId(), professor.getId(), Role.GESTOR);
 
         assertThat(repo.findById(professor.getId()))
                 .get().extracting(User::getRole).isEqualTo(Role.GESTOR);
+        assertThat(packAssignments.findByUserId(professor.getId()).stream()
+                .map(UserPackAssignment::getPackId).toList()).containsExactlyElementsOf(assignedPacks);
     }
 
     @Test
@@ -453,11 +498,11 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
     @Test
     void a_GESTOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
-        User manager = withRole(Role.GESTOR, "manager-list@utn.edu.ar");
-        User otherManager = withRole(Role.GESTOR, "target-list-manager@utn.edu.ar");
-        User professor = withRole(Role.PROFESSOR, "target-list-prof@utn.edu.ar");
-        admin("target-list-admin@utn.edu.ar");
-        withRole(Role.STUDENT, "target-list-student@utn.edu.ar");
+        User manager = inOrganization(Role.GESTOR, "manager-list@utn.edu.ar");
+        User otherManager = inOrganization(Role.GESTOR, "target-list-manager@utn.edu.ar");
+        User professor = inOrganization(Role.PROFESSOR, "target-list-prof@utn.edu.ar");
+        inOrganization(Role.ADMIN, "target-list-admin@utn.edu.ar");
+        inOrganization(Role.STUDENT, "target-list-student@utn.edu.ar");
 
         List<UserListItemResponse> usersList = users.list(manager.getId());
 
@@ -469,11 +514,11 @@ class AdminRulesIT extends AbstractIntegrationTest {
 
     @Test
     void a_PROFESSOR_list_does_not_include_ADMIN_or_STUDENT_accounts() {
-        User professor = withRole(Role.PROFESSOR, "professor-list@utn.edu.ar");
-        User otherProfessor = withRole(Role.PROFESSOR, "target-list-prof-caller@utn.edu.ar");
-        User manager = withRole(Role.GESTOR, "target-list-manager-for-prof@utn.edu.ar");
-        admin("target-list-admin-for-prof@utn.edu.ar");
-        withRole(Role.STUDENT, "target-list-student-for-prof@utn.edu.ar");
+        User professor = inOrganization(Role.PROFESSOR, "professor-list@utn.edu.ar");
+        User otherProfessor = inOrganization(Role.PROFESSOR, "target-list-prof-caller@utn.edu.ar");
+        User manager = inOrganization(Role.GESTOR, "target-list-manager-for-prof@utn.edu.ar");
+        inOrganization(Role.ADMIN, "target-list-admin-for-prof@utn.edu.ar");
+        inOrganization(Role.STUDENT, "target-list-student-for-prof@utn.edu.ar");
 
         List<UserListItemResponse> usersList = users.list(professor.getId());
 

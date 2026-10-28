@@ -11,15 +11,20 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import jakarta.persistence.EntityManager;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -41,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -67,6 +73,8 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
 
     @Autowired AdminEmergencyRecoveryService recovery;
     @Autowired AuthService auth;
+    @Autowired EntityManager entityManager;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
     @Autowired JdbcTemplate jdbc;
@@ -86,8 +94,12 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
     }
 
     private User account(Role role, AccountStatus status) {
-        User user = User.create("Emergency", "Notification", "alert-" + UUID.randomUUID() + "@utn.edu.ar",
-                encoder.encode(PASSWORD), role, "v1");
+        return account(null, role, status);
+    }
+
+    private User account(UUID organizationId, Role role, AccountStatus status) {
+        User user = User.createForOrganization(organizationId, "Emergency", "Notification",
+                "alert-" + UUID.randomUUID() + "@utn.edu.ar", encoder.encode(PASSWORD), role, "v1");
         user.forceStatusForTest(status);
         users.saveAndFlush(user);
         created.add(user.getId());
@@ -95,12 +107,34 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
     }
 
     private String challenge(User user) {
-        return auth.login(user.getEmail(), PASSWORD).challengeId();
+        return auth.login(user.getEmail(), PASSWORD, user.getOrganizationId()).challengeId();
     }
 
     private List<OutboxEvent> alerts(UUID reference) {
         return outbox.findAll().stream().filter(e -> TYPE.equals(e.getEventType()))
                 .filter(e -> reference.toString().equals(outboxPayload(e).path("correlation_id").asText())).toList();
+    }
+
+    @Test
+    void organizationRecoveryAlertsOnlyOtherAdministratorsInThatOrganization() {
+        Organization first = Organization.create(
+                "emergency-a-" + UUID.randomUUID().toString().substring(0, 8), "First");
+        Organization second = Organization.create(
+                "emergency-b-" + UUID.randomUUID().toString().substring(0, 8), "Second");
+        organizations.saveAndFlush(first);
+        organizations.saveAndFlush(second);
+        User owner = account(first.getId(), Role.ADMIN, AccountStatus.ACTIVE);
+        User sameOrganization = account(first.getId(), Role.ADMIN, AccountStatus.ACTIVE);
+        User otherOrganization = account(second.getId(), Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(owner.getId(), SECRET);
+
+        auth.verifyTwoFactor(challenge(owner), issued.code(), first.getId(), ClientContext.NONE);
+
+        var requests = alerts(issued.reference());
+        assertThat(requests).extracting(OutboxEvent::getAggregateId)
+                .containsExactly(sameOrganization.getId()).doesNotContain(otherOrganization.getId());
+        assertThat(outboxEnvelope(requests.getFirst()).path("organization_id").asText())
+                .isEqualTo(first.getId().toString());
     }
 
     @Test
@@ -122,7 +156,7 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
         auth.verifyTwoFactor(challenge(owner), issued.code());
 
         var requests = alerts(issued.reference());
-        var eligible = credentials.emergencyAlertRecipients(owner.getId());
+        var eligible = credentials.emergencyAlertRecipients(owner.getId(), owner.getOrganizationId());
         assertThat(requests).hasSize(eligible.size() - 2);
         assertThat(requests).extracting(OutboxEvent::getAggregateId).contains(first.getId(), second.getId())
                 .doesNotContain(owner.getId(), pending.getId(), inactive.getId(), deleted.getId(), student.getId(),
@@ -138,7 +172,8 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
             assertThat(envelope.path("event_id").asText()).isEqualTo(event.getEventId().toString());
             assertThat(envelope.path("producer").asText()).isEqualTo("tema-01-users-service");
             var payload = envelope.path("payload");
-            assertThat(payload.path("to").asText()).isEqualTo(users.findById(event.getAggregateId()).orElseThrow().getEmail());
+            assertThat(payload.path("to").asText())
+                    .isEqualTo(entityManager.find(User.class, event.getAggregateId()).getEmail());
             assertThat(payload.path("variables").fieldNames()).toIterable()
                     .containsExactlyInAnyOrder("adminId", "recoveryReference", "occurredAt");
             assertThat(payload.path("variables").path("adminId").asText()).isEqualTo(owner.getId().toString());
@@ -156,7 +191,8 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
     @Test
     void missingRecipientsAreExplicitAndDoNotBlockRecoveryOrInventMail() {
         User owner = account(Role.ADMIN, AccountStatus.ACTIVE);
-        doReturn(List.of()).when(credentials).emergencyAlertRecipients(owner.getId());
+        doReturn(List.of()).when(credentials)
+                .emergencyAlertRecipients(owner.getId(), owner.getOrganizationId());
         var issued = recovery.issue(owner.getId(), SECRET);
         auth.verifyTwoFactor(challenge(owner), issued.code());
         assertThat(alerts(issued.reference())).isEmpty();
@@ -177,7 +213,8 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
             }
             return invocation.callRealMethod();
         }).when(AopTestUtils.<NotificationEventPublisher>getUltimateTargetObject(mail))
-                .send(any(), eq("user"), any(UUID.class), eq(issued.reference().toString()), anyString(), anyMap());
+                .send(any(), eq("user"), any(UUID.class), nullable(UUID.class),
+                        eq(issued.reference().toString()), anyString(), anyMap());
         String challenge = challenge(owner);
         assertThatThrownBy(() -> auth.verifyTwoFactor(challenge, issued.code())).isInstanceOf(RuntimeException.class);
         assertThat(attempted).hasValue(2);
@@ -212,7 +249,7 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
         User owner = account(Role.ADMIN, AccountStatus.ACTIVE);
         doReturn(List.of(new CredentialService.AlertRecipient(UUID.randomUUID(), null),
                 new CredentialService.AlertRecipient(UUID.randomUUID(), "valid@example.org\r\nBcc:other@example.org")))
-                .when(credentials).emergencyAlertRecipients(owner.getId());
+                .when(credentials).emergencyAlertRecipients(owner.getId(), owner.getOrganizationId());
         var issued = recovery.issue(owner.getId(), SECRET);
         auth.verifyTwoFactor(challenge(owner), issued.code());
         assertThat(alerts(issued.reference())).isEmpty();
@@ -275,7 +312,7 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
             recipients.add(new CredentialService.AlertRecipient(recipient.getId(), recipient.getEmail()));
         }
         doReturn(recipients).when(AopTestUtils.<CredentialService>getUltimateTargetObject(credentials))
-                .emergencyAlertRecipients(owner.getId());
+                .emergencyAlertRecipients(owner.getId(), owner.getOrganizationId());
         var issued = recovery.issue(owner.getId(), SECRET);
         auth.verifyTwoFactor(challenge(owner), issued.code());
         var events = alerts(issued.reference());
@@ -304,7 +341,7 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
                 lease.toString(), event.getOutboxId().toString());
         var claim = new OutboxClaim(event.getOutboxId(), event.getEventId(), event.getDestinationTopic(), event.getMessageKey(),
                 event.getPayload(), lease);
-        when(kafka.send(anyString(), anyString(), anyString()))
+        when(kafka.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any()))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("Injected broker unavailable")));
         publisher.publish(claim);
         var failed = outbox.findById(event.getOutboxId()).orElseThrow();
@@ -316,7 +353,8 @@ class AdminEmergencyNotificationIT extends AbstractIntegrationTest {
         jdbc.update("UPDATE outbox_events SET status = 'IN_PROGRESS', lease_token = ?,"
                 + " lease_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 5 MINUTE) WHERE outbox_id = ?",
                 lease.toString(), event.getOutboxId().toString());
-        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(CompletableFuture.completedFuture(null));
+        when(kafka.send(org.mockito.ArgumentMatchers.<ProducerRecord<String, String>>any()))
+                .thenReturn(CompletableFuture.completedFuture(null));
         publisher.publish(claim);
         assertThat(outbox.findById(event.getOutboxId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(outbox.findById(event.getOutboxId()).orElseThrow().getEventId()).isEqualTo(event.getEventId());

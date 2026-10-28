@@ -39,6 +39,8 @@ import static org.mockito.Mockito.when;
 
 class PendingCourseReconcilerTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final UUID OTHER_ORG_ID = UUID.fromString("00000000-0000-4000-8000-000000000002");
     private static final int MAX_ATTEMPTS = 3;
 
     private static final int BATCH_SIZE = 10;
@@ -59,9 +61,12 @@ class PendingCourseReconcilerTest {
         when(ephemeral.find(anyString())).thenAnswer(i -> Optional.ofNullable(redis.get(i.<String>getArgument(0))));
         org.mockito.Mockito.doAnswer(i -> redis.put(i.getArgument(0), i.getArgument(1)))
                 .when(ephemeral).save(anyString(), anyString(), any(Duration.class));
-        // Same contract as the Redis scripts: INCR returns the new value, the
-        // refund never goes below zero nor recreates a missing counter, and
-        // answers -1 when it decremented nothing.
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
+            UUID reported = invocation.getArgument(0);
+            UUID requested = invocation.getArgument(1);
+            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
+        });
+        // Match the atomic Redis scripts used by production.
         when(ephemeral.increment(anyString(), any(Duration.class))).thenAnswer(i -> {
             long next = Long.parseLong(redis.getOrDefault(i.<String>getArgument(0), "0")) + 1;
             redis.put(i.getArgument(0), Long.toString(next));
@@ -83,7 +88,11 @@ class PendingCourseReconcilerTest {
     }
 
     private User pendingStudent(String email) {
-        User u = User.create("Ana", "Perez", email, "hash", Role.STUDENT, "v1");
+        return pendingStudent(TUP_ID, email);
+    }
+
+    private User pendingStudent(UUID organizationId, String email) {
+        User u = User.createForOrganization(organizationId, "Ana", "Perez", email, "hash", Role.STUDENT, "v1");
         u.activate();
         when(users.findByIdAndDeletedAtIsNull(u.getId())).thenReturn(Optional.of(u));
         return u;
@@ -94,6 +103,10 @@ class PendingCourseReconcilerTest {
         when(users.findReconcilableByRoleAndStatusAfter(
                 eq(Role.STUDENT), eq(AccountStatus.PENDING_COURSE), any(), any(), any(Limit.class)))
                 .thenAnswer(i -> List.of(students).stream().filter(u -> u.getReconcileGivenUpAt() == null).toList());
+    }
+
+    private static CourseRosterCheck result(RosterMembership membership) {
+        return new CourseRosterCheck(membership, TUP_ID);
     }
 
     /**
@@ -131,9 +144,9 @@ class PendingCourseReconcilerTest {
     @Test
     void activatesAndMailsOnMember() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.MEMBER));
 
         reconciler.reconcile();
 
@@ -143,16 +156,30 @@ class PendingCourseReconcilerTest {
     }
 
     @Test
+    void checks_the_organization_previously_validated_for_a_pending_student() {
+        User u = pendingStudent(OTHER_ORG_ID, "b@utn.edu.ar");
+        redis.put("invitacion:" + OTHER_ORG_ID + ":b@utn.edu.ar", "CODE-B");
+        pending(u);
+        when(roster.checkScoped("CODE-B", "b@utn.edu.ar", OTHER_ORG_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, OTHER_ORG_ID));
+
+        reconciler.reconcile();
+
+        verify(roster).checkScoped("CODE-B", "b@utn.edu.ar", OTHER_ORG_ID);
+        assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
+    }
+
+    @Test
     void countsAnAttemptWhenNotMember() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.NOT_MEMBER));
 
         reconciler.reconcile();
         reconciler.reconcile();
 
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(2);
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(2);
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         // Two definite answers out of three: the budget is not spent yet.
         assertThat(u.getReconcileGivenUpAt()).isNull();
@@ -162,16 +189,16 @@ class PendingCourseReconcilerTest {
     @Test
     void unavailableNeverSpendsAttempts() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.UNAVAILABLE);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.UNAVAILABLE));
 
         for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
             reconciler.reconcile();
         }
 
-        assertThat(codes.attempts("a@utn.edu.ar")).isZero();
-        verify(roster, times(MAX_ATTEMPTS + 4)).check("CODE", "a@utn.edu.ar");
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isZero();
+        verify(roster, times(MAX_ATTEMPTS + 4)).checkScoped("CODE", "a@utn.edu.ar", TUP_ID);
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         assertThat(u.getReconcileGivenUpAt()).isNull();
     }
@@ -183,7 +210,7 @@ class PendingCourseReconcilerTest {
 
         reconciler.reconcile();
 
-        verify(roster, never()).check(any(), any());
+        verify(roster, never()).checkScoped(any(), any(), any());
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
         verify(users).save(u);
@@ -198,16 +225,16 @@ class PendingCourseReconcilerTest {
         reconciler.reconcile();
         reconciler.reconcile();
 
-        verify(ephemeral, times(1)).find("invitacion:a@utn.edu.ar");
+        verify(ephemeral, times(1)).find("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar");
         verify(users, times(1)).save(u);
     }
 
     @Test
     void givesUpOnAUserOutOfAttemptsAndStopsCountingForThem() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.NOT_MEMBER));
 
         for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
             reconciler.reconcile();
@@ -217,16 +244,16 @@ class PendingCourseReconcilerTest {
         assertThat(u.getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         // The last allowed attempt gets the definite answer and marks the user in that same
         // check; after that the user is never fetched again, so the counter stops at the budget.
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
-        verify(roster, times(MAX_ATTEMPTS)).check("CODE", "a@utn.edu.ar");
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
+        verify(roster, times(MAX_ATTEMPTS)).checkScoped("CODE", "a@utn.edu.ar", TUP_ID);
     }
 
     @Test
     void aReservationPastTheBudgetNeverMarksTheAccountAndGivesItselfBack() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         // The last attempt is already held, by a call in flight or one already spent.
-        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS));
+        redis.put("invitacion-intentos:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS));
         pending(u);
 
         reconciler.reconcile();
@@ -235,36 +262,36 @@ class PendingCourseReconcilerTest {
         verify(roster, never()).check(any(), any());
         assertThat(u.getReconcileGivenUpAt()).isNull();
         // Each overshoot returned its own reservation: the counter does not creep upwards.
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
     }
 
     @Test
     void anOutageOnTheLastAttemptIsNotSpentEvenWhenAnotherInstanceTickedMeanwhile() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
-        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
+        redis.put("invitacion-intentos:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenAnswer(i -> {
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenAnswer(i -> {
             // Another instance ticks while this call is in flight: it reserves a value past the
             // budget. It must not mark the account, because this call is about to be refunded.
             reconciler.reconcile();
-            return RosterMembership.UNAVAILABLE;
+            return result(RosterMembership.UNAVAILABLE);
         });
 
         reconciler.reconcile();
 
         assertThat(u.getReconcileGivenUpAt()).isNull();
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS - 1);
-        verify(roster, times(1)).check("CODE", "a@utn.edu.ar");
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS - 1);
+        verify(roster, times(1)).checkScoped("CODE", "a@utn.edu.ar", TUP_ID);
     }
 
     @Test
     void aMarkThatDoesNotStickOnTheLastAttemptGivesTheAttemptBackAndIsRetried() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
-        redis.put("invitacion-intentos:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
+        redis.put("invitacion-intentos:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", Integer.toString(MAX_ATTEMPTS - 1));
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.NOT_MEMBER));
         // The first write fails before touching the row, the second one goes through.
         when(users.findByIdAndDeletedAtIsNull(u.getId()))
                 .thenThrow(new IllegalStateException("db down"))
@@ -274,12 +301,12 @@ class PendingCourseReconcilerTest {
 
         // The write failed: no mark, and the attempt is back so someone holds the last one again.
         assertThat(u.getReconcileGivenUpAt()).isNull();
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS - 1);
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS - 1);
 
         reconciler.reconcile();
 
         assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(MAX_ATTEMPTS);
     }
 
     @Test
@@ -291,8 +318,8 @@ class PendingCourseReconcilerTest {
             table.add(pendingStudent("expired-" + i + "@utn.edu.ar"));
         }
         User checkable = pendingStudent("checkable@utn.edu.ar");
-        redis.put("invitacion:checkable@utn.edu.ar", "CODE");
-        when(roster.check("CODE", "checkable@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:checkable@utn.edu.ar", "CODE");
+        when(roster.checkScoped("CODE", "checkable@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.MEMBER));
         table.add(checkable);
         pendingTable(table);
 
@@ -327,42 +354,41 @@ class PendingCourseReconcilerTest {
     @Test
     void stopsCallingCoursesAfterMaxAttempts() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.NOT_MEMBER));
 
         for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
             reconciler.reconcile();
         }
 
-        verify(roster, times(MAX_ATTEMPTS)).check("CODE", "a@utn.edu.ar");
+        verify(roster, times(MAX_ATTEMPTS)).checkScoped("CODE", "a@utn.edu.ar", TUP_ID);
     }
 
     @Test
     void aRosterLookupThatThrowsCountsAnAttempt() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenThrow(new IllegalStateException("service token"));
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenThrow(new IllegalStateException("service token"));
 
         reconciler.reconcile();
 
-        assertThat(codes.attempts("a@utn.edu.ar")).isEqualTo(1);
+        assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).isEqualTo(1);
     }
 
     @Test
     void aRosterLookupThatAlwaysThrowsStopsAfterMaxAttempts() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenThrow(new IllegalStateException("service token"));
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenThrow(new IllegalStateException("service token"));
 
         for (int i = 0; i < MAX_ATTEMPTS + 4; i++) {
             reconciler.reconcile();
         }
 
-        verify(roster, times(MAX_ATTEMPTS)).check("CODE", "a@utn.edu.ar");
-        // A lookup that failed stays spent, so the last one closes the budget like a definite no.
+        verify(roster, times(MAX_ATTEMPTS)).checkScoped("CODE", "a@utn.edu.ar", TUP_ID);
         assertThat(u.getReconcileGivenUpAt()).isEqualTo(NOW);
     }
 
@@ -370,11 +396,11 @@ class PendingCourseReconcilerTest {
     void oneFailingUserDoesNotStopTheBatch() {
         User bad = pendingStudent("bad@utn.edu.ar");
         User good = pendingStudent("good@utn.edu.ar");
-        redis.put("invitacion:bad@utn.edu.ar", "C1");
-        redis.put("invitacion:good@utn.edu.ar", "C2");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:bad@utn.edu.ar", "C1");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:good@utn.edu.ar", "C2");
         pending(bad, good);
-        when(roster.check("C1", "bad@utn.edu.ar")).thenThrow(new IllegalStateException("boom"));
-        when(roster.check("C2", "good@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped("C1", "bad@utn.edu.ar", TUP_ID)).thenThrow(new IllegalStateException("boom"));
+        when(roster.checkScoped("C2", "good@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.MEMBER));
 
         reconciler.reconcile();
 
@@ -392,8 +418,8 @@ class PendingCourseReconcilerTest {
 
     @Test
     void scansTheNextBatchOnceWhenTheFirstBatchHasNoCheckableUsers() {
-        redis.put("invitacion:checkable@utn.edu.ar", "CODE");
-        when(roster.check("CODE", "checkable@utn.edu.ar")).thenReturn(RosterMembership.MEMBER);
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:checkable@utn.edu.ar", "CODE");
+        when(roster.checkScoped("CODE", "checkable@utn.edu.ar", TUP_ID)).thenReturn(result(RosterMembership.MEMBER));
 
         // The first batch is full (batchSize) but every user lacks a code, so none counts
         // toward `checked`: the job must move on to the next batch. Each of them is given
@@ -433,8 +459,8 @@ class PendingCourseReconcilerTest {
         List<User> coded = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
             User u = pendingStudent("coded-" + i + "@utn.edu.ar");
-            redis.put("invitacion:" + u.getEmail(), "CODE-" + i);
-            when(roster.check("CODE-" + i, u.getEmail())).thenReturn(RosterMembership.MEMBER);
+            redis.put("invitacion:00000000-0000-4000-8000-000000000001:" + u.getEmail(), "CODE-" + i);
+            when(roster.checkScoped("CODE-" + i, u.getEmail(), TUP_ID)).thenReturn(result(RosterMembership.MEMBER));
             coded.add(u);
             table.add(u);
         }
@@ -444,11 +470,11 @@ class PendingCourseReconcilerTest {
 
         // The tick checks exactly the first batchSize eligible users, in order, none skipped.
         for (int i = 0; i < BATCH_SIZE; i++) {
-            verify(roster).check("CODE-" + i, coded.get(i).getEmail());
+            verify(roster).checkScoped("CODE-" + i, coded.get(i).getEmail(), TUP_ID);
             assertThat(coded.get(i).getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
         }
         for (int i = BATCH_SIZE; i < coded.size(); i++) {
-            verify(roster, never()).check("CODE-" + i, coded.get(i).getEmail());
+            verify(roster, never()).checkScoped("CODE-" + i, coded.get(i).getEmail(), TUP_ID);
             assertThat(coded.get(i).getAccountStatus()).isEqualTo(AccountStatus.PENDING_COURSE);
         }
     }
@@ -456,11 +482,11 @@ class PendingCourseReconcilerTest {
     @Test
     void doesNotMailWhenAnotherInstanceAlreadyActivatedTheUser() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenAnswer(i -> {
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenAnswer(i -> {
             u.activateAfterCourseValidation(); // the other instance wins the race
-            return RosterMembership.MEMBER;
+            return result(RosterMembership.MEMBER);
         });
 
         reconciler.reconcile();
@@ -471,22 +497,22 @@ class PendingCourseReconcilerTest {
     @Test
     void reservesTheAttemptBeforeCallingCourses() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
-        when(roster.check("CODE", "a@utn.edu.ar")).thenAnswer(i -> {
-            assertThat(codes.attempts("a@utn.edu.ar")).as("counted before the call").isEqualTo(1);
+        when(roster.checkScoped("CODE", "a@utn.edu.ar", TUP_ID)).thenAnswer(i -> {
+            assertThat(codes.attempts(TUP_ID, "a@utn.edu.ar")).as("counted before the call").isEqualTo(1);
             return RosterMembership.NOT_MEMBER;
         });
 
         reconciler.reconcile();
 
-        verify(roster).check("CODE", "a@utn.edu.ar");
+        verify(roster).checkScoped("CODE", "a@utn.edu.ar", TUP_ID);
     }
 
     @Test
     void aRedisFailureWhileReservingSkipsTheCallThisTick() {
         User u = pendingStudent("a@utn.edu.ar");
-        redis.put("invitacion:a@utn.edu.ar", "CODE");
+        redis.put("invitacion:00000000-0000-4000-8000-000000000001:a@utn.edu.ar", "CODE");
         pending(u);
         when(ephemeral.increment(anyString(), any(Duration.class))).thenThrow(new IllegalStateException("redis down"));
 

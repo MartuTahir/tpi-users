@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondaryResetResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -132,7 +133,7 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
         User user = verified("json-" + SUF + "@utn.edu.ar", personal);
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
-        String login = http.perform(post("/api/users/public/auth/login")
+        String login = http.perform(post("/api/users/public/platform/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD + "\"}"))
                 .andExpect(status().isOk())
@@ -143,13 +144,13 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String challengeId = objectChallengeId(login);
 
-        http.perform(post("/api/users/public/auth/2fa/alternate")
+        http.perform(post("/api/users/public/platform/2fa/alternate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"challenge_id\":\"" + challengeId + "\",\"channel\":\"SECONDARY\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.channel").value("SECONDARY"));
 
-        http.perform(post("/api/users/public/auth/2fa/verify")
+        http.perform(post("/api/users/public/platform/2fa/verify")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"challenge_id\":\"" + challengeId + "\",\"code\":\"000000\"}"))
                 .andExpect(status().isBadRequest())
@@ -170,9 +171,36 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
 
         var response = passwords.requestSecondaryReset(user.getEmail());
 
-        assertThat(response.sent()).isTrue();
-        assertThat(response.maskedEmail()).isEqualTo(EmailMask.of(personal));
+        assertThat(response.message()).isEqualTo(SecondaryResetResponse.ACKNOWLEDGEMENT);
         assertThat(to(latest(user.getId(), RESET))).isEqualTo(personal);
+    }
+
+    @Test
+    void publicSecondaryResetBodiesAreIdenticalForExistingMissingAndUnverifiedAccounts() throws Exception {
+        MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String personal = personal();
+        User existing = verified("reset-public-" + SUF + "@utn.edu.ar", personal);
+        User withoutBackup = active("reset-public-no-backup-" + SUF + "@utn.edu.ar");
+        String missingEmail = "reset-public-missing-" + SUF + "@utn.edu.ar";
+
+        String existingBody = http.perform(post("/api/users/public/platform/password/reset/secondary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + existing.getEmail() + "\"}"))
+                .andReturn().getResponse().getContentAsString();
+        String unverifiedBody = http.perform(post("/api/users/public/platform/password/reset/secondary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + withoutBackup.getEmail() + "\"}"))
+                .andReturn().getResponse().getContentAsString();
+        String missingBody = http.perform(post("/api/users/public/platform/password/reset/secondary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + missingEmail + "\"}"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(existingBody).isEqualTo(unverifiedBody).isEqualTo(missingBody);
+        JsonNode response = mapper.readTree(existingBody);
+        assertThat(response.has("sent")).isFalse();
+        assertThat(response.has("masked_email")).isFalse();
+        assertThat(to(latest(existing.getId(), RESET))).isEqualTo(personal);
     }
 
     @Test
@@ -183,10 +211,7 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
         var unverified = passwords.requestSecondaryReset(user.getEmail());
         var missing = passwords.requestSecondaryReset("missing-reset-" + SUF + "@utn.edu.ar");
 
-        assertThat(unverified.sent()).isFalse();
-        assertThat(unverified.maskedEmail()).isNull();
-        assertThat(missing.sent()).isFalse();
-        assertThat(missing.maskedEmail()).isNull();
+        assertThat(unverified).isEqualTo(missing);
         assertThat(totalOutboxEvents()).isEqualTo(before);
     }
 
@@ -199,7 +224,7 @@ class SecondaryEmailAuthIT extends AbstractIntegrationTest {
         assertThat(passwords.requestReset(personal)).isEqualTo(passwords.requestReset("nobody-" + SUF + "@utn.edu.ar"));
         var secondaryReset = passwords.requestSecondaryReset(personal);
 
-        assertThat(secondaryReset.sent()).isFalse();
+        assertThat(secondaryReset.message()).isEqualTo(SecondaryResetResponse.ACKNOWLEDGEMENT);
         assertThat(count(user.getId(), RESET)).isEqualTo(before);
     }
 

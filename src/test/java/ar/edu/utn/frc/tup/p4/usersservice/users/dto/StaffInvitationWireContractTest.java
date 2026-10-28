@@ -32,11 +32,11 @@ class StaffInvitationWireContractTest {
                 "token", "First", "Last", "secret", "secret", "v1", "pending/invitation/h/x.png")))
                 .isEqualTo("{\"token\":\"token\",\"first_names\":\"First\",\"last_names\":\"Last\","
                         + "\"password\":\"secret\",\"password_confirmation\":\"secret\",\"terms_version\":\"v1\","
-                        + "\"avatar_key\":\"pending/invitation/h/x.png\"}")
+                        + "\"organization_slug\":null,\"avatar_key\":\"pending/invitation/h/x.png\"}")
                 .doesNotContain("email", "invitation_code");
         assertThat(mapper.writeValueAsString(new StaffInvitationVerifyOtpRequest("token", "123456")))
-                .isEqualTo("{\"token\":\"token\",\"code\":\"123456\"}");
+                .isEqualTo("{\"token\":\"token\",\"code\":\"123456\",\"organization_slug\":null}");
         assertThat(mapper.writeValueAsString(new StaffInvitationResendOtpRequest("token")))
-                .isEqualTo("{\"token\":\"token\"}");
+                .isEqualTo("{\"token\":\"token\",\"organization_slug\":null}");
     }
 }

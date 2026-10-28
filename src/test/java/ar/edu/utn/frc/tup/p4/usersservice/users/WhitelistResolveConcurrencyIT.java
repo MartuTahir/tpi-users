@@ -34,8 +34,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     /** Upper bound for the whole race, so a hang fails instead of blocking the build. */
     private static final int TIMEOUT_SECONDS = 30;
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @Autowired WhitelistService whitelist;
     @Autowired WhitelistRequestRepository requests;
@@ -43,17 +54,17 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;
 
     private UUID createActive(Role role, String email) {
-        User user = User.create("N", "A", email, "$2a$12$h", role, "v1");
+        User user = User.createForOrganization(TUP_ID, "N", "A", email, "$2a$12$h", role, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(user).getId();
+        return withPack(repo.saveAndFlush(user)).getId();
     }
 
     private UUID professorId() {
-        return createActive(Role.PROFESSOR, "prof-" + UUID.randomUUID() + "@utn.edu.ar");
+        return createActive(Role.PROFESSOR, "prof-" + UUID.randomUUID() + "@frc.utn.edu.ar");
     }
 
     private UUID adminId() {
-        return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@utn.edu.ar");
+        return createActive(Role.ADMIN, "adm-" + UUID.randomUUID() + "@frc.utn.edu.ar");
     }
 
     /** Resolves the request once per entry of {@code approvals}, all at the same time. */
@@ -99,7 +110,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void concurrent_approvals_of_the_same_request_yield_one_winner_and_clean_400s() throws Exception {
-        String email = "race-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "race-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID requestId = whitelist.request(professorId(), email, "is the course chair");
 
         List<Throwable> failures = resolveConcurrently(requestId, List.of(true, true, true, true));
@@ -118,7 +129,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void an_approval_racing_a_rejection_leaves_the_request_and_the_whitelist_consistent() throws Exception {
-        String email = "race-" + UUID.randomUUID() + "@utn.edu.ar";
+        String email = "race-" + UUID.randomUUID() + "@frc.utn.edu.ar";
         UUID requestId = whitelist.request(professorId(), email, "is the course chair");
 
         List<Throwable> failures = resolveConcurrently(requestId, List.of(true, false));
@@ -132,7 +143,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void resolving_an_already_resolved_request_is_a_validation_error() {
-        UUID requestId = whitelist.request(professorId(), "once-" + UUID.randomUUID() + "@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professorId(), "once-" + UUID.randomUUID() + "@frc.utn.edu.ar", "reason");
         whitelist.resolve(adminId(), requestId, true, null);
 
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, true, null))
@@ -147,7 +158,7 @@ class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Test
     void rejecting_without_a_reason_is_a_validation_error() {
-        UUID requestId = whitelist.request(professorId(), "noreason-" + UUID.randomUUID() + "@utn.edu.ar", "reason");
+        UUID requestId = whitelist.request(professorId(), "noreason-" + UUID.randomUUID() + "@frc.utn.edu.ar", "reason");
 
         assertThatThrownBy(() -> whitelist.resolve(adminId(), requestId, false, "  "))
                 .isInstanceOfSatisfying(ApiException.class,

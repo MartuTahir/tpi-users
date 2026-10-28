@@ -8,6 +8,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserCollectionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import jakarta.persistence.EntityManager;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,11 +41,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Database counts, public projection and existing directory visibility. */
 @Transactional
 class UserDirectoryQueryIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
     @Autowired UserCollectionService collections;
+    @Autowired ActorPermissions actorPermissions;
     @Autowired EntityManager entityManager;
+    @Autowired InitialPackAssignment initialPacks;
     private User admin;
     private User manager;
     private MockMvc mvc;
@@ -55,16 +61,19 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
     }
 
     private User user(String first, String last, Role role, AccountStatus accountStatus) {
-        User row = User.create(first, last, UUID.randomUUID() + "@example.com", "hash", role, "v1");
+        User row = User.createForOrganization(TUP_ID, first, last, UUID.randomUUID() + "@example.com", "hash", role, "v1");
         row.forceStatusForTest(accountStatus);
         row.completeOnboarding(true);
         row.clearFirstLogin();
-        return users.saveAndFlush(row);
+        User saved = users.saveAndFlush(row);
+        initialPacks.forRole(saved.getId(), role);
+        return saved;
     }
 
     private MockHttpServletRequestBuilder query(User actor, String route, String parameters) {
         return get("/api/users" + route + "?" + parameters).header("X-Principal-Type", "user")
-                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name());
+                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name())
+                .header("X-Organization-Id", TUP_ID.toString());
     }
 
     @Test
@@ -129,10 +138,14 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
         boolean enabled = statistics.isStatisticsEnabled();
         statistics.setStatisticsEnabled(true);
         try {
+            long authorizationStart = statistics.getPrepareStatementCount();
+            actorPermissions.requireSnapshot(admin.getId(), UsersPermissions.USERS_READ);
+            long authorizationStatements = statistics.getPrepareStatementCount() - authorizationStart;
+            entityManager.clear();
             long before = statistics.getPrepareStatementCount();
             assertThatThrownBy(() -> collections.list(admin.getId(), parameters))
                     .isInstanceOf(ApiException.class).hasMessage("Requested page is out of range.");
-            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2);
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(authorizationStatements + 1);
         } finally {
             statistics.setStatisticsEnabled(enabled);
         }
@@ -312,7 +325,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
         mvc.perform(query(admin, "/paged", "").param("legajo", "x".repeat(21))).andExpect(status().isBadRequest());
         mvc.perform(query(admin, "/paged", "").param("q", "\u00a0\u2003"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(
-                        users.count(ar.edu.utn.frc.tup.p4.usersservice.users.queries.CollectionPredicates.active())));
+                        users.count(ar.edu.utn.frc.tup.p4.usersservice.users.queries.CollectionPredicates.<User>active()
+                                .and((root, query, cb) -> cb.equal(root.get("organizationId"), TUP_ID)))));
     }
 
     @ParameterizedTest

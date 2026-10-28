@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackActors;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
@@ -11,11 +12,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.WhitelistRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,27 +45,36 @@ import static org.mockito.Mockito.when;
 /** The role rules {@code WhitelistService.add} applies when the target is ADMIN. */
 class WhitelistAdminRoleTest {
 
-    private static final String INTERNAL = "new-admin@utn.edu.ar";
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final String INTERNAL = "new-admin@frc.utn.edu.ar";
     private static final String EXTERNAL = "new-admin@example.test";
 
     private final EmailWhitelistRepository entries = mock(EmailWhitelistRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final WhitelistRequestRepository requests = mock(WhitelistRequestRepository.class);
 
     private WhitelistService service(StaffInvitationProperties properties) {
         when(entries.saveAndFlush(any(EmailWhitelist.class))).thenAnswer(call -> call.getArgument(0));
+        UUID organizationId = ORGANIZATION_ID;
+        Organization organization = Organization.create("tup-test", "TUP test");
+        organization.replaceAllowedEmailDomains(Set.of("frc.utn.edu.ar"));
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
         return new WhitelistService(entries, requests, users,
                 mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class),
                 mock(KafkaTopicsProperties.class), mock(WhitelistRequestExpirationService.class),
                 mock(StaffNotificationPort.class), null, new StaffInvitationPolicy(properties), properties,
-                new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
+                new InstitutionalEmailPolicy(organizations, new InstitutionalDomainsProvider(
                         new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
-                new ReviewerAuthorization(users),
-                "https://app.example");
+                organizations,
+                FactoryPackActors.of(id -> users.findByIdAndDeletedAtIsNull(id).map(User::getRole)),
+                new ActiveActorLookup(users), "https://app.example");
     }
 
     private UUID actor(Role role) {
-        User actor = User.create("Test", "Actor", role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        UUID organizationId = ORGANIZATION_ID;
+        User actor = User.createForOrganization(organizationId, "Test", "Actor",
+                role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.of(actor));
         return actor.getId();
     }
@@ -95,12 +108,15 @@ class WhitelistAdminRoleTest {
     }
 
     @Test
-    void an_external_address_is_accepted_for_an_admin_when_the_requirement_is_switched_off() {
+    void an_external_address_stays_blocked_when_the_organization_domain_list_is_restricted() {
         UUID admin = actor(Role.ADMIN);
+        WhitelistService service = service(properties(Map.of(Role.ADMIN, false), List.of()));
 
-        service(properties(Map.of(Role.ADMIN, false), List.of())).add(admin, EXTERNAL, "ADMIN");
+        assertThatThrownBy(() -> service.add(admin, EXTERNAL, "ADMIN"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getType()).isEqualTo(ErrorTypes.EMAIL_NOT_WHITELISTED));
 
-        verify(entries).saveAndFlush(any(EmailWhitelist.class));
+        verify(entries, never()).saveAndFlush(any(EmailWhitelist.class));
     }
 
     @Test
@@ -149,9 +165,9 @@ class WhitelistAdminRoleTest {
 
     private WhitelistRequest stored(UUID id) {
         Instant now = Instant.now();
-        WhitelistRequest request = WhitelistRequest.create(INTERNAL, UUID.randomUUID(), "reason", now,
+        WhitelistRequest request = WhitelistRequest.createForOrganization(ORGANIZATION_ID, INTERNAL, UUID.randomUUID(), "reason", now,
                 now.plus(Duration.ofDays(7)));
-        when(requests.findByIdForUpdate(id)).thenReturn(Optional.of(request));
+        when(requests.findByOrganizationIdAndIdForUpdate(ORGANIZATION_ID, id)).thenReturn(Optional.of(request));
         return request;
     }
 
@@ -189,7 +205,7 @@ class WhitelistAdminRoleTest {
         UUID admin = actor(Role.ADMIN);
         WhitelistService service = service(new StaffInvitationProperties());
         UUID requestId = pendingRequest();
-        when(entries.existsByEmailAndDeletedAtIsNull(INTERNAL)).thenReturn(true);
+        when(entries.existsByOrganizationIdAndEmailAndDeletedAtIsNull(ORGANIZATION_ID, INTERNAL)).thenReturn(true);
 
         ApiException error = catchThrowableOfType(ApiException.class,
                 () -> service.resolve(admin, requestId, true, null));

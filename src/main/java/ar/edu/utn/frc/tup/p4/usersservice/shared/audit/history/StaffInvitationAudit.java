@@ -25,6 +25,11 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.TooManyFields", "PMD.CommentSize"})
 public class StaffInvitationAudit extends AuditRecord {
 
+    /** Organization the invitation belonged to at the time of the snapshot, or null for platform. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** Whitelist entry the invitation was issued for. */
     @Column(name = "whitelist_entry_id", columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
@@ -70,6 +75,14 @@ public class StaffInvitationAudit extends AuditRecord {
      */
     protected StaffInvitationAudit() {
         // Empty: JPA instantiates entities through this constructor.
+    }
+
+    /**
+     * Returns the organization the invitation belonged to.
+     * @return the captured organization identifier, or null for platform invitations
+     */
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     /**

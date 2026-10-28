@@ -128,7 +128,8 @@ public class GitProviderLinkService {
         if (links.findByUserIdAndProviderAndDeletedAtIsNull(userId, provider).isPresent()) {
             throw ApiException.providerAlreadyLinked(provider);
         }
-        if (links.findByProviderAndExternalUserIdAndDeletedAtIsNull(provider, identity.externalUserId())
+        if (links.findByOrganizationIdAndProviderAndExternalUserIdAndDeletedAtIsNull(
+                user.getOrganizationId(), provider, identity.externalUserId())
                 .isPresent()) {
             // Before the e-mail check: when the provider account already
             // belongs to someone else, "fix your GitHub e-mail" would mislead.
@@ -137,8 +138,9 @@ public class GitProviderLinkService {
         emailPolicy.assertMatches(user, provider, identity);
 
         try {
-            links.saveAndFlush(GitProviderLink.create(
-                    userId, provider, identity.externalUserId(), identity.username(), identity.authorEmail()));
+            links.saveAndFlush(GitProviderLink.createForOrganization(
+                    user.getOrganizationId(), userId, provider, identity.externalUserId(),
+                    identity.username(), identity.authorEmail()));
         } catch (DataIntegrityViolationException e) {
             // A concurrent callback slipped in between the checks above and
             // this insert. The UNIQUE keys caught it, but the generic handler
@@ -155,11 +157,11 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Soft-deletes an active provider link so the provider can be linked again.
-     *
-     * @param userId owner of the provider link
-     * @param provider provider to unlink
-     */
+ * Soft-deletes an active provider link so the provider can be linked again.
+ *
+ * @param userId owner of the provider link
+ * @param provider provider to unlink
+ */
     @Transactional
     public void unlink(UUID userId, GitProvider provider) {
         User user = requireActiveUser(userId);
@@ -176,11 +178,11 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Releases every active link in the account-deactivation transaction (DEC-GL-17).
-     * This accepts other live states and does not reopen onboarding.
-     *
-     * @param userId account whose active links are released
-     */
+ * Releases every active link in the account-deactivation transaction (DEC-GL-17).
+ * This accepts other live states and does not reopen onboarding.
+ *
+ * @param userId account whose active links are released
+ */
     @Transactional
     public void unlinkAllActive(UUID userId) {
         User user = users.findByIdAndDeletedAtIsNull(userId)
@@ -203,13 +205,13 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Returns the active provider links owned by an active user.
-     * Subclasses overriding this query must preserve the active-account check and
-     * exclude soft-deleted links.
-     *
-     * @param userId owner of the requested provider links
-     * @return active provider-link views
-     */
+ * Returns the active provider links owned by an active user.
+ * Subclasses overriding this query must preserve the active-account check and
+ * exclude soft-deleted links.
+ *
+ * @param userId owner of the requested provider links
+ * @return active provider-link views
+ */
     @Transactional(readOnly = true)
     public List<GitProviderLinkView> listActive(UUID userId) {
         requireActiveUser(userId);
@@ -219,11 +221,21 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Returns only the active GitHub author identity for an active account.
-     *
-     * @param userId owner of the requested GitHub author identity
-     * @return author projection; fields are null when no active GitHub link exists
-     */
+     * Returns the organization claim that belongs in a provider OAuth state.
+     * @param userId the account identifier.
+     * @return the account's organization identifier.
+ */
+    @Transactional(readOnly = true)
+    public UUID organizationId(UUID userId) {
+        return requireActiveUser(userId).getOrganizationId();
+    }
+
+    /**
+ * Returns only the active GitHub author identity for an active account.
+ *
+ * @param userId owner of the requested GitHub author identity
+ * @return author projection; fields are null when no active GitHub link exists
+ */
     @Transactional(readOnly = true)
     public GitAuthorResponse gitAuthor(UUID userId) {
         requireActiveUser(userId);
@@ -269,12 +281,12 @@ public class GitProviderLinkService {
     }
 
     /**
-     * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
-     *
-     * @param e persistence exception raised by the conflicting insert
-     * @param provider provider whose link raced
-     * @return API exception identifying the violated provider-link constraint
-     */
+ * Distinguishes the two DEC-GL-06 conflicts detected by a unique-index race.
+ *
+ * @param e persistence exception raised by the conflicting insert
+ * @param provider provider whose link raced
+ * @return API exception identifying the violated provider-link constraint
+ */
     private ApiException duplicateLink(DataIntegrityViolationException e, GitProvider provider) {
         String cause = e.getMostSpecificCause().getMessage();
         return cause != null && cause.contains(PROVIDER_ACCOUNT_INDEX)

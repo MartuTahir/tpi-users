@@ -76,8 +76,10 @@ class ParameterCatalogTest {
         assertThat(payload.get("owner_microservice").asText()).isEqualTo("T01_USERS");
         assertThat(payload.get("catalog_version").asLong()).isEqualTo(ParameterCatalog.CATALOG_VERSION);
         assertThat(payload.get("parameters").isArray()).isTrue();
-        assertThat(json.toString()).doesNotContain("eventType", "ownerMicroservice", "catalogVersion",
-                "organization_id");
+        // The catalog is platform-wide: the envelope carries the organization field, empty.
+        assertThat(json.has("organization_id")).isTrue();
+        assertThat(json.get("organization_id").isNull()).isTrue();
+        assertThat(json.toString()).doesNotContain("eventType", "ownerMicroservice", "catalogVersion");
     }
 
     @Test

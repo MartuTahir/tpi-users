@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Read-only search over the audited tables and their history tables, merged
@@ -67,11 +68,8 @@ public class AuditQueryService {
     }
 
     /**
-     * Searches the audit log.
-     *
-     * <p>Every table is read up to the end of the requested page, the results
-     * are merged and the page is cut out of the merge: the tables cannot be
-     * paged independently without breaking the global order.
+     * Searches the platform-level audit log: organization-scoped rows are
+     * those of the platform itself, and the platform-only kinds are included.
      *
      * @param filter the search filters
      * @param page zero-based page index
@@ -79,6 +77,27 @@ public class AuditQueryService {
      * @return the requested page and the total number of matching entries
      */
     public AuditPageResponse search(AuditFilter filter, int page, int size) {
+        return search(filter, page, size, null);
+    }
+
+    /**
+     * Searches the audit log inside the caller's organization scope.
+     *
+     * <p>Every table is read up to the end of the requested page, the results
+     * are merged and the page is cut out of the merge: the tables cannot be
+     * paged independently without breaking the global order.
+     *
+     * <p>Kinds that belong to an organization show only rows whose persisted
+     * organization matches {@code organizationId} (platform rows when it is
+     * null); platform-only kinds show nothing to an organization caller.
+     *
+     * @param filter the search filters
+     * @param page zero-based page index
+     * @param size page size, between 1 and {@link #MAX_PAGE_SIZE}
+     * @param organizationId trusted organization of the caller, or null for the platform
+     * @return the requested page and the total number of matching entries
+     */
+    public AuditPageResponse search(AuditFilter filter, int page, int size, UUID organizationId) {
         validate(filter, page, size);
         PageRequest window = PageRequest.of(0, (int) ((page + 1L) * size),
                 Sort.by(Sort.Direction.DESC, "updatedAt").and(Sort.by(Sort.Direction.DESC, "version")));
@@ -87,7 +106,7 @@ public class AuditQueryService {
         long total = 0;
         for (AuditSource<?, ?> source : sources.values()) {
             if (filter.includes(source.type())) {
-                total += source.collect(filter, window, merged);
+                total += source.collect(filter, window, merged, organizationId);
             }
         }
 

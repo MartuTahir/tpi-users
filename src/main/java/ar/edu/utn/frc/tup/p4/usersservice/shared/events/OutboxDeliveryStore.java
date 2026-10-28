@@ -81,7 +81,7 @@ public class OutboxDeliveryStore {
             UUID token = UUID.randomUUID();
             event.claim(token, now.plus(leaseDuration));
             return new OutboxClaim(event.getOutboxId(), event.getEventId(), event.getDestinationTopic(),
-                    event.getMessageKey(), event.getPayload(), token);
+                    event.getMessageKey(), event.getPayload(), event.getTraceparent(), event.getRequestId(), token);
         }).toList();
     }
 

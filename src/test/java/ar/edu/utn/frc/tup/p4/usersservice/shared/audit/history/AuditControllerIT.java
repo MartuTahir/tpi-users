@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -54,16 +56,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuditControllerIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String AUDIT_PATH = "/api/users/admin/audit";
 
     /** The columns an entry of a user shows, current or archived. */
     private static final String[] USER_KEYS = {
-            "first_names", "last_names", "legajo", "email", "secondary_email",
+            "first_names", "last_names", "organization_id", "legajo", "email", "secondary_email",
             "secondary_email_verified", "google_email", "role", "account_status",
             "email_verified", "must_change_password", "password_changed_at",
             "github_username", "deleted_at"};
 
     @LocalServerPort int port;
+    @Autowired FactoryPackSeeder packSeeder;
+    @Autowired InitialPackAssignment initialPacks;
     @Autowired UserRepository users;
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired WhitelistRequestRepository whitelistRequests;
@@ -72,17 +78,20 @@ class AuditControllerIT extends AbstractIntegrationTest {
     @Autowired LegalSettingsService legalSettings;
     @Autowired TransactionTemplate transactions;
     @Autowired ObjectMapper json;
+    @Autowired AuditQueryService auditQuery;
     @Autowired JdbcTemplate jdbc;
 
     private UUID admin;
     private UUID professor;
     private UUID target;
+    private UUID platformAdmin;
 
     @BeforeEach
     void seed() {
         admin = persistActive(Role.ADMIN);
         professor = persistActive(Role.PROFESSOR);
         target = persistActive(Role.STUDENT);
+        platformAdmin = persistPlatformActive(Role.ADMIN);
         // Two updates of the same user leave two snapshots in users_audit.
         changeRole(target, Role.PROFESSOR);
         changeRole(target, Role.STUDENT);
@@ -178,14 +187,17 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_repeated_entity_parameter_keeps_entries_of_any_listed_kind() throws Exception {
+        UUID platformTarget = persistPlatformActive(Role.STUDENT);
+        changeRole(platformTarget, Role.PROFESSOR);
+        changeRole(platformTarget, Role.STUDENT);
         UUID client = insertServiceClientHistory();
 
-        JsonNode users = json.readTree(get("?entityId=" + target
-                + "&entity=USER&entity=SERVICE_CLIENT", admin, "ADMIN").body());
-        JsonNode clients = json.readTree(get("?entityId=" + client
-                + "&entity=USER&entity=SERVICE_CLIENT", admin, "ADMIN").body());
-        JsonNode neither = json.readTree(get("?entityId=" + target
-                + "&entity=SERVICE_CLIENT&entity=WHITELIST_ENTRY", admin, "ADMIN").body());
+        JsonNode users = json.readTree(getPlatform("?entityId=" + platformTarget
+                + "&entity=USER&entity=SERVICE_CLIENT").body());
+        JsonNode clients = json.readTree(getPlatform("?entityId=" + client
+                + "&entity=USER&entity=SERVICE_CLIENT").body());
+        JsonNode neither = json.readTree(getPlatform("?entityId=" + platformTarget
+                + "&entity=SERVICE_CLIENT&entity=WHITELIST_ENTRY").body());
 
         assertThat(users.get("total").asLong()).isEqualTo(3);
         assertThat(clients.get("total").asLong()).isEqualTo(1);
@@ -196,12 +208,15 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_comma_separated_entity_parameter_behaves_like_a_repeated_one() throws Exception {
+        UUID platformTarget = persistPlatformActive(Role.STUDENT);
+        changeRole(platformTarget, Role.PROFESSOR);
+        changeRole(platformTarget, Role.STUDENT);
         UUID client = insertServiceClientHistory();
 
-        JsonNode users = json.readTree(get("?entityId=" + target
-                + "&entity=USER,SERVICE_CLIENT", admin, "ADMIN").body());
-        JsonNode clients = json.readTree(get("?entityId=" + client
-                + "&entity=USER,SERVICE_CLIENT", admin, "ADMIN").body());
+        JsonNode users = json.readTree(getPlatform("?entityId=" + platformTarget
+                + "&entity=USER,SERVICE_CLIENT").body());
+        JsonNode clients = json.readTree(getPlatform("?entityId=" + client
+                + "&entity=USER,SERVICE_CLIENT").body());
 
         assertThat(users.get("total").asLong()).isEqualTo(3);
         assertThat(clients.get("total").asLong()).isEqualTo(1);
@@ -380,8 +395,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_whitelist_entry_snapshot_pins_the_snake_case_keys() throws Exception {
-        UUID entry = whitelist.saveAndFlush(
-                EmailWhitelist.create(uniqueEmail("whitelist"), Role.PROFESSOR, admin)).getId();
+        UUID entry = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                ORGANIZATION_ID, uniqueEmail("whitelist"), Role.PROFESSOR, admin)).getId();
         transactions.executeWithoutResult(status -> {
             EmailWhitelist managed = whitelist.findById(entry).orElseThrow();
             managed.remove();
@@ -391,7 +406,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode snapshot = snapshotOf("?entity=WHITELIST_ENTRY&entityId=" + entry);
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
-                "email", "role", "added_by", "deleted_at");
+                "organization_id", "email", "role", "added_by", "deleted_at");
         assertThat(keys(snapshot)).doesNotContain("addedBy", "deletedAt");
         assertThat(snapshot.get("added_by").asText()).isEqualTo(admin.toString());
         // The archived state is the entry BEFORE its logical deletion.
@@ -401,7 +416,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
     @Test
     void a_whitelist_request_snapshot_pins_the_snake_case_keys() throws Exception {
         UUID request = whitelistRequests.saveAndFlush(
-                WhitelistRequest.create(uniqueEmail("request"), admin, "Course access",
+                WhitelistRequest.createForOrganization(ORGANIZATION_ID, uniqueEmail("request"), admin, "Course access",
                         Instant.parse("2030-01-01T00:00:00Z"), Instant.parse("2030-01-08T00:00:00Z"))).getId();
         transactions.executeWithoutResult(status -> {
             WhitelistRequest managed = whitelistRequests.findById(request).orElseThrow();
@@ -412,7 +427,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode snapshot = snapshotOf("?entity=WHITELIST_REQUEST&entityId=" + request);
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
-                "requested_email", "requested_by", "reason", "status",
+                "organization_id", "requested_email", "requested_by", "reason", "status",
                 "resolved_by", "rejection_reason", "resolved_at");
         assertThat(keys(snapshot)).doesNotContain(
                 "requestedEmail", "requestedBy", "resolvedBy",
@@ -434,7 +449,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
                         + "VALUES (?, ?, ?, CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6), 0)",
                 client.toString(), "client-" + UUID.randomUUID(), "Snapshot keys test");
 
-        JsonNode snapshot = snapshotOf("?entity=SERVICE_CLIENT&entityId=" + client);
+        JsonNode snapshot = globalSnapshotOf(new AuditFilter(AuditEntityType.SERVICE_CLIENT, client,
+                null, null, null));
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
                 "client_id", "description", "deleted_at");
@@ -444,8 +460,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_git_provider_link_snapshot_pins_the_snake_case_keys() throws Exception {
-        GitProviderLink link = gitLinks.saveAndFlush(GitProviderLink.create(
-                target, GitProvider.GITHUB, "ext-" + UUID.randomUUID(), "octocat"));
+        GitProviderLink link = gitLinks.saveAndFlush(GitProviderLink.createForOrganization(
+                ORGANIZATION_ID, target, GitProvider.GITHUB, "ext-" + UUID.randomUUID(), "octocat", null));
         transactions.executeWithoutResult(status -> {
             GitProviderLink managed = gitLinks.findById(link.getId()).orElseThrow();
             managed.softDelete();
@@ -455,7 +471,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode snapshot = snapshotOf("?entity=GIT_PROVIDER_LINK&entityId=" + link.getId());
 
         assertThat(keys(snapshot)).containsExactlyInAnyOrder(
-                "user_id", "provider", "external_user_id", "username", "deleted_at");
+                "organization_id", "user_id", "provider", "external_user_id", "username", "deleted_at");
         assertThat(keys(snapshot)).doesNotContain(
                 "userId", "externalUserId", "deletedAt");
         assertThat(snapshot.get("provider").asText()).isEqualTo("GITHUB");
@@ -524,8 +540,10 @@ class AuditControllerIT extends AbstractIntegrationTest {
         try {
             legalSettings.update(days + 1, locale);
 
-            JsonNode current = currentOf("?entity=LEGAL_SETTINGS");
+            JsonNode current = currentOfPlatform("?entity=LEGAL_SETTINGS");
 
+            // The legal settings belong to no organization: an organization administrator never sees them.
+            assertThat(entries("?entity=LEGAL_SETTINGS")).isEmpty();
             assertThat(keys(current.get("snapshot"))).containsExactlyInAnyOrder(
                     "min_days_between_versions", "fallback_locale");
             assertThat(current.get("snapshot").get("min_days_between_versions").asInt()).isEqualTo(days + 1);
@@ -538,8 +556,8 @@ class AuditControllerIT extends AbstractIntegrationTest {
 
     @Test
     void a_staff_invitation_shows_its_columns_but_never_the_token_hash() throws Exception {
-        EmailWhitelist entry = whitelist.saveAndFlush(
-                EmailWhitelist.create(uniqueEmail("staff"), Role.PROFESSOR, admin));
+        EmailWhitelist entry = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                ORGANIZATION_ID, uniqueEmail("staff"), Role.PROFESSOR, admin));
         StaffInvitation invitation = staffInvitations.saveAndFlush(StaffInvitation.create(
                 entry, admin, "h".repeat(43), Instant.now().plusSeconds(3600)));
         transactions.executeWithoutResult(status -> {
@@ -553,7 +571,7 @@ class AuditControllerIT extends AbstractIntegrationTest {
         JsonNode current = currentOf(query);
 
         assertThat(keys(archived)).containsExactlyInAnyOrder(
-                "whitelist_entry_id", "email", "role", "inviter_id", "state", "generation",
+                "organization_id", "whitelist_entry_id", "email", "role", "inviter_id", "state", "generation",
                 "expires_at", "accepted_at", "revoked_at");
         assertThat(keys(current.get("snapshot"))).containsExactlyElementsOf(keys(archived));
         assertThat(keys(archived)).doesNotContain("token_hash", "tokenHash");
@@ -576,6 +594,13 @@ class AuditControllerIT extends AbstractIntegrationTest {
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));
     }
 
+    /** The snapshot of the one entry the platform-scope search finds. */
+    private JsonNode globalSnapshotOf(AuditFilter filter) {
+        List<AuditEntryResponse> entries = auditQuery.search(filter, 0, 1, null).items();
+        assertThat(entries).hasSize(1);
+        return json.valueToTree(entries.get(0).snapshot());
+    }
+
     /** The snapshot of the one archived entry the query finds; the current state is left out. */
     private JsonNode snapshotOf(String query) throws IOException, InterruptedException {
         List<JsonNode> archived = entries(query).stream()
@@ -590,6 +615,20 @@ class AuditControllerIT extends AbstractIntegrationTest {
         List<JsonNode> current = entries(query).stream()
                 .filter(entry -> entry.get("current").asBoolean())
                 .toList();
+        assertThat(current).as(query).hasSize(1);
+        return current.get(0);
+    }
+
+    /** The entry of the current state a platform account finds, which must be exactly one. */
+    private JsonNode currentOfPlatform(String query) throws IOException, InterruptedException {
+        HttpResponse<String> response = getPlatform(query);
+        assertThat(response.statusCode()).as(query).isEqualTo(200);
+        List<JsonNode> current = new ArrayList<>();
+        json.readTree(response.body()).get("items").forEach(entry -> {
+            if (entry.get("current").asBoolean()) {
+                current.add(entry);
+            }
+        });
         assertThat(current).as(query).hasSize(1);
         return current.get(0);
     }
@@ -628,12 +667,15 @@ class AuditControllerIT extends AbstractIntegrationTest {
     }
 
     private UUID persistActive(Role role) {
-        User u = User.create("Audit", "Reader", "audit-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(ORGANIZATION_ID, "Audit", "Reader",
+                "audit-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        return users.saveAndFlush(u).getId();
+        UUID id = users.saveAndFlush(u).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 
     private HttpResponse<String> get(String query, UUID caller, String roles)
@@ -643,8 +685,32 @@ class AuditControllerIT extends AbstractIntegrationTest {
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, caller.toString())
                         .header(IdentityHeaders.USER_ROLES, roles)
+                        .header(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID.toString())
                         .uri(URI.create("http://localhost:" + port + AUDIT_PATH + query))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> getPlatform(String query) throws IOException, InterruptedException {
+        return HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder()
+                        .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                        .header(IdentityHeaders.USER_ID, platformAdmin.toString())
+                        .header(IdentityHeaders.USER_ROLES, "ADMIN")
+                        .uri(URI.create("http://localhost:" + port + AUDIT_PATH + query))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private UUID persistPlatformActive(Role role) {
+        User user = User.create("Audit", "Platform", "audit-platform-" + UUID.randomUUID() + "@utn.edu.ar",
+                "$2a$12$h", role, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        UUID id = users.saveAndFlush(user).getId();
+        packSeeder.seed();
+        initialPacks.forRole(id, role);
+        return id;
     }
 }

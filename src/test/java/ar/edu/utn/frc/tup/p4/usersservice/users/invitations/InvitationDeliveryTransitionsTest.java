@@ -16,12 +16,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class InvitationDeliveryTransitionsTest {
 
     private static final Instant T0 = Instant.parse("2026-10-20T12:00:00Z");
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static InvitationTokenState state(InvitationDeliveryStatus status, Instant updatedAt) {
         return new InvitationTokenState(InvitationTokenState.CURRENT_VERSION, InvitationKind.NEW,
                 UUID.randomUUID(), UUID.randomUUID(),
                 "ana@utn.edu.ar", "Programacion IV", T0.plusSeconds(604800),
-                status, updatedAt, null, null);
+                status, updatedAt, null, null, TUP_ID);
     }
 
     @Test
@@ -94,7 +95,7 @@ class InvitationDeliveryTransitionsTest {
     void a_state_written_before_the_delivery_fields_keeps_version_one() {
         InvitationTokenState legacy = new InvitationTokenState(1, InvitationKind.NEW,
                 UUID.randomUUID(), UUID.randomUUID(),
-                "ana@utn.edu.ar", "Programacion IV", T0.plusSeconds(604800));
+                "ana@utn.edu.ar", "Programacion IV", T0.plusSeconds(604800), TUP_ID);
 
         InvitationTokenState sent = InvitationDeliveryTransitions.apply(legacy,
                 InvitationDeliveryStatus.SENT, T0, null).orElseThrow();

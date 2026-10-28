@@ -50,7 +50,7 @@ class AdminRecoveryStartupIT extends AbstractIntegrationTest {
                 "--spring.main.web-application-type=none");
 
         assertThat(recovery.isActive()).isFalse();
-        assertThat(users.findByEmailAndDeletedAtIsNull(email)).get().satisfies(user -> {
+        assertThat(users.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).get().satisfies(user -> {
             assertThat(user.getRole()).isEqualTo(Role.ADMIN);
             assertThat(user.getFirstNames()).isEqualTo("Administrador");
             assertThat(user.getLastNames()).isEqualTo("Recuperación");

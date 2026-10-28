@@ -4,6 +4,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceHistoryService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -31,6 +35,7 @@ class DeviceSignalsIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired ScopeCatalog scopeCatalog;
     @Autowired DeviceHistoryService deviceHistory;
+    @Autowired UserRepository users;
 
     private HttpResponse<String> call(String body, String... headers) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + PATH))
@@ -54,14 +59,24 @@ class DeviceSignalsIT extends AbstractIntegrationTest {
                 + "\",\"session_id\":\"unknown-session\",\"other_student_ids_in_class\":[]}";
     }
 
+    private UUID account() {
+        UUID tupId = UUID.fromString("00000000-0000-4000-8000-000000000001");
+        User user = User.createForOrganization(tupId, "Device", "Student",
+                "device-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        return users.saveAndFlush(user).getId();
+    }
+
     @Test
     void only_a_service_with_the_scope_may_ask() throws Exception {
-        UUID student = UUID.randomUUID();
+        UUID student = account();
 
         assertThat(call(body(student)).statusCode()).isEqualTo(401);
         HttpResponse<String> asUser = call(body(student),
                 IdentityHeaders.PRINCIPAL_TYPE, "user",
-                IdentityHeaders.USER_ID, student.toString(),
+                IdentityHeaders.USER_ID, UUID.randomUUID().toString(),
                 IdentityHeaders.USER_ROLES, "STUDENT");
         // A person never gets in: the account gate of private routes rejects a user that does not exist.
         assertThat(asUser.statusCode()).as(asUser.body()).isEqualTo(401);
@@ -72,8 +87,8 @@ class DeviceSignalsIT extends AbstractIntegrationTest {
 
     @Test
     void the_answer_uses_snake_case_and_a_logged_in_device_shows_its_other_users() throws Exception {
-        UUID student = UUID.randomUUID();
-        UUID other = UUID.randomUUID();
+        UUID student = account();
+        UUID other = account();
         deviceHistory.recordLogin(other, DEVICE);
 
         HttpResponse<String> response = callAsService("MS," + SCOPE, body(student));

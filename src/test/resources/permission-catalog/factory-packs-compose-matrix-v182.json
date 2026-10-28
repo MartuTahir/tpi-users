@@ -1,0 +1,32 @@
+{
+  "source": "docs/entregables/equipos/paquetes-base.yml",
+  "compose_permissions_revision": "bd58ea7a4671198149e614f3e86b0de293ca6c1fd2f925c8c2347170c2661ee5",
+  "previous_factory_pack_snapshot": "the factory pack contents before V182",
+  "added_permissions": {
+    "STUDENT": [
+      "course.attendance.self"
+    ],
+    "PROFESSOR": [
+      "course.attendance.read",
+      "course.attendance.write",
+      "sandbox.target-assignment.read",
+      "sandbox.target-assignment.write"
+    ],
+    "GESTOR": [
+      "course.attendance.read",
+      "course.attendance.write"
+    ],
+    "ADMIN": [
+      "sandbox.target-assignment.read",
+      "sandbox.target-assignment.write"
+    ],
+    "ORG_ADMIN": [
+      "sandbox.target-assignment.read",
+      "sandbox.target-assignment.write"
+    ],
+    "PLATFORM_SUPER_ADMIN": [
+      "sandbox.pipeline-target.read",
+      "sandbox.pipeline-target.write"
+    ]
+  }
+}

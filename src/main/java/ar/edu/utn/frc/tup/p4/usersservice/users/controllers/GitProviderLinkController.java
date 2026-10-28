@@ -30,9 +30,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -54,11 +52,6 @@ import java.util.UUID;
 @RequestMapping("${app.api.private-path}/me/git-links")
 public class GitProviderLinkController {
 
-    /** Number of random bytes used to create an OAuth state value. */
-    private static final int STATE_BYTES = 24;
-    /** Cryptographically secure generator for single-use OAuth state values. */
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     /** Applies provider-link persistence and account rules. */
     private final GitProviderLinkService links;
     /** Resolves enabled provider adapters. */
@@ -69,13 +62,13 @@ public class GitProviderLinkController {
     private final Duration stateTtl;
 
     /**
-     * Creates the two-step provider-link controller.
-     *
-     * @param linkService provider-link application service
-     * @param clientRegistry enabled provider-client registry
-     * @param tokenService single-use state storage
-     * @param configuredStateTtl lifetime of provider-link state values
-     */
+ * Creates the two-step provider-link controller.
+ *
+ * @param linkService provider-link application service
+ * @param clientRegistry enabled provider-client registry
+ * @param tokenService single-use state storage
+ * @param configuredStateTtl lifetime of provider-link state values
+ */
     public GitProviderLinkController(GitProviderLinkService linkService,
                                      GitProviderClientRegistry clientRegistry,
                                      EphemeralTokenService tokenService,
@@ -91,13 +84,13 @@ public class GitProviderLinkController {
     // <img> must not be able to trigger it. With an active link it answers
     // 409 immediately, without sending anyone to the provider (DEC-GL-18).
     /**
-     * Allocates single-use state and returns a consent URL unless an active
-     * link already exists (DEC-GL-18).
-     *
-     * @param p authenticated person starting the flow
-     * @param provider provider name from the request path
-     * @return provider consent URL containing a new single-use state
-     */
+ * Allocates single-use state and returns a consent URL unless an active
+ * link already exists (DEC-GL-18).
+ *
+ * @param p authenticated person starting the flow
+ * @param provider provider name from the request path
+ * @return provider consent URL containing a new single-use state
+ */
     @Operation(summary = "Starts the provider linking flow",
             description = "Returns the provider consent URL. Exit of the onboarding gate, "
                     + "exempt from PASSWORD and ONBOARDING (both, non-negotiable 4). NOT exempt "
@@ -120,24 +113,18 @@ public class GitProviderLinkController {
         // Reject a disabled provider before storing state, or each attempt
         // leaves a gitlink key in Redis until the state expires.
         GitProviderClient client = registry.require(gp);
-        byte[] raw = new byte[STATE_BYTES];
-        RANDOM.nextBytes(raw);
-        // The provider rides in the echoed state. Bitbucket's COOP header
-        // drops sessionStorage on the way back, so the callback reads it here.
-        String state = HexFormat.of().formatHex(raw) + "." + gp.name();
-        // DEC-GL-09: plain "userId:provider" — no JSON until a third field is needed.
-        ephemeral.save("gitlink:" + state, userId + ":" + gp.name(), stateTtl);
+        String state = ephemeral.issueProviderState(userId, links.organizationId(userId), gp.name(), stateTtl);
         return new GitLinkStartResponse(client.authorizationUrl(state).toString());
     }
 
     /**
-     * Consumes the single-use state before redeeming and persisting the grant.
-     *
-     * @param p authenticated person completing the flow
-     * @param provider provider name from the request path
-     * @param body provider authorization code and single-use state
-     * @return the newly linked provider and provider username
-     */
+ * Consumes the single-use state before redeeming and persisting the grant.
+ *
+ * @param p authenticated person completing the flow
+ * @param provider provider name from the request path
+ * @param body provider authorization code and single-use state
+ * @return the newly linked provider and provider username
+ */
     @Operation(summary = "Completes the provider linking flow",
             description = "Redeems the provider grant and persists the link. A successful link "
                     + "with the tour done clears first_login (DEC-GL-14). Same gate exemptions as start.")
@@ -166,32 +153,7 @@ public class GitProviderLinkController {
         // one attempt, never an oracle to probe. The userId comes from the
         // state; the X-* headers only confirm it (DEC-GL-03). A mismatch is
         // 409, never 401 (DEC-GL-16).
-        String saved = ephemeral.consume("gitlink:" + body.state())
-                .orElseThrow(ApiException::invalidLinkState);
-        int sep = saved.lastIndexOf(':');
-        if (sep < 0) {
-            throw ApiException.invalidLinkState();
-        }
-        UUID stateUser;
-        try {
-            stateUser = UUID.fromString(saved.substring(0, sep));
-        } catch (IllegalArgumentException e) {
-            throw ApiException.invalidLinkState();
-        }
-        // A stored value that does not name a known provider is a corrupt
-        // state, not an unsupported provider: 400 invalid-link-state (§3.5 #4).
-        GitProvider stateProvider;
-        try {
-            stateProvider = GitProvider.valueOf(saved.substring(sep + 1).toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw ApiException.invalidLinkState();
-        }
-        if (stateProvider != gp) {
-            throw ApiException.invalidLinkState();
-        }
-        if (!stateUser.equals(callerId)) {
-            throw ApiException.linkUserMismatch();
-        }
+        ephemeral.consumeProviderState(body.state(), callerId, links.organizationId(callerId), gp.name());
 
         GitProviderIdentity identity;
         try {
@@ -201,7 +163,7 @@ public class GitProviderLinkController {
         } catch (RuntimeException e) {
             throw ApiException.providerUnavailable(gp);
         }
-        links.link(stateUser, gp, identity);
+        links.link(callerId, gp, identity);
         return new GitLinkResponse(gp, identity.username());
     }
 
@@ -210,13 +172,13 @@ public class GitProviderLinkController {
     // or legacy link before linking the right account. Unlinking advances no
     // state and reads nothing: it cannot bypass a gate.
     /**
-     * Removes an active provider link; exempt from PASSWORD and ONBOARDING so
-     * the onboarding screen can correct a wrong link (DEC-54).
-     *
-     * @param p authenticated person whose provider link is removed
-     * @param provider provider name from the request path
-     * @return an empty response with status 204
-     */
+ * Removes an active provider link; exempt from PASSWORD and ONBOARDING so
+ * the onboarding screen can correct a wrong link (DEC-54).
+ *
+ * @param p authenticated person whose provider link is removed
+ * @param provider provider name from the request path
+ * @return an empty response with status 204
+ */
     @Operation(summary = "Unlinks the provider account",
             description = "Exempt from PASSWORD and ONBOARDING (DEC-54): the corrective half of the "
                     + "linking lifecycle must work while onboarding is pending.")
@@ -234,12 +196,12 @@ public class GitProviderLinkController {
     // the current link (or the empty list) to guide the student; it returns
     // only the caller's own links and changes nothing.
     /**
-     * Lists active provider links; exempt from PASSWORD and ONBOARDING so the
-     * onboarding screen can render the current link state (DEC-54).
-     *
-     * @param p authenticated person whose links are requested
-     * @return active provider links, or an empty list when none exist
-     */
+ * Lists active provider links; exempt from PASSWORD and ONBOARDING so the
+ * onboarding screen can render the current link state (DEC-54).
+ *
+ * @param p authenticated person whose links are requested
+ * @return active provider links, or an empty list when none exist
+ */
     @Operation(summary = "Lists the active provider links",
             description = "Exempt from PASSWORD and ONBOARDING (DEC-54): the onboarding screen "
                     + "needs the current link state. Returns only the caller's own links.")
@@ -251,12 +213,12 @@ public class GitProviderLinkController {
     }
 
     /**
-     * The {provider} path segment is parsed by NAME. Unknown values are 400
-     * provider-not-supported — never a conversion 500 or the generic 404 (§3.3).
-     *
-     * @param raw provider name from the request path
-     * @return parsed provider
-     */
+ * The {provider} path segment is parsed by NAME. Unknown values are 400
+ * provider-not-supported — never a conversion 500 or the generic 404 (§3.3).
+ *
+ * @param raw provider name from the request path
+ * @return parsed provider
+ */
     // Normalised to provider-not-supported on purpose: the cause carries the
     // raw value the caller sent.
     @SuppressWarnings("PMD.PreserveStackTrace")
@@ -269,12 +231,12 @@ public class GitProviderLinkController {
     }
 
     /**
-     * 403, not 401: the identity is present but of the wrong kind (a service
-     * token has no account to link). Same rule as AuthPrivateController.
-     *
-     * @param p gateway principal to validate
-     * @return identifier of the authenticated person
-     */
+ * 403, not 401: the identity is present but of the wrong kind (a service
+ * token has no account to link). Same rule as AuthPrivateController.
+ *
+ * @param p gateway principal to validate
+ * @return identifier of the authenticated person
+ */
     private UUID requirePerson(GatewayPrincipal p) {
         if (p == null || !p.isPerson() || p.id() == null) {
             throw ApiException.accessDenied();

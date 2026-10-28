@@ -5,15 +5,23 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 
 /**
- * Asks for a presigned URL to upload the photo of an invited student, before
- * the account exists.
- *
- * @param token the magic-link token the upload is bound to
- * @param contentType MIME type of the image (image/jpeg, image/png or image/webp)
- * @param size size of the image in bytes, at most 5 MB
+ * @param token invitation token for the upload
+ * @param contentType image MIME type
+ * @param size image size in bytes
+ * @param organizationSlug organization selected by the entry URL
  */
 public record InvitationAvatarUploadRequest(
         @NotBlank @JsonProperty("token") String token,
         @NotBlank @JsonProperty("content_type") String contentType,
-        @Positive long size) {
+        @Positive long size,
+        @NotBlank @JsonProperty("organization_slug") String organizationSlug) {
+    /** Preserves the platform request constructor for legacy callers.
+     *
+     * @param legacyToken invitation token from the URL fragment
+     * @param legacyContentType image MIME type
+     * @param legacySize image size in bytes
+     */
+    public InvitationAvatarUploadRequest(String legacyToken, String legacyContentType, long legacySize) {
+        this(legacyToken, legacyContentType, legacySize, null);
+    }
 }

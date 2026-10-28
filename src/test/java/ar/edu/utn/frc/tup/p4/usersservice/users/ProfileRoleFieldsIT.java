@@ -33,6 +33,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProfileRoleFieldsIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @LocalServerPort int port;
     @Autowired UserRepository repo;
     @Autowired ObjectMapper objectMapper;
@@ -53,7 +65,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
     }
 
     private UUID persistActive(String firstNames, String lastNames, Role role) {
-        User u = User.create(firstNames, lastNames, "role-fields-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(ORGANIZATION_ID, firstNames, lastNames, "role-fields-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", role, "v1");
         // The test database is shared and never cleaned: a fixed legajo would
         // make the second seeded account collide (DEC-50, active rows only).
@@ -61,7 +73,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        return repo.saveAndFlush(u).getId();
+        return withPack(repo.saveAndFlush(u)).getId();
     }
 
     private JsonNode profileAs(UUID callerId, String role) throws IOException, InterruptedException {
@@ -70,6 +82,7 @@ class ProfileRoleFieldsIT extends AbstractIntegrationTest {
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, callerId.toString())
                         .header(IdentityHeaders.USER_ROLES, role)
+                        .header(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID.toString())
                         .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());

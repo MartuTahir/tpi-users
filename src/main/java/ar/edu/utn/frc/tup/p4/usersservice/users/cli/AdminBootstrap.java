@@ -6,7 +6,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPaylo
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -69,6 +72,12 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Configured administrator last names. */
     private final String lastNames;
 
+    /** Serializes platform/organization primary-email claims. */
+    private final UserEmailScopeGuard emailScopeGuard;
+
+    /** Routine that gives the first platform administrator its explicit system pack. */
+    private final InitialPackAssignment initialPacks;
+
     /**
      * Creates the bootstrap runner with its collaborators and configuration.
      *
@@ -77,6 +86,8 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param transactionTemplate template that wraps the creation in a transaction
      * @param eventPublisher publisher of the bootstrap audit event
      * @param topicProperties Kafka topic properties
+     * @param scopeGuard serializes platform/organization primary-email claims
+     * @param packAssignment initial permission-pack assignment routine
      * @param bootstrapEmail configured administrator email
      * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
@@ -86,6 +97,8 @@ public class AdminBootstrap implements ApplicationRunner {
                           TransactionTemplate transactionTemplate,
                           AccountEventPublisher eventPublisher,
                           KafkaTopicsProperties topicProperties,
+                          UserEmailScopeGuard scopeGuard,
+                          InitialPackAssignment packAssignment,
                           @Value("${users.bootstrap.email}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
@@ -95,6 +108,8 @@ public class AdminBootstrap implements ApplicationRunner {
         this.tx = transactionTemplate;
         this.events = eventPublisher;
         this.topics = topicProperties;
+        this.emailScopeGuard = scopeGuard;
+        this.initialPacks = packAssignment;
         this.email = bootstrapEmail;
         this.password = bootstrapPassword;
         this.firstNames = adminFirstNames;
@@ -108,25 +123,29 @@ public class AdminBootstrap implements ApplicationRunner {
      */
     @Override
     public void run(ApplicationArguments args) {
-        if (repo.countByRoleAndDeletedAtIsNull(Role.ADMIN) > 0) {
+        if (email == null || email.isBlank()) {
+            LOG.info("ADMIN_BOOTSTRAP skipped: ADMIN_BOOTSTRAP_EMAIL is not configured.");
+            return;
+        }
+        if (repo.countByOrganizationIdIsNullAndRoleAndDeletedAtIsNull(Role.ADMIN) > 0) {
             return; // idempotent
         }
-        if (repo.findByEmailAndDeletedAtIsNull(email.toLowerCase(Locale.ROOT)).isPresent()) {
-            LOG.warn("ADMIN_BOOTSTRAP omitted: {} already exists with another role.", email);
+        String normalizedEmail = email.toLowerCase(Locale.ROOT);
+        if (repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalizedEmail).isPresent()) {
+            LOG.warn("ADMIN_BOOTSTRAP omitted: {} already exists in the platform namespace.", email);
             return;
         }
 
-        boolean generated = password.isBlank();
+        boolean generated = password == null || password.isBlank();
         String clear = generated ? generate() : password;
         PasswordPolicy.validate(clear);
 
-        String normalizedEmail = email.toLowerCase(Locale.ROOT);
         tx.execute(s -> {
-            // DEC-T08: no exception for the first admin of the system. It falls
-            // into the TERMS gate (scenario 2a) on its first login, same as
-            // anyone else who never accepted anything.
+            // DEC-T08: the bootstrap administrator accepts the global terms on first login.
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(clear), null);
+            emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
+            initialPacks.give(admin.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BOOTSTRAP_CREATED", 1,
                     "user", admin.getId(),
@@ -150,8 +169,8 @@ public class AdminBootstrap implements ApplicationRunner {
     }
 
     private String generate() {
-        byte[] b = new byte[GENERATED_PASSWORD_BYTES];
-        new SecureRandom().nextBytes(b);
-        return "Aa1" + Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+        byte[] bytes = new byte[GENERATED_PASSWORD_BYTES];
+        new SecureRandom().nextBytes(bytes);
+        return "Aa1" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 }

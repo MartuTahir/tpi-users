@@ -2,12 +2,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenIssue;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -37,6 +39,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired ObjectMapper mapper;
 
     private InvitationTokenIssue token(String email, InvitationKind kind) {
@@ -45,10 +48,15 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> peek(String token) throws Exception {
+        return peek(token, "tup");
+    }
+
+    private HttpResponse<String> peek(String token, String organizationSlug) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
                         .uri(URI.create("http://localhost:" + port + PEEK))
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + token + "\"}"))
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"" + token
+                                + "\",\"organization_slug\":\"" + organizationSlug + "\"}"))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
     }
@@ -67,7 +75,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         HttpResponse<String> blank = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
                         .uri(URI.create("http://localhost:" + port + PEEK))
                         .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"\"}"))
+                        .POST(HttpRequest.BodyPublishers.ofString("{\"token\":\"\",\"organization_slug\":\"tup\"}"))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
 
@@ -109,7 +117,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     @Test
     void an_active_student_peeks_as_EXISTING_and_goes_to_REDEEM() throws Exception {
         String email = uniqueEmail("peek-active");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         InvitationTokenIssue issue = token(email, InvitationKind.EXISTING);
@@ -128,7 +136,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
         // The batch saw the address as NEW; by the time the link is opened the
         // account exists and is PENDING_EMAIL, so the page must show OTP.
         String email = uniqueEmail("peek-resume");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         repo.saveAndFlush(u);
         InvitationTokenIssue issue = token(email, InvitationKind.NEW);
 
@@ -143,7 +151,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     @Test
     void a_pending_course_student_peeks_as_RESUME_and_goes_to_REDEEM() throws Exception {
         String email = uniqueEmail("peek-course");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         u.forceStatusForTest(AccountStatus.PENDING_COURSE);
         repo.saveAndFlush(u);
@@ -160,7 +168,7 @@ class InvitationPeekIT extends AbstractIntegrationTest {
     @Test
     void a_deactivated_account_responds_the_generic_404() throws Exception {
         String email = uniqueEmail("peek-gone");
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
         InvitationTokenIssue issue = token(email, InvitationKind.EXISTING);
@@ -184,5 +192,28 @@ class InvitationPeekIT extends AbstractIntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(404);
         assertThat(response.body()).contains("/errors/invalid-invitation");
+    }
+
+    @Test
+    void a_cross_organization_first_use_is_rejected_without_mutating_the_token() throws Exception {
+        Organization other = organizations.saveAndFlush(Organization.create("peek-other", "Other"));
+        InvitationTokenIssue issue = token(uniqueEmail("peek-scoped"), InvitationKind.NEW);
+        var stateBefore = tokens.peek(issue.secret()).orElseThrow();
+
+        HttpResponse<String> mismatched = peek(issue.secret(), other.getSlug());
+        HttpResponse<String> unknown = peek("not-a-real-token", other.getSlug());
+        HttpResponse<String> accepted = peek(issue.secret());
+
+        assertThat(mismatched.statusCode()).isEqualTo(404);
+        assertThat(mismatched.body()).contains("/errors/invalid-invitation");
+        assertThat(mapper.readTree(mismatched.body()).get("type"))
+                .isEqualTo(mapper.readTree(unknown.body()).get("type"));
+        assertThat(tokens.peek(issue.secret())).contains(stateBefore);
+        assertThat(accepted.statusCode()).isEqualTo(200);
+        assertThat(tokens.peek(issue.secret()).orElseThrow().organizationId()).isEqualTo(tup().getId());
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 }

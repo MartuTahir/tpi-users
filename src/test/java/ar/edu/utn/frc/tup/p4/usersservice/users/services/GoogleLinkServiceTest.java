@@ -58,6 +58,7 @@ class GoogleLinkServiceTest {
     private final SecondaryEmailService secondary = mock(SecondaryEmailService.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private GoogleLinkService service;
+    private final UUID organizationId = UUID.randomUUID();
     private User user;
 
     @BeforeEach
@@ -67,6 +68,7 @@ class GoogleLinkServiceTest {
                 new OtpProperties(Duration.ofMinutes(30), Duration.ofMinutes(5), 5), mapper);
         user = User.create("Ana", "Perez", "ana@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         ReflectionTestUtils.setField(user, "accountStatus", AccountStatus.ACTIVE);
+        ReflectionTestUtils.setField(user, "organizationId", organizationId);
         when(users.findByIdAndDeletedAtIsNull(user.getId())).thenReturn(Optional.of(user));
         when(users.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
         when(verifier.verify("credential")).thenReturn(new GoogleIdentity(SUB, GOOGLE, true));
@@ -107,14 +109,14 @@ class GoogleLinkServiceTest {
 
     @Test
     void aGoogleAccountLinkedToSomeoneElseIsRefused() {
-        when(users.findByGoogleSubAndDeletedAtIsNull(SUB)).thenReturn(Optional.of(mock(User.class)));
+        when(users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(organizationId, SUB)).thenReturn(Optional.of(mock(User.class)));
 
         assertCode(() -> service.request(user.getId(), "credential", false), ApiException.googleSubjectTaken());
     }
 
     @Test
     void anAddressOfSomeoneElseIsRefusedAndNothingIsSent() {
-        when(users.takenBySomeoneElse(GOOGLE, user.getId())).thenReturn(true);
+        when(users.takenBySomeoneElse(organizationId, GOOGLE, user.getId())).thenReturn(true);
 
         assertCode(() -> service.request(user.getId(), "credential", false), ApiException.secondaryEmailTaken());
 
@@ -175,13 +177,13 @@ class GoogleLinkServiceTest {
         assertCode(() -> service.confirm(user.getId(), "123456"), ApiException.googleAlreadyLinked());
         user.unlinkGoogle();
 
-        when(users.findByGoogleSubAndDeletedAtIsNull(SUB)).thenReturn(Optional.of(mock(User.class)));
+        when(users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(organizationId, SUB)).thenReturn(Optional.of(mock(User.class)));
         assertCode(() -> service.confirm(user.getId(), "123456"), ApiException.googleSubjectTaken());
-        when(users.findByGoogleSubAndDeletedAtIsNull(SUB)).thenReturn(Optional.empty());
+        when(users.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(organizationId, SUB)).thenReturn(Optional.empty());
 
-        when(users.takenBySomeoneElse(GOOGLE, user.getId())).thenReturn(true);
+        when(users.takenBySomeoneElse(organizationId, GOOGLE, user.getId())).thenReturn(true);
         assertCode(() -> service.confirm(user.getId(), "123456"), ApiException.secondaryEmailTaken());
-        when(users.takenBySomeoneElse(GOOGLE, user.getId())).thenReturn(false);
+        when(users.takenBySomeoneElse(organizationId, GOOGLE, user.getId())).thenReturn(false);
 
         verify(tokens, never()).verifyOneTimeCode(anyString(), anyString());
     }

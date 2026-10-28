@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -23,6 +24,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -42,6 +44,7 @@ import java.util.Properties;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -58,6 +61,7 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
 
     private static final String PRODUCER = "tema-02-cursos-matricula";
     private static final String GOOD_CODE = "PROG4-2026";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final KafkaContainer KAFKA =
             new KafkaContainer(DockerImageName.parse("apache/kafka:3.8.0"));
@@ -79,11 +83,21 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
 
+    @BeforeEach
+    void resolveCoursesOriginFromItsResponse() {
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
+            UUID reported = invocation.getArgument(0);
+            UUID requested = invocation.getArgument(1);
+            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
+        });
+    }
+
     @Test
     void an_E1_becomes_E2_and_E4_on_the_broker_and_a_redeem_becomes_E3_REDEEMED() throws Exception {
         String existingEmail = "e2e-existing-" + UUID.randomUUID() + "@utn.edu.ar";
         String newEmail = "e2e-new-" + UUID.randomUUID() + "@utn.edu.ar";
-        User existing = User.create("Ana", "Perez", existingEmail, "$2a$12$h", Role.STUDENT, "v1");
+        User existing = User.createForOrganization(TUP_ID, "Ana", "Perez", existingEmail,
+                "$2a$12$h", Role.STUDENT, "v1");
         existing.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(existing);
         UUID cohort = UUID.randomUUID();
@@ -135,9 +149,10 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
         assertThat(existingMail.get("to").asText()).isEqualTo(existingEmail);
         String token = linkToken(existingMail);
 
-        when(roster.check(GOOD_CODE, existingEmail)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, existingEmail, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         MockHttpServletResponse response = new MockHttpServletResponse();
-        redeemService.redeem(token, GOOD_CODE, ClientContext.NONE, response);
+        redeemService.redeem(token, GOOD_CODE, TUP_ID, ClientContext.NONE, response);
 
         assertThat(response.getHeaders("Set-Cookie")).isNotEmpty();
         publishPendingEventsUntil(List.of(new EventTarget(cohort, "COHORT_INVITATION_PROGRESS")));

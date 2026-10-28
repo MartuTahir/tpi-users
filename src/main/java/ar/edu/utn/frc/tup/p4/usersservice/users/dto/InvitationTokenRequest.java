@@ -8,6 +8,15 @@ import jakarta.validation.constraints.NotBlank;
  * explicit annotation documents the snake_case rule of every new HTTP DTO.
  *
  * @param token the token read from the URL fragment
+ * @param organizationSlug slug that selects the organization for the invitation
  */
-public record InvitationTokenRequest(@NotBlank @JsonProperty("token") String token) {
+public record InvitationTokenRequest(@NotBlank @JsonProperty("token") String token,
+                                     @NotBlank @JsonProperty("organization_slug") String organizationSlug) {
+    /** Preserves the platform request constructor for legacy callers.
+     *
+     * @param legacyToken invitation token from the URL fragment
+     */
+    public InvitationTokenRequest(String legacyToken) {
+        this(legacyToken, null);
+    }
 }

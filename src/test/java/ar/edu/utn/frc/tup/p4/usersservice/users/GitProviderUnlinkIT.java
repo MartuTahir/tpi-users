@@ -26,6 +26,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(TestOtpSpy.Config.class)
 class GitProviderUnlinkIT extends AbstractIntegrationTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+
+    /** Gives the saved account the factory pack of its role, as account creation does. */
+    private User withPack(User saved) {
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), saved.getRole());
+        return saved;
+    }
+
     @Autowired UserService users;
     @Autowired UserRepository repo;
     @Autowired GitProviderLinkService gitLinks;
@@ -35,9 +47,10 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
     @Autowired TestOtpSpy otpSpy;
 
     private User active(String email) {
-        User u = User.create("Ana", "P", email, encoder.encode("validpassword1"), Role.STUDENT, "v1");
+        User u = User.createForOrganization(ORGANIZATION_ID, "Ana", "P", email,
+                encoder.encode("validpassword1"), Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(u);
+        return withPack(repo.saveAndFlush(u));
     }
 
     @Test
@@ -45,7 +58,7 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
         User u = active("unlink-" + UUID.randomUUID() + "@utn.edu.ar");
         u.completeOnboarding(true);
         u.clearFirstLogin();
-        repo.saveAndFlush(u);
+        withPack(repo.saveAndFlush(u));
         gitLinks.link(u.getId(), GitProvider.GITHUB,
                 new GitProviderIdentity("ext-" + UUID.randomUUID(), "octocat", u.getEmail()));
 
@@ -64,10 +77,11 @@ class GitProviderUnlinkIT extends AbstractIntegrationTest {
         gitLinks.link(first.getId(), GitProvider.GITHUB,
                 new GitProviderIdentity(externalId, "shared", first.getEmail()));
 
-        User actor = User.createAdmin("Ad", "Min", "admin-unlink-" + UUID.randomUUID() + "@utn.edu.ar",
+        User actor = User.createAdminForOrganization(ORGANIZATION_ID, "Ad", "Min",
+                "admin-unlink-" + UUID.randomUUID() + "@utn.edu.ar",
                 encoder.encode("validpassword1"), "v1");
         actor.changePassword(encoder.encode("validpassword1"));
-        repo.saveAndFlush(actor);
+        withPack(repo.saveAndFlush(actor));
 
         secondFactor.generateChallenge(actor.getId(), actor.getEmail(), actor.getFirstNames());
         users.deactivate(actor.getId(), first.getId(),

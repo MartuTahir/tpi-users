@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -38,12 +41,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Request pages and summary share filtered, persisted database states. */
 @Transactional
 class RequestCollectionIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired UserRepository users;
     @Autowired WhitelistRequestRepository requests;
     @Autowired JdbcTemplate jdbc;
     @Autowired WebApplicationContext context;
     @Autowired RequestCollectionService collections;
+    @Autowired ActorPermissions actorPermissions;
     @Autowired EntityManager entityManager;
+    @Autowired InitialPackAssignment initialPacks;
     private User manager;
     private MockMvc mvc;
     private String prefix;
@@ -58,21 +64,24 @@ class RequestCollectionIT extends AbstractIntegrationTest {
     }
 
     private User actor(Role role) {
-        User row = User.create("Request", "Reader", UUID.randomUUID() + "@example.com", "hash", role, "v1");
+        User row = User.createForOrganization(TUP_ID, "Request", "Reader", UUID.randomUUID() + "@example.com", "hash", role, "v1");
         row.forceStatusForTest(AccountStatus.ACTIVE);
         row.completeOnboarding(true);
         row.clearFirstLogin();
-        return users.saveAndFlush(row);
+        User saved = users.saveAndFlush(row);
+        initialPacks.forRole(saved.getId(), role);
+        return saved;
     }
 
     private WhitelistRequest row(String suffix) {
-        return requests.saveAndFlush(WhitelistRequest.create(prefix + suffix + "@example.com", manager.getId(),
+        return requests.saveAndFlush(WhitelistRequest.createForOrganization(TUP_ID, prefix + suffix + "@example.com", manager.getId(),
                 "fixture", CREATED, EXPIRES));
     }
 
     private MockHttpServletRequestBuilder query(User actor, String route, String parameters) {
         return get("/api/users/whitelist/requests" + route + "?" + parameters).header("X-Principal-Type", "user")
-                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name());
+                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name())
+                .header("X-Organization-Id", TUP_ID.toString());
     }
 
     @Test
@@ -139,10 +148,14 @@ class RequestCollectionIT extends AbstractIntegrationTest {
         boolean enabled = statistics.isStatisticsEnabled();
         statistics.setStatisticsEnabled(true);
         try {
+            long authorizationStart = statistics.getPrepareStatementCount();
+            actorPermissions.requireSnapshot(manager.getId(), UsersPermissions.WHITELIST_REQUESTS_READ);
+            long authorizationStatements = statistics.getPrepareStatementCount() - authorizationStart;
+            entityManager.clear();
             long before = statistics.getPrepareStatementCount();
             assertThatThrownBy(() -> collections.list(manager.getId(), parameters))
                     .isInstanceOf(ApiException.class).hasMessage("Requested page is out of range.");
-            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2); // Actor and filtered COUNT only.
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(authorizationStatements + 1);
         } finally {
             statistics.setStatisticsEnabled(enabled);
         }
@@ -152,10 +165,17 @@ class RequestCollectionIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void direct_service_calls_reject_unknown_deleted_and_non_reviewer_actors() throws Exception {
+    void direct_service_calls_reject_unknown_deleted_and_unpermissioned_actors() throws Exception {
         User deleted = actor(Role.ADMIN);
         jdbc.update("UPDATE users SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?", deleted.getId().toString());
-        for (UUID id : new UUID[]{deleted.getId(), UUID.randomUUID(), actor(Role.PROFESSOR).getId(), actor(Role.STUDENT).getId()}) {
+        entityManager.clear();
+        User unpermissioned = User.createForOrganization(TUP_ID, "Request", "No access",
+                UUID.randomUUID() + "@example.com", "hash", Role.STUDENT, "v1");
+        unpermissioned.forceStatusForTest(AccountStatus.ACTIVE);
+        unpermissioned.completeOnboarding(true);
+        unpermissioned.clearFirstLogin();
+        unpermissioned = users.saveAndFlush(unpermissioned);
+        for (UUID id : new UUID[]{deleted.getId(), UUID.randomUUID(), unpermissioned.getId()}) {
             var parameters = new LinkedMultiValueMap<String, String>();
             assertThatThrownBy(() -> collections.list(id, parameters)).isInstanceOfSatisfying(ApiException.class,
                     failure -> assertThat(failure.getType()).isEqualTo(ErrorTypes.ACCESS_DENIED));
@@ -238,9 +258,13 @@ class RequestCollectionIT extends AbstractIntegrationTest {
         boolean enabled = statistics.isStatisticsEnabled();
         statistics.setStatisticsEnabled(true);
         try {
+            long authorizationStart = statistics.getPrepareStatementCount();
+            actorPermissions.requireSnapshot(manager.getId(), UsersPermissions.WHITELIST_REQUESTS_READ);
+            long authorizationStatements = statistics.getPrepareStatementCount() - authorizationStart;
+            entityManager.clear();
             long before = statistics.getPrepareStatementCount();
             var summary = collections.summary(manager.getId(), parameters);
-            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(2); // Actor lookup and one GROUP BY.
+            assertThat(statistics.getPrepareStatementCount() - before).isEqualTo(authorizationStatements + 1);
             assertThat(summary.totalElements()).isEqualTo(2);
             assertThat(summary.approved()).isEqualTo(1);
             assertThat(summary.rejected()).isEqualTo(1);

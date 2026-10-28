@@ -177,6 +177,11 @@ moves back. Do not read that as a clock bug.
 token nor a code attempt. The student can retry. Repeated 503s point to the
 gateway/Courses path (`users.courses.*`), not to Usuarios.
 
+Student registration and pending-course reconciliation send the trusted account
+organization as the `organization_id` query parameter on the Courses roster
+lookup. Courses requires this scope for service callers; an older Courses build
+that ignores the extra parameter remains compatible.
+
 ## TTL review
 
 Cursos decides the link lifetime per cohort. The shared contract sets a default

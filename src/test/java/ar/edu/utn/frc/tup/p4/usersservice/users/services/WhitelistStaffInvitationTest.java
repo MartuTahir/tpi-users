@@ -9,13 +9,16 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomains
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackActors;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +28,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,15 +50,20 @@ import static org.mockito.Mockito.when;
 class WhitelistStaffInvitationTest {
 
     private static final String EMAIL = "ana@utn.edu.ar";
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private final EmailWhitelistRepository entries = mock(EmailWhitelistRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final StaffNotificationPort notifications = mock(StaffNotificationPort.class);
     private final StaffInvitationTokenService tokens = mock(StaffInvitationTokenService.class);
     private WhitelistService service;
 
     @BeforeEach
     void wire() {
+        Organization organization = Organization.create("tup-test", "TUP test");
+        organization.replaceAllowedEmailDomains(Set.of("utn.edu.ar"));
+        when(organizations.findById(ORGANIZATION_ID)).thenReturn(Optional.of(organization));
         when(entries.saveAndFlush(any(EmailWhitelist.class))).thenAnswer(call -> call.getArgument(0));
         service = service(tokens);
     }
@@ -65,25 +74,32 @@ class WhitelistStaffInvitationTest {
                 mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class),
                 mock(KafkaTopicsProperties.class), mock(WhitelistRequestExpirationService.class),
                 notifications, tokenService, new StaffInvitationPolicy(properties), properties,
-                new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
+                new InstitutionalEmailPolicy(organizations, new InstitutionalDomainsProvider(
                         new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
-                new ReviewerAuthorization(users), "https://app.example");
+                organizations,
+                FactoryPackActors.of(id -> users.findByIdAndDeletedAtIsNull(id).map(User::getRole)),
+                new ActiveActorLookup(users), "https://app.example");
     }
 
     private UUID actor(Role role) {
-        User actor = User.create("Test", "Actor", role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        User actor = User.createForOrganization(ORGANIZATION_ID, "Test", "Actor", role.name().toLowerCase() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         when(users.findByIdAndDeletedAtIsNull(actor.getId())).thenReturn(Optional.of(actor));
         return actor.getId();
     }
 
     private StaffInvitation invitation(Role role) {
-        return StaffInvitation.create(EmailWhitelist.create(EMAIL, role, UUID.randomUUID()), UUID.randomUUID(),
+        return StaffInvitation.create(EmailWhitelist.createForOrganization(ORGANIZATION_ID, EMAIL, role, UUID.randomUUID()), UUID.randomUUID(),
                 "a".repeat(43), Instant.now().plusSeconds(3600));
     }
 
     private static void assertDenied(Runnable action) {
         assertThatThrownBy(action::run).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getCode()).isEqualTo(ApiException.accessDenied().getCode()));
+    }
+
+    private static void assertNotFound(Runnable action) {
+        assertThatThrownBy(action::run).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getCode()).isEqualTo(ApiException.routeNotFound().getCode()));
     }
 
     private static void assertInvalid(Runnable action) {
@@ -102,8 +118,8 @@ class WhitelistStaffInvitationTest {
 
         service.add(admin, EMAIL, "PROFESSOR");
 
-        verify(notifications).staffInvitationIssued(eq(issued.getId()), eq(EMAIL), eq(Role.PROFESSOR), eq(""),
-                eq("https://app.example/staff-invitation#token=raw-token"), any());
+        verify(notifications).staffInvitationIssued(eq(issued.getId()), eq(ORGANIZATION_ID), eq(EMAIL), eq(Role.PROFESSOR), eq(""),
+                eq("https://app.example/o/tup-test/staff-invitation#token=raw-token"), any());
         verify(tokens, never()).supersede(any());
     }
 
@@ -112,14 +128,14 @@ class WhitelistStaffInvitationTest {
         UUID admin = actor(Role.ADMIN);
         User pending = User.create("Ana", "Perez", EMAIL, "$2a$12$h", Role.PROFESSOR, "v1");
         ReflectionTestUtils.setField(pending, "accountStatus", AccountStatus.PENDING_EMAIL);
-        when(users.findByEmailIn(any())).thenReturn(List.of(pending));
+        when(users.findByOrganizationIdAndEmailIn(eq(ORGANIZATION_ID), any())).thenReturn(List.of(pending));
         StaffInvitation issued = invitation(Role.PROFESSOR);
         when(tokens.issue(any(), eq(admin), eq(null), eq(pending.getId())))
                 .thenReturn(new StaffInvitationTokenService.Issued(issued, "raw-token"));
 
         service.add(admin, EMAIL, "PROFESSOR");
 
-        verify(notifications).staffInvitationIssued(eq(issued.getId()), eq(EMAIL), eq(Role.PROFESSOR), eq("Ana"),
+        verify(notifications).staffInvitationIssued(eq(issued.getId()), eq(ORGANIZATION_ID), eq(EMAIL), eq(Role.PROFESSOR), eq("Ana"),
                 contains("#token=raw-token"), any());
     }
 
@@ -128,7 +144,7 @@ class WhitelistStaffInvitationTest {
         UUID admin = actor(Role.ADMIN);
         User active = User.create("Ana", "Perez", EMAIL, "$2a$12$h", Role.PROFESSOR, "v1");
         ReflectionTestUtils.setField(active, "accountStatus", AccountStatus.ACTIVE);
-        when(users.findByEmailIn(any())).thenReturn(List.of(active));
+        when(users.findByOrganizationIdAndEmailIn(eq(ORGANIZATION_ID), any())).thenReturn(List.of(active));
 
         assertThatThrownBy(() -> service.add(admin, EMAIL, "PROFESSOR")).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getCode()).isEqualTo(ApiException.alreadyRegistered().getCode()));
@@ -136,7 +152,7 @@ class WhitelistStaffInvitationTest {
                 e -> assertThat(e.getCode()).isEqualTo(ApiException.alreadyRegisteredAsOtherRole("PROFESSOR").getCode()));
 
         verify(tokens, never()).issue(any(), any(), any(), any());
-        verify(notifications, never()).staffInvitationIssued(any(), anyString(), any(), anyString(), anyString(), any());
+        verify(notifications, never()).staffInvitationIssued(any(), any(), anyString(), any(), anyString(), anyString(), any());
     }
 
     @Test
@@ -146,7 +162,7 @@ class WhitelistStaffInvitationTest {
 
         assertThat(bare.add(admin, EMAIL, "PROFESSOR")).isNotNull();
 
-        verify(notifications, never()).staffInvitationIssued(any(), anyString(), any(), anyString(), anyString(), any());
+        verify(notifications, never()).staffInvitationIssued(any(), any(), anyString(), any(), anyString(), anyString(), any());
     }
 
     // ---- revoking ----
@@ -159,7 +175,7 @@ class WhitelistStaffInvitationTest {
         assertInvalid(() -> service(null).revokeInvitation(admin, id));
         assertDenied(() -> service.revokeInvitation(UUID.randomUUID(), id));
         when(tokens.findInvitationForUpdate(id)).thenReturn(Optional.empty());
-        assertInvalid(() -> service.revokeInvitation(admin, id));
+        assertNotFound(() -> service.revokeInvitation(admin, id));
 
         verify(tokens, never()).revokeById(any());
     }
@@ -196,7 +212,7 @@ class WhitelistStaffInvitationTest {
         assertInvalid(() -> service(null).resendInvitation(admin, id));
         assertDenied(() -> service.resendInvitation(UUID.randomUUID(), id));
         when(tokens.findInvitationForUpdate(id)).thenReturn(Optional.empty());
-        assertInvalid(() -> service.resendInvitation(admin, id));
+        assertNotFound(() -> service.resendInvitation(admin, id));
 
         verify(tokens, never()).resendById(any());
     }
@@ -210,7 +226,7 @@ class WhitelistStaffInvitationTest {
         assertDenied(() -> service.resendInvitation(manager, id));
 
         verify(tokens, never()).resendById(any());
-        verify(notifications, never()).staffInvitationIssued(any(), anyString(), any(), anyString(), anyString(), any());
+        verify(notifications, never()).staffInvitationIssued(any(), any(), anyString(), any(), anyString(), anyString(), any());
     }
 
     @Test
@@ -225,8 +241,8 @@ class WhitelistStaffInvitationTest {
 
         service.resendInvitation(admin, id);
 
-        verify(notifications).staffInvitationIssued(eq(id), eq(EMAIL), eq(Role.PROFESSOR), eq("Ana"),
-                eq("https://app.example/staff-invitation#token=new-token"), any());
+        verify(notifications).staffInvitationIssued(eq(id), eq(ORGANIZATION_ID), eq(EMAIL), eq(Role.PROFESSOR), eq("Ana"),
+                eq("https://app.example/o/tup-test/staff-invitation#token=new-token"), any());
     }
 
     @Test
@@ -240,6 +256,6 @@ class WhitelistStaffInvitationTest {
 
         service.resendInvitation(admin, id);
 
-        verify(notifications).staffInvitationIssued(eq(id), eq(EMAIL), eq(Role.PROFESSOR), eq(""), anyString(), any());
+        verify(notifications).staffInvitationIssued(eq(id), eq(ORGANIZATION_ID), eq(EMAIL), eq(Role.PROFESSOR), eq(""), anyString(), any());
     }
 }

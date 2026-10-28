@@ -559,10 +559,53 @@ public final class ApiException extends RuntimeException {
                 "Access denied", "You do not have permission for this operation.");
     }
 
+    /** @param detail why the requested state conflicts with persisted data
+     * @return a 409 for a write that conflicts with current data
+     */
+    public static ApiException conflict(String detail) {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.CONFLICT, "Conflict", detail);
+    }
+
     /** @return a 409 for an operation that would leave the platform without an ADMIN */
     public static ApiException lastAdmin() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ADMIN,
                 "Last ADMIN", "The platform cannot be left without an active ADMIN.");
+    }
+
+    /** @return a 403 for a change that would give someone a permission the actor does not hold */
+    public static ApiException permissionEscalation() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PERMISSION_ESCALATION,
+                "Permission escalation", "You cannot grant permissions you do not hold.");
+    }
+
+    /** @return a 422 for a permission code that the catalogue does not declare */
+    public static ApiException unknownPermission() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_UNKNOWN_PERMISSION,
+                "Unknown permission", "A permission is not in the catalogue.");
+    }
+
+    /** @return a 400 for a base pack edit that names a code the catalogue does not declare */
+    public static ApiException unknownBasePackPermission() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_UNKNOWN_PERMISSION,
+                "Unknown permission", "A permission is not in the catalogue.");
+    }
+
+    /** @return a 422 for a permission or pack the kind of account cannot hold */
+    public static ApiException permissionWrongScope() {
+        return new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, UsersErrorCode.USERS_PERMISSION_WRONG_SCOPE,
+                "Wrong permission scope", "This kind of account cannot hold that permission or pack.");
+    }
+
+    /** @return a 409 for a change that would leave an organization without an administrator */
+    public static ApiException lastOrgAdmin() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_LAST_ORG_ADMIN,
+                "Last administrator", "The organization cannot be left without an administrator.");
+    }
+
+    /** @return a 409 for a change that clashes with the current packs or assignments */
+    public static ApiException permissionConflict() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PERMISSION_CONFLICT,
+                "Conflict", "The change clashes with the current packs or assignments.");
     }
 
     /** @return a 409 for an e-mail already used by an active account */

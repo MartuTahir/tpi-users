@@ -7,15 +7,19 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +36,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -47,34 +52,46 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
 
     private static final String REDEEM = "/api/users/public/invitations/redeem";
     private static final String GOOD_CODE = "PROG4-2026";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort int port;
     @Autowired InvitationTokenService tokens;
     @Autowired UserRepository repo;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
     @Autowired DeviceHistoryStore devices;
     @Autowired TokenStore sessions;
 
+    @BeforeEach
+    void resolveCoursesOriginFromItsResponse() {
+        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
 
     private User activeStudent(String email) {
-        User u = User.create("Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
+        User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u);
     }
 
     private HttpResponse<String> redeem(String token, String code) throws Exception {
-        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"" + code + "\"}";
+        String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"" + code
+                + "\",\"organization_slug\":\"tup\"}";
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder()
                         .uri(URI.create("http://localhost:" + port + REDEEM))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(body))
                         .build(),
                 HttpResponse.BodyHandlers.ofString());
+    }
+
+    private Organization tup() {
+        return organizations.findBySlugAndStatus("tup", Organization.Status.ACTIVE).orElseThrow();
     }
 
     private List<OutboxEvent> outboxFor(String eventType, UUID aggregateId) {
@@ -92,7 +109,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID entry = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -131,7 +149,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         assertThat(redeem(token, GOOD_CODE).statusCode()).isEqualTo(200);
         long effects = outboxFor("COHORT_INVITATION_PROGRESS", cohort).size()
                 + outboxFor("INVITATION_SESSION_ISSUED", u.getId()).size()
@@ -155,7 +174,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID cohort = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.UNAVAILABLE);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -175,7 +195,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         for (int attempt = 0; attempt < 5; attempt++) {
             tokens.recordCodeAttempt(cohort, email);
         }
-        when(roster.check(GOOD_CODE, email)).thenReturn(RosterMembership.MEMBER);
+        when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
         HttpResponse<String> response = redeem(token, GOOD_CODE);
 
@@ -193,7 +214,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         UUID entry = UUID.randomUUID();
         String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
                 "Programacion IV", Duration.ofHours(72), false).secret();
-        when(roster.check("WRONG", email)).thenReturn(RosterMembership.NOT_MEMBER);
+        when(roster.checkScoped("WRONG", email, TUP_ID))
+                .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID));
 
         for (int attempt = 1; attempt <= 4; attempt++) {
             HttpResponse<String> response = redeem(token, "WRONG");

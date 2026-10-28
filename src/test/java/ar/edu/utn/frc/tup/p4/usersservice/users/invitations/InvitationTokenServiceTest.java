@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.invitations;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.InvitationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,7 @@ class InvitationTokenServiceTest {
 
     private static final UUID COHORT = UUID.fromString("0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60");
     private static final UUID ENTRY = UUID.fromString("11111111-2222-3333-4444-555555555555");
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final String EMAIL = "ana@utn.edu.ar";
     private static final UUID MAIL_EVENT_ID = UUID.fromString("6d0f7a51-2c3b-4e8d-9a70-1f2e3d4c5b6a");
     private static final InvitationProperties PROPS =
@@ -52,7 +55,7 @@ class InvitationTokenServiceTest {
     @BeforeEach
     void setUp() {
         ephemeral = mock(EphemeralTokenService.class);
-        tokens = new InvitationTokenService(ephemeral, mapper, PROPS);
+        tokens = new InvitationTokenService(ephemeral, mapper, PROPS, new CourseOriginProperties(TUP_ID));
     }
 
     @Test
@@ -66,6 +69,7 @@ class InvitationTokenServiceTest {
         assertThat(issue.ttl()).isEqualTo(Duration.ofHours(72));
         assertThat(issue.state().email()).isEqualTo(EMAIL);
         assertThat(issue.state().courseName()).isEqualTo("Programacion IV");
+        assertThat(issue.state().organizationId()).isEqualTo(TUP_ID);
         assertThat(issue.mailRequired()).isTrue();
 
         ArgumentCaptor<String> tokenJson = ArgumentCaptor.forClass(String.class);
@@ -81,7 +85,8 @@ class InvitationTokenServiceTest {
     void the_cohort_revocation_set_outlives_every_link_not_the_attempt_counter() {
         InvitationProperties distinct = new InvitationProperties(5, 500, 500,
                 Duration.ofDays(30), Duration.ofDays(45), PROPS.rate());
-        InvitationTokenService service = new InvitationTokenService(ephemeral, mapper, distinct);
+        InvitationTokenService service = new InvitationTokenService(
+                ephemeral, mapper, distinct, new CourseOriginProperties(TUP_ID));
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.empty());
 
         service.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.NEW,
@@ -98,9 +103,10 @@ class InvitationTokenServiceTest {
                 "Programacion IV", Duration.ofDays(3), false).secret();
         String hash = TokenHashing.sha256Base64Url(live);
         InvitationTokenState state = new InvitationTokenState(1, InvitationKind.EXISTING, ENTRY,
-                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(3)));
+                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(3)), TUP_ID);
         when(ephemeral.find(startsWith("invit:index:"))).thenReturn(Optional.of(hash));
         when(ephemeral.find(startsWith("invit:token:"))).thenReturn(Optional.of(mapper.writeValueAsString(state)));
+        when(ephemeral.find("invit:cohort-origin:" + COHORT)).thenReturn(Optional.of(TUP_ID.toString()));
         org.mockito.Mockito.clearInvocations(ephemeral);
 
         InvitationTokenIssue issue = tokens.issueOrReuse(COHORT, EMAIL, ENTRY, InvitationKind.EXISTING,
@@ -146,7 +152,7 @@ class InvitationTokenServiceTest {
     void a_token_superseded_by_a_concurrent_rotation_is_discarded_and_the_live_one_returned() throws Exception {
         String foreignHash = TokenHashing.sha256Base64Url("foreign-token");
         InvitationTokenState foreign = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
-                COHORT, "otra@utn.edu.ar", "Programacion IV", Instant.now().plus(Duration.ofDays(2)));
+                COHORT, "otra@utn.edu.ar", "Programacion IV", Instant.now().plus(Duration.ofDays(2)), TUP_ID);
         when(ephemeral.find("invit:index:" + COHORT + ":" + EMAIL))
                 .thenReturn(Optional.empty(), Optional.of(foreignHash));
         when(ephemeral.find("invit:token:" + foreignHash))
@@ -193,7 +199,7 @@ class InvitationTokenServiceTest {
         String token = "a-token";
         String hash = TokenHashing.sha256Base64Url(token);
         InvitationTokenState state = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
-                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(1)));
+                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(1)), TUP_ID);
         when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(mapper.writeValueAsString(state)));
         when(ephemeral.consume("invit:token:" + hash)).thenReturn(Optional.of(mapper.writeValueAsString(state)));
 
@@ -201,6 +207,19 @@ class InvitationTokenServiceTest {
         verify(ephemeral, never()).consume(anyString());
         assertThat(tokens.consume(token)).contains(state);
         verify(ephemeral).consume("invit:token:" + hash);
+    }
+
+    @Test
+    void a_stored_token_without_an_organization_is_rejected() throws Exception {
+        String token = "legacy-unscoped-token";
+        String hash = TokenHashing.sha256Base64Url(token);
+        InvitationTokenState state = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
+                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofHours(1)), TUP_ID);
+        ObjectNode json = (ObjectNode) mapper.valueToTree(state);
+        json.remove("organization_id");
+        when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(mapper.writeValueAsString(json)));
+
+        assertThat(tokens.peek(token)).isEmpty();
     }
 
     @Test
@@ -216,7 +235,7 @@ class InvitationTokenServiceTest {
     void revoking_a_cohort_deletes_every_live_token_from_the_set() throws Exception {
         String hash = TokenHashing.sha256Base64Url("live");
         InvitationTokenState state = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
-                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(1)));
+                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofDays(1)), TUP_ID);
         when(ephemeral.members("invit:cohort:" + COHORT)).thenReturn(Set.of(hash));
         when(ephemeral.consume("invit:token:" + hash))
                 .thenReturn(Optional.of(mapper.writeValueAsString(state)));
@@ -233,9 +252,9 @@ class InvitationTokenServiceTest {
     @Test
     void restoring_only_resurrects_a_token_that_is_still_valid() {
         InvitationTokenState expired = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
-                COHORT, EMAIL, "Programacion IV", Instant.now().minus(Duration.ofMinutes(1)));
+                COHORT, EMAIL, "Programacion IV", Instant.now().minus(Duration.ofMinutes(1)), TUP_ID);
         InvitationTokenState live = new InvitationTokenState(1, InvitationKind.NEW, ENTRY,
-                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofHours(1)));
+                COHORT, EMAIL, "Programacion IV", Instant.now().plus(Duration.ofHours(1)), TUP_ID);
 
         tokens.restore("expired-token", expired);
         verify(ephemeral, never()).save(anyString(), anyString(), any());
@@ -252,7 +271,7 @@ class InvitationTokenServiceTest {
         String hash = TokenHashing.sha256Base64Url("the-secret");
         InvitationTokenState queued = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
-                Instant.now().plus(Duration.ofDays(7)));
+                Instant.now().plus(Duration.ofDays(7)), TUP_ID);
         String stored = mapper.writeValueAsString(queued);
         when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(stored));
         when(ephemeral.replaceIfUnchanged(eq("invit:token:" + hash), eq(stored), anyString()))
@@ -282,7 +301,7 @@ class InvitationTokenServiceTest {
         InvitationTokenState first = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
                 Instant.now().plus(Duration.ofDays(7)), InvitationDeliveryStatus.QUEUED, null, null,
-                previous);
+                previous, TUP_ID);
         String stored = mapper.writeValueAsString(first);
         when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(stored));
         when(ephemeral.replaceIfUnchanged(eq("invit:token:" + hash), eq(stored), anyString()))
@@ -300,7 +319,7 @@ class InvitationTokenServiceTest {
         InvitationTokenState sent = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
                 Instant.now().plus(Duration.ofDays(7)), InvitationDeliveryStatus.QUEUED, null, null,
-                UUID.randomUUID());
+                UUID.randomUUID(), TUP_ID);
         when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
         when(ephemeral.find("invit:token:" + hash))
                 .thenReturn(Optional.of(mapper.writeValueAsString(sent)));
@@ -337,7 +356,7 @@ class InvitationTokenServiceTest {
         String hash = TokenHashing.sha256Base64Url("late");
         InvitationTokenState expired = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
-                Instant.now().minus(Duration.ofMinutes(1)));
+                Instant.now().minus(Duration.ofMinutes(1)), TUP_ID);
         when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
         when(ephemeral.find("invit:token:" + hash))
                 .thenReturn(Optional.of(mapper.writeValueAsString(expired)));
@@ -353,7 +372,7 @@ class InvitationTokenServiceTest {
         String hash = TokenHashing.sha256Base64Url("rotated");
         InvitationTokenState current = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
-                Instant.now().plus(Duration.ofDays(1)));
+                Instant.now().plus(Duration.ofDays(1)), TUP_ID);
         when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
         when(ephemeral.find("invit:token:" + hash))
                 .thenReturn(Optional.of(mapper.writeValueAsString(current)));
@@ -369,7 +388,7 @@ class InvitationTokenServiceTest {
         String hash = TokenHashing.sha256Base64Url("live");
         Instant expiresAt = Instant.now().plus(Duration.ofDays(2));
         InvitationTokenState queued = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
-                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV", expiresAt);
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV", expiresAt, TUP_ID);
         String stored = mapper.writeValueAsString(queued);
         when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
         when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(stored));
@@ -393,7 +412,7 @@ class InvitationTokenServiceTest {
         String hash = TokenHashing.sha256Base64Url("redeemed");
         InvitationTokenState queued = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
-                Instant.now().plus(Duration.ofDays(1)));
+                Instant.now().plus(Duration.ofDays(1)), TUP_ID);
         String stored = mapper.writeValueAsString(queued);
         when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
         // First read sees the link; by the second one it was redeemed or revoked.
@@ -416,7 +435,7 @@ class InvitationTokenServiceTest {
         String hash = TokenHashing.sha256Base64Url("contended");
         Instant expiresAt = Instant.now().plus(Duration.ofDays(1));
         InvitationTokenState queued = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
-                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV", expiresAt);
+                InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV", expiresAt, TUP_ID);
         InvitationTokenState sent = queued.withDelivery(InvitationDeliveryStatus.SENT,
                 Instant.parse("2026-10-20T12:00:00Z"), null);
         String first = mapper.writeValueAsString(queued);
@@ -441,7 +460,7 @@ class InvitationTokenServiceTest {
         Instant sentAt = Instant.parse("2026-10-20T12:00:00Z");
         InvitationTokenState sent = new InvitationTokenState(InvitationTokenState.CURRENT_VERSION,
                 InvitationKind.NEW, ENTRY, COHORT, EMAIL, "Programacion IV",
-                Instant.now().plus(Duration.ofDays(1)), InvitationDeliveryStatus.SENT, sentAt, null, null);
+                Instant.now().plus(Duration.ofDays(1)), InvitationDeliveryStatus.SENT, sentAt, null, null, TUP_ID);
         String stored = mapper.writeValueAsString(sent);
         when(ephemeral.find("invit:mail:" + MAIL_EVENT_ID)).thenReturn(Optional.of(hash));
         when(ephemeral.find("invit:token:" + hash)).thenReturn(Optional.of(stored));

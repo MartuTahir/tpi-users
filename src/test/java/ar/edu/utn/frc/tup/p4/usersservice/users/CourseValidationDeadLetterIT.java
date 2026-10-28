@@ -73,6 +73,7 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     private static final String DELIVERY_GROUP = "users-service-invitation-delivery";
     private static final String PRODUCER = "tema-02-cursos-matricula";
     private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     /** More partitions than the single-partition DLT, so the source partition may not exist there. */
     private static final int SOURCE_PARTITIONS = 3;
     private static final Duration RETRY_BUDGET = Duration.ofSeconds(20);
@@ -146,7 +147,8 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, RETRY_BUDGET);
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message, IllegalStateException.class);
-            verify(listener, times(4)).consume(message);
+            verify(listener, times(4)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
             assertThat(outbox.count()).isEqualTo(outboxBefore);
             assertThat(pollAny(domain, Duration.ofSeconds(1))).isEmpty();
         }
@@ -168,7 +170,8 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message,
                     DataAccessResourceFailureException.class);
-            verify(listener, times(4)).consume(message);
+            verify(listener, times(4)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
         }
     }
 
@@ -176,8 +179,8 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     void aStudentStillPendingEmailIsRetriedThreeTimesThenDeadLetteredOnce() throws Exception {
         // Pins today's behavior: STUDENT_ENROLLED for an account that has not
         // verified its email is an invalid transition, not a discard.
-        User user = User.create("Ana", "P", "dlq-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", Role.STUDENT, "v1");
+        User user = User.createForOrganization(TUP_ID, "Ana", "P",
+                "dlq-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         user = users.saveAndFlush(user);
         assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_EMAIL);
         String key = user.getId().toString();
@@ -190,7 +193,8 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, RETRY_BUDGET);
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message, InvalidTransitionException.class);
-            verify(listener, times(4)).consume(message);
+            verify(listener, times(4)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
             assertThat(users.findById(user.getId()).orElseThrow().getAccountStatus())
                     .isEqualTo(AccountStatus.PENDING_EMAIL);
             assertThat(enablingMails(user)).isZero();
@@ -247,8 +251,10 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message,
                     CourseEventPoisonException.class, INVITATIONS_GROUP);
-            verify(invitations, timeout(5_000).times(1)).consume(message);
-            verify(listener, timeout(5_000).times(1)).consume(message);
+            verify(invitations, timeout(5_000).times(1)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
+            verify(listener, timeout(5_000).times(1)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
         }
     }
 
@@ -269,8 +275,10 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message,
                     CourseEventPoisonException.class, INVITATIONS_GROUP);
-            verify(invitations, timeout(5_000).times(1)).consume(message);
-            verify(listener, timeout(5_000).times(1)).consume(message);
+            verify(invitations, timeout(5_000).times(1)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
+            verify(listener, timeout(5_000).times(1)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
         }
     }
 
@@ -301,6 +309,20 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
                  "payload":{"student_id":"not-a-uuid","validation_type":"ROSTER_MATCH","course_cohort_id":"%s"}}
                 """.formatted(UUID.randomUUID(), PRODUCER, COHORT_ID);
         assertPoisonOnce(message);
+    }
+
+    @Test
+    void aCourseActivationEventWithoutOrganizationIsDeadLetteredBeforeIdempotency() throws Exception {
+        User user = pendingCourse("dlq-no-org-" + UUID.randomUUID() + "@utn.edu.ar");
+        String message = """
+                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
+                 "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
+                 "payload":{"student_id":"%s","validation_type":"ROSTER_MATCH","course_cohort_id":"%s"}}
+                """.formatted(UUID.randomUUID(), PRODUCER, user.getId(), COHORT_ID);
+
+        assertPoisonOnce(message);
+        assertThat(users.findById(user.getId()).orElseThrow().getAccountStatus())
+                .isEqualTo(AccountStatus.PENDING_COURSE);
     }
 
     @Test
@@ -348,10 +370,12 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
             List<ConsumerRecord<String, String>> records = pollForKey(deadLetters, key, POISON_BUDGET);
             assertThat(records).hasSize(1);
             assertDeadLetter(records.getFirst(), key, partition, message, CourseEventPoisonException.class);
-            verify(listener, times(1)).consume(message);
+            verify(listener, times(1)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
             // The invitation group reads the same record and must let it go:
             // a second consume or an exception would write a second DLT copy.
-            verify(invitations, timeout(5_000).times(1)).consume(message);
+            verify(invitations, timeout(5_000).times(1)).consumeRecord(org.mockito.ArgumentMatchers.argThat(record ->
+                    message.equals(record.value())));
         }
     }
 
@@ -385,7 +409,7 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
     }
 
     private User pendingCourse(String email) {
-        User user = User.create("Ana", "P", email, "$2a$12$h", Role.STUDENT, "v1");
+        User user = User.createForOrganization(TUP_ID, "Ana", "P", email, "$2a$12$h", Role.STUDENT, "v1");
         user.activate();
         return users.saveAndFlush(user);
     }
@@ -394,9 +418,10 @@ class CourseValidationDeadLetterIT extends AbstractIntegrationTest {
         return """
                 {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":%d,
                  "timestamp":"2026-09-07T12:00:00Z","producer":"%s",
+                 "organization_id":"%s",
                  "payload":{"enrollment_id":"%s","course_cohort_id":"%s","student_id":"%s",
                             "validation_type":"%s","enrolled_at":"2026-09-07T11:59:00Z"}}
-                """.formatted(eventId, version, producer, UUID.randomUUID(), COHORT_ID, userId, result);
+                """.formatted(eventId, version, producer, TUP_ID, UUID.randomUUID(), COHORT_ID, userId, result);
     }
 
     private static String eventOfType(String eventType) {

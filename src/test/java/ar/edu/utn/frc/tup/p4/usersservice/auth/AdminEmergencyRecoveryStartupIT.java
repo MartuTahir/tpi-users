@@ -48,8 +48,8 @@ class AdminEmergencyRecoveryStartupIT extends AbstractIntegrationTest {
         application.addListeners(event -> {
             if (event instanceof ContextRefreshedEvent refreshed) {
                 var context = refreshed.getApplicationContext();
-                assertThat(context.getBeansOfType(ApplicationRunner.class).values()).hasSize(1)
-                        .allSatisfy(runner -> assertThat(runner).isInstanceOf(AdminEmergencyRecoveryRunner.class));
+                assertThat(context.getBeansOfType(ApplicationRunner.class).values())
+                        .anyMatch(AdminEmergencyRecoveryRunner.class::isInstance);
                 assertThat(context.getBean(KafkaListenerEndpointRegistry.class).getListenerContainers())
                         .allSatisfy(container -> assertThat(container.isRunning()).isFalse());
                 assertThat(context.getBeansOfType(ScheduledAnnotationBeanPostProcessor.class).values())

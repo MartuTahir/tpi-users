@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.MDC;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -32,7 +34,7 @@ class OutboxEventPublisherTest {
     @Test
     void sendsStoredSnapshotWithoutAnActiveTransaction() {
         when(store.renewLease(claim)).thenReturn(true);
-        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenAnswer(invocation -> {
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             return CompletableFuture.completedFuture(null);
         });
@@ -41,16 +43,82 @@ class OutboxEventPublisherTest {
 
         var order = inOrder(store, kafka);
         order.verify(store).renewLease(claim);
-        order.verify(kafka).send(claim.topic(), claim.messageKey(), claim.payload());
+        order.verify(kafka).send(any(ProducerRecord.class));
         order.verify(store).markPublished(claim);
         verify(store, never()).recordFailure(eq(claim), any(Throwable.class));
+    }
+
+    @Test
+    void reconstructsStoredTraceContextOnlyWhilePublishingTheRetry() {
+        OutboxClaim correlated = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
+                "user-events", "user-123",
+                "{}", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                "request-123", UUID.randomUUID());
+        when(store.renewLease(correlated)).thenReturn(true);
+        ArgumentCaptor<ProducerRecord<String, String>> recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
+        when(kafka.send(any(ProducerRecord.class)))
+                .thenAnswer(invocation -> {
+                    assertThat(MDC.get("requestId")).isEqualTo("request-123");
+                    assertThat(MDC.get("traceId")).isEqualTo("4bf92f3577b34da6a3ce929d0e0e4736");
+                    assertThat(MDC.get("traceparent"))
+                            .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+                    return CompletableFuture.completedFuture(null);
+                });
+
+        publisher.publish(correlated);
+
+        verify(kafka).send(recordCaptor.capture());
+        ProducerRecord<String, String> record = recordCaptor.getValue();
+        assertThat(record.topic()).isEqualTo("user-events");
+        assertThat(record.key()).isEqualTo("user-123");
+        assertThat(record.value()).isEqualTo("{}");
+        assertThat(new String(record.headers().lastHeader("traceparent").value(), java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo(correlated.traceparent());
+        assertThat(new String(record.headers().lastHeader("X-Request-Id").value(), java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo(correlated.requestId());
+        assertThat(MDC.get("requestId")).isNull();
+        assertThat(MDC.get("traceId")).isNull();
+        assertThat(MDC.get("traceparent")).isNull();
+    }
+
+    @Test
+    void copiesTheEnvelopeOrganizationIntoTheHeaderAndTheLogContext() {
+        String organizationId = "7d4f2a6e-1b3c-4e5f-8a9b-0c1d2e3f4a5b";
+        String envelope = "{\"event_id\":\"e-1\",\"organization_id\":\"" + organizationId
+                + "\",\"payload\":{}}";
+        OutboxClaim scoped = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
+                "users.events", "user-123", envelope, UUID.randomUUID());
+        when(store.renewLease(scoped)).thenReturn(true);
+        ArgumentCaptor<ProducerRecord<String, String>> recordCaptor = ArgumentCaptor.forClass(ProducerRecord.class);
+        when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {
+            assertThat(MDC.get("organizationId")).isEqualTo(organizationId);
+            return CompletableFuture.completedFuture(null);
+        });
+
+        publisher.publish(scoped);
+
+        verify(kafka).send(recordCaptor.capture());
+        ProducerRecord<String, String> record = recordCaptor.getValue();
+        assertThat(new String(record.headers().lastHeader("organization_id").value(),
+                java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(organizationId);
+        assertThat(record.value()).isEqualTo(envelope);
+        assertThat(MDC.get("organizationId")).isNull();
+    }
+
+    @Test
+    void leavesTheOrganizationHeaderOutWhenTheEnvelopeHasNone() {
+        assertThat(OutboxEventPublisher.organizationOf("{}")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf("{\"organization_id\":null}")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf("{\"organization_id\":\"not-a-uuid\"}")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf("not json")).isNull();
+        assertThat(OutboxEventPublisher.organizationOf(null)).isNull();
     }
 
     @Test
     void brokerFailureIsRecordedWithItsCause() {
         when(store.renewLease(claim)).thenReturn(true);
         Throwable failure = new IllegalStateException("broker unavailable");
-        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload()))
+        when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(failure));
 
         publisher.publish(claim);
@@ -64,7 +132,7 @@ class OutboxEventPublisherTest {
     @Test
     void sendTimeoutIsRecordedWithoutMarkingPublished() {
         when(store.renewLease(claim)).thenReturn(true);
-        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenReturn(new CompletableFuture<>());
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(new CompletableFuture<>());
         OutboxEventPublisher shortTimeoutPublisher = publisher(Duration.ofMillis(25), Duration.ofSeconds(1));
 
         shortTimeoutPublisher.publish(claim);
@@ -83,14 +151,14 @@ class OutboxEventPublisherTest {
     void expiredOrReclaimedSnapshotIsNotSent() {
         publisher.publish(claim);
 
-        verify(kafka, never()).send(claim.topic(), claim.messageKey(), claim.payload());
+        verify(kafka, never()).send(any(ProducerRecord.class));
         verify(store, never()).markPublished(claim);
     }
 
     @Test
     void interruptedWaitPreservesFlagAndReleasesClaim() {
         when(store.renewLease(claim)).thenReturn(true);
-        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenReturn(new CompletableFuture<>());
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(new CompletableFuture<>());
         Thread.currentThread().interrupt();
         try {
             publisher.publish(claim);
@@ -106,7 +174,7 @@ class OutboxEventPublisherTest {
     @Test
     void releaseFailurePreservesInterruptionAndDoesNotRecordFailure() {
         when(store.renewLease(claim)).thenReturn(true);
-        when(kafka.send(claim.topic(), claim.messageKey(), claim.payload())).thenReturn(new CompletableFuture<>());
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(new CompletableFuture<>());
         doThrow(new IllegalStateException("database unavailable")).when(store).releaseClaim(claim);
         Thread.currentThread().interrupt();
         try {

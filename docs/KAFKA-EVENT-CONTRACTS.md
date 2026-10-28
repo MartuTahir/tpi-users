@@ -910,10 +910,20 @@ serialized snake_case:
 | `payload.to` | string email | yes | Destination email address. |
 | `payload.variables` | object | yes | Exact template-variable schema for the selected event type. |
 | `payload.correlation_id` | string UUID | no | Quoted back by the delivery result. E4 uses the `roster_entry_id`; omitted when null. |
+| `payload.organization` | object | no | Organization branding resolved from the persisted recipient or invitation; omitted for platform accounts. |
+| `payload.organization.display_name` | string | yes, when `organization` is present | Validated public display name, falling back to the organization name. |
+| `payload.organization.logo_url` | HTTPS URL | no | Validated public logo URL; omitted when no valid logo is configured. |
+| `payload.organization.primary_color` | string | no | Validated `#RGB` or `#RRGGBB` brand color. |
 
 The topic is `notifications.events` for every row. Unless a row says otherwise,
 the Kafka key and outbox aggregate id are the recipient's `user_id`, and the
 aggregate type is `user`.
+
+Users leaves `payload.to` and `payload.variables` unchanged when adding branding.
+The Notifications consumer's mail payload ignores unknown properties, so older
+consumers can continue reading requests with `payload.organization`. Users does
+not send `email_domain`: its organization email-domain list controls account
+registration and does not configure a sender domain.
 
 ### Mail event inventory
 

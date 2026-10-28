@@ -52,7 +52,7 @@ class AdminEmergencyRecoveryServiceTest {
         service = new AdminEmergencyRecoveryService(mock(AdminEmergencyCodeRepository.class),
                 mock(AdminEmergencyCredentials.class), credentials, audit,
                 Clock.fixed(Instant.parse("2026-10-22T12:00:00Z"), ZoneOffset.UTC), ephemeral, throttle);
-        when(ephemeral.find("desafio:" + CHALLENGE)).thenReturn(Optional.of(owner.toString()));
+        when(ephemeral.find("desafio:platform:" + CHALLENGE)).thenReturn(Optional.of(owner.toString()));
     }
 
     @Test
@@ -83,7 +83,7 @@ class AdminEmergencyRecoveryServiceTest {
 
     @Test
     void a_missing_challenge_is_still_refused_before_the_account_is_looked_at() {
-        when(ephemeral.find("desafio:" + CHALLENGE)).thenReturn(Optional.empty());
+        when(ephemeral.find("desafio:platform:" + CHALLENGE)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.consume(CHALLENGE, CODE)).isInstanceOf(ApiException.class);
 

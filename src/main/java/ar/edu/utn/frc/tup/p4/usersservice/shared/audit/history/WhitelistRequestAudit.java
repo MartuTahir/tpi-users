@@ -24,6 +24,11 @@ import java.util.UUID;
 @SuppressWarnings("PMD.AtLeastOneConstructor")
 public class WhitelistRequestAudit extends AuditRecord {
 
+    /** Organization scope at the time of the snapshot, or null for platform. */
+    @Column(name = "organization_id", columnDefinition = "CHAR(36)")
+    @JdbcTypeCode(SqlTypes.CHAR)
+    private UUID organizationId;
+
     /** Email the request is about. */
     @Column(name = "requested_email")
     private String requestedEmail;
@@ -60,44 +65,52 @@ public class WhitelistRequestAudit extends AuditRecord {
     private Instant resolvedAt;
 
     /**
-     * JPA only: audit rows are never created by the application.
-     */
+ * JPA only: audit rows are never created by the application.
+ */
     protected WhitelistRequestAudit() {
         // Empty: JPA instantiates entities through this constructor.
     }
 
     /**
-     * Returns the email the request is about.
-     *
-     * @return the requested email
-     */
+ * Returns the email the request is about.
+ *
+ * @return the requested email
+ */
     public String getRequestedEmail() {
         return requestedEmail;
     }
 
     /**
-     * Returns the user who made the request.
-     *
-     * @return the requester id
-     */
+ * Returns the organization scope at the time of the snapshot.
+ * @return the captured organization identifier, or null for platform requests
+ */
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    /**
+ * Returns the user who made the request.
+ *
+ * @return the requester id
+ */
     public UUID getRequestedBy() {
         return requestedBy;
     }
 
     /**
-     * Returns the reason given for the request.
-     *
-     * @return the reason
-     */
+ * Returns the reason given for the request.
+ *
+ * @return the reason
+ */
     public String getReason() {
         return reason;
     }
 
     /**
-     * Returns the status of the request.
-     *
-     * @return the status
-     */
+ * Returns the status of the request.
+ *
+ * @return the status
+ */
     public RequestStatus getStatus() {
         return status;
     }
@@ -108,28 +121,28 @@ public class WhitelistRequestAudit extends AuditRecord {
     }
 
     /**
-     * Returns the admin who resolved the request.
-     *
-     * @return the resolver id, or {@code null} while the request was pending
-     */
+ * Returns the admin who resolved the request.
+ *
+ * @return the resolver id, or {@code null} while the request was pending
+ */
     public UUID getResolvedBy() {
         return resolvedBy;
     }
 
     /**
-     * Returns the reason for rejecting the request.
-     *
-     * @return the rejection reason, or {@code null} when it was not rejected
-     */
+ * Returns the reason for rejecting the request.
+ *
+ * @return the rejection reason, or {@code null} when it was not rejected
+ */
     public String getRejectionReason() {
         return rejectionReason;
     }
 
     /**
-     * Returns when the request was resolved.
-     *
-     * @return the resolution instant, or {@code null} while it was pending
-     */
+ * Returns when the request was resolved.
+ *
+ * @return the resolution instant, or {@code null} while it was pending
+ */
     public Instant getResolvedAt() {
         return resolvedAt;
     }

@@ -1,20 +1,27 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /** Authenticates service clients and validates token scope and audience. */
 @Service
+@SuppressWarnings("PMD.CommentSize") // Public contracts document each request field.
 public class ServiceClientService {
 
     /** A service token may target only one destination audience. */
@@ -25,6 +32,12 @@ public class ServiceClientService {
 
     /** Wire name of the destination service in an error item. */
     private static final String FIELD_AUDIENCE = "audience";
+
+    /** Wire name of the acting account in an error item. */
+    private static final String FIELD_ON_BEHALF_OF = "on_behalf_of";
+
+    /** Per-client grant stored in the allowed-scope list to opt into delegation. */
+    public static final String ON_BEHALF_OF_SCOPE = "users.authz.on-behalf-of";
 
     /** Repository of registered service clients. */
     private final ServiceClientRepository repository;
@@ -38,6 +51,9 @@ public class ServiceClientService {
     /** Closed catalogue of scopes that can be issued over HTTP. */
     private final ScopeCatalog scopeCatalog;
 
+    /** Active account lookup for delegated actors. */
+    private final UserRepository users;
+
     /**
      * Creates the service with its collaborators.
      *
@@ -45,16 +61,34 @@ public class ServiceClientService {
      * @param secretVerifier constant-time verifier for client secrets
      * @param tokenService issues signed JWTs for authenticated clients
      * @param catalog closed catalogue of issuable scopes
+     * @param userRepository active account lookup for delegated actors
      */
+    @Autowired
     public ServiceClientService(
             ServiceClientRepository clientRepository,
             UniformCostPasswordVerifier secretVerifier,
             TokenService tokenService,
-            ScopeCatalog catalog) {
+            ScopeCatalog catalog,
+            UserRepository userRepository) {
         this.repository = clientRepository;
         this.secrets = secretVerifier;
         this.tokens = tokenService;
         this.scopeCatalog = catalog;
+        this.users = userRepository;
+    }
+
+    /**
+     * Compatibility constructor for callers that never request actor delegation.
+     * @param clientRepository repository of registered service clients
+     * @param secretVerifier constant-time verifier for client secrets
+     * @param tokenService issues signed JWTs for authenticated clients
+     * @param catalog closed catalogue of issuable scopes
+     */
+    public ServiceClientService(ServiceClientRepository clientRepository,
+                                UniformCostPasswordVerifier secretVerifier,
+                                TokenService tokenService,
+                                ScopeCatalog catalog) {
+        this(clientRepository, secretVerifier, tokenService, catalog, null);
     }
 
     /**
@@ -67,6 +101,22 @@ public class ServiceClientService {
      */
     @Transactional(readOnly = true)
     public String issueServiceToken(String clientId, String secret, String scope, String audience) {
+        return issueServiceToken(clientId, secret, scope, audience, null);
+    }
+
+    /**
+     * Issues a service token, optionally attributed to an active person account.
+     *
+     * @param clientId public client id
+     * @param secret client secret
+     * @param scope requested scopes
+     * @param audience destination service
+     * @param onBehalfOf optional actor account UUID
+     * @return signed service JWT
+     */
+    @Transactional(readOnly = true)
+    public String issueServiceToken(String clientId, String secret, String scope, String audience,
+                                   String onBehalfOf) {
         // Same reasoning as the person login: an Optional.filter(...) here only
         // reaches the BCrypt when the clientId exists, and the ~100 ms gap
         // enumerates the registered clients even though the answer is the same
@@ -110,8 +160,45 @@ public class ServiceClientService {
                             + derivedAudience + "'.", FIELD_AUDIENCE, List.of(derivedAudience));
         }
 
-        return tokens.signServiceToken(
-                TokenClaims.forService(clientId, audience, requestedScopes).build());
+        UUID actorId = resolveActiveActor(client, onBehalfOf);
+        TokenClaims.Builder claims = TokenClaims.forService(clientId, audience, requestedScopes);
+        if (actorId != null) {
+            claims.withOnBehalfOf(actorId);
+        }
+        return tokens.signServiceToken(claims.build());
+    }
+
+    private UUID resolveActiveActor(ServiceClient client, String requestedActor) {
+        if (requestedActor == null) {
+            return null;
+        }
+        if (!client.getAllowedScopes().contains(ON_BEHALF_OF_SCOPE)) {
+            throw ApiException.invalidValue("This client is not enabled to delegate an actor.",
+                    FIELD_ON_BEHALF_OF);
+        }
+
+        UUID actorId;
+        String normalized = requestedActor.trim();
+        try {
+            actorId = UUID.fromString(normalized);
+        } catch (IllegalArgumentException exception) {
+            ApiException error = invalidActor();
+            error.initCause(exception);
+            throw error;
+        }
+        if (!actorId.toString().equalsIgnoreCase(normalized)) {
+            throw invalidActor();
+        }
+
+        User actor = users.findByIdAndDeletedAtIsNull(actorId)
+                .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
+                .orElseThrow(ServiceClientService::invalidActor);
+        return actor.getId();
+    }
+
+    private static ApiException invalidActor() {
+        return ApiException.invalidValue("on_behalf_of must identify an active account.",
+                FIELD_ON_BEHALF_OF);
     }
 
     private void validateRequestedScope(Set<String> allowedScopes, String requestedScope) {

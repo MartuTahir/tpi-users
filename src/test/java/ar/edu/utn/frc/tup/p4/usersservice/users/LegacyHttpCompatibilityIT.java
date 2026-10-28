@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepos
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.LoginHistoryRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.WhitelistRequestRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
@@ -45,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Shared baseline-compatible assertions: no dependency on new routes or query classes. */
 @Transactional
 class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
     @Autowired UserRepository users;
     @Autowired EmailWhitelistRepository entries;
     @Autowired WhitelistRequestRepository requests;
@@ -54,6 +56,7 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired WebApplicationContext context;
     @Autowired EntityManager entityManager;
+    @Autowired InitialPackAssignment initialPacks;
     private MockMvc mvc;
     private User admin;
     private String prefix;
@@ -69,11 +72,13 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     }
 
     private User user(Role role, AccountStatus accountStatus, int index) {
-        User row = User.create("Legacy", "Person" + index, prefix + index + "@example.com", "hash", role, "v1");
+        User row = User.createForOrganization(TUP_ID, "Legacy", "Person" + index,
+                prefix + index + "@example.com", "hash", role, "v1");
         row.forceStatusForTest(accountStatus);
         row.completeOnboarding(true);
         row.clearFirstLogin();
         users.saveAndFlush(row);
+        initialPacks.forRole(row.getId(), role);
         jdbc.update("UPDATE users SET created_at = ? WHERE id = ?", java.sql.Timestamp.from(START.plusSeconds(index)),
                 row.getId().toString());
         return row;
@@ -81,7 +86,8 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
 
     private MockHttpServletRequestBuilder query(String route, String parameters, User actor) {
         return get("/api/users" + route + "?" + parameters).header("X-Principal-Type", "user")
-                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name());
+                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name())
+                .header("X-Organization-Id", TUP_ID.toString());
     }
 
     private JsonNode read(String route, String parameters, User actor) throws Exception {
@@ -148,14 +154,20 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
                 assertThat(row.get(field).isTextual()).isTrue();
             }
         }
-        assertThat(read("", "page=1&size=1&q=absent&status=UNKNOWN&sort=ignored", actor)).isEqualTo(rows);
+        JsonNode filtered = read("", "page=1&size=1&q=absent&status=UNKNOWN&sort=ignored", actor);
+        assertThat(filtered.get("items").isArray()).isTrue();
+        assertThat(filtered.get("items")).isEmpty();
+        assertThat(filtered.get("page").intValue()).isEqualTo(1);
+        assertThat(filtered.get("size").intValue()).isEqualTo(1);
+        assertThat(filtered.get("total_elements").intValue()).isZero();
+        assertThat(filtered.get("total_pages").intValue()).isZero();
     }
 
     @Test
     void legacy_queue_is_complete_preserves_strings_and_does_not_expire_on_read() throws Exception {
         List<String> ids = new ArrayList<>();
         for (int index = 0; index < 108; index++) {
-            var row = WhitelistRequest.create(prefix + index + "@queue.example.com", admin.getId(), "",
+            var row = WhitelistRequest.createForOrganization(TUP_ID, prefix + index + "@queue.example.com", admin.getId(), "",
                     START.plusSeconds(index), START.plusSeconds(1000));
             if (index == 105) {
                 row.approve(admin.getId());
@@ -171,7 +183,9 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
         }
         JsonNode all = read("/whitelist/requests", "", admin);
         assertThat(all.isArray()).isTrue();
-        assertThat(all.size()).isEqualTo(requests.count());
+        Long organizationRequests = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM whitelist_requests WHERE organization_id = ?", Long.class, TUP_ID.toString());
+        assertThat(all.size()).isEqualTo(organizationRequests.intValue());
         var fixture = StreamSupport.stream(all.spliterator(), false)
                 .filter(row -> row.get("email").asText().startsWith(prefix)).toList();
         assertThat(fixture.stream().map(row -> row.get("id").asText()).toList()).containsExactlyElementsOf(ids.reversed());
@@ -189,7 +203,8 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     void whitelist_default_blank_and_explicit_pages_keep_flat_metadata_and_nullable_invitation() throws Exception {
         List<String> ids = new ArrayList<>();
         for (int index = 0; index < 25; index++) {
-            var row = entries.saveAndFlush(EmailWhitelist.create(prefix + index + "@whitelist.example.com", Role.PROFESSOR, admin.getId()));
+            var row = entries.saveAndFlush(EmailWhitelist.createForOrganization(TUP_ID,
+                    prefix + index + "@whitelist.example.com", Role.PROFESSOR, admin.getId()));
             jdbc.update("UPDATE email_whitelist SET created_at = ? WHERE id = ?", java.sql.Timestamp.from(START.plusSeconds(index)), row.getId().toString());
             ids.add(row.getId().toString());
         }
@@ -245,10 +260,12 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
     void legacy_extras_and_repeated_paging_preserve_the_original_response(String parameters) throws Exception {
         User manager = user(Role.GESTOR, AccountStatus.ACTIVE, 1);
         for (int index = 0; index < 12; index++) {
-            entries.saveAndFlush(EmailWhitelist.create(prefix + index + "@legacy.example.com", Role.PROFESSOR, admin.getId()));
+            entries.saveAndFlush(EmailWhitelist.createForOrganization(TUP_ID,
+                    prefix + index + "@legacy.example.com", Role.PROFESSOR, admin.getId()));
             history.saveAndFlush(LoginHistory.create(manager.getId(), START.plusSeconds(index), "203.0.113.8", "own", "AR", "City"));
         }
-        entries.saveAndFlush(EmailWhitelist.create(prefix + "@hidden.example.com", Role.ADMIN, admin.getId()));
+        entries.saveAndFlush(EmailWhitelist.createForOrganization(TUP_ID,
+                prefix + "@hidden.example.com", Role.ADMIN, admin.getId()));
         history.saveAndFlush(LoginHistory.create(admin.getId(), START, "203.0.113.9", "other", "AR", "Other"));
         for (String route : List.of("/whitelist", "/me/access-history")) {
             JsonNode baseline = read(route, "", manager);

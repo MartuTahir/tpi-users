@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +22,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,6 +37,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     private static final String ACTIVE_IDS = "users.directory.active-ids";
     private static final String ACCESS_DENIED = "https://tpi.utn.frc/errors/access-denied";
     private static final String VALIDATION = "https://tpi.utn.frc/errors/validation";
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort
     int port;
@@ -41,10 +46,18 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     UserRepository userRepository;
 
     @Autowired
+    OrganizationRepository organizationRepository;
+
+    @Autowired
     ObjectMapper objectMapper;
 
     private User seed(String first, String last, Role role, AccountStatus status) {
-        User user = User.create(first, last, "dir-" + UUID.randomUUID() + "@utn.edu.ar",
+        return seed(TUP_ID, first, last, role, status);
+    }
+
+    private User seed(UUID organizationId, String first, String last, Role role, AccountStatus status) {
+        User user = User.createForOrganization(
+                organizationId, first, last, "dir-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$04$abcdefghijklmnopqrstuuW9f0Y5dO5W6E9d5J3g7V8x9Z0a1b2c3", role, "v1");
         user.forceStatusForTest(status);
         return userRepository.saveAndFlush(user);
@@ -133,6 +146,86 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void search_lookup_and_batch_ids_are_scoped_to_gateway_organization_context() throws Exception {
+        Organization organizationB = organizationRepository.saveAndFlush(
+                Organization.create("directory-org-b-" + UUID.randomUUID().toString().substring(0, 8), "Organization B"));
+        String tag = "Org" + UUID.randomUUID().toString().substring(0, 8);
+        User tupUser = seed(tag + " Shared", "Person", Role.STUDENT, AccountStatus.ACTIVE);
+        User organizationBUser = seed(organizationB.getId(), tag + " Shared", "Person", Role.STUDENT,
+                AccountStatus.ACTIVE);
+
+        JsonNode tupResults = json(get("/api/users/search?q=" + tag, "MS," + SEARCH), 200);
+        assertThat(tupResults.get("total_elements").asInt()).isEqualTo(1);
+        assertThat(tupResults.at("/content/0/user_id").asText()).isEqualTo(tupUser.getId().toString());
+
+        JsonNode organizationBResults = json(get("/api/users/search?q=" + tag, "MS," + SEARCH,
+                organizationB.getId()), 200);
+        assertThat(organizationBResults.get("total_elements").asInt()).isEqualTo(1);
+        assertThat(organizationBResults.at("/content/0/user_id").asText())
+                .isEqualTo(organizationBUser.getId().toString());
+
+        assertProblem(get("/api/users/lookup/" + tupUser.getId(), "MS," + LOOKUP, organizationB.getId()), 404,
+                "https://tpi.utn.frc/errors/user-not-found");
+        JsonNode ids = json(post("/api/users/by-ids", "{\"user_ids\":[\"" + tupUser.getId() + "\"]}",
+                "MS," + BY_IDS, organizationB.getId()), 200);
+        assertThat(ids.get(0).get("found").asBoolean()).isFalse();
+    }
+
+    @Test
+    void a_service_asserts_its_organization_with_the_organization_id_query_parameter() throws Exception {
+        // P9: the gateway strips X-Organization-Id for service tokens, so the
+        // query parameter is the only organization a service call can carry.
+        Organization organizationB = organizationRepository.saveAndFlush(
+                Organization.create("directory-p9-" + UUID.randomUUID().toString().substring(0, 8), "Organization P9"));
+        User organizationBUser = seed(organizationB.getId(), "P9" + UUID.randomUUID().toString().substring(0, 8),
+                "Person", Role.STUDENT, AccountStatus.ACTIVE);
+        String body = "{\"user_ids\":[\"" + organizationBUser.getId() + "\"]}";
+
+        JsonNode legacy = json(post("/api/users/by-ids", body, "MS," + BY_IDS), 200);
+        assertThat(legacy.get(0).get("found").asBoolean()).isFalse();
+
+        JsonNode asserted = json(post("/api/users/by-ids?organization_id=" + organizationB.getId(), body,
+                "MS," + BY_IDS), 200);
+        assertThat(asserted.get(0).get("found").asBoolean()).isTrue();
+        json(get("/api/users/lookup/" + organizationBUser.getId() + "?organization_id=" + organizationB.getId(),
+                "MS," + LOOKUP), 200);
+
+        assertProblem(post("/api/users/by-ids?organization_id=not-a-uuid", body, "MS," + BY_IDS),
+                401, "https://tpi.utn.frc/errors/not-authenticated");
+    }
+
+    @Test
+    void active_ids_name_the_organization_and_the_asserted_organization_limits_them() throws Exception {
+        Organization organizationB = organizationRepository.saveAndFlush(
+                Organization.create("directory-ai-" + UUID.randomUUID().toString().substring(0, 8), "Organization AI"));
+        User other = seed(organizationB.getId(), "Ai" + UUID.randomUUID().toString().substring(0, 8),
+                "Person", Role.STUDENT, AccountStatus.ACTIVE);
+        User tup = seed("Ai" + UUID.randomUUID().toString().substring(0, 8), "Tup", Role.STUDENT, AccountStatus.ACTIVE);
+
+        JsonNode scoped = json(get("/api/users/active-ids?size=500&organization_id=" + organizationB.getId(),
+                "MS," + ACTIVE_IDS), 200);
+        assertThat(scoped.get("total_elements").asInt()).isEqualTo(1);
+        assertThat(scoped.get("content").get(0).asText()).isEqualTo(other.getId().toString());
+        assertThat(scoped.get("items").get(0).get("user_id").asText()).isEqualTo(other.getId().toString());
+        assertThat(scoped.get("items").get(0).get("organization_id").asText())
+                .isEqualTo(organizationB.getId().toString());
+
+        Map<String, String> organizationOf = new HashMap<>();
+        int page = 0;
+        while (true) {
+            JsonNode body = json(get("/api/users/active-ids?page=" + page + "&size=500", "MS," + ACTIVE_IDS), 200);
+            body.get("items").forEach(n -> organizationOf.put(n.get("user_id").asText(),
+                    n.get("organization_id").isNull() ? null : n.get("organization_id").asText()));
+            if (page + 1 >= body.get("total_pages").asInt()) {
+                break;
+            }
+            page++;
+        }
+        assertThat(organizationOf).containsEntry(other.getId().toString(), organizationB.getId().toString())
+                .containsEntry(tup.getId().toString(), TUP_ID.toString());
+    }
+
+    @Test
     void search_without_matches_is_an_empty_page_and_wildcards_are_literal() throws Exception {
         JsonNode empty = json(get("/api/users/search?q=NoSuchName" + UUID.randomUUID(), "MS," + SEARCH), 200);
         assertThat(empty.get("content")).isEmpty();
@@ -179,7 +272,8 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     @Test
     void search_matches_legajo_and_email_by_prefix() throws Exception {
         String legajo = "9" + (long) (Math.random() * 1_000_000_000L);
-        User student = User.create("Leg", "Ajo", "leg-" + UUID.randomUUID() + "@utn.edu.ar",
+        User student = User.createForOrganization(TUP_ID, "Leg", "Ajo",
+                "leg-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$04$abcdefghijklmnopqrstuuW9f0Y5dO5W6E9d5J3g7V8x9Z0a1b2c3", Role.STUDENT, "v1");
         student.forceStatusForTest(AccountStatus.ACTIVE);
         student.setLegajo(legajo);
@@ -314,21 +408,39 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> get(String path, String scopes) throws IOException, InterruptedException {
-        return send(HttpRequest.newBuilder(uri(path)).GET(), scopes);
+        return get(path, scopes, null);
+    }
+
+    private HttpResponse<String> get(String path, String scopes, UUID organizationId)
+            throws IOException, InterruptedException {
+        return send(HttpRequest.newBuilder(uri(path)).GET(), scopes, organizationId);
     }
 
     private HttpResponse<String> post(String path, String body, String scopes)
             throws IOException, InterruptedException {
+        return post(path, body, scopes, null);
+    }
+
+    private HttpResponse<String> post(String path, String body, String scopes, UUID organizationId)
+            throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder(uri(path)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body)), scopes);
+                .POST(HttpRequest.BodyPublishers.ofString(body)), scopes, organizationId);
     }
 
     private HttpResponse<String> send(HttpRequest.Builder builder, String scopes)
+            throws IOException, InterruptedException {
+        return send(builder, scopes, null);
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder builder, String scopes, UUID organizationId)
             throws IOException, InterruptedException {
         if (scopes != null) {
             builder.header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                     .header(IdentityHeaders.SERVICE_ID, "chat-service")
                     .header(IdentityHeaders.SERVICE_SCOPES, scopes);
+        }
+        if (organizationId != null) {
+            builder.header(IdentityHeaders.ORGANIZATION_ID, organizationId.toString());
         }
         return HttpClient.newHttpClient().send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
