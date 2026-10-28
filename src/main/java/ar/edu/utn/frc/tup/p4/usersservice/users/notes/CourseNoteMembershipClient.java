@@ -52,15 +52,20 @@ public class CourseNoteMembershipClient implements NoteMembershipClient {
         return RestClient.builder().requestFactory(factory).build();
     }
 
-    /** @param cohort candidate cohort
+    /** @param organization organization of the person's account; without one no call is made
+     * @param cohort candidate cohort
      * @param person individual being verified, including the requester
      * @return fail-closed authority result
      */
     @Override
-    public Access check(UUID cohort, UUID person) {
+    public Access check(UUID organization, UUID cohort, UUID person) {
+        if (organization == null) {
+            return Access.DENIED;
+        }
         try {
-            return rest.get().uri(properties.baseUrl() + "/api/course/course-cohorts/{cohort}/membership?user_id={person}",
-                            cohort, person)
+            return rest.get().uri(properties.baseUrl()
+                            + "/api/course/course-cohorts/{cohort}/membership?user_id={person}&organization_id={organization}",
+                            cohort, person, organization)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer "
                             + tokens.tokenFor(properties.audience(), Set.of("course.enrollment.read")))
                     .exchange((request, response) -> {

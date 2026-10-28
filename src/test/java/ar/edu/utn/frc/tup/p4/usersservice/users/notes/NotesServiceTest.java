@@ -33,6 +33,7 @@ class NotesServiceTest {
     private final UUID owner = UUID.randomUUID();
     private final UUID peer = UUID.randomUUID();
     private final UUID cohort = UUID.randomUUID();
+    private final UUID organization = UUID.randomUUID();
     private final Instant now = Instant.parse("2026-10-21T12:00:00Z");
     private final NotesService service = new NotesService(users, authors, store, memberships,
             Clock.fixed(now, ZoneOffset.UTC));
@@ -65,8 +66,8 @@ class NotesServiceTest {
     @Test
     void forgedPeerIsNotReadFromRedisEvenWhenRequesterIsAMember() {
         User candidate = account(peer);
-        when(memberships.check(cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
-        when(memberships.check(cohort, peer)).thenReturn(NoteMembershipClient.Access.DENIED);
+        when(memberships.check(organization, cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
+        when(memberships.check(organization, cohort, peer)).thenReturn(NoteMembershipClient.Access.DENIED);
         when(users.findByIdInAndDeletedAtIsNull(List.of(peer))).thenReturn(List.of(candidate));
         assertThat(service.feed(owner, cohort, List.of(peer)).notes()).isEmpty();
         verify(store).read(List.of(owner));
@@ -74,33 +75,33 @@ class NotesServiceTest {
 
     @Test
     void verifiesRequesterBeforeCheckingAnyPeer() {
-        when(memberships.check(cohort, owner)).thenReturn(NoteMembershipClient.Access.DENIED);
+        when(memberships.check(organization, cohort, owner)).thenReturn(NoteMembershipClient.Access.DENIED);
         service.feed(owner, cohort, List.of(peer));
-        verify(memberships, never()).check(cohort, peer);
+        verify(memberships, never()).check(organization, cohort, peer);
         verify(store).read(List.of(owner));
     }
 
     @Test
     void upstreamFailureReturnsOnlyOwnNoteAndMarksVisibilityPartial() {
-        when(memberships.check(cohort, owner)).thenReturn(NoteMembershipClient.Access.UNAVAILABLE);
+        when(memberships.check(organization, cohort, owner)).thenReturn(NoteMembershipClient.Access.UNAVAILABLE);
         assertThat(service.feed(owner, cohort, List.of(peer)).visibilityPartial()).isTrue();
         verify(store).read(List.of(owner));
     }
 
     @Test
     void eligiblePeerMustAlsoHaveAnActiveLocalAccount() {
-        when(memberships.check(cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
+        when(memberships.check(organization, cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
         when(users.findByIdInAndDeletedAtIsNull(List.of(peer))).thenReturn(List.of());
         service.feed(owner, cohort, List.of(peer));
-        verify(memberships, never()).check(cohort, peer);
+        verify(memberships, never()).check(organization, cohort, peer);
         verify(store).read(List.of(owner));
     }
 
     @Test
     void expiredNotesAreRemovedAtReadTimeAndOwnNoteSortsFirst() {
         User candidate = account(peer);
-        when(memberships.check(cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
-        when(memberships.check(cohort, peer)).thenReturn(NoteMembershipClient.Access.ALLOWED);
+        when(memberships.check(organization, cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
+        when(memberships.check(organization, cohort, peer)).thenReturn(NoteMembershipClient.Access.ALLOWED);
         when(users.findByIdInAndDeletedAtIsNull(List.of(peer))).thenReturn(List.of(candidate));
         Note own = new Note(UUID.randomUUID(), owner, "own", now.minusSeconds(1), now.plusSeconds(10));
         Note expired = new Note(UUID.randomUUID(), peer, "expired", now.minusSeconds(86400), now);
@@ -127,8 +128,8 @@ class NotesServiceTest {
     void revokedPeerIsRecheckedOnEveryRequestRatherThanCached() {
         User candidate = account(peer);
         when(users.findByIdInAndDeletedAtIsNull(List.of(peer))).thenReturn(List.of(candidate));
-        when(memberships.check(cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
-        when(memberships.check(cohort, peer)).thenReturn(NoteMembershipClient.Access.ALLOWED,
+        when(memberships.check(organization, cohort, owner)).thenReturn(NoteMembershipClient.Access.ALLOWED);
+        when(memberships.check(organization, cohort, peer)).thenReturn(NoteMembershipClient.Access.ALLOWED,
                 NoteMembershipClient.Access.DENIED);
         service.feed(owner, cohort, List.of(peer));
         service.feed(owner, cohort, List.of(peer));
@@ -151,12 +152,13 @@ class NotesServiceTest {
     void rejectsOversizedCandidateListsBeforeAcademicCalls() {
         assertThatThrownBy(() -> service.feed(owner, cohort,
                 java.util.stream.Stream.generate(UUID::randomUUID).limit(21).toList())).isInstanceOf(ApiException.class);
-        verify(memberships, never()).check(any(), any());
+        verify(memberships, never()).check(any(), any(), any());
     }
 
     private User account(UUID id) {
         User user = mock(User.class);
         when(user.getId()).thenReturn(id);
+        when(user.getOrganizationId()).thenReturn(organization);
         when(user.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
         when(user.getRole()).thenReturn(Role.STUDENT);
         return user;
