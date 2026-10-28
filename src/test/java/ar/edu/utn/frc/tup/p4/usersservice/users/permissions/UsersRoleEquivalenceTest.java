@@ -198,10 +198,11 @@ class UsersRoleEquivalenceTest {
 
     @Test
     void llmOwnDataReadsAreStudentOnlyAndStaffReadsStayWithStaff() {
-        Set<String> ownDataCodes = Set.of("llm.my-budget.read", "llm.my-evaluation.read", "llm.my-rag.read");
+        Set<String> ownDataCodes = Set.of("llm.my-budget.read", "llm.my-evaluation.read");
         Set<String> staffCodes = Set.of("llm.budget.read", "llm.evaluation.read", "llm.rag.read");
 
         assertThat(FactoryPack.STUDENT.permissions()).containsAll(ownDataCodes).doesNotContainAnyElementsOf(staffCodes);
+        assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("llm.my-rag.read");
         List.of(FactoryPack.PROFESSOR, FactoryPack.GESTOR, FactoryPack.ADMIN).forEach(pack -> {
             assertThat(pack.permissions()).containsAll(staffCodes).doesNotContainAnyElementsOf(ownDataCodes);
         });

@@ -42,8 +42,6 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class FactoryPackSeederTest {
 
-    private static final String BASE_PACKS_WRITE = UsersPermissions.PLATFORM_BASE_PACKS_WRITE;
-
     @Mock private PermissionPackRepository packs;
     @Mock private UserPackAssignmentRepository assignments;
     @Mock private AccessVersionService versions;
@@ -85,18 +83,10 @@ class FactoryPackSeederTest {
         return pack;
     }
 
-    private static Set<String> withBasePacksWrite(Set<String> permissions) {
-        Set<String> all = new HashSet<>(permissions);
-        all.add(BASE_PACKS_WRITE);
-        return all;
-    }
-
     private void storeAllAsSeen() {
         for (FactoryPack definition : FactoryPack.values()) {
-            Set<String> desired = definition == FactoryPack.PLATFORM_SUPER_ADMIN
-                    ? withBasePacksWrite(definition.permissions()) : definition.permissions();
-            store(definition, desired);
-            seenCodes.put(definition.name(), desired);
+            store(definition, definition.permissions());
+            seenCodes.put(definition.name(), definition.permissions());
         }
     }
 
@@ -107,11 +97,11 @@ class FactoryPackSeederTest {
         assertThat(saved).hasSize(FactoryPack.values().length);
         PermissionPack platform = saved.stream().filter(p -> p.getKey().equals("PLATFORM_SUPER_ADMIN")).findFirst()
                 .orElseThrow();
-        assertThat(platform.getPermissions()).isEqualTo(withBasePacksWrite(FactoryPack.PLATFORM_SUPER_ADMIN
-                .permissions()));
+        assertThat(platform.getPermissions()).isEqualTo(FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
         PermissionPack student = saved.stream().filter(p -> p.getKey().equals("STUDENT")).findFirst().orElseThrow();
         assertThat(student.getPermissions()).isEqualTo(FactoryPack.STUDENT.permissions());
-        assertThat(recorded).extracting(PermissionCatalogSeenCode::getPermissionCode).contains(BASE_PACKS_WRITE);
+        assertThat(recorded).extracting(PermissionCatalogSeenCode::getPermissionCode)
+                .contains("platform.base-packs.write");
         verify(events, never()).publishEvent(any());
     }
 
@@ -156,22 +146,25 @@ class FactoryPackSeederTest {
     @Test
     void aCodeNeverSeenIsSeededOnceWithItsAuditLine() {
         storeAllAsSeen();
-        seenCodes.put(FactoryPack.PLATFORM_SUPER_ADMIN.name(), FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
-        PermissionPack platform = store(FactoryPack.PLATFORM_SUPER_ADMIN, FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
+        String missing = "users.platform-settings.write";
+        Set<String> platformPermissions = new HashSet<>(FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
+        platformPermissions.remove(missing);
+        seenCodes.put(FactoryPack.PLATFORM_SUPER_ADMIN.name(), Set.copyOf(platformPermissions));
+        PermissionPack platform = store(FactoryPack.PLATFORM_SUPER_ADMIN, Set.copyOf(platformPermissions));
         UUID holder = UUID.randomUUID();
         when(assignments.findUserIdsByPackId(platform.getId())).thenReturn(List.of(holder));
 
         seeder.seed();
 
-        assertThat(platform.getPermissions()).contains(BASE_PACKS_WRITE);
+        assertThat(platform.getPermissions()).contains(missing);
         verify(versions).advance(List.of(holder));
         ArgumentCaptor<AccessChanged> change = ArgumentCaptor.forClass(AccessChanged.class);
         verify(events).publishEvent(change.capture());
         assertThat(change.getValue().operation()).isEqualTo(FactoryPackSeeder.SEEDED);
-        assertThat(change.getValue().detail()).isEqualTo(BASE_PACKS_WRITE);
+        assertThat(change.getValue().detail()).isEqualTo(missing);
         assertThat(change.getValue().packId()).isEqualTo(platform.getId());
         assertThat(change.getValue().actorId()).isNull();
-        assertThat(recorded).extracting(PermissionCatalogSeenCode::getPermissionCode).containsExactly(BASE_PACKS_WRITE);
+        assertThat(recorded).extracting(PermissionCatalogSeenCode::getPermissionCode).containsExactly(missing);
     }
 
     @Test
@@ -197,13 +190,8 @@ class FactoryPackSeederTest {
         Map<String, Set<String>> defaults = BasePacks.catalogDefaults(catalog);
 
         assertThat(defaults.get("ORG_ADMIN")).isEqualTo(defaults.get("ADMIN")).contains("course.stats.read");
-        assertThat(defaults.get("PLATFORM_SUPER_ADMIN")).contains(BASE_PACKS_WRITE);
         for (FactoryPack pack : FactoryPack.values()) {
-            Set<String> outsideFactory = new HashSet<>(defaults.getOrDefault(pack.name(), Set.of()));
-            outsideFactory.removeAll(pack.permissions());
-            // Every default but the new base pack code was already seeded by V194-V199: a fresh database matches.
-            assertThat(outsideFactory).as(pack.name())
-                    .isEqualTo(pack == FactoryPack.PLATFORM_SUPER_ADMIN ? Set.of(BASE_PACKS_WRITE) : Set.of());
+            assertThat(defaults.getOrDefault(pack.name(), Set.of())).as(pack.name()).isEqualTo(pack.permissions());
         }
     }
 }
