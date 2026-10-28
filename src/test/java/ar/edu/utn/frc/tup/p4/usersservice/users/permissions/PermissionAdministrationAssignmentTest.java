@@ -117,8 +117,26 @@ class PermissionAdministrationAssignmentTest {
     }
 
     @Test
-    void anActorCanClearADenialForAPermissionTheyDoNotHold() {
+    void anActorCannotClearAnotherAccountsDenialForAPermissionTheyDoNotHold() {
         String code = "course.attendances.read";
+        UserPermissionGrant denial = UserPermissionGrant.of(target.getId(), code,
+                UserPermissionGrant.Effect.DENY, actorId, Instant.now());
+        when(grants.findByUserIdAndPermissionCode(target.getId(), code)).thenReturn(Optional.of(denial));
+        when(effective.grantsOf(target.getId())).thenReturn(new AccessGrants(
+                List.of(Set.of(code)), Set.of(), Set.of(code)));
+
+        assertThatThrownBy(() -> administration.clearPermission(actorId, target.getId(), code))
+                .isInstanceOfSatisfying(PermissionRuleException.class,
+                        exception -> org.assertj.core.api.Assertions.assertThat(exception.rule())
+                                .isEqualTo(PermissionRuleException.Rule.ESCALATION));
+
+        verify(grants, never()).delete(any());
+        verify(versions, never()).advance(any());
+    }
+
+    @Test
+    void anActorCanClearADenialForAPermissionTheyHold() {
+        String code = UsersPermissions.ACCESS_WRITE;
         UserPermissionGrant denial = UserPermissionGrant.of(target.getId(), code,
                 UserPermissionGrant.Effect.DENY, actorId, Instant.now());
         when(grants.findByUserIdAndPermissionCode(target.getId(), code)).thenReturn(Optional.of(denial));
@@ -133,5 +151,21 @@ class PermissionAdministrationAssignmentTest {
 
         verify(grants).delete(denial);
         verify(versions).advance(List.of(target.getId()));
+    }
+
+    @Test
+    void theAdministratorRolePackStillNeedsToStayWithinTheActorsPermissions() {
+        PermissionPack admin = PermissionPack.system(FactoryPack.ADMIN.name(), "Admin",
+                AccountKind.ORGANIZATION, FactoryPack.ADMIN.permissions(), Instant.now());
+        when(packs.findByIdAndDeletedAtIsNull(admin.getId())).thenReturn(Optional.of(admin));
+        when(effective.grantsOf(target.getId())).thenReturn(AccessGrants.none());
+        when(assignments.existsById(any())).thenReturn(false);
+
+        assertThatThrownBy(() -> administration.assignPack(actorId, target.getId(), admin.getId()))
+                .isInstanceOfSatisfying(PermissionRuleException.class,
+                        exception -> org.assertj.core.api.Assertions.assertThat(exception.rule())
+                                .isEqualTo(PermissionRuleException.Rule.ESCALATION));
+
+        verify(assignments, never()).save(any());
     }
 }

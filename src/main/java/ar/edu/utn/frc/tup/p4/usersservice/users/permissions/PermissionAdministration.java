@@ -355,8 +355,9 @@ public class PermissionAdministration {
         if (assignments.existsById(new UserPackAssignment.Key(targetId, packId))) {
             return;
         }
-        // Role packs are explicit access assignments; custom packs and direct grants remain bounded by the actor.
-        if (!isOrganizationRolePack(pack)) {
+        // Base role packs are explicit access assignments; the administrator pack, custom packs and direct grants
+        // remain bounded by what the actor holds.
+        if (!isOrganizationRolePack(pack) || FactoryPack.ADMIN.name().equals(pack.getKey())) {
             AccessGrants before = effective.grantsOf(targetId);
             List<Set<String>> packSets = new ArrayList<>(before.packs());
             packSets.add(pack.getPermissions());
@@ -429,7 +430,8 @@ public class PermissionAdministration {
 
     /**
      * Removes the added or denied mark of a permission on one account.
-     * Removing a denial re-enables access supplied by another source and does not count as an elevation.
+     * Removing a denial re-enables access supplied by another source, so it counts as an elevation unless
+     * the actor is taking back a restriction they set on themselves.
      *
      * @param actorId who removes it
      * @param targetId the account
@@ -444,7 +446,6 @@ public class PermissionAdministration {
         // Taking back a restriction one set on oneself never needs the access right, which the restriction may remove.
         boolean ownDenial = actorId.equals(targetId) && grant.getEffect() == UserPermissionGrant.Effect.DENY
                 && actorId.equals(grant.getCreatedByUserId());
-        boolean removingDenial = grant.getEffect() == UserPermissionGrant.Effect.DENY;
         if (!ownDenial) {
             requireAccessRight(actor, target);
         }
@@ -453,7 +454,7 @@ public class PermissionAdministration {
         Set<String> denials = new HashSet<>(before.denials());
         extras.remove(code);
         denials.remove(code);
-        if (!removingDenial) {
+        if (!ownDenial) {
             EscalationGuard.requireNoEscalation(actor.permissions(), before,
                     new AccessGrants(before.packs(), extras, denials));
         }
