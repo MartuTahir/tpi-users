@@ -171,12 +171,11 @@ public class InvitationRedemptionServiceImpl implements InvitationRedemptionServ
             return CourseCheck.INVALID_TOKEN;
         }
         CourseRosterCheck rosterCheck = roster.checkScoped(invitationCode, state.email(), state.organizationId());
-        UUID sourceOrganizationId = roster.resolveRequestOrganization(rosterCheck.organizationId(), state.organizationId());
-        if (!state.organizationId().equals(sourceOrganizationId)) {
+        if (rosterCheck.membership() == RosterMembership.MEMBER
+                && rosterCheck.membershipIn(state.organizationId()) != RosterMembership.MEMBER) {
             return CourseCheck.INVALID_TOKEN;
         }
-        RosterMembership membership = rosterCheck.membership();
-        return switch (membership) {
+        return switch (rosterCheck.membership()) {
             case MEMBER -> CourseCheck.MEMBER;
             case UNAVAILABLE -> CourseCheck.UNAVAILABLE;
             case NOT_MEMBER -> spendAttempt(token, state, account.get());

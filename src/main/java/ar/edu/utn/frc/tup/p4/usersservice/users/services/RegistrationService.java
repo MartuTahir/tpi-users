@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
@@ -121,9 +120,6 @@ public class RegistrationService {
     /** Cross-namespace email lock shared with every account creation route. */
     private final UserEmailScopeGuard emailScopeGuard;
 
-    /** Trusted course origin until Courses publishes organization ownership. */
-    private final CourseOriginProperties courseOrigin;
-
     /** Parameters Backoffice can change; the invitation code lifetime is one of them. */
     private final DynamicParameters dynamicParameters;
 
@@ -155,7 +151,6 @@ public class RegistrationService {
      * @param frontendUrl public URL of the frontend
      * @param rosterClient asks Courses whether a student is on the roster
      * @param scopeGuard serializes platform/organization primary-email claims
-     * @param originProperties trusted organization source for Courses
      * @param transactionManager opens the activation transaction after the roster lookup
      * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      * @param userUpsertedPublisher publishes the directory copy of an account that became ACTIVE
@@ -174,7 +169,6 @@ public class RegistrationService {
                             @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl,
                             CourseRosterClient rosterClient,
                             UserEmailScopeGuard scopeGuard,
-                            CourseOriginProperties originProperties,
                             PlatformTransactionManager transactionManager,
                             TermsAcceptanceRecorder termsAcceptanceRecorder,
                             UserUpsertedPublisher userUpsertedPublisher,
@@ -193,7 +187,6 @@ public class RegistrationService {
         this.frontUrl = frontendUrl;
         this.roster = rosterClient;
         this.emailScopeGuard = scopeGuard;
-        this.courseOrigin = originProperties;
         this.dynamicParameters = dynamicParametersCache;
         this.tx = new TransactionTemplate(transactionManager);
         this.userUpserted = userUpsertedPublisher;
@@ -224,25 +217,6 @@ public class RegistrationService {
             Objects.requireNonNull(invitationCode, "invitationCode is required");
             Objects.requireNonNull(institutionalEmail, "institutionalEmail is required");
         }
-    }
-
-    /**
- * Registers a STUDENT: institutional domain, legajo and invitation code.
- * The legajo is unique within the account's organization (DEC-50).
- *
- * @param firstNames the account holder's first names
- * @param lastNames the account holder's last names
- * @param legajo the student number
- * @param email the account email
- * @param password the initial password
- * @param invitationCode the invitation code from Courses
- * @param termsVersion the accepted terms version
- */
-    @Transactional
-    public void registerStudent(String firstNames, String lastNames, String legajo, String email,
-                                String password, String invitationCode, String termsVersion) {
-        registerStudent(firstNames, lastNames, legajo, email, password, invitationCode, termsVersion,
-                courseOrigin.courseOriginOrganizationId());
     }
 
     /**
@@ -278,9 +252,7 @@ public class RegistrationService {
         }
         u.setLegajo(studentLegajo);
         CourseRosterCheck proof = roster.checkScoped(invitationCode, u.getEmail(), organizationId);
-        UUID sourceOrganizationId = roster.resolveRequestOrganization(proof.organizationId(), organizationId);
-        if (proof.membership() != RosterMembership.MEMBER || sourceOrganizationId == null
-                || !sourceOrganizationId.equals(organizationId)) {
+        if (proof.membershipIn(organizationId) != RosterMembership.MEMBER) {
             throw ApiException.invalidInvitation();
         }
         emailScopeGuard.assertAvailable(organizationId, u.getEmail(), u.getId());
@@ -415,15 +387,6 @@ public class RegistrationService {
     }
 
     /**
- * Activates the account behind the single-use token.
- *
- * @param token the activation token sent by email
- */
-    public void activate(String token) {
-        activate(token, courseOrigin.courseOriginOrganizationId());
-    }
-
-    /**
  * Activates only when the link is submitted within the namespace that issued it.
  * @param organizationId the organization identifier that scopes the operation.
  * @param token the token presented by the caller.
@@ -458,9 +421,7 @@ public class RegistrationService {
 
     private RosterMembership checkRosterForOrganization(String code, String email, UUID organizationId) {
         CourseRosterCheck result = roster.checkScoped(code, email, organizationId);
-        UUID sourceOrganizationId = roster.resolveRequestOrganization(result.organizationId(), organizationId);
-        return Objects.equals(sourceOrganizationId, organizationId)
-                ? result.membership() : RosterMembership.NOT_MEMBER;
+        return result.membershipIn(organizationId);
     }
 
     private void activateInTransaction(String token, RosterMembership membership, UUID organizationId) {
@@ -556,17 +517,6 @@ public class RegistrationService {
                 || user.getRole() == Role.ADMIN;
         return staffRole && !whitelist.existsByOrganizationIdAndEmailAndRoleAndDeletedAtIsNull(
                 user.getOrganizationId(), user.getEmail(), user.getRole());
-    }
-
-    /**
- * Anti-enumeration: the same response whether or not the account exists.
- *
- * @param email the email whose activation link is resent
- * @return the constant confirmation response
- */
-    @Transactional
-    public String resendActivation(String email) {
-        return resendActivation(email, courseOrigin.courseOriginOrganizationId());
     }
 
     /**

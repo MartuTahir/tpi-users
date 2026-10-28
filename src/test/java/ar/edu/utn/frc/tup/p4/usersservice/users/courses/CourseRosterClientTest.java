@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -74,12 +73,12 @@ class CourseRosterClientTest {
         return new CourseRosterClient((audience, scopes) -> {
             tokenRequest.set(audience + " " + String.join(",", scopes));
             return "svc-token";
-        }, props, new CourseOriginProperties(TUP_ID));
+        }, props);
     }
 
     @Test
     void a_200_means_the_email_is_on_the_roster() {
-        assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.MEMBER);
+        assertThat(check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.MEMBER);
     }
 
     @Test
@@ -89,24 +88,41 @@ class CourseRosterClientTest {
     }
 
     @Test
-    void a_200_without_organization_keeps_the_source_absent_for_the_caller_to_validate() {
+    void a_200_without_organization_is_a_contract_error_and_not_a_member() {
         responseBody.set("{\"member\":true}");
 
-        assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID).organizationId()).isNull();
+        assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID).membership())
+                .isEqualTo(RosterMembership.UNAVAILABLE);
+    }
+
+    @Test
+    void a_200_with_a_malformed_organization_is_a_contract_error_and_not_a_member() {
+        responseBody.set("{\"member\":true,\"organization_id\":\"not-a-uuid\"}");
+
+        assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID).membership())
+                .isEqualTo(RosterMembership.UNAVAILABLE);
+    }
+
+    @Test
+    void a_member_of_another_organization_is_not_a_member_here() {
+        java.util.UUID other = java.util.UUID.fromString("00000000-0000-4000-8000-000000000002");
+
+        assertThat(client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", other).membershipIn(other))
+                .isEqualTo(RosterMembership.NOT_MEMBER);
     }
 
     @Test
     void a_404_means_the_email_is_not_on_the_roster() {
         status.set(404);
 
-        assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.NOT_MEMBER);
+        assertThat(check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.NOT_MEMBER);
     }
 
     @Test
     void a_5xx_means_Courses_is_unavailable() {
         status.set(503);
 
-        assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
+        assertThat(check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
 
     @Test
@@ -115,21 +131,21 @@ class CourseRosterClientTest {
         // look like "not on the roster".
         status.set(403);
 
-        assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
+        assertThat(check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
 
     @Test
     void a_slow_answer_is_cut_by_the_timeout() {
         delayMillis.set(1_500);
 
-        assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
+        assertThat(check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
 
     @Test
     void an_unreachable_gateway_means_unavailable() {
         server.stop(0);
 
-        assertThat(client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
+        assertThat(check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
 
     @Test
@@ -139,26 +155,26 @@ class CourseRosterClientTest {
                 "course.enrollment.read", Duration.ofMillis(500));
         CourseRosterClient failing = new CourseRosterClient((audience, scopes) -> {
             throw new IllegalStateException("signing key unavailable");
-        }, props, new CourseOriginProperties(TUP_ID));
+        }, props);
 
-        assertThat(failing.check("K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
+        assertThat(check(failing, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
 
     @Test
     void the_call_carries_the_service_token_for_Courses() {
-        client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar");
+        check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar");
 
         assertThat(tokenRequest.get()).isEqualTo("course-service course.enrollment.read");
         assertThat(authorization.get()).isEqualTo("Bearer svc-token");
     }
 
     @Test
-    void an_unscoped_lookup_carries_only_the_roster_fields_and_an_encoded_email() {
-        client.check("K7M2P9QX4R", "ana+test@frc.utn.edu.ar");
+    void the_lookup_carries_the_roster_fields_the_organization_and_an_encoded_email() {
+        check(client, "K7M2P9QX4R", "ana+test@frc.utn.edu.ar");
 
         String query = requestUri.get().getRawQuery();
         assertThat(query).contains("invitationCode=K7M2P9QX4R");
-        assertThat(query).doesNotContain("organization_id");
+        assertThat(query).contains("organization_id=" + TUP_ID);
         assertThat(query).doesNotContain("ana+test");
         assertThat(URLDecoder.decode(query, StandardCharsets.UTF_8)).contains("email=ana+test@frc.utn.edu.ar");
     }
@@ -174,7 +190,7 @@ class CourseRosterClientTest {
     void the_incoming_request_id_is_forwarded() {
         MDC.put("requestId", "req-123");
 
-        client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar");
+        check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar");
 
         assertThat(requestId.get()).isEqualTo("req-123");
     }
@@ -184,19 +200,23 @@ class CourseRosterClientTest {
         String incoming = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         MDC.put("traceparent", incoming);
 
-        client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar");
+        check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar");
 
         assertThat(traceparent.get()).isEqualTo(incoming);
     }
 
     @Test
     void a_request_id_is_generated_when_there_is_none() {
-        client.check("K7M2P9QX4R", "ana@frc.utn.edu.ar");
+        check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar");
 
         assertThat(requestId.get()).isNotBlank();
         assertThat(traceparent.get()).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-01");
         assertThat(MDC.get("requestId")).isNull();
         assertThat(MDC.get("traceparent")).isNull();
+    }
+
+    private static RosterMembership check(CourseRosterClient roster, String code, String email) {
+        return roster.checkScoped(code, email, TUP_ID).membership();
     }
 
     private static void respond(HttpExchange ex, int code, String body) throws IOException {

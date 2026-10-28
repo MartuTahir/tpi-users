@@ -15,7 +15,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenServi
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CohortInvitationListener;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.CourseEventPoisonException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -85,8 +84,23 @@ class CohortInvitationListenerIT extends AbstractIntegrationTest {
                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
                 "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                           "organization_id":"%s",
                            "link_ttl_seconds":604800,"resend":%s,"entries":[%s]}}
-               """.formatted(eventId, PRODUCER, UUID.randomUUID(), cohortId, resend, json);
+               """.formatted(eventId, PRODUCER, UUID.randomUUID(), cohortId, TUP_ID, resend, json);
+    }
+
+    @Test
+    void an_event_without_organization_is_rejected_and_writes_nothing() {
+        UUID cohort = UUID.randomUUID();
+        String event = envelopeWith(UUID.randomUUID(), cohort, false,
+                UUID.randomUUID().toString(), uniqueEmail("no-org"))
+                .replace("\"organization_id\":\"" + TUP_ID + "\",", "");
+
+        assertThatThrownBy(() -> listener.consume(event))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no organization_id");
+
+        assertThat(classificationsFor(cohort)).isEmpty();
     }
 
     private List<JsonNode> classificationsFor(UUID cohortId) {

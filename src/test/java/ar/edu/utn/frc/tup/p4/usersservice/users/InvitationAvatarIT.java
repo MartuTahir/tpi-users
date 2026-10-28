@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.InvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationFlowService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
@@ -62,6 +62,8 @@ import static org.mockito.Mockito.when;
 @TestPropertySource(properties = {"users.storage.access-key=test", "users.storage.secret-key=test"})
 class InvitationAvatarIT extends AbstractIntegrationTest {
 
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String BASE = "/api/users/public/invitations";
     private static final String PASSWORD = "Invitacion2026!";
 
@@ -85,8 +87,8 @@ class InvitationAvatarIT extends AbstractIntegrationTest {
     }
 
     private String issue(String email) {
-        return tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(), InvitationKind.NEW,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        return tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(), InvitationKind.NEW,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
     }
 
     private HttpResponse<String> post(String path, String body) throws Exception {

@@ -132,7 +132,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         deactivated.deactivate();
         userRepository.saveAndFlush(deactivated);
 
-        JsonNode page = json(get("/api/users/search?q=" + tag, "MS," + SEARCH), 200);
+        JsonNode page = json(get("/api/users/search?q=" + tag, "MS," + SEARCH, TUP_ID), 200);
         assertThat(page.get("total_elements").asInt()).isEqualTo(1);
         assertThat(page.get("total_pages").asInt()).isEqualTo(1);
         assertThat(page.get("page").asInt()).isZero();
@@ -154,7 +154,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         User organizationBUser = seed(organizationB.getId(), tag + " Shared", "Person", Role.STUDENT,
                 AccountStatus.ACTIVE);
 
-        JsonNode tupResults = json(get("/api/users/search?q=" + tag, "MS," + SEARCH), 200);
+        JsonNode tupResults = json(get("/api/users/search?q=" + tag, "MS," + SEARCH, TUP_ID), 200);
         assertThat(tupResults.get("total_elements").asInt()).isEqualTo(1);
         assertThat(tupResults.at("/content/0/user_id").asText()).isEqualTo(tupUser.getId().toString());
 
@@ -181,7 +181,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
                 "Person", Role.STUDENT, AccountStatus.ACTIVE);
         String body = "{\"user_ids\":[\"" + organizationBUser.getId() + "\"]}";
 
-        JsonNode legacy = json(post("/api/users/by-ids", body, "MS," + BY_IDS), 200);
+        JsonNode legacy = json(post("/api/users/by-ids", body, "MS," + BY_IDS, TUP_ID), 200);
         assertThat(legacy.get(0).get("found").asBoolean()).isFalse();
 
         JsonNode asserted = json(post("/api/users/by-ids?organization_id=" + organizationB.getId(), body,
@@ -192,6 +192,17 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
         assertProblem(post("/api/users/by-ids?organization_id=not-a-uuid", body, "MS," + BY_IDS),
                 401, "https://tpi.utn.frc/errors/not-authenticated");
+    }
+
+    @Test
+    void search_lookup_and_by_ids_without_an_organization_are_rejected_not_scoped_to_tup() throws Exception {
+        User tupUser = seed("NoOrg" + UUID.randomUUID().toString().substring(0, 8), "Person", Role.STUDENT,
+                AccountStatus.ACTIVE);
+
+        assertProblem(get("/api/users/search?q=NoOrg", "MS," + SEARCH), 403, ACCESS_DENIED);
+        assertProblem(get("/api/users/lookup/" + tupUser.getId(), "MS," + LOOKUP), 403, ACCESS_DENIED);
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + tupUser.getId() + "\"]}", "MS," + BY_IDS),
+                403, ACCESS_DENIED);
     }
 
     @Test
@@ -227,12 +238,12 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
     @Test
     void search_without_matches_is_an_empty_page_and_wildcards_are_literal() throws Exception {
-        JsonNode empty = json(get("/api/users/search?q=NoSuchName" + UUID.randomUUID(), "MS," + SEARCH), 200);
+        JsonNode empty = json(get("/api/users/search?q=NoSuchName" + UUID.randomUUID(), "MS," + SEARCH, TUP_ID), 200);
         assertThat(empty.get("content")).isEmpty();
         assertThat(empty.get("total_elements").asInt()).isZero();
         assertThat(empty.get("total_pages").asInt()).isZero();
 
-        JsonNode wildcard = json(get("/api/users/search?q=%25%25", "MS," + SEARCH), 200);
+        JsonNode wildcard = json(get("/api/users/search?q=%25%25", "MS," + SEARCH, TUP_ID), 200);
         assertThat(wildcard.get("total_elements").asInt()).isZero();
     }
 
@@ -244,7 +255,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         }
         List<String> seen = new ArrayList<>();
         for (int p = 0; p < 3; p++) {
-            JsonNode page = json(get("/api/users/search?q=" + tag + "&size=2&page=" + p, "MS," + SEARCH), 200);
+            JsonNode page = json(get("/api/users/search?q=" + tag + "&size=2&page=" + p, "MS," + SEARCH, TUP_ID), 200);
             assertThat(page.get("total_elements").asInt()).isEqualTo(5);
             assertThat(page.get("total_pages").asInt()).isEqualTo(3);
             page.get("content").forEach(n -> seen.add(n.get("user_id").asText()));
@@ -260,12 +271,12 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
         for (String q : List.of(tag + "Juan Garcia", "Garcia " + tag + "Juan", "  " + tag + "Juan Garcia  ",
                 tag + "Juan Carlos Garcia Perez", tag + "Juan Perez")) {
-            JsonNode page = json(get("/api/users/search?q=" + q.replace(" ", "%20"), "MS," + SEARCH), 200);
+            JsonNode page = json(get("/api/users/search?q=" + q.replace(" ", "%20"), "MS," + SEARCH, TUP_ID), 200);
             assertThat(page.get("total_elements").asInt()).as(q).isEqualTo(1);
             assertThat(page.get("content").get(0).get("user_id").asText()).isEqualTo(juan.getId().toString());
         }
         // A second given name is found by its own word, not only by the first one.
-        assertThat(json(get("/api/users/search?q=Carlos%20" + tag + "Juan", "MS," + SEARCH), 200)
+        assertThat(json(get("/api/users/search?q=Carlos%20" + tag + "Juan", "MS," + SEARCH, TUP_ID), 200)
                 .get("total_elements").asInt()).isEqualTo(1);
     }
 
@@ -279,9 +290,9 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         student.setLegajo(legajo);
         userRepository.saveAndFlush(student);
 
-        assertThat(json(get("/api/users/search?q=" + legajo, "MS," + SEARCH), 200)
+        assertThat(json(get("/api/users/search?q=" + legajo, "MS," + SEARCH, TUP_ID), 200)
                 .get("content").get(0).get("user_id").asText()).isEqualTo(student.getId().toString());
-        assertThat(json(get("/api/users/search?q=" + student.getEmail().substring(0, 12), "MS," + SEARCH), 200)
+        assertThat(json(get("/api/users/search?q=" + student.getEmail().substring(0, 12), "MS," + SEARCH, TUP_ID), 200)
                 .get("content").get(0).get("user_id").asText()).isEqualTo(student.getId().toString());
     }
 
@@ -292,10 +303,10 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         seed(tag + "A_B", "Lit", Role.STUDENT, AccountStatus.ACTIVE);
 
         // "_" is a single-character wildcard in LIKE; escaped it matches only the underscore.
-        JsonNode underscore = json(get("/api/users/search?q=" + tag + "A_B", "MS," + SEARCH), 200);
+        JsonNode underscore = json(get("/api/users/search?q=" + tag + "A_B", "MS," + SEARCH, TUP_ID), 200);
         assertThat(underscore.get("total_elements").asInt()).isEqualTo(1);
         assertThat(underscore.get("content").get(0).get("first_names").asText()).isEqualTo(tag + "A_B");
-        assertThat(json(get("/api/users/search?q=" + tag + "A%5CB", "MS," + SEARCH), 200)
+        assertThat(json(get("/api/users/search?q=" + tag + "A%5CB", "MS," + SEARCH, TUP_ID), 200)
                 .get("total_elements").asInt()).isZero();
     }
 
@@ -307,7 +318,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         seed(tag + "A", "Zeta", Role.STUDENT, AccountStatus.ACTIVE);
 
         List<String> order = new ArrayList<>();
-        json(get("/api/users/search?q=" + tag, "MS," + SEARCH), 200).get("content")
+        json(get("/api/users/search?q=" + tag, "MS," + SEARCH, TUP_ID), 200).get("content")
                 .forEach(n -> order.add(n.get("last_names").asText() + "/" + n.get("first_names").asText()));
         assertThat(order).containsExactly("Alfa/" + tag + "B", "Zeta/" + tag + "A", "Zeta/" + tag + "B");
     }
@@ -316,14 +327,14 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     void search_rejects_out_of_range_parameters() throws Exception {
         for (String query : List.of("q=a", "q=" + "x".repeat(101), "", "q=ab&page=-1", "q=ab&size=0",
                 "q=ab&size=51", "q=a1%20b2%20c3%20d4%20e5")) {
-            assertProblem(get("/api/users/search?" + query, "MS," + SEARCH), 400, VALIDATION);
+            assertProblem(get("/api/users/search?" + query, "MS," + SEARCH, TUP_ID), 400, VALIDATION);
         }
     }
 
     @Test
     void a_missing_or_blank_term_is_required_and_a_short_one_is_too_short() throws Exception {
         for (String query : List.of("", "q=", "q=%20%20")) {
-            JsonNode body = json(get("/api/users/search?" + query, "MS," + SEARCH), 400);
+            JsonNode body = json(get("/api/users/search?" + query, "MS," + SEARCH, TUP_ID), 400);
             assertThat(body.get("type").asText()).isEqualTo(VALIDATION);
             assertThat(body.get("detail").asText()).isEqualTo("q is required.");
             assertThat(body.get("code").asText()).isEqualTo("VALIDATION_ERROR");
@@ -331,7 +342,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
             assertThat(body.get("errors").get(0).get("field").asText()).isEqualTo("q");
             assertThat(body.get("errors").get(0).get("code").asText()).isEqualTo("VALIDATION_REQUIRED");
         }
-        JsonNode tooShort = json(get("/api/users/search?q=a", "MS," + SEARCH), 400);
+        JsonNode tooShort = json(get("/api/users/search?q=a", "MS," + SEARCH, TUP_ID), 400);
         JsonNode item = tooShort.get("errors").get(0);
         assertThat(item.get("code").asText()).isEqualTo("VALIDATION_TOO_SHORT");
         assertThat(item.get("params").get("min").asInt()).isEqualTo(2);
@@ -342,22 +353,22 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     void lookup_returns_role_and_status_for_every_role_and_404_for_unknown_or_deleted() throws Exception {
         for (Role role : Role.values()) {
             User user = seed("Look", role.name(), role, AccountStatus.ACTIVE);
-            JsonNode body = json(get("/api/users/lookup/" + user.getId(), "MS," + LOOKUP), 200);
+            JsonNode body = json(get("/api/users/lookup/" + user.getId(), "MS," + LOOKUP, TUP_ID), 200);
             assertThat(body.get("user_id").asText()).isEqualTo(user.getId().toString());
             assertThat(body.get("role").asText()).isEqualTo(role.name());
             assertThat(body.get("account_status").asText()).isEqualTo("ACTIVE");
             assertThat(body.get("full_name").asText()).isEqualTo("Look " + role.name());
         }
         User pending = seed("Pen", "Ding", Role.STUDENT, AccountStatus.PENDING_COURSE);
-        assertThat(json(get("/api/users/lookup/" + pending.getId(), "MS," + LOOKUP), 200)
+        assertThat(json(get("/api/users/lookup/" + pending.getId(), "MS," + LOOKUP, TUP_ID), 200)
                 .get("account_status").asText()).isEqualTo("PENDING_COURSE");
 
         User deleted = seed("Del", "Eted", Role.STUDENT, AccountStatus.ACTIVE);
         deleted.deactivate();
         userRepository.saveAndFlush(deleted);
-        assertProblem(get("/api/users/lookup/" + deleted.getId(), "MS," + LOOKUP), 404,
+        assertProblem(get("/api/users/lookup/" + deleted.getId(), "MS," + LOOKUP, TUP_ID), 404,
                 "https://tpi.utn.frc/errors/user-not-found");
-        assertProblem(get("/api/users/lookup/" + UUID.randomUUID(), "MS," + LOOKUP), 404,
+        assertProblem(get("/api/users/lookup/" + UUID.randomUUID(), "MS," + LOOKUP, TUP_ID), 404,
                 "https://tpi.utn.frc/errors/user-not-found");
     }
 
@@ -367,7 +378,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         UUID missing = UUID.randomUUID();
         String body = "{\"user_ids\":[\"" + missing + "\",\"" + ana.getId() + "\",\"" + ana.getId() + "\"]}";
 
-        JsonNode rows = json(post("/api/users/by-ids", body, "MS," + BY_IDS), 200);
+        JsonNode rows = json(post("/api/users/by-ids", body, "MS," + BY_IDS, TUP_ID), 200);
         assertThat(rows).hasSize(2);
         assertThat(rows.get(0).get("user_id").asText()).isEqualTo(missing.toString());
         assertThat(rows.get(0).get("found").asBoolean()).isFalse();
@@ -387,7 +398,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         userRepository.saveAndFlush(deleted);
 
         JsonNode rows = json(post("/api/users/by-ids",
-                "{\"user_ids\":[\"" + pending.getId() + "\",\"" + deleted.getId() + "\"]}", "MS," + BY_IDS), 200);
+                "{\"user_ids\":[\"" + pending.getId() + "\",\"" + deleted.getId() + "\"]}", "MS," + BY_IDS, TUP_ID), 200);
         assertThat(rows.get(0).get("found").asBoolean()).isTrue();
         assertThat(rows.get(0).get("account_status").asText()).isEqualTo("PENDING_EMAIL");
         assertThat(rows.get(1).get("found").asBoolean()).isFalse();
@@ -395,16 +406,16 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
     @Test
     void by_ids_enforces_one_to_two_hundred_ids() throws Exception {
-        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[]}", "MS," + BY_IDS), 400, VALIDATION);
-        assertProblem(post("/api/users/by-ids", "{}", "MS," + BY_IDS), 400, VALIDATION);
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[]}", "MS," + BY_IDS, TUP_ID), 400, VALIDATION);
+        assertProblem(post("/api/users/by-ids", "{}", "MS," + BY_IDS, TUP_ID), 400, VALIDATION);
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < 201; i++) {
             ids.add("\"" + UUID.randomUUID() + "\"");
         }
         assertProblem(post("/api/users/by-ids", "{\"user_ids\":[" + String.join(",", ids) + "]}",
-                "MS," + BY_IDS), 400, VALIDATION);
+                "MS," + BY_IDS, TUP_ID), 400, VALIDATION);
         assertThat(post("/api/users/by-ids", "{\"user_ids\":[" + String.join(",", ids.subList(0, 200)) + "]}",
-                "MS," + BY_IDS).statusCode()).isEqualTo(200);
+                "MS," + BY_IDS, TUP_ID).statusCode()).isEqualTo(200);
     }
 
     private HttpResponse<String> get(String path, String scopes) throws IOException, InterruptedException {

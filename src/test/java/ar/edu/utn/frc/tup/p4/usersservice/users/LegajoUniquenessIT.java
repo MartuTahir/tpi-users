@@ -72,10 +72,10 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
     void two_active_students_cannot_share_a_legajo() {
         String legajo = uniqueLegajo();
         registration.registerStudent("Ana", "Perez", legajo, uniqueEmail("owner"),
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
 
         assertThatThrownBy(() -> registration.registerStudent("Other", "Name", legajo,
-                uniqueEmail("intruder"), "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
+                uniqueEmail("intruder"), "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID))
                 .isInstanceOfSatisfying(ApiException.class, ex -> {
                     assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(ex.getType()).isEqualTo(ErrorTypes.DUPLICATE_LEGAJO);
@@ -87,13 +87,13 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         String legajo = uniqueLegajo();
         String firstEmail = uniqueEmail("no-reuse-old");
         registration.registerStudent("Ana", "Perez", legajo, firstEmail,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
         User first = repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, firstEmail).orElseThrow();
         first.deactivate();
         repo.saveAndFlush(first);
 
         assertThatThrownBy(() -> registration.registerStudent("Ana", "Perez", legajo,
-                uniqueEmail("no-reuse-new"), "validpassword1", "PROG4-2026-A1", currentTermsVersion()))
+                uniqueEmail("no-reuse-new"), "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID))
                 .isInstanceOfSatisfying(ApiException.class, ex -> {
                     assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT);
                     assertThat(ex.getType()).isEqualTo(ErrorTypes.DUPLICATE_LEGAJO);
@@ -138,7 +138,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
         String legajo = uniqueLegajo();
         String email = uniqueEmail("trim");
         registration.registerStudent("Ana", "Perez", "  " + legajo + " ", email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
 
         assertThat(repo.findByOrganizationIdAndEmailAndDeletedAtIsNull(TUP_ID, email)).get()
                 .extracting(User::getLegajo).isEqualTo(legajo);
@@ -166,7 +166,7 @@ class LegajoUniquenessIT extends AbstractIntegrationTest {
                 start.await();
                 try {
                     registration.registerStudent("Ana", "Perez", legajo, email,
-                            "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                            "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
                     successes.incrementAndGet();
                 } catch (RuntimeException e) {
                     losers.add(e);

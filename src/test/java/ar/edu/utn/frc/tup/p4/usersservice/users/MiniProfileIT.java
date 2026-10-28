@@ -256,7 +256,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
 
         JsonNode tupPerson = json.readTree(postAsPerson(student, body).body());
         JsonNode otherPerson = json.readTree(postAsPerson(foreignCaller, other.getId(), body).body());
-        JsonNode legacyService = json.readTree(postAsService("users.profile.mini.read", body).body());
+        JsonNode tupService = json.readTree(postAsService("users.profile.mini.read", body).body());
         HttpResponse<String> assertedService =
                 postAsService("users.profile.mini.read", "?organization_id=" + other.getId(), body);
         HttpResponse<String> wrongContext = postAsPerson(foreignCaller, TUP_ID, body);
@@ -266,13 +266,28 @@ class MiniProfileIT extends AbstractIntegrationTest {
         assertThat(fields(tupPerson.get(1))).containsExactlyInAnyOrder("id", "found");
         assertThat(otherPerson.get(0).get("found").asBoolean()).isFalse();
         assertThat(otherPerson.get(1).get("found").asBoolean()).isTrue();
-        assertThat(legacyService.get(0).get("found").asBoolean()).isTrue();
-        assertThat(legacyService.get(1).get("found").asBoolean()).isFalse();
+        assertThat(tupService.get(0).get("found").asBoolean()).isTrue();
+        assertThat(tupService.get(1).get("found").asBoolean()).isFalse();
         assertThat(assertedService.statusCode()).isEqualTo(200);
         JsonNode asserted = json.readTree(assertedService.body());
         assertThat(asserted.get(0).get("found").asBoolean()).isFalse();
         assertThat(asserted.get(1).get("found").asBoolean()).isTrue();
         assertProblem(wrongContext, 404, "route-not-found");
+    }
+
+    @Test
+    void batch_mini_profiles_from_a_service_without_organization_are_rejected_not_scoped_to_tup() throws Exception {
+        assertProblem(postAsService("users.profile.mini.read", "", idsBody(List.of(target))), 403, "access-denied");
+    }
+
+    @Test
+    void the_single_card_from_a_service_without_organization_is_rejected_not_scoped_to_tup() throws Exception {
+        HttpResponse<String> response = send(HttpRequest.newBuilder()
+                .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.read"), target);
+
+        assertProblem(response, 403, "access-denied");
     }
 
     @Test
@@ -417,7 +432,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> postAsService(String scopes, String body) throws IOException, InterruptedException {
-        return postAsService(scopes, "", body);
+        return postAsService(scopes, "?organization_id=" + TUP_ID, body);
     }
 
     private HttpResponse<String> postAsService(String scopes, String query, String body)

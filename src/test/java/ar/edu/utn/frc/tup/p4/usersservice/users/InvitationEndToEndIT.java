@@ -24,7 +24,6 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -44,7 +43,6 @@ import java.util.Properties;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -83,15 +81,6 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @MockitoBean CourseRosterClient roster;
 
-    @BeforeEach
-    void resolveCoursesOriginFromItsResponse() {
-        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
-            UUID reported = invocation.getArgument(0);
-            UUID requested = invocation.getArgument(1);
-            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
-        });
-    }
-
     @Test
     void an_E1_becomes_E2_and_E4_on_the_broker_and_a_redeem_becomes_E3_REDEEMED() throws Exception {
         String existingEmail = "e2e-existing-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -106,7 +95,7 @@ class InvitationEndToEndIT extends AbstractIntegrationTest {
         String envelope = """
                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"%s",
-                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV","organization_id":"00000000-0000-4000-8000-000000000001",
                            "link_ttl_seconds":604800,"resend":false,"entries":[
                              {"roster_entry_id":"%s","email":"%s"},
                              {"roster_entry_id":"%s","email":"%s"}]}}

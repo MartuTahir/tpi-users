@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -43,7 +44,6 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -83,11 +83,6 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         appender = new ListAppender<>();
         appender.start();
         root.addAppender(appender);
-        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> {
-            UUID reported = invocation.getArgument(0);
-            UUID requested = invocation.getArgument(1);
-            return reported != null ? reported : TUP_ID.equals(requested) ? TUP_ID : null;
-        });
     }
 
     @AfterEach
@@ -146,7 +141,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
         String event = """
                {"event_id":"%s","event_type":"COHORT_INVITATIONS_REQUESTED","event_version":1,
                 "timestamp":"2026-10-06T12:00:00Z","producer":"tema-02-cursos-matricula",
-                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV",
+                "payload":{"batch_id":"%s","course_cohort_id":"%s","course_name":"Programacion IV","organization_id":"00000000-0000-4000-8000-000000000001",
                            "link_ttl_seconds":604800,"resend":false,
                            "entries":[{"roster_entry_id":"%s","email":"%s"}]}}
                """.formatted(UUID.randomUUID(), UUID.randomUUID(), cohort, entry, email);
@@ -192,8 +187,8 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Test
     void register_verify_and_redeem_log_no_token_email_link_or_code() throws Exception {
         String email = uniqueEmail("log-flow");
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
 
         String registerBody = """
                {"token":"%s","first_names":"Ana","last_names":"Perez","legajo":"%s",

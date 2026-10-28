@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
@@ -19,7 +20,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,7 +36,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -63,11 +62,6 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
     @MockitoBean CourseRosterClient roster;
     @Autowired DeviceHistoryStore devices;
     @Autowired TokenStore sessions;
-
-    @BeforeEach
-    void resolveCoursesOriginFromItsResponse() {
-        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
-    }
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -107,8 +101,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         User u = activeStudent(email);
         UUID cohort = UUID.randomUUID();
         UUID entry = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, entry, InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
 
@@ -147,8 +141,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String email = uniqueEmail("redeem-replay");
         User u = activeStudent(email);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.MEMBER, TUP_ID));
         assertThat(redeem(token, GOOD_CODE).statusCode()).isEqualTo(200);
@@ -172,8 +166,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String email = uniqueEmail("redeem-unavailable");
         activeStudent(email);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped(GOOD_CODE, email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.UNAVAILABLE, TUP_ID));
 
@@ -190,8 +184,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         String email = uniqueEmail("redeem-budget");
         activeStudent(email);
         UUID cohort = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, UUID.randomUUID(), InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         for (int attempt = 0; attempt < 5; attempt++) {
             tokens.recordCodeAttempt(cohort, email);
         }
@@ -212,8 +206,8 @@ class InvitationRedeemIT extends AbstractIntegrationTest {
         User u = activeStudent(email);
         UUID cohort = UUID.randomUUID();
         UUID entry = UUID.randomUUID();
-        String token = tokens.issueOrReuse(cohort, email, entry, InvitationKind.EXISTING,
-                "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(cohort, email, entry, InvitationKind.EXISTING,
+                "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped("WRONG", email, TUP_ID))
                 .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, TUP_ID));
 

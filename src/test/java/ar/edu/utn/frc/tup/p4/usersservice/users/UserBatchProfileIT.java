@@ -277,7 +277,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void legacy_course_batch_is_limited_to_tup_when_email_exists_in_another_organization() throws Exception {
+    void course_batch_is_limited_to_the_asserted_organization_when_email_exists_in_another_organization() throws Exception {
         Organization organizationB = organizationRepository.saveAndFlush(
                 Organization.create("batch-org-b-" + UUID.randomUUID().toString().substring(0, 8), "Organization B"));
         String sharedEmail = "shared-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -298,6 +298,16 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
         assertThat(rows.get(0).get("user_id").asText()).isNotEqualTo(otherOrganizationUser.getId().toString());
         assertThat(rows.get(0).get("status").asText()).isEqualTo("REGISTERED");
         assertNonRegisteredRow(rows.get(1), bOnlyInvite, "NOT_FOUND");
+    }
+
+    @Test
+    void a_batch_from_a_service_without_organization_is_rejected_not_scoped_to_tup() throws Exception {
+        HttpResponse<String> response = sendJson("{\"emails\":[\"someone@utn.edu.ar\"]}",
+                IdentityHeaders.PRINCIPAL_TYPE, "service",
+                IdentityHeaders.SERVICE_ID, "course-service",
+                IdentityHeaders.SERVICE_SCOPES, "MS,users.roster.read");
+
+        assertProblem(response, 403, "https://tpi.utn.frc/errors/access-denied");
     }
 
     @Test
@@ -386,6 +396,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "course-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.roster.read")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .POST(publisher)
                 .build();
         return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
@@ -396,6 +407,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
         return sendJson(jsonBody,
                 IdentityHeaders.PRINCIPAL_TYPE, "service",
                 IdentityHeaders.SERVICE_ID, "course-service",
+                IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.SERVICE_SCOPES, scopes);
     }
 

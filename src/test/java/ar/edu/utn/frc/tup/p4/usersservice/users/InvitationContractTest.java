@@ -64,6 +64,7 @@ class InvitationContractTest {
         assertThat(root.get("producer").asText()).isEqualTo("tema-02-cursos-matricula");
         assertThat(batch.batchId()).isEqualTo(UUID.fromString("b1a2c3d4-e5f6-47a8-9b0c-1d2e3f4a5b6c"));
         assertThat(batch.courseName()).isEqualTo("Programacion IV");
+        assertThat(batch.organizationId()).isEqualTo(UUID.fromString("00000000-0000-4000-8000-000000000001"));
         assertThat(batch.linkTtlSeconds()).isEqualTo(604800);
         assertThat(batch.resend()).isFalse();
         assertThat(batch.entries()).hasSize(2);

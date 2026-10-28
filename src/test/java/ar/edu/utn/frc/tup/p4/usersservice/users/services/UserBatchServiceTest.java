@@ -58,11 +58,11 @@ class UserBatchServiceTest {
 
     @Test
     void empty_and_all_invalid_inputs_short_circuit_all_repositories() {
-        assertThat(service.byEmails(List.of())).isEmpty();
+        assertThat(service.byEmails(List.of(), TUP_ID)).isEmpty();
         verifyNoInteractions(users, whitelist, profileDetails);
 
         List<UserBatchResponse> invalidResult = service.byEmails(
-                List.of("Bad Value", "bad value", "   ", " leading@utn.edu.ar"));
+                List.of("Bad Value", "bad value", "   ", " leading@utn.edu.ar"), TUP_ID);
         verifyNoInteractions(users, whitelist, profileDetails);
 
         assertThat(invalidResult).containsExactly(
@@ -93,7 +93,7 @@ class UserBatchServiceTest {
                 "bad input",
                 "missing@utn.edu.ar",
                 "ADMIN@utn.edu.ar",
-                "ana+tag@utn.edu.ar"));
+                "ana+tag@utn.edu.ar"), TUP_ID);
 
         assertThat(rows).containsExactly(
                 UserBatchResponse.nonRegistered("invitado@utn.edu.ar", BatchEmailStatus.INVITED),
@@ -134,7 +134,7 @@ class UserBatchServiceTest {
                 .thenReturn(List.of());
 
         List<UserBatchResponse> rows = service.byEmails(
-                List.of("juan@utn.edu.ar", "maria@utn.edu.ar"));
+                List.of("juan@utn.edu.ar", "maria@utn.edu.ar"), TUP_ID);
 
         verify(whitelist, never()).findActiveEmailsIn(eq(TUP_ID.toString()), any());
         assertThat(rows)
@@ -153,7 +153,7 @@ class UserBatchServiceTest {
                 .thenReturn(List.of("invited@utn.edu.ar"));
 
         List<UserBatchResponse> rows = service.byEmails(
-                List.of("invited@utn.edu.ar", "unknown@utn.edu.ar"));
+                List.of("invited@utn.edu.ar", "unknown@utn.edu.ar"), TUP_ID);
 
         verify(profileDetails, never()).findLastLoginByUserIds(any());
         assertThat(rows).containsExactly(
@@ -173,7 +173,7 @@ class UserBatchServiceTest {
         when(profileDetails.findLastLoginByUserIds(any())).thenReturn(List.of());
 
         List<UserBatchResponse> rows = service.byEmails(
-                List.of("both@utn.edu.ar", "first@utn.edu.ar", "last@utn.edu.ar", "empty@utn.edu.ar"));
+                List.of("both@utn.edu.ar", "first@utn.edu.ar", "last@utn.edu.ar", "empty@utn.edu.ar"), TUP_ID);
 
         assertThat(rows)
                 .extracting(UserBatchResponse::fullName)

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterCheck;
@@ -12,7 +13,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,11 +25,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -48,6 +46,8 @@ import static org.mockito.Mockito.when;
         "users.invitations.rate.redeem-window=PT1H"})
 class InvitationRateLimitIT extends AbstractIntegrationTest {
 
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     private static final String BASE = "/api/users/public/invitations";
 
     @LocalServerPort int port;
@@ -55,11 +55,6 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
     @Autowired UserRepository repo;
     @Autowired OrganizationRepository organizations;
     @MockitoBean CourseRosterClient roster;
-
-    @BeforeEach
-    void resolveCoursesOriginFromItsResponse() {
-        when(roster.resolveRequestOrganization(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
-    }
 
     private String uniqueEmail(String prefix) {
         return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
@@ -80,8 +75,8 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
 
     @Test
     void the_third_peek_of_one_token_is_429_with_retry_after() throws Exception {
-        String token = tokens.issueOrReuse(UUID.randomUUID(), uniqueEmail("rate-peek"), UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), uniqueEmail("rate-peek"), UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         String body = "{\"token\":\"" + token + "\",\"organization_slug\":\"tup\"}";
 
         assertThat(post(BASE + "/peek", body).statusCode()).isEqualTo(200);
@@ -100,8 +95,8 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
         User u = User.createForOrganization(tup().getId(), "Ana", "Perez", email, "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(u);
-        String token = tokens.issueOrReuse(UUID.randomUUID(), email, UUID.randomUUID(),
-                InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), email, UUID.randomUUID(),
+                InvitationKind.EXISTING, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         when(roster.checkScoped("WRONG", email, tup().getId()))
                 .thenReturn(new CourseRosterCheck(RosterMembership.NOT_MEMBER, tup().getId()));
         String body = "{\"token\":\"" + token + "\",\"invitation_code\":\"WRONG\","
@@ -120,8 +115,8 @@ class InvitationRateLimitIT extends AbstractIntegrationTest {
 
     @Test
     void the_third_otp_verification_of_one_token_is_429_with_retry_after() throws Exception {
-        String token = tokens.issueOrReuse(UUID.randomUUID(), uniqueEmail("rate-verify-otp"), UUID.randomUUID(),
-                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false).secret();
+        String token = tokens.issueOrReuse(new InvitationTokenSpec(UUID.randomUUID(), uniqueEmail("rate-verify-otp"), UUID.randomUUID(),
+                InvitationKind.NEW, "Programacion IV", Duration.ofHours(72), false, TUP_ID)).secret();
         String body = "{\"token\":\"" + token + "\",\"code\":\"000000\","
                 + "\"organization_slug\":\"tup\"}";
 

@@ -9,8 +9,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserIdentityResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.ActiveAccountRow;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -28,12 +26,6 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 @Service
 public class UserDirectoryService {
-
-    /** Legacy service calls without explicit context remain limited to TUP. */
-    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
-
-    /** Logger recording only which directory read fell back to the legacy scope. */
-    private static final Logger LOG = LoggerFactory.getLogger(UserDirectoryService.class);
 
     /** Shortest accepted search term. */
     public static final int MIN_QUERY = 2;
@@ -69,25 +61,12 @@ public class UserDirectoryService {
         this.users = userRepo;
     }
 
-    /**
-     * Searches ACTIVE accounts; the word-prefix rules are in the SPEC.
-     *
-     * @param query the search term, 2..100 characters, at most 4 words
-     * @param page zero-based page index
-     * @param size page size, 1 to 50
-     * @return the requested page, possibly empty
-     */
-    @Transactional(readOnly = true)
-    public UserDirectoryPageResponse search(String query, int page, int size) {
-        return search(query, page, size, TUP_ID);
-    }
-
     /** Searches active accounts inside the gateway-validated organization context.
      *
      * @param query search term
      * @param page zero-based page index
     * @param size page size
-    * @param organizationId validated context, or null for the legacy TUP scope
+    * @param organizationId validated context; a missing one is rejected
     * @return the requested page, possibly empty
     */
     @Transactional(readOnly = true)
@@ -114,7 +93,7 @@ public class UserDirectoryService {
             throw ApiException.tooLong("q must have at most " + MAX_WORDS + " words", FIELD_QUERY, MAX_WORDS,
                     ApiException.UNIT_WORDS);
         }
-        UUID scope = scope(organizationId, "search");
+        UUID scope = scope(organizationId);
         Page<User> result = users.searchActive(scope.toString(), escapeLike(term),
                 word(words, 0), word(words, 1), word(words, 2), word(words, MAX_WORDS - 1),
                 PageRequest.of(page, size));
@@ -170,26 +149,15 @@ public class UserDirectoryService {
                 result.getTotalElements(), result.getTotalPages());
     }
 
-    /**
-     * Identity of one account in any status; a deleted one does not exist.
-     *
-     * @param userId the account id
-     * @return the account's identity
-     */
-    @Transactional(readOnly = true)
-    public UserIdentityResponse lookup(UUID userId) {
-        return lookup(userId, TUP_ID);
-    }
-
     /** Resolves identity only inside the gateway-validated organization context.
      *
      * @param userId account to resolve
-     * @param organizationId validated context, or null for the legacy TUP scope
+     * @param organizationId validated context; a missing one is rejected
      * @return the account identity
      */
     @Transactional(readOnly = true)
     public UserIdentityResponse lookup(UUID userId, UUID organizationId) {
-        UUID scope = scope(organizationId, "lookup");
+        UUID scope = scope(organizationId);
         User user = users.findByOrganizationIdAndIdAndDeletedAtIsNull(scope, userId)
                 .orElseThrow(ApiException::userNotFound);
         return new UserIdentityResponse(user.getId().toString(), user.getRole(), user.getAccountStatus(),
@@ -197,26 +165,15 @@ public class UserDirectoryService {
                 UserBatchService.composeFullName(user.getFirstNames(), user.getLastNames()));
     }
 
-    /**
-     * Resolves names for a batch of ids, one row per distinct id in request order.
-     *
-     * @param ids 1 to 200 ids
-     * @return one row per distinct id, with {@code found} set
-     */
-    @Transactional(readOnly = true)
-    public List<UserByIdResponse> byIds(List<UUID> ids) {
-        return byIds(ids, TUP_ID);
-    }
-
     /** Resolves names only inside the gateway-validated organization context.
      *
      * @param ids account identifiers to resolve
-     * @param organizationId validated context, or null for the legacy TUP scope
+     * @param organizationId validated context; a missing one is rejected
      * @return one row per distinct id in request order
      */
     @Transactional(readOnly = true)
     public List<UserByIdResponse> byIds(List<UUID> ids, UUID organizationId) {
-        UUID scope = scope(organizationId, "by-ids");
+        UUID scope = scope(organizationId);
         Set<UUID> distinct = new LinkedHashSet<>(ids);
         Map<UUID, User> found = new HashMap<>();
         for (User user : users.findByOrganizationIdAndIdInAndDeletedAtIsNull(scope, distinct)) {
@@ -270,18 +227,15 @@ public class UserDirectoryService {
 
     /**
      * P9: a service names its organization with {@code ?organization_id=}.
-     * A caller that sends none keeps the legacy TUP scope, logged so the
-     * remaining legacy clients can be found and migrated.
+     * A caller that sends none is rejected, like the contextual e-mail lookup.
      *
-     * @param organizationId validated context, or null for a legacy caller
-     * @param operation directory operation, for the log line only
+     * @param organizationId validated context, or null when the caller sent none
      * @return the organization the read is scoped to
      */
-    private static UUID scope(UUID organizationId, String operation) {
-        if (organizationId != null) {
-            return organizationId;
+    private static UUID scope(UUID organizationId) {
+        if (organizationId == null) {
+            throw ApiException.accessDenied();
         }
-        LOG.warn("Directory {} without organization context; using legacy TUP scope", operation);
-        return TUP_ID;
+        return organizationId;
     }
 }

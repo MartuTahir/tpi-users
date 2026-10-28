@@ -4,17 +4,14 @@ Users adds `organization_id` to its Kafka envelope and keeps
 `event_version: 1`. Local account and organization-scoped records use the
 organization read from their persisted source row; platform account events
 carry JSON `null`. For the Courses roster HTTP call, Users no longer sends an
-uncontracted `organization_id` parameter. A response organization is authoritative;
-when Courses omits it, `users.organizations.course-origin-organization-id` is a
-temporary compatibility origin only for requests to that same configured
-organization (currently TUP). Missing origin for any other requested
-organization is rejected. Remove this property after Courses returns its
-persisted organization for every roster lookup.
+uncontracted `organization_id` parameter. A response organization is authoritative:
+a roster reply that names no organization is a dependency contract error and the
+lookup is treated as unavailable, never as a TUP member. There is no default origin.
 
 Course invitation events reconcile `organization_id` from the Kafka envelope
 and payload and reject a mismatch before idempotency is claimed. If both are
-absent, the same temporary TUP-only source applies; an explicit but unknown or
-inactive organization is retried and dead-lettered. Course activation events
+absent, the event is rejected like an explicit but unknown or inactive
+organization: it is retried and dead-lettered. Course activation events
 require an envelope organization and match it to the account before claiming
 idempotency or changing state. No activation event is global, so none permits a
 null organization. Trace correlation stays in Kafka message headers.

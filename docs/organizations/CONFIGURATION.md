@@ -43,9 +43,9 @@ The gateway's organization-status cache is separate and has an approximately
 three-second lifetime; see [`STATUS.md`](STATUS.md).
 
 The internal user directory reads the gateway-validated `X-Organization-Id`
-for search, identity lookup, and batch-by-id requests. Requests without that
-header retain a TUP-only compatibility scope. The existing course `/by-emails`
-facade is also fixed to TUP until course supplies the organization mapping; it
-does not accept a caller-selected organization id. Full CRUD, audit, history,
+for search, identity lookup, and batch-by-id requests. Services assert it with
+`?organization_id=`; a request without an organization is rejected with
+`403 access-denied`, and the course `/by-emails` route follows the same rule.
+No route accepts a caller-selected organization id in its body. Full CRUD, audit, history,
 and whitelist isolation still depends on the resource guard and delegated
 caller contract (O12/O20).

@@ -59,12 +59,12 @@ class ActivationLinkIT extends AbstractIntegrationTest {
     private void registerStudent(String email) {
         roster.answer(ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership.MEMBER);
         registration.registerStudent("Ana", "Perez", uniqueLegajo(), email,
-                "validpassword1", "PROG4-2026-A1", currentTermsVersion());
+                "validpassword1", "PROG4-2026-A1", currentTermsVersion(), TUP_ID);
     }
 
     private void activateStudent(String token) {
         roster.answer(ar.edu.utn.frc.tup.p4.usersservice.users.courses.RosterMembership.UNAVAILABLE);
-        registration.activate(token);
+        registration.activate(token, TUP_ID);
     }
 
     private static String uniqueLegajo() {
@@ -97,10 +97,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
 
         // activation-max-requests = 3 in the test profile.
         for (int i = 0; i < 3; i++) {
-            registration.resendActivation(email);
+            registration.resendActivation(email, TUP_ID);
         }
 
-        assertThatThrownBy(() -> registration.resendActivation(email))
+        assertThatThrownBy(() -> registration.resendActivation(email, TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.TOO_MANY_ATTEMPTS);
     }
@@ -116,10 +116,10 @@ class ActivationLinkIT extends AbstractIntegrationTest {
         String unknown = "nobody-" + java.util.UUID.randomUUID() + "@frc.utn.edu.ar";
 
         for (int i = 0; i < 3; i++) {
-            assertThat(registration.resendActivation(unknown)).isNotBlank();
+            assertThat(registration.resendActivation(unknown, TUP_ID)).isNotBlank();
         }
 
-        assertThatThrownBy(() -> registration.resendActivation(unknown))
+        assertThatThrownBy(() -> registration.resendActivation(unknown, TUP_ID))
                 .isInstanceOf(ApiException.class)
                 .hasFieldOrPropertyWithValue("type", ErrorTypes.TOO_MANY_ATTEMPTS);
     }

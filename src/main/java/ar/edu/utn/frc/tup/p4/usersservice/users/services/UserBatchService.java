@@ -32,9 +32,6 @@ import java.util.UUID;
 @Service
 public class UserBatchService {
 
-    /** Legacy roster lookup is restricted to TUP. */
-    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
-
     /** Maximum character length of a valid email address per RFC 5321 / D3. */
     public static final int MAX_EMAIL_LENGTH = 254;
 
@@ -83,17 +80,8 @@ public class UserBatchService {
     }
 
     /**
-     * Classifies each unique email in first-occurrence order using at most
-     * three SQL statements regardless of batch size.
-     * @param rawEmails the raw email list from the request body
-     * @return one classified row per unique email in first-occurrence order
-     */
-    @Transactional(readOnly = true)
-    public List<UserBatchResponse> byEmails(List<String> rawEmails) {
-        return byEmails(rawEmails, TUP_ID);
-    }
-
-    /** Classifies email addresses inside one trusted organization namespace.
+     * Classifies each unique email in first-occurrence order inside one trusted
+     * organization namespace, using at most three SQL statements regardless of batch size.
      * @param rawEmails raw email candidates
      * @param organizationId organization scope from gateway context
      * @return one classified row per unique email in first-occurrence order

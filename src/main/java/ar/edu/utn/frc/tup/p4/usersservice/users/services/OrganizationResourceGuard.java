@@ -5,8 +5,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.security.OrganizationResourcePo
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
@@ -18,12 +16,6 @@ import java.util.UUID;
 @Component
 @SuppressWarnings("PMD.CommentSize")
 public class OrganizationResourceGuard implements OrganizationResourcePolicy {
-
-    /** Compatibility scope for service callers that predate organization headers. */
-    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
-
-    /** Logger recording only the service id of a legacy, context-free read. */
-    private static final Logger LOG = LoggerFactory.getLogger(OrganizationResourceGuard.class);
 
     /** Persisted owners used to compare actor and resource organization. */
     private final UserRepository users;
@@ -132,8 +124,8 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
      * Resolves the organization a read of several accounts is limited to. A person
      * reads in its own context (a platform account in the platform namespace, or in
      * an organization through a current support session); a service reads in the
-     * organization it asserts with {@code ?organization_id=}, or in the logged legacy
-     * TUP scope when it sends none.
+     * organization it asserts with {@code ?organization_id=}; one that sends none is
+     * rejected.
      *
      * @param principal gateway-validated caller
      * @return the organization scope, or null for the platform namespace
@@ -145,10 +137,8 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
     /**
      * Resolves the account behind a profile or Git author read. A person keeps the
      * ordinary organization check. A service token carries no organization (the
-     * gateway injects {@code X-Organization-Id} for persons only), so the TUP
-     * fallback answered 404 for every account of another organization and a
-     * practical attempt of such a student could never start. A service without
-     * context therefore reads by global id, like the permission lookup; the
+     * gateway injects {@code X-Organization-Id} for persons only), so a service
+     * without context reads by global id, like the permission lookup; the
      * route still requires the profile or Git author scope, and a platform
      * account stays unreadable to services.
      *
@@ -218,7 +208,7 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
         return requireReadableActor(principal);
     }
 
-    /** Requires a tenant-scoped read; platform-only callers do not acquire TUP data by fallback.
+    /** Requires a tenant-scoped read; platform-only callers acquire no tenant data.
      * @param principal gateway-validated person
      * @return the validated organization identifier
      */
@@ -231,14 +221,10 @@ public class OrganizationResourceGuard implements OrganizationResourcePolicy {
     }
 
     private UUID serviceScope(GatewayPrincipal principal) {
-        if (principal == null || !principal.isService()) {
+        if (principal == null || !principal.isService() || principal.organizationId() == null) {
             throw ApiException.accessDenied();
         }
-        if (principal.organizationId() != null) {
-            return principal.organizationId();
-        }
-        LOG.warn("Service {} read a user without organization_id; using legacy TUP scope", principal.serviceId());
-        return TUP_ID;
+        return principal.organizationId();
     }
 
     private static boolean person(GatewayPrincipal principal) {
