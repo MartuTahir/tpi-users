@@ -59,7 +59,7 @@ class FactoryPackTest {
                 "notifications.participant-directory.read", "practical-challenge.attempt-evaluation.write",
                 "practical-challenge.my-workspace.read")
                 .doesNotContain("llm.my-rag.read");
-        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(173).contains(
+        assertThat(FactoryPack.PROFESSOR.permissions()).hasSize(174).contains(
                 "users.directory.read", "users.whitelist-requests.write",
                 "backoffice.alerts.read", "backoffice.csat.read", "backoffice.parameter.read",
                 "backoffice.reports.read", "engine-challenge.marketplace.read",
@@ -73,7 +73,8 @@ class FactoryPackTest {
                 "llm.personal-key.write", "notifications.challenge-publish.write",
                 "notifications.chat-broadcast.write", "notifications.participant-directory.read",
                 "practical-challenge.attempt-evaluation.write", "practical-challenge.challenge-authoring.read",
-                "practical-challenge.sokoban-authoring.read", "practical-challenge.workspace-status.read");
+                "practical-challenge.sokoban-authoring.read", "practical-challenge.workspace-status.read",
+                "roadmap.badge.read");
         assertThat(FactoryPack.PROFESSOR.permissions()).doesNotContain(
                 "users.users.read", "practical-challenge.sokoban.read");
         assertThat(FactoryPack.STUDENT.permissions()).doesNotContain("users.directory.read", "users.users.read");

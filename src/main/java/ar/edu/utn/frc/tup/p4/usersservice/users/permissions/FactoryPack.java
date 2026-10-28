@@ -316,6 +316,7 @@ public enum FactoryPack {
                 "practical-challenge.sokoban-level.write",
                 "practical-challenge.workspace-status.read",
                 "practical-challenge.workspace.read",
+                "roadmap.badge.read",
                 "roadmap.badge.write",
                 "roadmap.challenge-window.read",
                 "roadmap.challenge.read",

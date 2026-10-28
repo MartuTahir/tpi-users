@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "07b7c7dd77326bfe20860caf5086b0c0da40aa312b4bc6ae2e13dea169df2216",
+  "compose_permissions_revision": "6940585b4eadae9f3704a861e9bab5d060ccb9a07105498308e5e1ff71b86e95",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -224,9 +224,10 @@
       "practical-challenge.rubric.write",
       "practical-challenge.sokoban-authoring.read",
       "practical-challenge.sokoban-level.write",
-      "practical-challenge.workspace-status.read",
-      "practical-challenge.workspace.read",
-      "roadmap.badge.write",
+                "practical-challenge.workspace-status.read",
+                "practical-challenge.workspace.read",
+                "roadmap.badge.read",
+                "roadmap.badge.write",
       "roadmap.challenge-window.read",
       "roadmap.challenge.read",
       "roadmap.cohort-progress.read",
