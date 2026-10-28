@@ -4,10 +4,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseOriginProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -124,8 +124,8 @@ public class RegistrationService {
     /** Trusted course origin until Courses publishes organization ownership. */
     private final CourseOriginProperties courseOrigin;
 
-    /** How long the invitation code lives in Redis. */
-    private final Duration invitationTtl;
+    /** Parameters Backoffice can change; the invitation code lifetime is one of them. */
+    private final DynamicParameters dynamicParameters;
 
     /** Runs the activation transaction once the roster lookup is done. */
     private final TransactionTemplate tx;
@@ -156,10 +156,10 @@ public class RegistrationService {
      * @param rosterClient asks Courses whether a student is on the roster
      * @param scopeGuard serializes platform/organization primary-email claims
      * @param originProperties trusted organization source for Courses
-     * @param registrationProperties registration settings (invitation code TTL)
      * @param transactionManager opens the activation transaction after the roster lookup
      * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      * @param userUpsertedPublisher publishes the directory copy of an account that became ACTIVE
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -175,10 +175,10 @@ public class RegistrationService {
                             CourseRosterClient rosterClient,
                             UserEmailScopeGuard scopeGuard,
                             CourseOriginProperties originProperties,
-                            RegistrationProperties registrationProperties,
                             PlatformTransactionManager transactionManager,
                             TermsAcceptanceRecorder termsAcceptanceRecorder,
-                            UserUpsertedPublisher userUpsertedPublisher) {
+                            UserUpsertedPublisher userUpsertedPublisher,
+                            DynamicParameters dynamicParametersCache) {
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -194,7 +194,7 @@ public class RegistrationService {
         this.roster = rosterClient;
         this.emailScopeGuard = scopeGuard;
         this.courseOrigin = originProperties;
-        this.invitationTtl = registrationProperties.invitationTtl();
+        this.dynamicParameters = dynamicParametersCache;
         this.tx = new TransactionTemplate(transactionManager);
         this.userUpserted = userUpsertedPublisher;
     }
@@ -400,7 +400,8 @@ public class RegistrationService {
         // expired): nothing to renew, activation will answer invalidLink.
         if (u.getRole() == Role.STUDENT) {
             ephemeralTokens.find(invitationKey(namespace, u.getEmail()))
-                    .ifPresent(code -> ephemeralTokens.save(invitationKey(namespace, u.getEmail()), code, invitationTtl));
+                    .ifPresent(code -> ephemeralTokens.save(invitationKey(namespace, u.getEmail()), code,
+                            dynamicParameters.invitationTtl()));
         }
 
         // The link points to the FRONTEND, not the API. Institutional email
@@ -666,7 +667,7 @@ public class RegistrationService {
         // boundary into Redis), not OtpService: that engine is for six-digit
         // codes verified by a person, not for carrying data between two steps.
         String namespace = namespace(u.getOrganizationId());
-        ephemeralTokens.save(invitationKey(namespace, u.getEmail()), code, invitationTtl);
+        ephemeralTokens.save(invitationKey(namespace, u.getEmail()), code, dynamicParameters.invitationTtl());
         // New code, new attempt budget: a deleted or deactivated account's
         // counter must not leak into a re-registration with the same email.
         ephemeralTokens.consume(attemptsKey(namespace, u.getEmail()));

@@ -361,6 +361,7 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 | `VALIDATION_INVALID_VALUE` | 400 | `validation` | `allowed` (string[], sorted; optional) | The value is not acceptable, e.g. outside a closed set. The value itself is never echoed. | Show the field as invalid; list `allowed` when present. |
 | `USERS_PASSWORD_TOO_COMMON` | 400 | `validation` | — | Field `password`: it is on the list of common passwords. | Show the password-too-common message. |
 | `USERS_PASSWORD_MISMATCH` | 400 | `validation` | — | Field `password_confirmation`: it differs from the password. | Show the mismatch message on the confirmation field. |
+| `USERS_PASSWORD_SAME_AS_CURRENT` | 400 | `validation` | — | Field `new_password`: it is the same as the current password (password change). | Ask for a different password on the new password field. |
 | `USERS_CONTAINS_HTML` | 400 | `validation` | — | The text contains HTML, which is never accepted. | Show the no-markup message on the field. |
 
 <!-- catalog:end -->
@@ -389,7 +390,7 @@ never removed; the frontend may keep a branch for them but will not see them.
 
 | Slug | Codes that carry it |
 |---|---|
-| `validation` | `VALIDATION_ERROR`, `PAYLOAD_TOO_LARGE`, `USERS_TERMS_VERSION_OUTDATED`, `USERS_CANNOT_DEACTIVATE_SELF`, `USERS_CANNOT_CHANGE_OWN_ROLE`, `USERS_CANNOT_CLOSE_CURRENT_SESSION`, `USERS_ONBOARDING_TOUR_INCOMPLETE`, `USERS_EMAIL_ALREADY_WHITELISTED`, `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE`, `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED`, and the field codes `VALIDATION_*`, `USERS_PASSWORD_TOO_COMMON`, `USERS_PASSWORD_MISMATCH`, `USERS_CONTAINS_HTML` (these last only inside `errors[]`) |
+| `validation` | `VALIDATION_ERROR`, `PAYLOAD_TOO_LARGE`, `USERS_TERMS_VERSION_OUTDATED`, `USERS_CANNOT_DEACTIVATE_SELF`, `USERS_CANNOT_CHANGE_OWN_ROLE`, `USERS_CANNOT_CLOSE_CURRENT_SESSION`, `USERS_ONBOARDING_TOUR_INCOMPLETE`, `USERS_EMAIL_ALREADY_WHITELISTED`, `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE`, `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED`, and the field codes `VALIDATION_*`, `USERS_PASSWORD_TOO_COMMON`, `USERS_PASSWORD_MISMATCH`, `USERS_PASSWORD_SAME_AS_CURRENT`, `USERS_CONTAINS_HTML` (these last only inside `errors[]`) |
 | `route-not-found` | `ROUTE_NOT_FOUND`, `METHOD_NOT_ALLOWED` |
 | `service-unavailable`, `storage-unavailable`, `course-unavailable`, `google-unavailable` | all four are `SERVICE_UNAVAILABLE` |
 | `bad-gateway`, `provider-unavailable` | both are `BAD_GATEWAY` (`provider-unavailable` is the only one emitted today) |

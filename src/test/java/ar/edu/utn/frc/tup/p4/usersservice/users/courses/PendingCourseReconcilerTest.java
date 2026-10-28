@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ReconcilerProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParametersFixture;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -81,7 +81,7 @@ class PendingCourseReconcilerTest {
             redis.put(i.getArgument(0), Long.toString(next));
             return next;
         });
-        codes = new InvitationCodeStore(ephemeral, new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)));
+        codes = new InvitationCodeStore(ephemeral, DynamicParametersFixture.defaults());
         reconciler = new PendingCourseReconciler(users, codes, roster, mails,
                 mock(PlatformTransactionManager.class), new ReconcilerProperties(MAX_ATTEMPTS, BATCH_SIZE),
                 Clock.fixed(NOW, ZoneOffset.UTC), mock(UserUpsertedPublisher.class));

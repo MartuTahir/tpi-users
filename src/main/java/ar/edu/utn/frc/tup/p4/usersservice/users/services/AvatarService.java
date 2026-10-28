@@ -156,6 +156,24 @@ public class AvatarService {
     }
 
     /**
+     * Checks an invitation upload while the person is still on the registration form, before
+     * any account exists, so a bad image is reported there and not after the mailbox code. It
+     * promotes nothing: {@link #promoteInvitation} still checks the copy, which is the check
+     * that counts.
+     *
+     * @param tokenHash SHA-256 of the invitation token the upload belongs to
+     * @param pendingKey the key returned by {@link #requestInvitationUpload}
+     */
+    public void checkInvitationUpload(String tokenHash, String pendingKey) {
+        storage.requireConfigured();
+        if (!AvatarRules.isInvitationKeyFor(tokenHash, pendingKey)) {
+            throw ApiException.accessDenied();
+        }
+        ProfileImageStorage.Verified stored = storage.verifyUploaded(pendingKey, ERRORS);
+        storage.requireSignature(pendingKey, pendingKey, stored.extension(), stored.length(), ERRORS);
+    }
+
+    /**
      * Verifies an invitation upload and returns its final key. The caller
      * saves it on the account row inside the registration transaction; a
      * rollback deletes the promoted object, so a failed registration never

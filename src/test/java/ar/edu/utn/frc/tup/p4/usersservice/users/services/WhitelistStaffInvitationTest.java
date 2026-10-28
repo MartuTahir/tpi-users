@@ -237,7 +237,7 @@ class WhitelistStaffInvitationTest {
         when(tokens.findInvitationForUpdate(id)).thenReturn(Optional.of(invitation));
         when(tokens.resendById(id)).thenReturn(new StaffInvitationTokenService.Issued(invitation, "new-token"));
         when(tokens.findRegistration(id)).thenReturn(Optional.of(
-                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "h", "v1")));
+                new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "h", "v1", null)));
 
         service.resendInvitation(admin, id);
 

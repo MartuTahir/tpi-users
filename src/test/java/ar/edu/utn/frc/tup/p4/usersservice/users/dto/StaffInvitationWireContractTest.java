@@ -22,15 +22,17 @@ class StaffInvitationWireContractTest {
                 Instant.parse("2026-10-09T00:00:00Z"), new WhitelistEntryResponse.InvitationMetadata(
                 "invite", "ISSUED", Instant.parse("2026-10-16T00:00:00Z")))))
                 .contains("\"invitation\":{\"id\":\"invite\",\"state\":\"ISSUED\",\"expires_at\":\"2026-10-16T00:00:00Z\"}");
-        assertThat(mapper.writeValueAsString(new StaffInvitationPeekResponse(Role.GESTOR, "register", Instant.parse("2026-10-16T00:00:00Z"))))
-                .isEqualTo("{\"role\":\"GESTOR\",\"next_step\":\"register\",\"expires_at\":\"2026-10-16T00:00:00Z\"}");
+        assertThat(mapper.writeValueAsString(new StaffInvitationPeekResponse(Role.GESTOR, "register",
+                Instant.parse("2026-10-16T00:00:00Z"), "ana@frc.utn.edu.ar")))
+                .isEqualTo("{\"role\":\"GESTOR\",\"next_step\":\"register\",\"expires_at\":\"2026-10-16T00:00:00Z\","
+                        + "\"email\":\"ana@frc.utn.edu.ar\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationStepResponse("verify_email")))
                 .isEqualTo("{\"next_step\":\"verify_email\"}");
         assertThat(mapper.writeValueAsString(new StaffInvitationRegisterRequest(
-                "token", "First", "Last", "secret", "secret", "v1")))
+                "token", "First", "Last", "secret", "secret", "v1", "pending/invitation/h/x.png")))
                 .isEqualTo("{\"token\":\"token\",\"first_names\":\"First\",\"last_names\":\"Last\","
                         + "\"password\":\"secret\",\"password_confirmation\":\"secret\",\"terms_version\":\"v1\","
-                        + "\"organization_slug\":null}")
+                        + "\"organization_slug\":null,\"avatar_key\":\"pending/invitation/h/x.png\"}")
                 .doesNotContain("email", "invitation_code");
         assertThat(mapper.writeValueAsString(new StaffInvitationVerifyOtpRequest("token", "123456")))
                 .isEqualTo("{\"token\":\"token\",\"code\":\"123456\",\"organization_slug\":null}");

@@ -230,6 +230,8 @@ public enum UsersErrorCode {
     USERS_PASSWORD_TOO_COMMON(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: the password confirmation differs from the password. */
     USERS_PASSWORD_MISMATCH(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Field code: the new password is the same as the current one. */
+    USERS_PASSWORD_SAME_AS_CURRENT(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: the text contains HTML, which is never accepted. */
     USERS_CONTAINS_HTML(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
 

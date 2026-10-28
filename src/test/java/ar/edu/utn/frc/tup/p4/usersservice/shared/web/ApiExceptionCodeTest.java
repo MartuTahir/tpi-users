@@ -205,6 +205,7 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.containsHtml("x", "f"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.passwordTooCommon("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.passwordMismatch("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
+                new Case(ApiException.passwordSameAsCurrent("x"), VALIDATION, UsersErrorCode.VALIDATION_ERROR, 400),
                 new Case(ApiException.termsVersionOutdated("x", "v1"), VALIDATION,
                         UsersErrorCode.USERS_TERMS_VERSION_OUTDATED, 400),
                 new Case(ApiException.cannotDeactivateSelf("x", "ADMIN"), VALIDATION,

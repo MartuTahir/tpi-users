@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeviceSignalsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.DeviceHistoryProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.OrganizationResourcePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,22 +46,28 @@ public class DeviceHistoryService {
     /** User ownership used to keep third-party device history inside the request organization. */
     private final OrganizationResourcePolicy organizationPolicy;
 
+    /** Parameters Backoffice can change; the retention is one of them. */
+    private final DynamicParameters dynamicParameters;
+
     /**
      * @param deviceStore pairs of users and browsers
      * @param tokenStore sessions
      * @param properties retention and limits
      * @param systemClock tells the current instant
      * @param resourcePolicy persisted user ownership through the shared boundary
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     @Autowired
     public DeviceHistoryService(DeviceHistoryStore deviceStore, TokenStore tokenStore,
                                 DeviceHistoryProperties properties, @Qualifier("auditClock") Clock systemClock,
-                                OrganizationResourcePolicy resourcePolicy) {
+                                OrganizationResourcePolicy resourcePolicy,
+                                DynamicParameters dynamicParametersCache) {
         this.store = deviceStore;
         this.sessions = tokenStore;
         this.props = properties;
         this.clock = systemClock;
         this.organizationPolicy = resourcePolicy;
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /**
@@ -69,10 +76,12 @@ public class DeviceHistoryService {
      * @param tokenStore sessions
      * @param properties retention and limits
      * @param systemClock tells the current instant
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public DeviceHistoryService(DeviceHistoryStore deviceStore, TokenStore tokenStore,
-                                DeviceHistoryProperties properties, Clock systemClock) {
-        this(deviceStore, tokenStore, properties, systemClock, null);
+                                DeviceHistoryProperties properties, Clock systemClock,
+                                DynamicParameters dynamicParametersCache) {
+        this(deviceStore, tokenStore, properties, systemClock, null, dynamicParametersCache);
     }
 
     /**
@@ -86,7 +95,7 @@ public class DeviceHistoryService {
             return;
         }
         try {
-            store.record(userId, deviceId, clock.instant(), props.retention());
+            store.record(userId, deviceId, clock.instant(), dynamicParameters.deviceHistoryRetention());
         } catch (RuntimeException ex) {
             LOG.warn("The device history could not be written for user {}", userId, ex);
         }

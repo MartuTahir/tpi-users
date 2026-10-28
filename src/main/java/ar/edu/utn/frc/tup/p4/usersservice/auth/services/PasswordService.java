@@ -101,6 +101,10 @@ public class PasswordService {
         if (!credentials.verifyPasswordOf(userId, currentPassword)) {
             throw ApiException.invalidCredentials();
         }
+        // Checked after the ownership proof, so it tells a stranger nothing about the password.
+        if (currentPassword.equals(newPassword)) {
+            throw ApiException.passwordSameAsCurrent("The new password must be different from the current one.");
+        }
         credentials.updatePassword(userId, newPassword);
         publishPasswordChanged(userId, PasswordChangedPayload.Trigger.USER_CHANGE);
         store.deleteSession(userId);     // Close old sessions.

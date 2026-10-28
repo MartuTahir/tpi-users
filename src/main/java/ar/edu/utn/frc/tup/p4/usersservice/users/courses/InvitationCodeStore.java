@@ -1,12 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
@@ -24,17 +23,17 @@ public final class InvitationCodeStore {
     /** Stores the code and the attempt counter. */
     private final EphemeralTokenService ephemeral;
 
-    /** How long the counter lives: the same window as the invitation code. */
-    private final Duration window;
+    /** The counter lives as long as the invitation code, whatever Backoffice says now. */
+    private final DynamicParameters dynamicParameters;
 
     /** Creates the Redis-backed invitation code reader.
      * @param ephemeralTokens Redis-backed values and rate limits
-     * @param registrationProperties registration and invitation-code settings
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public InvitationCodeStore(EphemeralTokenService ephemeralTokens,
-                               RegistrationProperties registrationProperties) {
+                               DynamicParameters dynamicParametersCache) {
         this.ephemeral = ephemeralTokens;
-        this.window = registrationProperties.invitationTtl();
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /** Reads a platform invitation code.
@@ -87,7 +86,8 @@ public final class InvitationCodeStore {
      */
     public OptionalLong recordAttempt(UUID organizationId, String email) {
         try {
-            return OptionalLong.of(ephemeral.increment(attemptsKey(organizationId, email), window));
+            return OptionalLong.of(ephemeral.increment(attemptsKey(organizationId, email),
+                    dynamicParameters.invitationTtl()));
         } catch (RuntimeException e) {
             LOG.warn("INVITATION_ATTEMPT_RECORD_FAILED cause={}", e.getClass().getSimpleName());
             return OptionalLong.empty();

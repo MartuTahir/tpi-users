@@ -346,6 +346,14 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
+     * @param detail why the new password is rejected
+     * @return a 400 for a new password equal to the current one
+     */
+    public static ApiException passwordSameAsCurrent(String detail) {
+        return validation(detail, "new_password", UsersErrorCode.USERS_PASSWORD_SAME_AS_CURRENT, Map.of());
+    }
+
+    /**
      * @param detail why the terms are rejected
      * @param currentVersion the version of the terms that has to be accepted
      * @return a 400 for terms that are not the current ones

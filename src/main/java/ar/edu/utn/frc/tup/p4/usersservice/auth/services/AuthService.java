@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecondFactorProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.EmergencyCodeFormat;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.DynamicParameters;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OtpProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RateLimitProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.google.GoogleIdentity;
@@ -73,6 +74,9 @@ public class AuthService {
     /** Access and refresh token lifetimes. */
     private final JwtProperties jwt;
 
+    /** Lifetimes Backoffice can change. */
+    private final DynamicParameters dynamicParameters;
+
     /** Login and 2FA rate limits. */
     private final RateLimitProperties rate;
 
@@ -119,6 +123,7 @@ public class AuthService {
      * @param deviceHistoryService remembers which browser each login came from
      * @param trustedDeviceService trusted devices that skip the second factor
      * @param loginLockAudit audit evidence of an account locked by failed logins
+     * @param dynamicParametersCache the parameters Backoffice can change
      */
     public AuthService(CredentialService credentialService, SecondFactorProvider secondFactorProvider,
                        TokenService tokenService, TokenStore tokenStore,
@@ -128,7 +133,7 @@ public class AuthService {
                        GoogleIdentityVerifier googleIdentityVerifier, TotpService totpService,
                        AdminEmergencyRecoveryService adminEmergencyRecoveryService, TransactionTemplate transactionTemplate,
                        DeviceHistoryService deviceHistoryService, TrustedDeviceService trustedDeviceService,
-                       LoginLockAudit loginLockAudit) {
+                       LoginLockAudit loginLockAudit, DynamicParameters dynamicParametersCache) {
         this.credentials = credentialService;
         this.secondFactor = secondFactorProvider;
         this.tokens = tokenService;
@@ -145,6 +150,7 @@ public class AuthService {
         this.verificationTransaction = transactionTemplate;
         this.trustedDevices = trustedDeviceService;
         this.lockAudit = loginLockAudit;
+        this.dynamicParameters = dynamicParametersCache;
     }
 
     /**
@@ -505,7 +511,7 @@ public class AuthService {
         store.saveSession(userId, new TokenStore.SessionData(sid, familyId,
                 client == null ? null : client.userAgent(),
                 client == null ? null : client.ipAddress(),
-                place.country(), place.city(), now, now), jwt.refreshTtl());
+                place.country(), place.city(), now, now), dynamicParameters.refreshTtl());
         TokenResponse issued = issueWithSessionId(userId, sid, familyId);
         // After the session is stored: the pair is then never older than its session, which is
         // how the attendance rules tell a device this login introduced from one already known.
@@ -575,7 +581,8 @@ public class AuthService {
 
         if (storeRefresh) {
             store.saveRefresh(refreshJti,
-                    new TokenStore.RefreshData(userId, sid, familyId, tokenData.organizationId()), jwt.refreshTtl());
+                    new TokenStore.RefreshData(userId, sid, familyId, tokenData.organizationId()),
+                    dynamicParameters.refreshTtl());
         }
 
         return new TokenResponse(tokens.signPersonToken(claims), refreshJti, jwt.accessTtl().toSeconds());
@@ -620,8 +627,14 @@ public class AuthService {
 
         // Rotation consumes the identifier atomically and preserves the reuse signal.
         // A retry within the grace gets the successor the first rotation issued.
+        // Reuse detection: a rotated token coming back is a theft signal and the
+        // whole family dies with it. The rotation exits return a SESSION type, not
+        // invalid-credentials: nobody mistyped a password, the session stopped existing.
+        // A DEACTIVATED user exits earlier (tokenData() is unfindable), which is
+        // deliberate anti-enumeration and leaves the family untouched.
         String successorJti = UUID.randomUUID().toString();
-        var rotation = store.rotateRefresh(refreshJti, successorJti, jwt.refreshTtl(), jwt.refreshReuseGrace());
+        var rotation = store.rotateRefresh(refreshJti, successorJti, dynamicParameters.refreshTtl(),
+                jwt.refreshReuseGrace());
         var data = switch (rotation) {
             case Rotated rotated -> rotated.data();
             case Retried retried -> retried.data();
@@ -637,7 +650,9 @@ public class AuthService {
             throw ApiException.sessionClosed();
         }
         checkFamilyAndSession(data);
-        store.touchSession(data.userId(), data.sid(), data.familyId(), jwt.refreshTtl());
+        // The session is alive and being used: slide its window so it does not
+        // expire underneath a refresh chain that is still going.
+        store.touchSession(data.userId(), data.sid(), data.familyId(), dynamicParameters.refreshTtl());
         // The winner stores the successor; a retry only hands out the same identifier.
         return rotation instanceof Retried retried
                 ? issue(data.userId(), data.sid(), data.familyId(), retried.successorJti(), false)

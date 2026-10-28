@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.BackofficeClientProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.GlobalParameterContractProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.events.ParameterCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.support.MutableClock;
 import ar.edu.utn.frc.tup.p4.usersservice.users.listeners.GlobalParameterChangeListener;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -47,6 +48,7 @@ class InstitutionalDomainsRefresherTest {
     private ScheduledExecutorService worker;
     private InstitutionalDomainsProvider provider;
     private TrustedDeviceLimitProvider limits;
+    private DynamicParameters dynamic;
     private InstitutionalDomainsRefresher refresher;
 
     @BeforeEach
@@ -61,8 +63,9 @@ class InstitutionalDomainsRefresherTest {
         provider = new InstitutionalDomainsProvider(
                 new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)));
         limits = new TrustedDeviceLimitProvider(DEVICES);
-        refresher = new InstitutionalDomainsRefresher(client, provider, limits, REFRESH, MIN_GAP,
-                worker, clock);
+        dynamic = DynamicParametersFixture.defaults();
+        refresher = new InstitutionalDomainsRefresher(client, provider, limits, dynamic,
+                new InstitutionalDomainsRefresher.Schedule(REFRESH, MIN_GAP), worker, clock);
     }
 
     private void backofficeAnswers(List<String> domains, int version) {
@@ -148,6 +151,33 @@ class InstitutionalDomainsRefresherTest {
     }
 
     @Test
+    void a_read_applies_the_t01_parameters_backoffice_answers_and_keeps_the_rest() {
+        when(client.fetchIntegerParameter(ParameterCatalog.JWT_REFRESH_TTL_DAYS))
+                .thenReturn(Optional.of(new IntegerParameterValue(10, 2)));
+
+        refresher.requestRead();
+        runQueued();
+
+        assertThat(dynamic.refreshTtl()).isEqualTo(Duration.ofDays(10));
+        assertThat(dynamic.invitationTtl()).isEqualTo(Duration.ofDays(7));
+        for (String key : dynamic.keys()) {
+            verify(client).fetchIntegerParameter(key);
+        }
+    }
+
+    @Test
+    void a_t01_value_out_of_range_never_replaces_the_launch_value() {
+        when(client.fetchIntegerParameter(ParameterCatalog.JWT_REFRESH_TTL_DAYS))
+                .thenReturn(Optional.of(new IntegerParameterValue(365, 2)));
+
+        refresher.requestRead();
+        runQueued();
+
+        assertThat(dynamic.refreshTtl()).isEqualTo(Duration.ofDays(7));
+        assertThat(queued).isEmpty();
+    }
+
+    @Test
     void a_failed_read_keeps_the_current_domains() {
         when(client.fetchDomainParameter()).thenReturn(Optional.empty());
 
@@ -181,7 +211,7 @@ class InstitutionalDomainsRefresherTest {
                 new GlobalParameterContractProperties("GLOBAL_CONFIGURATION_CHANGED"),
                 new BackofficeClientProperties("http://api-gateway:8080", "/api/backoffice/parameters",
                         "backoffice-service", "backoffice.parameters.read", "PAR-26", Duration.ofSeconds(3)),
-                DEVICES, refresher);
+                DEVICES, dynamic, refresher);
 
         listener.consume("""
                 {"event_type":"GLOBAL_CONFIGURATION_CHANGED","producer":"tema-12-backoffice-service",
