@@ -23,7 +23,8 @@ class PlatformOrganizationServiceTest {
     private final PlatformOrganizationService service = new PlatformOrganizationService(organizations,
             mock(OrganizationLifecycleService.class), effective, mock(WhitelistService.class),
             mock(StaffInvitationTokenService.class),
-            mock(AdministratorGuard.class), mock(OrganizationAuditRecorder.class));
+            mock(AdministratorGuard.class), mock(OrganizationAuditRecorder.class),
+            mock(OrganizationLifecycleEventBackfillService.class));
 
     @Test
     void aPlatformPermissionOnAnOrganizationAccountDoesNotAuthorizePlatformReads() {
