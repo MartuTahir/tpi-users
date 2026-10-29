@@ -525,6 +525,7 @@ public enum FactoryPack {
                 "backoffice.audit.read",
                 "backoffice.csat-platform.read",
                 "backoffice.csat.read",
+                "backoffice.git.write",
                 "backoffice.ingestion.read",
                 "backoffice.llm.write",
                 "backoffice.org-reports.read",
@@ -740,7 +741,6 @@ public enum FactoryPack {
 
     private static Set<String> platformPermissions() {
         return Set.of(
-                "backoffice.git.write",
                 "backoffice.global-parameters.read",
                 "notifications.categories.write",
                 "notifications.templates.write",

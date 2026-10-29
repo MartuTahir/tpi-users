@@ -106,6 +106,34 @@ class FactoryPackSeederTest {
     }
 
     @Test
+    void aFreshDatabaseSeedsTheGitWriteIntoTheAdministratorPacksOnly() {
+        seeder.seed();
+
+        PermissionPack admin = saved.stream().filter(p -> p.getKey().equals("ADMIN")).findFirst().orElseThrow();
+        PermissionPack orgAdmin = saved.stream().filter(p -> p.getKey().equals("ORG_ADMIN")).findFirst()
+                .orElseThrow();
+        PermissionPack platform = saved.stream().filter(p -> p.getKey().equals("PLATFORM_SUPER_ADMIN")).findFirst()
+                .orElseThrow();
+        assertThat(admin.getPermissions()).contains("backoffice.git.write");
+        assertThat(orgAdmin.getPermissions()).contains("backoffice.git.write");
+        assertThat(platform.getPermissions()).doesNotContain("backoffice.git.write");
+    }
+
+    @Test
+    void aPlatformPairAlreadySeenStaysBecauseTheSeederCannotRemoveIt() {
+        storeAllAsSeen();
+        Set<String> legacy = new HashSet<>(FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
+        legacy.add("backoffice.git.write");
+        PermissionPack platform = store(FactoryPack.PLATFORM_SUPER_ADMIN, legacy);
+        seenCodes.put(FactoryPack.PLATFORM_SUPER_ADMIN.name(), Set.copyOf(legacy));
+
+        seeder.seed();
+
+        assertThat(platform.getPermissions()).contains("backoffice.git.write");
+        assertThat(recorded).isEmpty();
+    }
+
+    @Test
     void aPackNeverReconciledIsAlignedOnceWithoutAuditEvents() {
         storeAllAsSeen();
         seenCodes.remove(FactoryPack.GESTOR.name());

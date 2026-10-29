@@ -1,6 +1,6 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "6412e906f6a4ea2aebdd0dd4f93b08a1154efc5de3f9cc9a6c85ed852ad1e0ae",
+  "compose_permissions_revision": "8baf950ea862d518a2d2efe0214bd48d74c8b7b461798207ee8b1bfd58272099",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
@@ -428,6 +428,7 @@
       "backoffice.audit.read",
       "backoffice.csat-platform.read",
       "backoffice.csat.read",
+      "backoffice.git.write",
       "backoffice.ingestion.read",
       "backoffice.llm.write",
       "backoffice.org-reports.read",
@@ -654,6 +655,7 @@
       "backoffice.audit.read",
       "backoffice.csat-platform.read",
       "backoffice.csat.read",
+      "backoffice.git.write",
       "backoffice.ingestion.read",
       "backoffice.llm.write",
       "backoffice.org-reports.read",
@@ -863,7 +865,6 @@
       "users.whitelist.write"
     ],
     "PLATFORM_SUPER_ADMIN": [
-      "backoffice.git.write",
       "backoffice.global-parameters.read",
       "notifications.categories.write",
       "notifications.templates.write",
