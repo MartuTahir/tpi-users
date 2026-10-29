@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AdminAccountCreatedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,6 +80,9 @@ public class AdminBootstrap implements ApplicationRunner {
     /** Routine that gives the first platform administrator its explicit system pack. */
     private final InitialPackAssignment initialPacks;
 
+    /** Source of the terms version in force, accepted up front by the platform administrator. */
+    private final TermsVersionService termsVersions;
+
     /**
      * Creates the bootstrap runner with its collaborators and configuration.
      *
@@ -88,6 +93,7 @@ public class AdminBootstrap implements ApplicationRunner {
      * @param topicProperties Kafka topic properties
      * @param scopeGuard serializes platform/organization primary-email claims
      * @param packAssignment initial permission-pack assignment routine
+     * @param termsVersionService source of the terms version in force
      * @param bootstrapEmail configured administrator email
      * @param bootstrapPassword configured password, empty to generate one
      * @param adminFirstNames configured administrator first names
@@ -99,6 +105,7 @@ public class AdminBootstrap implements ApplicationRunner {
                           KafkaTopicsProperties topicProperties,
                           UserEmailScopeGuard scopeGuard,
                           InitialPackAssignment packAssignment,
+                          TermsVersionService termsVersionService,
                           @Value("${users.bootstrap.email}") String bootstrapEmail,
                           @Value("${users.bootstrap.password:}") String bootstrapPassword,
                           @Value("${users.bootstrap.first-names:Admin}") String adminFirstNames,
@@ -110,6 +117,7 @@ public class AdminBootstrap implements ApplicationRunner {
         this.topics = topicProperties;
         this.emailScopeGuard = scopeGuard;
         this.initialPacks = packAssignment;
+        this.termsVersions = termsVersionService;
         this.email = bootstrapEmail;
         this.password = bootstrapPassword;
         this.firstNames = adminFirstNames;
@@ -141,8 +149,14 @@ public class AdminBootstrap implements ApplicationRunner {
         PasswordPolicy.validate(clear);
 
         tx.execute(s -> {
-            // DEC-T08: the bootstrap administrator accepts the global terms on first login.
-            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(clear), null);
+            // A platform account has no course terms, profile or guided tour: like every platform
+            // administrator it starts with the terms in force accepted and onboarding resolved, otherwise
+            // the account gates answer 403 to GET /me/capabilities and the console reads it as "no access".
+            String currentTermsVersion = termsVersions.getActiveVersion()
+                    .map(TermsVersion::getVersionCode).orElse(null);
+            User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(clear),
+                    currentTermsVersion);
+            admin.resolveOnboardingNotApplicable();
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
             initialPacks.give(admin.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
