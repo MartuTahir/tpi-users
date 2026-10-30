@@ -36,6 +36,8 @@ final class AnnotationValidator implements SmartInitializingSingleton {
         Set<String> catalogue = catalogue();
         Set<String> malformed = new TreeSet<>();
         Set<String> unknown = new TreeSet<>();
+        Set<String> invalidServiceScopes = new TreeSet<>();
+        Set<String> mismatchedServiceScopes = new TreeSet<>();
         for (String name : beans.getBeanDefinitionNames()) {
             Class<?> type = beans.getType(name, false);
             if (type == null || type.getName().startsWith("org.springframework.") || type.getName().startsWith("java.")) {
@@ -52,6 +54,26 @@ final class AnnotationValidator implements SmartInitializingSingleton {
                 if (onMethod != null) {
                     codes.add(onMethod.value());
                 }
+                RequirePermission rule = onMethod == null
+                        ? AnnotatedElementUtils.findMergedAnnotation(userClass, RequirePermission.class) : onMethod;
+                if (rule != null) {
+                    Set<String> declaredScopes = new HashSet<>();
+                    for (String scope : rule.serviceScopes()) {
+                        if (scope == null || scope.isBlank() || PreAuthorizeSupport.isServiceRole(scope)) {
+                            invalidServiceScopes.add(userClass.getSimpleName() + "." + method.getName());
+                        } else {
+                            declaredScopes.add(scope);
+                        }
+                    }
+                    String expression = PreAuthorizeSupport.expression(method, userClass);
+                    Set<String> preAuthorizeScopes = PreAuthorizeSupport.scopes(expression);
+                    if (!preAuthorizeScopes.isEmpty() && !preAuthorizeScopes.containsAll(declaredScopes)) {
+                        Set<String> missing = new TreeSet<>(declaredScopes);
+                        missing.removeAll(preAuthorizeScopes);
+                        mismatchedServiceScopes.add(userClass.getSimpleName() + "." + method.getName()
+                                + " declares " + missing + " outside @PreAuthorize scopes " + preAuthorizeScopes);
+                    }
+                }
             });
             for (String code : codes) {
                 String where = userClass.getSimpleName() + ": " + code;
@@ -62,9 +84,12 @@ final class AnnotationValidator implements SmartInitializingSingleton {
                 }
             }
         }
-        if (!malformed.isEmpty() || !unknown.isEmpty()) {
+        if (!malformed.isEmpty() || !unknown.isEmpty() || !invalidServiceScopes.isEmpty()
+                || !mismatchedServiceScopes.isEmpty()) {
             throw new IllegalStateException("Invalid @RequirePermission. Not service.entity.action: " + malformed
-                    + ". Not in the catalogue: " + unknown);
+                    + ". Not in the catalogue: " + unknown
+                    + ". Invalid serviceScopes (blank or role names): " + invalidServiceScopes
+                    + ". serviceScopes outside @PreAuthorize scopes: " + mismatchedServiceScopes);
         }
     }
 
