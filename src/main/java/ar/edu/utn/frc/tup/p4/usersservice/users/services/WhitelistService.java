@@ -1,14 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
@@ -58,9 +56,6 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
-    /** Compatibility-constructor lifetime for legacy registration links. */
-    private static final long DEFAULT_REGISTRATION_INVITATION_TTL_DAYS = 7;
-
     /** Roles that can be authorized through the whitelist. */
     private static final Set<Role> WHITELISTABLE_ROLES = EnumSet.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR);
 
@@ -218,78 +213,6 @@ public class WhitelistService {
     }
 
     /**
- * Performs the WhitelistService operation.
- * This implementation preserves the contract for subclasses.
- * @param whitelistRepository the whitelistRepository value
- * @param requestRepository the requestRepository value
- * @param userRepository the userRepository value
- * @param mailPublisher the mailPublisher value
- * @param eventPublisher the eventPublisher value
- * @param topicProperties the topicProperties value
- * @param expirationService the expirationService value
- * @param notificationPort the outbox port for staff notifications
- * @param frontendUrl public frontend URL used in invitation links
- * @param actorPermissions effective permissions of the acting person
-     */
-    public WhitelistService(EmailWhitelistRepository whitelistRepository,
-                            WhitelistRequestRepository requestRepository,
-                            UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher,
-                            AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService,
-                            StaffNotificationPort notificationPort,
-                            ActorPermissions actorPermissions,
-                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
-        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher, topicProperties,
-                expirationService, notificationPort, null, new StaffInvitationPolicy(),
-                new StaffInvitationProperties(), new InstitutionalEmailPolicy(
-                        new InstitutionalDomainsProvider(new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS)))), null, actorPermissions,
-                new ActiveActorLookup(userRepository), frontendUrl);
-    }
-
-    /**
- * Performs the WhitelistService operation.
- * This implementation preserves the contract for subclasses.
- * @param whitelistRepository the whitelistRepository value
- * @param requestRepository the requestRepository value
- * @param userRepository the userRepository value
- * @param mailPublisher the mailPublisher value
- * @param eventPublisher the eventPublisher value
- * @param topicProperties the topicProperties value
- * @param expirationService the expirationService value
- * @param frontendUrl the frontendUrl value
- * @param actorPermissions effective permissions of the acting person
-     */
-    public WhitelistService(EmailWhitelistRepository whitelistRepository,
-                            WhitelistRequestRepository requestRepository,
-                            UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher,
-                            AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService,
-                            ActorPermissions actorPermissions,
-                            String frontendUrl) {
-        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
-                topicProperties, expirationService, new StaffNotificationPort() {
-                    @Override public void requestSubmitted(UUID requestId, UUID organizationId,
-                                                          String requestedEmail, String reason) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                    @Override public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
-                                                          RequestStatus result, String reason, UUID requesterUserId) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                    @Override public void staffInvitationIssued(UUID invitationId, UUID organizationId,
-                                                                String email, Role role,
-                                                                String firstNames, String rawLink, java.time.Instant expiresAt) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                }, actorPermissions, frontendUrl);
-    }
-
-    /**
      * Adds an email to the whitelist with the requested role.
      *
      * @param actor the admin performing the change
@@ -326,11 +249,7 @@ public class WhitelistService {
             throw ApiException.accessDenied();
         }
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (actorUser.getOrganizationId() != null) {
-            institutionalEmailPolicy.validate(normalized, actorUser.getOrganizationId());
-        } else if (staffInvitationProperties.institutionalEmailRequired(effectiveRole)) {
-            institutionalEmailPolicy.validate(normalized);
-        }
+        institutionalEmailPolicy.validate(normalized, actorUser.getOrganizationId());
         rejectIfAlreadyRegistered(actorUser.getOrganizationId(), normalized, effectiveRole);
         if (whitelist.existsByOrganizationIdAndEmailAndDeletedAtIsNull(actorUser.getOrganizationId(), normalized)) {
             throw ApiException.duplicateEmail();

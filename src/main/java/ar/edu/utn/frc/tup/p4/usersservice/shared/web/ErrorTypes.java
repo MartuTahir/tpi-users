@@ -48,6 +48,10 @@ public final class ErrorTypes {
     public static final URI ENDPOINT_REMOVED           = URI.create(BASE + "endpoint-removed");
     /** The authenticated identity cannot perform the operation. */
     public static final URI ACCESS_DENIED          = URI.create(BASE + "access-denied");
+    /** A tenant request asserted an organization different from the signed header. */
+    public static final URI ORGANIZATION_MISMATCH = URI.create(BASE + "organization-mismatch");
+    /** A tenant service request did not carry its signed organization context. */
+    public static final URI ORGANIZATION_REQUIRED = URI.create(BASE + "organization-required");
     /** The operation would remove the last active administrator. */
     public static final URI LAST_ADMIN             = URI.create(BASE + "last-admin");
     /** A change would give someone a permission the actor does not hold. */

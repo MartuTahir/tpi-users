@@ -15,6 +15,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderClientRegis
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.GitProviderLinkRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,8 +45,8 @@ public class GitProviderLinkService {
     private final UserRepository users;
     /** Whether some provider can actually produce a link; fixed by the configuration. */
     private final boolean providerAvailable;
-    /** The ADMIN's switch, read on every call so a change needs no restart. */
-    private final PlatformSettingsService settings;
+    /** Organization-specific onboarding policy. */
+    private final OrganizationRepository organizations;
     /** DEC-54 rule: a STUDENT's GitHub e-mail must match the account e-mail. */
     private final GitLinkEmailPolicy emailPolicy;
     /** Writes domain events to the transactional outbox. */
@@ -60,21 +63,22 @@ public class GitProviderLinkService {
      * @param accountEventPublisher writes domain events to the outbox
      * @param kafkaTopicsProperties Kafka topic names
      * @param linkProperties git-link policy, including the DEC-54 e-mail match
-     * @param platformSettings the ADMIN-controlled git-link requirement
+     * @param organizationRepository organization-specific onboarding settings
      */
+    @Autowired
     public GitProviderLinkService(GitProviderLinkRepository linkRepository,
                                   UserRepository userRepository,
                                   GitProviderClientRegistry registry,
                                   AccountEventPublisher accountEventPublisher,
                                   KafkaTopicsProperties kafkaTopicsProperties,
                                   GitProviderLinkProperties linkProperties,
-                                  PlatformSettingsService platformSettings) {
+                                  OrganizationRepository organizationRepository) {
         this.links = linkRepository;
         this.users = userRepository;
         this.events = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
         this.emailPolicy = new GitLinkEmailPolicy(linkProperties.requireEmailMatch());
-        this.settings = platformSettings;
+        this.organizations = organizationRepository;
         // DEC-BB-12: a link is required only while some provider can actually
         // produce one. The adapters register under the same enabled + client-id
         // condition the old constructor flags evaluated, so the registry is the
@@ -84,14 +88,16 @@ public class GitProviderLinkService {
                 || registry.supports(GitProvider.GITLAB);
     }
 
-    /**
-     * Whether onboarding currently needs an active provider link: the ADMIN's
-     * switch is on AND some provider can produce one (DEC-BB-12).
-     *
-     * @return true when a student cannot finish onboarding without a link
+    /** Returns the policy of the user's organization; platform accounts have no organization gate.
+     * @param organizationId account organization
+     * @return whether a provider link is required
      */
-    public boolean isLinkRequired() {
-        return providerAvailable && settings.gitLinkRequired();
+    public boolean isLinkRequired(UUID organizationId) {
+        if (!providerAvailable || organizationId == null) {
+            return false;
+        }
+        return organizations.findById(organizationId).map(Organization::isGitLinkRequired)
+                .orElseThrow(ApiException::routeNotFound);
     }
 
     /**
@@ -255,7 +261,7 @@ public class GitProviderLinkService {
      * @param user account whose onboarding state may be closed
      */
     void closeOnboardingIfReady(User user) {
-        closeOnboardingIfReady(user, this::isLinkRequired);
+        closeOnboardingIfReady(user, () -> isLinkRequired(user.getOrganizationId()));
     }
 
     /**

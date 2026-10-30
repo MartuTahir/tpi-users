@@ -82,7 +82,7 @@ Seguir `origin/develop`: records, `ApiException` + `ErrorTypes`, mail por `Notif
 
 | Clase | Rol |
 |---|---|
-| `SecondaryEmailDomainPolicy` | Rechaza el correo de la cuenta, un dominio institucional y sus subdominios. Lista propia, distinta de la de registro (así Gmail puede registrarse y seguir sirviendo de secundario): `SecondaryEmailProperties.institutionalDomains()`, property `users.secondary-email.institutional-domains` (variable `SECONDARY_EMAIL_INSTITUTIONAL_DOMAINS`, por defecto `frc.utn.edu.ar`; acepta subdominios). No sigue el parámetro del Backoffice: un dominio nuevo hay que sumarlo también a esa variable. |
+| `SecondaryEmailDomainPolicy` | Reads the organization effective PAR-26 from Backoffice through the same cached provider used by registration and invitations; an empty list imposes no domain restriction. |
 | `EmailMask` | `m****@gmail.com`: primera letra, asteriscos, dominio. |
 | `GoogleIdentity` | record `subject`, `email`, `emailVerified` |
 | `GoogleIdentityVerifier` | `verify(String credential)` |

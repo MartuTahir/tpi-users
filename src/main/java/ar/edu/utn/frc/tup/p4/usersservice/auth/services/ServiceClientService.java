@@ -9,6 +9,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +56,11 @@ public class ServiceClientService {
 
     /** Active account lookup for delegated actors. */
     private final UserRepository users;
+
+    @Autowired
+    private OrganizationAssertionRegistry organizationAssertions;
+    @Autowired
+    private OrganizationRepository organizations;
 
     /**
      * Creates the service with its collaborators.
@@ -117,6 +125,35 @@ public class ServiceClientService {
     @Transactional(readOnly = true)
     public String issueServiceToken(String clientId, String secret, String scope, String audience,
                                    String onBehalfOf) {
+        return issueServiceToken(clientId, secret, scope, audience, onBehalfOf, null);
+    }
+
+    /** Issues a service token with an optional organization claim.
+     * @param clientId authenticated client
+     * @param secret client secret
+     * @param scope requested scopes
+     * @param audience destination audience
+     * @param onBehalfOf optional active person
+     * @param requestedOrganization optional requested organization
+     * @return signed service token
+     */
+    @Transactional(readOnly = true)
+    public String issueServiceToken(String clientId, String secret, String scope, String audience,
+                                   String onBehalfOf, UUID requestedOrganization) {
+        auditRequest(clientId, audience, requestedOrganization, scope, onBehalfOf);
+        try {
+            String token = issueServiceTokenInternal(clientId, secret, scope, audience, onBehalfOf,
+                    requestedOrganization);
+            MDC.put("serviceTokenResult", "issued");
+            return token;
+        } catch (RuntimeException rejected) {
+            MDC.put("serviceTokenResult", "rejected");
+            throw rejected;
+        }
+    }
+
+    private String issueServiceTokenInternal(String clientId, String secret, String scope, String audience,
+                                             String onBehalfOf, UUID requestedOrganization) {
         // Same reasoning as the person login: an Optional.filter(...) here only
         // reaches the BCrypt when the clientId exists, and the ~100 ms gap
         // enumerates the registered clients even though the answer is the same
@@ -160,15 +197,33 @@ public class ServiceClientService {
                             + derivedAudience + "'.", FIELD_AUDIENCE, List.of(derivedAudience));
         }
 
-        UUID actorId = resolveActiveActor(client, onBehalfOf);
+        User actor = resolveActiveActor(client, onBehalfOf);
+        UUID actorId = actor == null ? null : actor.getId();
+        UUID effectiveOrganization = requestedOrganization != null ? requestedOrganization
+                : actor == null ? null : actor.getOrganizationId();
+        if (requestedOrganization != null && actor != null
+                && !requestedOrganization.equals(actor.getOrganizationId())) {
+            throw invalidOrganizationContext();
+        }
+        if (effectiveOrganization != null) {
+            if (organizationAssertions == null
+                    || !organizationAssertions.permits(clientId, audience, requestedScopes)
+                    || organizations == null
+                    || organizations.findById(effectiveOrganization)
+                        .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE).isEmpty()) {
+                throw invalidOrganizationContext();
+            }
+        }
+        MDC.put("serviceTokenOrganizationId", effectiveOrganization == null ? "" : effectiveOrganization.toString());
         TokenClaims.Builder claims = TokenClaims.forService(clientId, audience, requestedScopes);
         if (actorId != null) {
             claims.withOnBehalfOf(actorId);
         }
+        claims.withOrganizationId(effectiveOrganization);
         return tokens.signServiceToken(claims.build());
     }
 
-    private UUID resolveActiveActor(ServiceClient client, String requestedActor) {
+    private User resolveActiveActor(ServiceClient client, String requestedActor) {
         if (requestedActor == null) {
             return null;
         }
@@ -193,7 +248,29 @@ public class ServiceClientService {
         User actor = users.findByIdAndDeletedAtIsNull(actorId)
                 .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
                 .orElseThrow(ServiceClientService::invalidActor);
-        return actor.getId();
+        return actor;
+    }
+
+    private static ApiException invalidOrganizationContext() {
+        return ApiException.invalidValue("The requested organization context is not allowed.", "organization_id");
+    }
+
+    private static void auditRequest(String clientId, String audience, UUID organizationId, String scope,
+                                     String onBehalfOf) {
+        MDC.put("serviceTokenClientId", safeLog(clientId));
+        MDC.put("serviceTokenAudience", safeLog(audience));
+        MDC.put("serviceTokenOrganizationId", organizationId == null ? "" : organizationId.toString());
+        MDC.put("serviceTokenScopes", safeLog(scope));
+        MDC.put("serviceTokenResult", "rejected");
+        MDC.put("serviceTokenOnBehalfOf", safeLog(onBehalfOf));
+    }
+
+    private static String safeLog(String value) {
+        if (value == null) {
+            return "";
+        }
+        String safe = value.replaceAll("[^A-Za-z0-9._,: -]", "_");
+        return safe.substring(0, Math.min(256, safe.length()));
     }
 
     private static ApiException invalidActor() {

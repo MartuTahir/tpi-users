@@ -33,6 +33,10 @@ public enum UsersErrorCode {
     UNAUTHENTICATED(ErrorTypes.NOT_AUTHENTICATED, HttpStatus.UNAUTHORIZED),
     /** The caller is known but not allowed to do this. */
     FORBIDDEN(ErrorTypes.ACCESS_DENIED, HttpStatus.FORBIDDEN),
+    /** The asserted organization differs from the signed gateway organization. */
+    ORGANIZATION_MISMATCH(ErrorTypes.ORGANIZATION_MISMATCH, HttpStatus.FORBIDDEN),
+    /** A tenant service call has no signed organization context. */
+    ORGANIZATION_REQUIRED(ErrorTypes.ORGANIZATION_REQUIRED, HttpStatus.FORBIDDEN),
     /** A write conflicts with existing data (not e-mail, not legajo). */
     CONFLICT(ErrorTypes.CONFLICT, HttpStatus.CONFLICT),
     /** Unexpected failure; the body carries no internal detail. */

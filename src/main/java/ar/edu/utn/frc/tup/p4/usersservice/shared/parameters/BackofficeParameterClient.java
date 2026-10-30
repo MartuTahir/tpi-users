@@ -10,6 +10,8 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -49,38 +51,93 @@ public class BackofficeParameterClient {
 
     /** HTTP client bound to the configured timeout. */
     private final RestClient rest;
+    private final ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider organizationTokens;
 
     /**
      * Creates the client.
      *
      * @param serviceTokenProvider supplies the service token for Backoffice
      * @param properties gateway URL, path, audience, scope, key and timeout
+     * @param restClientBuilder Spring-managed builder with tracing configuration
      */
+    @Autowired
+    public BackofficeParameterClient(ServiceTokenProvider serviceTokenProvider,
+                                     ObjectProvider<ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider> organizationTokenProvider,
+                                     BackofficeClientProperties properties,
+                                     RestClient.Builder restClientBuilder) {
+        this.serviceTokens = serviceTokenProvider;
+        this.props = properties;
+        this.organizationTokens = organizationTokenProvider.getIfAvailable();
+        this.rest = buildRestClient(properties, restClientBuilder);
+    }
+
+    /** Compatibility constructor for isolated clients that do not need tracing auto-configuration. */
+    public BackofficeParameterClient(ServiceTokenProvider serviceTokenProvider,
+                                     ObjectProvider<ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider> organizationTokenProvider,
+                                     BackofficeClientProperties properties) {
+        this.serviceTokens = serviceTokenProvider;
+        this.props = properties;
+        this.organizationTokens = organizationTokenProvider.getIfAvailable();
+        this.rest = buildRestClient(properties, RestClient.builder());
+    }
+
+    /** Compatibility constructor for callers that do not read tenant parameters. */
     public BackofficeParameterClient(ServiceTokenProvider serviceTokenProvider,
                                      BackofficeClientProperties properties) {
         this.serviceTokens = serviceTokenProvider;
         this.props = properties;
+        this.organizationTokens = null;
+        this.rest = buildRestClient(properties, RestClient.builder());
+    }
+
+    private static RestClient buildRestClient(BackofficeClientProperties properties,
+                                              RestClient.Builder restClientBuilder) {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(properties.timeout()).build());
         factory.setReadTimeout(properties.timeout());
-        this.rest = RestClient.builder().requestFactory(factory).build();
+        return restClientBuilder.clone().requestFactory(factory).build();
     }
 
-    /**
-     * Fetches the configured institutional-domain parameter.
-     *
-     * @return the domains and their version, or empty when Backoffice did not
-     *         answer a well-formed value
+    /** Fetches the effective PAR-26 value using a service token bound to the requested organization.
+     * @param organizationId target organization
+     * @return the domain list and version, or empty when no usable response arrived
      */
-    public Optional<ParameterValue> fetchDomainParameter() {
-        return fetch(props.domainKey()).flatMap(body -> {
-            Optional<List<String>> domains = textArray(body.value());
-            if (domains.isEmpty()) {
-                LOG.warn("BACKOFFICE_PARAMETER_LOOKUP_FAILED reason=malformed-body");
-                return Optional.empty();
-            }
-            return Optional.of(new ParameterValue(domains.get(), body.version()));
-        });
+    public Optional<ParameterValue> fetchDomainParameter(UUID organizationId) {
+        if (organizationId == null || organizationTokens == null) {
+            return Optional.empty();
+        }
+        URI uri = UriComponentsBuilder
+                .fromUriString(props.baseUrl() + props.parametersPath() + "/" + props.domainKey() + "/effective")
+                .build().encode().toUri();
+        try {
+            return rest.get().uri(uri)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + organizationTokens.token(
+                            props.audience(), List.of(props.scope()), null, organizationId))
+                    .header(IdentityHeaders.REQUEST_ID, requestId())
+                    .exchange((request, response) -> {
+                        if (response.getStatusCode().value() == 404) {
+                            return Optional.of(new ParameterValue(List.of(), 0));
+                        }
+                        if (response.getStatusCode().value() != HTTP_OK) {
+                            LOG.warn("BACKOFFICE_PARAMETER_LOOKUP_FAILED status={}",
+                                    response.getStatusCode().value());
+                            return Optional.<ParameterValue>empty();
+                        }
+                        ParameterBody body = response.bodyTo(ParameterBody.class);
+                        if (body == null) {
+                            LOG.warn("BACKOFFICE_PARAMETER_LOOKUP_FAILED reason=empty-body");
+                            return Optional.empty();
+                        }
+                        if (body.value() == null || body.value().isNull()) {
+                            return Optional.of(new ParameterValue(List.of(), 0));
+                        }
+                        int version = body.version() == null ? 0 : body.version();
+                        return textArray(body.value()).map(domains -> new ParameterValue(domains, version));
+                    });
+        } catch (RuntimeException exception) {
+            LOG.warn("BACKOFFICE_PARAMETER_LOOKUP_FAILED cause={}", exception.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     /**

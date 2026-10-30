@@ -42,7 +42,7 @@ public final class TokenClaims {
     /** Session id for person tokens ({@code sid}). */
     private final String sessionId;
 
-    /** Organization of a person token, absent for platform accounts. */
+    /** Organization of a person or service token, absent for platform or orgless identities. */
     private final String organizationId;
 
     /** Account status for person tokens ({@code est}). */
@@ -234,6 +234,9 @@ public final class TokenClaims {
             }
         } else if (TYPE_SERVICE.equals(type)) {
             claims.claim("roles", roles).audience(audience).claim("scope", scope);
+            if (organizationId != null) {
+                claims.claim("org_id", organizationId);
+            }
             if (onBehalfOf != null) {
                 claims.claim("on_behalf_of", onBehalfOf);
             }
@@ -336,7 +339,7 @@ public final class TokenClaims {
         /** Session id for person tokens ({@code sid}). */
         private String sessionId;
 
-        /** Organization id for person and refresh tokens. */
+        /** Organization id for person, refresh and service tokens. */
         private String organizationId;
 
         /** Account status for person tokens ({@code est}). */
@@ -389,6 +392,18 @@ public final class TokenClaims {
             }
             // PMD NullAssignment: intentional - null actor clears on_behalf_of.
             this.onBehalfOf = actor == null ? null : actor.toString();
+            return this;
+        }
+
+        /** Sets the organization context for a service token.
+         * @param organizationId organization being asserted, or null for orgless token
+         * @return this builder
+         */
+        public Builder withOrganizationId(UUID organizationId) {
+            if (!TYPE_SERVICE.equals(type)) {
+                throw new IllegalStateException("org_id on service tokens only applies to service tokens");
+            }
+            this.organizationId = organizationId == null ? null : organizationId.toString();
             return this;
         }
 

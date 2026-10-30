@@ -65,6 +65,7 @@ public class AssetController {
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
     @PreAuthorize("hasAuthority('users.assets.write')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.assets.write", serviceScopes = {"users.assets.write"})
     @PostMapping("/upload-url")
     public AssetUploadResponse uploadUrl(@AuthenticationPrincipal GatewayPrincipal principal,
                                          @Valid @RequestBody AssetUploadRequest body) {
@@ -101,6 +102,7 @@ public class AssetController {
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
     @PreAuthorize("hasAuthority('users.assets.write')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.assets.write", serviceScopes = {"users.assets.write"})
     @PostMapping("/confirm")
     public AssetResponse confirm(@AuthenticationPrincipal GatewayPrincipal principal,
                                  @Valid @RequestBody AssetConfirmRequest body) {

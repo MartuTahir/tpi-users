@@ -13,9 +13,17 @@ or deployment was run.
 - M2M scope `backoffice.git.global-repository.read` is renamed in place to
   `backoffice.git.organization-repository.read`, audience
   `backoffice-service`, inside V210.
-- `users.platform-settings.write` and the Users `git-link` endpoint policy are
-  not changed. Institutional accounts still do not call
-  `GET /api/users/admin/settings/git-link`.
+- Organization administrators manage their own onboarding requirement with
+  `GET` and `PUT /api/users/me/organization/settings/git-link`. The request body
+  is `{"git_link_required": boolean}`; the response also includes
+  `organization_id`.
+- Platform support reads or changes one organization's setting with
+  `GET` and `PUT /api/users/platform/organizations/{id}/settings/git-link`,
+  guarded by `platform.organization.read` or `platform.organization.write`.
+- The `/me` response reports the current user's organization's setting. The
+  browser must use that value for onboarding and must not cache a platform-wide
+  default. New organizations start with `git_link_required=true`; existing
+  organizations inherit the V122 value during V211.
 
 ## V210 migration
 

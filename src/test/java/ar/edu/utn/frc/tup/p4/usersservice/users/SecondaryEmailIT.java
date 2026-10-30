@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -16,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.SecondaryEmailService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -27,10 +30,12 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 /**
  * Backup email: the institutional code, the proof link, and the cases that
@@ -48,6 +53,7 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired StringRedisTemplate redis;
     @Value("${users.front-url}") String frontendUrl;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     @Test
     void requestingASecondaryEmailPublishesTheChangeCodeOnlyToTheInstitutionalAddress() {
@@ -283,8 +289,9 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     void secondary_email_keeps_personal_address_rules_with_organization_domains() {
         Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
                 "Test organization");
-        organization.replaceAllowedEmailDomains(Set.of("uba.edu.ar"));
         organizations.saveAndFlush(organization);
+        when(backoffice.fetchDomainParameter(organization.getId()))
+                .thenReturn(Optional.of(new ParameterValue(List.of("uba.edu.ar"), 1)));
 
         User user = User.createForOrganization(organization.getId(), "Ana", "Perez",
                 "primary-" + SUF + "@uba.edu.ar", "$2a$12$h", Role.STUDENT, "v1");

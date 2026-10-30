@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -19,14 +21,19 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.WhitelistService;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
+import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 
 /** Audit-event coverage of the whitelist admin actions (add/remove/resolve). */
 class WhitelistServiceIT extends AbstractIntegrationTest {
@@ -48,6 +55,13 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     @Autowired OrganizationRepository organizations;
     @Autowired EmailWhitelistRepository whitelistRepo;
     @Autowired StaffInvitationRepository staffInvitationRepo;
+    @MockitoBean BackofficeParameterClient backoffice;
+
+    @BeforeEach
+    void setDomainPolicy() {
+        when(backoffice.fetchDomainParameter(TUP_ID))
+                .thenReturn(Optional.of(new ParameterValue(List.of("frc.utn.edu.ar"), 1)));
+    }
 
     private UUID adminId() {
         User u = User.createForOrganization(TUP_ID, "N", "A", "adm-" + UUID.randomUUID() + "@frc.utn.edu.ar",
@@ -73,8 +87,10 @@ class WhitelistServiceIT extends AbstractIntegrationTest {
     private UUID organizationId(Set<String> domains) {
         Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
                 "Test organization");
-        organization.replaceAllowedEmailDomains(domains);
-        return organizations.saveAndFlush(organization).getId();
+        UUID organizationId = organizations.saveAndFlush(organization).getId();
+        when(backoffice.fetchDomainParameter(organizationId))
+                .thenReturn(Optional.of(new ParameterValue(domains.stream().sorted().toList(), 1)));
+        return organizationId;
     }
 
     private UUID adminId(UUID organizationId, String domain) {

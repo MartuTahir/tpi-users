@@ -122,7 +122,7 @@ public class UserController {
     public UserMeResponse me(@AuthenticationPrincipal GatewayPrincipal p) {
         UUID organizationId = organizationGuard.requireReadableOwnAccount(p);
         // Read at most once per request, and only if the release or the answer needs it.
-        Supplier<Boolean> linkRequired = SingletonSupplier.of(users::gitLinkRequired);
+        Supplier<Boolean> linkRequired = SingletonSupplier.of(() -> users.gitLinkRequired(organizationId));
         try {
             users.releaseOnboardingIfReady(p.id(), linkRequired);
         } catch (ObjectOptimisticLockingFailureException e) {
@@ -196,6 +196,8 @@ public class UserController {
     // a second one exists, a token issued for `cursos.*` would walk into this
     // endpoint unless somebody had added this line first.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.profile.read",
+            legacyRoles = {"ADMIN"}, serviceScopes = {"users.profile.read"})
     public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
                                    Authentication authentication,
                                    @PathVariable String id) {
@@ -224,6 +226,8 @@ public class UserController {
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`.")
     @GetMapping("/profile/{id}/git-author")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.git-author.read')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.git-author.read",
+            serviceScopes = {"users.git-author.read"})
     public GitAuthorResponse gitAuthor(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
         UUID organizationId = organizationGuard.requireProfileTarget(p, id);
         return users.gitAuthor(id, organizationId);

@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.organizations.RedisOrganizationStatusStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.staff.StaffNotificationAdapter;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationManagementAuditEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -16,7 +18,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationManagementAuditRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationEmailDomainAuditRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
@@ -34,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.io.IOException;
@@ -43,12 +45,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
 /** End-to-end authorization, idempotency, invitation redemption and lifecycle checks. */
@@ -63,7 +67,6 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     @Autowired PermissionPackRepository packs;
     @Autowired StaffInvitationRepository invitations;
     @Autowired OrganizationManagementAuditRepository organizationAudit;
-    @Autowired OrganizationEmailDomainAuditRepository domainAudit;
     @Autowired OutboxRepository outbox;
     @Autowired StaffInvitationTokenService invitationTokens;
     @Autowired EphemeralTokenService ephemeral;
@@ -72,11 +75,14 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired StringRedisTemplate redis;
     @MockitoSpyBean StaffNotificationAdapter notifications;
+    @MockitoBean BackofficeParameterClient backofficeParameters;
     @Value("${users.front-url}") String frontendUrl;
 
     @BeforeEach
     void seedPacks() {
         seeder.seed();
+        when(backofficeParameters.fetchDomainParameter(any(UUID.class)))
+                .thenReturn(Optional.of(new ParameterValue(List.of(), 1)));
     }
 
     @Test
@@ -130,109 +136,21 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void organizationDomainsAreNormalizedReturnedAuditedAndCannotInvalidateThePendingAdmin() throws Exception {
-        UUID actor = platformAccount(Set.of("platform.organization.write", "platform.organization.read"));
+    void organizationDomainsAreNormalizedIntoTheCreatedEventAndNotStoredLocally() throws Exception {
+        UUID actor = platformAccount(Set.of("platform.organization.write"));
         String slug = slug();
         String domainAdmin = "admin-" + UUID.randomUUID() + "@example.edu";
+        when(backofficeParameters.fetchDomainParameter(any(UUID.class)))
+                .thenReturn(Optional.of(new ParameterValue(List.of("example.edu"), 1)));
         HttpResponse<String> created = call(actor, "POST", "/api/users/platform/organizations",
                 createBodyWithDomains(slug, "Domain org", domainAdmin, "Example.edu", "example.edu"));
 
         assertThat(created.statusCode()).isEqualTo(201);
         JsonNode response = mapper.readTree(created.body());
         UUID organizationId = UUID.fromString(response.path("id").asText());
-        assertThat(response.path("allowed_email_domains").toString()).isEqualTo("[\"example.edu\"]");
+        assertThat(response.has("allowed_email_domains")).isFalse();
         assertThat(mapper.readTree(findOutboxEvent(organizationId, "ORGANIZATION_CREATED").getPayload())
                 .path("payload").path("allowed_email_domains").toString()).isEqualTo("[\"example.edu\"]");
-
-        HttpResponse<String> detail = call(actor, "GET", "/api/users/platform/organizations/" + organizationId, null);
-        assertThat(mapper.readTree(detail.body()).path("allowed_email_domains").toString())
-                .isEqualTo("[\"example.edu\"]");
-        HttpResponse<String> page = call(actor, "GET", "/api/users/platform/organizations?page=0&size=100", null);
-        assertThat(mapper.readTree(page.body()).path("items").findValuesAsText("id"))
-                .contains(organizationId.toString());
-
-        HttpResponse<String> invalidReplacement = call(actor, "PUT", "/api/users/platform/organizations/"
-                + organizationId + "/allowed-email-domains", "{\"allowed_email_domains\":[\"other.edu\"]}");
-        assertProblem(invalidReplacement, 409, "permission-conflict");
-        detail = call(actor, "GET", "/api/users/platform/organizations/" + organizationId, null);
-        assertThat(mapper.readTree(detail.body()).path("allowed_email_domains").toString())
-                .isEqualTo("[\"example.edu\"]");
-
-        long previousAuditCount = domainAudit.count();
-        HttpResponse<String> replacement = call(actor, "PUT", "/api/users/platform/organizations/"
-                + organizationId + "/allowed-email-domains",
-                "{\"allowed_email_domains\":[\"other.edu\",\"example.edu\"]}");
-        assertThat(replacement.statusCode()).isEqualTo(204);
-        detail = call(actor, "GET", "/api/users/platform/organizations/" + organizationId, null);
-        assertThat(mapper.readTree(detail.body()).path("allowed_email_domains").toString())
-                .isEqualTo("[\"example.edu\",\"other.edu\"]");
-        assertThat(domainAudit.count()).isEqualTo(previousAuditCount + 1);
-
-        User organizationAdmin = account(organizationId, Role.ADMIN);
-        initialPacks.give(organizationAdmin.getId(), FactoryPack.ORG_ADMIN);
-        HttpResponse<String> mine = call(organizationAdmin.getId(), "GET",
-                "/api/users/me/organization/allowed-email-domains", null);
-        assertThat(mine.statusCode()).isEqualTo(200);
-        assertThat(mapper.readTree(mine.body()).path("allowed_email_domains").toString())
-                .isEqualTo("[\"example.edu\",\"other.edu\"]");
-    }
-
-    @Test
-    void initialAdministratorMustMatchConfiguredOrganizationDomain() throws Exception {
-        UUID actor = platformAccount(Set.of("platform.organization.write"));
-        HttpResponse<String> created = call(actor, "POST", "/api/users/platform/organizations",
-                createBodyWithDomains(slug(), "Domain restricted org", "admin-" + UUID.randomUUID() + "@gmail.com",
-                        "example.edu"));
-
-        assertProblem(created, 403, "email-not-whitelisted");
-        assertThat(organizations.findAll().stream().noneMatch(organization ->
-                organization.getName().equals("Domain restricted org"))).isTrue();
-    }
-
-    @Test
-    void manualAdminCreationEnforcesOrganizationDomainsAndLeavesAnEmptyListUnrestricted() throws Exception {
-        UUID platformActor = platformAccount(Set.of("platform.organization.write"));
-        String restrictedSlug = slug();
-        String initialAdminEmail = "initial-" + UUID.randomUUID() + "@example.edu";
-        HttpResponse<String> restrictedCreated = call(platformActor, "POST", "/api/users/platform/organizations",
-                createBodyWithDomains(restrictedSlug, "Restricted " + restrictedSlug, initialAdminEmail,
-                        "example.edu"));
-        assertThat(restrictedCreated.statusCode()).isEqualTo(201);
-        UUID restrictedOrganizationId = UUID.fromString(mapper.readTree(restrictedCreated.body())
-                .path("id").asText());
-        User restrictedAdmin = account(restrictedOrganizationId, Role.ADMIN);
-        initialPacks.give(restrictedAdmin.getId(), FactoryPack.ORG_ADMIN);
-
-        String foreignEmail = "manual-" + UUID.randomUUID() + "@gmail.com";
-        HttpResponse<String> rejected = callInOrganization(restrictedAdmin.getId(), restrictedOrganizationId,
-                "POST", "/api/users", createUserBody(foreignEmail));
-        assertProblem(rejected, 403, "email-not-whitelisted");
-        assertThat(users.findByOrganizationIdAndEmailIn(restrictedOrganizationId, List.of(foreignEmail))).isEmpty();
-
-        String allowedEmail = "manual-" + UUID.randomUUID() + "@example.edu";
-        HttpResponse<String> accepted = callInOrganization(restrictedAdmin.getId(), restrictedOrganizationId,
-                "POST", "/api/users", createUserBody(allowedEmail));
-        assertThat(accepted.statusCode()).isEqualTo(200);
-        UUID acceptedId = UUID.fromString(mapper.readTree(accepted.body()).path("id").asText());
-        assertThat(users.findById(acceptedId).orElseThrow().getOrganizationId()).isEqualTo(restrictedOrganizationId);
-
-        String openSlug = slug();
-        HttpResponse<String> openCreated = call(platformActor, "POST", "/api/users/platform/organizations",
-                createBody(openSlug, "Open " + openSlug, email()));
-        assertThat(openCreated.statusCode()).isEqualTo(201);
-        UUID openOrganizationId = UUID.fromString(mapper.readTree(openCreated.body()).path("id").asText());
-        JsonNode openDomains = mapper.readTree(openCreated.body()).path("allowed_email_domains");
-        assertThat(openDomains.isArray()).isTrue();
-        assertThat(openDomains).isEmpty();
-        User openAdmin = account(openOrganizationId, Role.ADMIN);
-        initialPacks.give(openAdmin.getId(), FactoryPack.ORG_ADMIN);
-
-        String unrestrictedEmail = "manual-" + UUID.randomUUID() + "@gmail.com";
-        HttpResponse<String> unrestricted = callInOrganization(openAdmin.getId(), openOrganizationId,
-                "POST", "/api/users", createUserBody(unrestrictedEmail));
-        assertThat(unrestricted.statusCode()).isEqualTo(200);
-        UUID unrestrictedId = UUID.fromString(mapper.readTree(unrestricted.body()).path("id").asText());
-        assertThat(users.findById(unrestrictedId).orElseThrow().getOrganizationId()).isEqualTo(openOrganizationId);
     }
 
     @Test

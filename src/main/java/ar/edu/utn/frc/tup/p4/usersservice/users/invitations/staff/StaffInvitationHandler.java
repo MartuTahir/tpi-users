@@ -207,8 +207,6 @@ public class StaffInvitationHandler {
         }
         if (invitation.getOrganizationId() != null) {
             emailPolicy.validate(invitation.getEmail(), invitation.getOrganizationId());
-        } else if (properties.institutionalEmailRequired(invitation.getRole())) {
-            emailPolicy.validate(invitation.getEmail());
         }
         // DEC-T01/T05: read from the live ACTIVE row, never a fixed property.
         String currentTermsVersion = termsVersions.getActiveVersion()

@@ -68,7 +68,9 @@ public class TokenController {
                         than an unimplemented feature. Assessment scopes are issued only through
                         `/auth/assessment-tokens` and are rejected here. An optional `on_behalf_of`
                         UUID is accepted only for clients granted the internal
-                        `users.authz.on-behalf-of` client scope, and the actor account must be active.""")
+                        `users.authz.on-behalf-of` client scope, and the actor account must be active.
+                        An optional `organization_id` adds a signed `org_id` claim only when the
+                        generated client registry permits the audience and all requested scopes.""")
     @ApiResponse(responseCode = "200", description = """
              Token issued. The body contains `access_token`, `token_type` (`Bearer`), and
              `expires_in` in seconds.""")
@@ -96,7 +98,8 @@ public class TokenController {
                 request.clientSecret(),
                 request.scope(),
                 request.audience(),
-                request.onBehalfOf());
+                request.onBehalfOf(),
+                request.organizationId());
         // From the config, NOT a literal: with a hardcoded 300 the response
         // keeps claiming five minutes after someone raises users.jwt.service-ttl,
         // and the client caches a token past its exp on the word of this field.

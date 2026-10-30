@@ -174,7 +174,7 @@ class FactoryPackSeederTest {
     @Test
     void aCodeNeverSeenIsSeededOnceWithItsAuditLine() {
         storeAllAsSeen();
-        String missing = "users.platform-settings.write";
+        String missing = "platform.organization.write";
         Set<String> platformPermissions = new HashSet<>(FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
         platformPermissions.remove(missing);
         seenCodes.put(FactoryPack.PLATFORM_SUPER_ADMIN.name(), Set.copyOf(platformPermissions));

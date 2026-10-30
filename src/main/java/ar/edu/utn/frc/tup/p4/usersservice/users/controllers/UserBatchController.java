@@ -90,6 +90,7 @@ public class UserBatchController {
     @ApiResponse(responseCode = "415",
                  description = "Unsupported Content-Type. `type`: `unsupported-media-type`.")
     @PreAuthorize("hasAuthority('users.roster.read')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.roster.read", serviceScopes = {"users.roster.read"})
     @PostMapping("/by-emails")
     public List<UserBatchResponse> byEmails(@AuthenticationPrincipal GatewayPrincipal principal,
                                             @Valid @RequestBody ByEmailsRequest request) {
@@ -114,6 +115,7 @@ public class UserBatchController {
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. Missing organization context.")
     @ApiResponse(responseCode = "404", description = "Cross-organization rows are classified as not found.")
     @PreAuthorize("hasAuthority('users.roster.read')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.roster.read", serviceScopes = {"users.roster.read"})
     @PostMapping("/by-emails/contextual")
     public List<UserBatchResponse> byEmailsContextual(@AuthenticationPrincipal GatewayPrincipal principal,
                                                        @Valid @RequestBody ByEmailsRequest request) {

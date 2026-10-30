@@ -87,6 +87,8 @@ public class NotificationPreferenceController {
      */
     @GetMapping("/internal/notification-preferences/{userId}")
     @PreAuthorize("hasRole('MS') and hasAuthority('" + PREFERENCE_READ_SCOPE + "')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PREFERENCE_READ_SCOPE,
+            serviceScopes = {PREFERENCE_READ_SCOPE})
     public NotificationPreferencesResponse getForService(@AuthenticationPrincipal GatewayPrincipal principal,
                                                          @PathVariable UUID userId) {
         UUID organizationId = organizationGuard.requireReadableTarget(principal, userId);

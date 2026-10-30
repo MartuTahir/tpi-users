@@ -6,14 +6,13 @@ import org.springframework.boot.context.properties.bind.Name;
 import java.time.Duration;
 
 /**
- * Outbound calls to Backoffice (Tema 12) for global parameters, always through
- * the gateway.
+ * Outbound calls to Backoffice (Tema 12), always through the gateway.
  *
  * @param baseUrl the gateway base URL
  * @param parametersPath the parameter endpoint path, with the key appended
  * @param audience the destination service named in the token
  * @param scope the scope the parameter read needs
- * @param domainKey the parameter key holding the institutional domains
+ * @param domainKey the organization parameter key holding institutional domains
  * @param timeout connect and read timeout for one call
  */
 // Six components need six @param tags; the Javadoc size cap cannot fit them.

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeviceSignalsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeviceSignalsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.DeviceHistoryService;
@@ -72,6 +73,7 @@ public class DeviceSignalsController {
     @ApiResponse(responseCode = "400", description = "`type`: `validation`.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`.")
     @PreAuthorize("hasAuthority('users.attendance-device.read')")
+    @RequirePermission(value = "users.attendance-device.read", serviceScopes = {"users.attendance-device.read"})
     @PostMapping("/device-signals")
     public DeviceSignalsResponse deviceSignals(@AuthenticationPrincipal GatewayPrincipal principal,
                                                @Valid @RequestBody DeviceSignalsRequest request) {
