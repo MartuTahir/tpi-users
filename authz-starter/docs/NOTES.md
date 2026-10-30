@@ -286,3 +286,18 @@ MVC architecture check with named PUBLIC/SERVICE_ORGLESS exceptions, and replace
 the local token helper with `ServiceTokenProvider`. There is no permission-name
 to service-scope inference. `scripts/package-vendor-repo.sh` produces a local
 file Maven repository; it does not publish remotely.
+
+P1 verification on 2026-10-30 used Java 21 and the global build lock:
+
+| Command from repository root | Result |
+|---|---|
+| `flock /tmp/claude-1000/heavy-build.lock env MAVEN_OPTS="-Xmx2g" ./mvnw -B -T 1 -o -f authz-starter/pom.xml test` | 166 tests, zero failures/errors/skips; BUILD SUCCESS |
+| `flock /tmp/claude-1000/heavy-build.lock env MAVEN_OPTS="-Xmx2g" ./mvnw -B -T 1 -o -f authz-starter/boot3/pom.xml test` | 166 tests, zero failures/errors/skips; BUILD SUCCESS |
+| `flock /tmp/claude-1000/heavy-build.lock env MAVEN_OPTS="-Xmx2g" MAVEN_ARGS="-o -T 1" ./authz-starter/scripts/package-vendor-repo.sh` | Offline attempt stopped before build: `maven-help-plugin` is not present in the local Maven cache; no package output was produced |
+
+The P1 unit suites cover service scope allow/deny, person and assessment
+behavior, annotation validation, MVC mapping checks, cache key partitioning,
+expiry, single-flight refresh, LRU eviction and token-safe logging. The module
+has no Testcontainers dependency or failsafe integration-test profile, so no
+live Users or broker integration was run. SkillHub search was unavailable in
+the worker terminal; the coordinator-provided local SkillHub copies were read.
