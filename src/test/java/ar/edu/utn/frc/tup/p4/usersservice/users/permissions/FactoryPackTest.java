@@ -14,7 +14,7 @@ class FactoryPackTest {
 
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
     private static final Set<String> PLATFORM_SCOPED_SERVICE_PERMISSIONS = Set.of(
-            "backoffice.git.write", "backoffice.global-parameters.read", "notifications.categories.write",
+            "backoffice.global-parameters.read", "notifications.categories.write",
             "notifications.templates.write", "notifications.triggers.write", "users.platform-settings.write");
 
     @Test
@@ -83,14 +83,14 @@ class FactoryPackTest {
                 "community.cohort-oversight.read",
                 "llm.course-agent.read", "llm.course-agent.write", "llm.personal-key.read",
                 "llm.personal-key.write");
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(224).contains(
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(225).contains(
                 "users.directory.read", "users.users.read", "community.audit.read", "notifications.mail-log.read", "market.offer-status.write",
                 "theoretical-challenge.correction.audit", "theoretical-challenge.integrity.audit",
                 "theoretical-challenge.item.audit", "community.cohort-oversight.read",
                 "sandbox.grading-profile.write", "sandbox.pipeline-target.read", "sandbox.pipeline-target.write",
                 "llm.course-admin.write", "notifications.chat-broadcast.write");
-        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(224);
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(18);
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(225);
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(17);
     }
 
     @Test
@@ -106,7 +106,7 @@ class FactoryPackTest {
 
     @Test
     void theAdminPackHoldsOrganizationSettingsButNotTheProfessorOnlyRequest() {
-        assertThat(FactoryPack.ADMIN.permissions()).hasSize(224)
+        assertThat(FactoryPack.ADMIN.permissions()).hasSize(225)
                 .contains("users.organization.read", "users.organization.write")
                 .contains("backoffice.alerts.write", "backoffice.ingestion.read", "backoffice.parameter.read",
                         "engine-challenge.outbox.purge", "notifications.moderation-history.read",
@@ -182,13 +182,23 @@ class FactoryPackTest {
     void orgAdminDoesEverythingAdminDoesAndAdministersTheOrganization() {
         assertThat(FactoryPack.ORG_ADMIN.permissions()).isEqualTo(FactoryPack.ADMIN.permissions())
                 .contains("users.organization.write", "users.pack.write", "users.access.write")
-                .hasSize(224);
+                .hasSize(225);
+    }
+
+    @Test
+    void theGitIntegrationWriteBelongsToTheAdministratorsAndNoLongerToThePlatform() {
+        assertThat(FactoryPack.ADMIN.permissions()).contains("backoffice.git.write");
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).contains("backoffice.git.write");
+        for (FactoryPack pack : new FactoryPack[] {
+                FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR, FactoryPack.PLATFORM_SUPER_ADMIN}) {
+            assertThat(pack.permissions()).as(pack.name()).doesNotContain("backoffice.git.write");
+        }
     }
 
     @Test
     void theSuperAdminHoldsOnlyPlatformPermissions() {
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(18).containsExactlyInAnyOrder(
-                "backoffice.git.write", "backoffice.global-parameters.read", "notifications.categories.write",
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(17).containsExactlyInAnyOrder(
+                "backoffice.global-parameters.read", "notifications.categories.write",
                 "notifications.templates.write", "notifications.triggers.write", "platform.access.read",
                 "platform.access.write", "platform.account.read", "platform.account.write",
                 "platform.base-packs.write", "platform.organization.read", "platform.organization.suspend",

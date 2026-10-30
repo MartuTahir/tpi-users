@@ -43,6 +43,7 @@ hand; their codes now declare the same `default_packs`.
 | `backoffice.alerts.write` | ADMIN |
 | `backoffice.audit.read` | PLATFORM_SUPER_ADMIN |
 | `backoffice.csat.read` | PROFESSOR, ADMIN |
+| `backoffice.git.write` | ADMIN (ORG_ADMIN inherits it) |
 | `backoffice.ingestion.read` | ADMIN |
 | `backoffice.llm.write` | ADMIN |
 | `backoffice.parameter.read` | PROFESSOR, ADMIN |
@@ -52,12 +53,21 @@ hand; their codes now declare the same `default_packs`.
 | `backoffice.settings.write` | ADMIN |
 
 These Backoffice permissions remain unassigned while their package destination
-is unresolved: `backoffice.git.write` and
-`backoffice.global-parameters.read`. Both keep their platform scope, with no
-destination decided. The organization-scoped configuration writes
+is unresolved: `backoffice.global-parameters.read`, which keeps its platform
+scope. The organization-scoped configuration writes
 `backoffice.parameters.write`, `backoffice.settings.write`, and
 `backoffice.llm.write` belong to ADMIN; ORG_ADMIN inherits them as the explicit
 ADMIN superset.
+
+`backoffice.git.write` is organization-scoped and belongs to ADMIN, with
+ORG_ADMIN inheriting it. Its M2M counterpart changed name from
+`backoffice.git.global-repository.read` to
+`backoffice.git.organization-repository.read`, audience `backoffice-service`;
+existing service-client grants are renamed in place by V210, in the same
+migration as the pack change. The runbook in
+`docs/runbooks/organization-git-permissions.md` documents the pre-deployment
+audit, verification and the repair/rollback path; a manual rename is not part of
+the normal rollout.
 
 ## Notifications and Practical Challenge
 
@@ -177,3 +187,11 @@ Migration V201 gives GESTOR `llm.provider-credential.read`: GESTOR already manag
 `llm.provider-credential.write`, but the reads of that screen (providers, secret-store status and key list)
 answered 403 without the read code. Counts: STUDENT 64, PROFESSOR 157, GESTOR 98, ADMIN 164, ORG_ADMIN 164;
 PLATFORM_SUPER_ADMIN is unchanged.
+
+Migration V210 moves `backoffice.git.write` from PLATFORM_SUPER_ADMIN to the
+organization administrators. The system-pack pairs are `ADMIN` and `ORG_ADMIN`; the
+seeder is additive, so the migration is what removes the platform pair. Counts:
+ADMIN 225, ORG_ADMIN 225, PLATFORM_SUPER_ADMIN 17; the other packs are unchanged.
+The same migration records the added pairs as first seen and renames the M2M
+scope in `service_client_scopes`, with all real-table changes in one explicit
+transaction; see `docs/runbooks/organization-git-permissions.md`.
