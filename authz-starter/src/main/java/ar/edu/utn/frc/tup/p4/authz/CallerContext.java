@@ -97,10 +97,15 @@ public record CallerContext(
             case PERSON, PLATFORM, ASSESSMENT -> organizationId;
             case SERVICE -> null;
         };
+        String principalType = switch (type) {
+            case PERSON, PLATFORM -> "user";
+            case SERVICE -> "service";
+            case ASSESSMENT -> "assessment";
+        };
         return new AuthzIdentity(actorId, callerOrganizationId,
                 source == null ? Set.of() : source.roles(), type == CallerType.SERVICE || type == CallerType.ASSESSMENT,
                 valid(), source == null ? null : source.traceId(), source == null ? null : source.requestId(),
-                source == null ? null : source.traceparent());
+                source == null ? null : source.traceparent(), principalType, Set.of());
     }
 
 }

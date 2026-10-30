@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>ar.edu.utn.frc.tup.p4</groupId>
     <artifactId>authz-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>TPI Authorization Starter</name>
     <description>Servlet permission evaluation and resource organization isolation</description>
     <properties>
@@ -57,6 +57,10 @@
             <scope>provided</scope><optional>true</optional>
         </dependency>
         <dependency>
+            <groupId>io.micrometer</groupId><artifactId>micrometer-core</artifactId>
+            <scope>provided</scope><optional>true</optional>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
             <exclusions>
@@ -68,6 +72,9 @@
         </dependency>
         <dependency>
             <groupId>org.junit.platform</groupId><artifactId>junit-platform-launcher</artifactId><version>1.13.4</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId><scope>test</scope>
         </dependency>
     </dependencies>
     <build>

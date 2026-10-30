@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.authz;
 
 import java.time.Clock;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.beans.factory.ObjectProvider;
@@ -18,6 +20,25 @@ import org.springframework.web.client.RestClient;
 @EnableConfigurationProperties(AuthzProperties.class)
 @EnableAspectJAutoProxy(proxyTargetClass = true)
 public class AuthzAutoConfiguration {
+    @Bean
+    @ConditionalOnClass(MeterRegistry.class)
+    @ConditionalOnMissingBean(ServiceTokenProvider.class)
+    @ConditionalOnProperty(prefix = "authz.service-token", name = {"url", "client-id", "client-secret"})
+    ServiceTokenProvider authzServiceTokenProvider(AuthzProperties properties, ObjectProvider<Clock> clocks,
+                                                   ObjectProvider<RestClient.Builder> builders,
+                                                   ObjectProvider<MeterRegistry> meters) {
+        MeterRegistry registry = meters.getIfAvailable();
+        if (registry == null) {
+            throw new IllegalStateException("Configure a Micrometer MeterRegistry with authz.service-token properties");
+        }
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(properties.getConnectTimeout());
+        factory.setReadTimeout(properties.getReadTimeout());
+        var client = builders.getIfAvailable(RestClient::builder).clone().requestFactory(factory).build();
+        return new HttpServiceTokenProvider(client, properties.getServiceToken(),
+                clocks.getIfAvailable(Clock::systemUTC), registry);
+    }
+
     @Bean
     @ConditionalOnMissingBean(PermissionSource.class)
     PermissionSource authzPermissionSource(AuthzProperties properties, ObjectProvider<ServiceTokenProvider> tokens,

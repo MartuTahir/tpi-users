@@ -244,3 +244,45 @@ the existing starter conventions and was verified by Maven.
 |---|---|
 | `flock /home/ramiro/.tpi-heavy.lock nice -n 10 env MAVEN_OPTS="-Xmx1g" ./mvnw -B -T 1 -f authz-starter/pom.xml test` | Boot 4.0.0: 143 tests, zero failures/errors/skips; BUILD SUCCESS |
 | `flock /home/ramiro/.tpi-heavy.lock nice -n 10 env MAVEN_OPTS="-Xmx1g" ./mvnw -B -T 1 -f authz-starter/pom.xml verify` | Boot 4.0.0: 143 tests, zero failures/errors/skips; BUILD SUCCESS and library JAR built |
+
+## P1 — service scopes and shared service tokens
+
+Version 0.2.0 is a breaking authorization change: a `service` principal is
+allowed through `@RequirePermission` only when the method or class declares a
+matching `serviceScopes` value. Person permissions and `legacyRoles` do not
+grant service access, and `ROLE_MS` is filtered from the service-scope header.
+Assessment principals retain their previous bypass of the person permission
+source. The default scope header is `X-Service-Scopes`.
+
+The host-facing reusable architecture check is
+`ServiceEndpointArchitecture.assertServiceScopesDeclared(ApplicationContext,
+Map<String, String>)`. It examines registered Spring MVC mappings, identifies
+`@PreAuthorize` scope and service-role reachability, and requires a non-empty
+`@RequirePermission.serviceScopes` declaration. The exception map names exact
+`METHOD /path-pattern` routes; stale exceptions fail the check. Annotation
+validation also rejects service scopes outside any literal scopes declared in
+the same method's effective `@PreAuthorize` expression.
+
+`ServiceTokenProvider.token(String audience, Collection<String> scopes,
+UUID onBehalfOf, UUID organizationId)` and the conditional
+`HttpServiceTokenProvider` are the 0.2.0 token API. Cache keys include audience,
+sorted unique trimmed scopes, actor and organization; each entry expires at JWT
+`exp - 30s`. Configuration uses `authz.service-token.*`; metrics have fixed
+names and static result tags, and the provider logs neither credentials nor
+tokens. The Users URL is configured as the full
+`POST /api/users/public/auth/token` URL.
+
+The provider sends the existing snake_case client-credentials fields and adds
+`organization_id` only when supplied. At the time of this starter change,
+Users' `ClientCredentialsRequest` does not yet declare `organization_id` and
+its `TokenController` has not been changed by this work; organization-aware
+token requests therefore depend on the companion Users implementation accepting
+the optional UUID field. No issuer code, token contract outside this module,
+or deployed artifact was changed here.
+
+Hosts should adopt the 0.2.0 migration steps in `README.md`: annotate each
+service-reachable endpoint with its explicitly mapped scope, call the reusable
+MVC architecture check with named PUBLIC/SERVICE_ORGLESS exceptions, and replace
+the local token helper with `ServiceTokenProvider`. There is no permission-name
+to service-scope inference. `scripts/package-vendor-repo.sh` produces a local
+file Maven repository; it does not publish remotely.

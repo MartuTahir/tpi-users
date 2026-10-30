@@ -11,6 +11,7 @@ public class AuthzProperties {
     private final Cache cache = new Cache();
     private final Headers headers = new Headers();
     private final Kafka kafka = new Kafka();
+    private final ServiceToken serviceToken = new ServiceToken();
     private String usersBaseUrl;
     private String catalogPath;
     private Duration connectTimeout = Duration.ofMillis(500);
@@ -21,6 +22,7 @@ public class AuthzProperties {
     public Cache getCache() { return cache; }
     public Headers getHeaders() { return headers; }
     public Kafka getKafka() { return kafka; }
+    public ServiceToken getServiceToken() { return serviceToken; }
     public String getCatalogPath() { return catalogPath; }
     public void setCatalogPath(String path) { catalogPath = path; }
     public String getUsersBaseUrl() { return usersBaseUrl; }
@@ -62,6 +64,7 @@ public class AuthzProperties {
         private String organizationId = "X-Organization-Id";
         private String roles = "X-User-Roles";
         private String principalType = "X-Principal-Type";
+        private String serviceScopes = "X-Service-Scopes";
         private String delegatedUser = "X-Delegated-User";
         private String attemptId = "X-Attempt-Id";
         private String requestId = "X-Request-Id";
@@ -74,6 +77,8 @@ public class AuthzProperties {
         public void setRoles(String value) { roles = value; }
         public String getPrincipalType() { return principalType; }
         public void setPrincipalType(String value) { principalType = value; }
+        public String getServiceScopes() { return serviceScopes; }
+        public void setServiceScopes(String value) { serviceScopes = value; }
         public String getDelegatedUser() { return delegatedUser; }
         public void setDelegatedUser(String value) { delegatedUser = value; }
         public String getAttemptId() { return attemptId; }
@@ -82,6 +87,25 @@ public class AuthzProperties {
         public void setRequestId(String value) { requestId = value; }
         public String getTraceparent() { return traceparent; }
         public void setTraceparent(String value) { traceparent = value; }
+    }
+
+    public static class ServiceToken {
+        private String url;
+        private String clientId;
+        private String clientSecret;
+        private int cacheMaxEntries = 1_000;
+
+        public String getUrl() { return url; }
+        public void setUrl(String value) { url = value; }
+        public String getClientId() { return clientId; }
+        public void setClientId(String value) { clientId = value; }
+        public String getClientSecret() { return clientSecret; }
+        public void setClientSecret(String value) { clientSecret = value; }
+        public int getCacheMaxEntries() { return cacheMaxEntries; }
+        public void setCacheMaxEntries(int value) {
+            if (value < 1) { throw new IllegalArgumentException("Service token cache capacity must be positive"); }
+            cacheMaxEntries = value;
+        }
     }
 
     public static class Kafka {

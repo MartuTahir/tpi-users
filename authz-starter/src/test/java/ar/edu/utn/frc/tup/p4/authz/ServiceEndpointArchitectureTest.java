@@ -1,0 +1,75 @@
+package ar.edu.utn.frc.tup.p4.authz;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.lang.reflect.Method;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.support.StaticApplicationContext;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+class ServiceEndpointArchitectureTest {
+    static class Controller {
+        @PreAuthorize("hasAuthority('course.cohort.read')")
+        public void missingRule() { }
+
+        @PreAuthorize("hasAuthority('course.cohort.write') and hasRole('MS')")
+        @RequirePermission(value = "course.cohort.write", serviceScopes = "course.cohort.write")
+        public void protectedRule() { }
+
+        @PreAuthorize("principal.isPerson()")
+        public void personOnly() { }
+
+        @PreAuthorize("hasAuthority('ROLE_MS')")
+        public void publicException() { }
+    }
+
+    @Test void failsForServiceReachableMappingWithoutServiceScopes() throws Exception {
+        var context = context();
+        register(context, "/service/{id}", Controller.class.getMethod("missingRule"));
+
+        assertThatThrownBy(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("GET /service/{id}")
+                .hasMessageContaining("serviceScopes");
+    }
+
+    @Test void checksRealMappingsAndAcceptsExplicitNamedRouteExceptions() throws Exception {
+        var context = context();
+        register(context, "/service", Controller.class.getMethod("protectedRule"));
+        register(context, "/person", Controller.class.getMethod("personOnly"));
+        register(context, "/health", Controller.class.getMethod("publicException"));
+
+        assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context,
+                Map.of("public-health-route", "GET /health"))).doesNotThrowAnyException();
+    }
+
+    @Test void failsWhenANamedExceptionDoesNotMatchAnMvcMapping() throws Exception {
+        var context = context();
+        register(context, "/service", Controller.class.getMethod("protectedRule"));
+
+        assertThatThrownBy(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context,
+                Map.of("removed-route", "POST /old")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("removed-route")
+                .hasMessageContaining("does not match an MVC mapping");
+    }
+
+    private static StaticApplicationContext context() {
+        var context = new StaticApplicationContext();
+        var mappings = new RequestMappingHandlerMapping();
+        mappings.setApplicationContext(context);
+        mappings.afterPropertiesSet();
+        context.getBeanFactory().registerSingleton("requestMappingHandlerMapping", mappings);
+        return context;
+    }
+
+    private static void register(StaticApplicationContext context, String path, Method method) {
+        RequestMappingHandlerMapping mappings = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
+        mappings.registerMapping(RequestMappingInfo.paths(path).methods(RequestMethod.GET).build(), new Controller(), method);
+    }
+}

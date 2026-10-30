@@ -69,13 +69,52 @@ class PermissionEvaluatorTest {
     }
     @Test void serviceAndAssessmentStayOutsidePersonMechanism() {
         properties.setMode(AuthzProperties.Mode.ON);
-        for (var type : new String[]{"service", "assessment"}) {
-            var request = request();
-            request.removeHeader("X-Principal-Type");
-            request.addHeader("X-Principal-Type", type);
-            evaluator.require(AuthzIdentity.from(request, properties.getHeaders()), PERMISSION, new String[]{"ADMIN"});
-        }
+        var assessment = request();
+        assessment.removeHeader("X-Principal-Type");
+        assessment.addHeader("X-Principal-Type", "assessment");
+        assertThatCode(() -> evaluator.require(AuthzIdentity.from(assessment, properties.getHeaders()),
+                PERMISSION, new String[]{"ADMIN"}, false, new String[0])).doesNotThrowAnyException();
         assertThat(calls).hasValue(0);
+    }
+
+    @Test void serviceRequiresAnExplicitDeclaredScopeAndNeverUsesLegacyRoles() {
+        properties.setMode(AuthzProperties.Mode.OFF);
+        var request = request();
+        request.removeHeader("X-Principal-Type");
+        request.addHeader("X-Principal-Type", "service");
+        request.removeHeader("X-Service-Scopes");
+        request.addHeader("X-Service-Scopes", "course.cohort.read, users.authz.read");
+        AuthzIdentity service = AuthzIdentity.from(request, properties.getHeaders());
+
+        assertThatCode(() -> evaluator.require(service, PERMISSION, new String[]{"ADMIN"}, false,
+                new String[]{"course.cohort.read"})).doesNotThrowAnyException();
+        assertThatThrownBy(() -> evaluator.require(service, PERMISSION, new String[]{"ADMIN"}, false,
+                new String[]{"course.cohort.write"})).isInstanceOf(PermissionDeniedException.class);
+        assertThatThrownBy(() -> evaluator.require(service, PERMISSION, new String[]{"ADMIN"}, false,
+                new String[]{"MS"})).isInstanceOf(PermissionDeniedException.class);
+        assertThatThrownBy(() -> evaluator.require(service, PERMISSION, new String[]{"ADMIN"}, false,
+                new String[0])).isInstanceOf(PermissionDeniedException.class);
+        assertThat(calls).hasValue(0);
+    }
+
+    @Test void serviceWithoutScopesIsDeniedEvenWithMsRole() {
+        var request = request();
+        request.removeHeader("X-Principal-Type");
+        request.addHeader("X-Principal-Type", "service");
+        request.removeHeader("X-User-Roles");
+        request.addHeader("X-User-Roles", "MS, ADMIN");
+        request.addHeader("X-Service-Scopes", "MS");
+        AuthzIdentity service = AuthzIdentity.from(request, properties.getHeaders());
+
+        assertThatThrownBy(() -> evaluator.require(service, PERMISSION, new String[]{"ADMIN", "MS"}, false,
+                new String[]{"course.cohort.read"})).isInstanceOf(PermissionDeniedException.class);
+    }
+
+    @Test void anExcludedButUnclassifiedIdentityDoesNotBypassAuthorization() {
+        var unknown = new AuthzIdentity(null, null, Set.of("MS"), true, false, TRACE, REQUEST_ID, PARENT);
+
+        assertThatThrownBy(() -> evaluator.require(unknown, PERMISSION, new String[]{"MS"}))
+                .isInstanceOf(PermissionDeniedException.class);
     }
 
     @Test void delegatedActorPermissionIsEvaluatedAgainstTheResourceOrganization() {

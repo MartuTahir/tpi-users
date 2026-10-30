@@ -1,0 +1,88 @@
+package ar.edu.utn.frc.tup.p4.authz;
+
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Method;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.aop.support.AopUtils;
+
+/** Reads Spring Security's optional @PreAuthorize annotation without adding a Spring Security dependency. */
+final class PreAuthorizeSupport {
+    private static final String PRE_AUTHORIZE = "org.springframework.security.access.prepost.PreAuthorize";
+    private static final Pattern AUTHORITY_CALL = Pattern.compile("\\bhas(?:Any)?Authority\\s*\\(([^)]*)\\)");
+    private static final Pattern ROLE_CALL = Pattern.compile("\\bhas(?:Any)?Role\\s*\\(([^)]*)\\)");
+    private static final Pattern STRING_LITERAL = Pattern.compile("'([^']*)'|\"([^\"]*)\"");
+    private static final Pattern SCOPE = Pattern.compile("[a-zA-Z][a-zA-Z0-9._:-]*\\.[a-zA-Z0-9._:-]+");
+    private static final Set<String> SERVICE_ROLES = Set.of("MS", "ROLE_MS", "SERVICE", "ROLE_SERVICE",
+            "SERVICE_CLIENT", "ROLE_SERVICE_CLIENT", "SERVICE_ROLE", "ROLE_SERVICE_ROLE");
+
+    private PreAuthorizeSupport() { }
+
+    static String expression(Method method, Class<?> targetClass) {
+        Method specific = AopUtils.getMostSpecificMethod(method, targetClass);
+        String value = annotationValue(specific, new HashSet<>());
+        if (value == null && specific != method) { value = annotationValue(method, new HashSet<>()); }
+        if (value == null) { value = annotationValue(targetClass, new HashSet<>()); }
+        return value;
+    }
+
+    static Set<String> scopes(String expression) {
+        if (expression == null || expression.isBlank()) { return Set.of(); }
+        Set<String> scopes = new HashSet<>();
+        Matcher calls = AUTHORITY_CALL.matcher(expression);
+        while (calls.find()) {
+            Matcher literals = STRING_LITERAL.matcher(calls.group(1));
+            while (literals.find()) {
+                String value = literals.group(1) == null ? literals.group(2) : literals.group(1);
+                if (SCOPE.matcher(value).matches()) { scopes.add(value); }
+            }
+        }
+        return Set.copyOf(scopes);
+    }
+
+    static boolean admitsService(String expression) {
+        if (expression == null || expression.isBlank()) { return false; }
+        if (!scopes(expression).isEmpty()) { return true; }
+        if (containsServiceRole(ROLE_CALL, expression) || containsServiceRole(AUTHORITY_CALL, expression)) {
+            return true;
+        }
+        return false;
+    }
+
+    static boolean isServiceRole(String authority) {
+        return authority != null && SERVICE_ROLES.contains(authority.toUpperCase(java.util.Locale.ROOT));
+    }
+
+    private static boolean containsServiceRole(Pattern pattern, String expression) {
+        Matcher calls = pattern.matcher(expression);
+        while (calls.find()) {
+            Matcher literals = STRING_LITERAL.matcher(calls.group(1));
+            while (literals.find()) {
+                String value = literals.group(1) == null ? literals.group(2) : literals.group(1);
+                if (isServiceRole(value)) { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static String annotationValue(java.lang.reflect.AnnotatedElement element, Set<Class<?>> seen) {
+        if (element == null) { return null; }
+        for (Annotation annotation : element.getAnnotations()) {
+            Class<? extends Annotation> annotationType = annotation.annotationType();
+            if (annotationType.getName().equals(PRE_AUTHORIZE)) {
+                try {
+                    return (String) annotationType.getMethod("value").invoke(annotation);
+                } catch (ReflectiveOperationException exception) {
+                    throw new IllegalStateException("Cannot read @PreAuthorize value", exception);
+                }
+            }
+            if (seen.add(annotationType) && !annotationType.getName().startsWith("java.lang.annotation.")) {
+                String nested = annotationValue(annotationType, seen);
+                if (nested != null) { return nested; }
+            }
+        }
+        return null;
+    }
+}

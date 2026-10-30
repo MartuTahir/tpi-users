@@ -11,6 +11,8 @@ import java.lang.annotation.Target;
 public @interface RequirePermission {
     String value();
     String[] legacyRoles() default {};
+    /** Service scopes accepted by this endpoint; service identities are denied when this is empty. */
+    String[] serviceScopes() default {};
     /** A sensitive operation (reversal, export, download) never uses the stale grace: with Users down it denies. */
     boolean sensitive() default false;
 }
