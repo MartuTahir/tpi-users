@@ -42,10 +42,15 @@ final class PreAuthorizeSupport {
         return Set.copyOf(scopes);
     }
 
+    private static final Pattern NEGATED_CALL =
+            Pattern.compile("!\\s*has(?:Any)?(?:Role|Authority)\\s*\\([^)]*\\)");
+
     static boolean admitsService(String expression) {
         if (expression == null || expression.isBlank()) { return false; }
-        if (!scopes(expression).isEmpty()) { return true; }
-        if (containsServiceRole(ROLE_CALL, expression) || containsServiceRole(AUTHORITY_CALL, expression)) {
+        // A negated role guard such as !hasRole('MS') excludes services; it never admits them.
+        String positive = NEGATED_CALL.matcher(expression).replaceAll("");
+        if (!scopes(positive).isEmpty()) { return true; }
+        if (containsServiceRole(ROLE_CALL, positive) || containsServiceRole(AUTHORITY_CALL, positive)) {
             return true;
         }
         return false;

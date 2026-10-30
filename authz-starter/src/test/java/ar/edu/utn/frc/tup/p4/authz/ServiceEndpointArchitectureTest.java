@@ -26,6 +26,9 @@ class ServiceEndpointArchitectureTest {
 
         @PreAuthorize("hasAuthority('ROLE_MS')")
         public void publicException() { }
+
+        @PreAuthorize("!hasRole('MS')")
+        public void negativeGuard() { }
     }
 
     @Test void failsForServiceReachableMappingWithoutServiceScopes() throws Exception {
@@ -46,6 +49,14 @@ class ServiceEndpointArchitectureTest {
 
         assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context,
                 Map.of("public-health-route", "GET /health"))).doesNotThrowAnyException();
+    }
+
+    @Test void negativeServiceGuardIsPersonOnly() throws Exception {
+        var context = context();
+        register(context, "/negative", Controller.class.getMethod("negativeGuard"));
+
+        assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .doesNotThrowAnyException();
     }
 
     @Test void failsWhenANamedExceptionDoesNotMatchAnMvcMapping() throws Exception {
