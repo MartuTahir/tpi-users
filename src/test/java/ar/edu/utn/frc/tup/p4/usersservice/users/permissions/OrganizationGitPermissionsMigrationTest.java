@@ -28,7 +28,7 @@ class OrganizationGitPermissionsMigrationTest {
         current.path("packs").fields().forEachRemaining(pack -> {
             boolean before = holds(previous.path("packs").path(pack.getKey()));
             boolean after = holds(pack.getValue());
-            String holder = "PLATFORM_SUPER_ADMIN".equals(pack.getKey()) ? "|PLATFORM|" : "|ORGANIZATION|";
+            String holder = "|" + FactoryPack.valueOf(pack.getKey()).kind().name() + "|";
             if (after && !before) {
                 expectedAdded.add(pack.getKey() + holder + CODE);
             }
@@ -50,15 +50,38 @@ class OrganizationGitPermissionsMigrationTest {
     }
 
     @Test
-    void migrationOnlyTouchesSystemPacksAndAdvancesAccessVersionsBeforeChangingItems() throws IOException {
+    void migrationUsesTheRealColumnTypesAndOnlyTouchesSystemPacks() throws IOException {
         String migration = readMigration();
 
-        assertThat(migration).contains("pack.kind = 'SYSTEM'", "pack.organization_id IS NULL",
+        assertThat(migration).contains("pack_key VARCHAR(60)", "holder_kind VARCHAR(12)",
+                "permission_code VARCHAR(120)", "user_id CHAR(36)",
+                "COLLATE=utf8mb4_0900_ai_ci", "pack.kind = 'SYSTEM'", "pack.organization_id IS NULL",
                 "ON DUPLICATE KEY UPDATE", "INSERT IGNORE INTO permission_pack_items");
-        assertThat(migration).doesNotContain("organization_pack_override_items", "user_permission_grants");
-        assertThat(migration.indexOf("INSERT INTO account_access_versions"))
-                .isLessThan(migration.indexOf("INSERT IGNORE INTO permission_pack_items"))
-                .isLessThan(migration.indexOf("DELETE item"));
+    }
+
+    @Test
+    void migrationRunsEveryRealTableChangeInOneTransaction() throws IOException {
+        String migration = readMigration();
+
+        int transactionStart = migration.indexOf("START TRANSACTION;");
+        int transactionEnd = migration.indexOf("COMMIT;");
+        int versionInsert = migration.indexOf("INSERT INTO account_access_versions");
+        int itemInsert = migration.indexOf("INSERT IGNORE INTO permission_pack_items");
+        int itemDelete = migration.indexOf("DELETE item");
+        int seenInsert = migration.indexOf("INSERT IGNORE INTO permission_catalog_seen_codes");
+        int scopeInsert = migration.indexOf("INSERT IGNORE INTO service_client_scopes");
+        int scopeDelete = migration.indexOf("DELETE FROM service_client_scopes");
+
+        assertThat(transactionStart).isPositive();
+        assertThat(transactionEnd).isGreaterThan(transactionStart);
+        assertThat(versionInsert).isGreaterThan(transactionStart);
+        assertThat(itemInsert).isGreaterThan(versionInsert);
+        assertThat(itemDelete).isGreaterThan(itemInsert);
+        assertThat(seenInsert).isGreaterThan(itemDelete);
+        assertThat(scopeInsert).isGreaterThan(seenInsert);
+        assertThat(scopeDelete).isGreaterThan(scopeInsert);
+        assertThat(transactionEnd).isGreaterThan(scopeDelete);
+        assertThat(migration.substring(transactionStart, transactionEnd)).doesNotContain("TEMPORARY TABLE");
     }
 
     private static boolean holds(JsonNode values) {

@@ -217,7 +217,9 @@ class FactoryPackSeederTest {
 
         Map<String, Set<String>> defaults = BasePacks.catalogDefaults(catalog);
 
-        assertThat(defaults.get("ORG_ADMIN")).isEqualTo(defaults.get("ADMIN")).contains("course.stats.read");
+        assertThat(defaults.get("ADMIN")).contains("backoffice.git.write");
+        assertThat(defaults.get("ORG_ADMIN")).isEqualTo(defaults.get("ADMIN"))
+                .contains("course.stats.read", "backoffice.git.write");
         for (FactoryPack pack : FactoryPack.values()) {
             assertThat(defaults.getOrDefault(pack.name(), Set.of())).as(pack.name()).isEqualTo(pack.permissions());
         }

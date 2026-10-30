@@ -63,8 +63,11 @@ ADMIN superset.
 ORG_ADMIN inheriting it. Its M2M counterpart changed name from
 `backoffice.git.global-repository.read` to
 `backoffice.git.organization-repository.read`, audience `backoffice-service`;
-existing service-client grants are renamed in place by the owner-run recipe in
-`docs/runbooks/organization-git-permissions.md`, not by the pack migration.
+existing service-client grants are renamed in place by V210, in the same
+migration as the pack change. The runbook in
+`docs/runbooks/organization-git-permissions.md` documents the pre-deployment
+audit, verification and the repair/rollback path; a manual rename is not part of
+the normal rollout.
 
 ## Notifications and Practical Challenge
 
@@ -189,4 +192,6 @@ Migration V210 moves `backoffice.git.write` from PLATFORM_SUPER_ADMIN to the
 organization administrators. The system-pack pairs are `ADMIN` and `ORG_ADMIN`; the
 seeder is additive, so the migration is what removes the platform pair. Counts:
 ADMIN 225, ORG_ADMIN 225, PLATFORM_SUPER_ADMIN 17; the other packs are unchanged.
-The M2M scope rename is the owner-run recipe in `docs/runbooks/organization-git-permissions.md`.
+The same migration records the added pairs as first seen and renames the M2M
+scope in `service_client_scopes`, with all real-table changes in one explicit
+transaction; see `docs/runbooks/organization-git-permissions.md`.
