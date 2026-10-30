@@ -27,7 +27,8 @@ import org.springframework.data.redis.connection.lettuce.LettuceClientConfigurat
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -75,7 +76,7 @@ class SessionAuthorityIntegrityIT {
         JdbcTemplate database = context.getBean(JdbcTemplate.class);
         database.execute("CREATE TABLE users (id CHAR(36) PRIMARY KEY, deleted_at DATETIME NULL, role VARCHAR(50))");
         database.execute("CREATE TABLE users_audit (id CHAR(36))");
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V210__session_authority_epoch.sql"))
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V211__session_authority_epoch.sql"))
                 .execute(context.getBean(DataSource.class));
         connection = new LettuceConnectionFactory(
                 new RedisStandaloneConfiguration(REDIS.getHost(), REDIS.getMappedPort(6379)),
@@ -108,6 +109,51 @@ class SessionAuthorityIntegrityIT {
         delivery = new SessionRevocationDelivery(redis, json);
         user = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id, role) VALUES (?, 'ADMIN')", user.toString());
+    }
+
+    @Test
+    void allPoolSlotsCanCheckAuthorityWithoutAcquiringNestedConnections() throws Exception {
+        CountDownLatch bothHoldConnection = new CountDownLatch(2);
+        try (var nodes = Executors.newFixedThreadPool(2)) {
+            var login = (java.util.concurrent.Callable<Void>) () -> {
+                transaction.executeWithoutResult(status -> {
+                    jdbc.queryForObject("SELECT auth_epoch FROM users WHERE id = ?", Long.class, user.toString());
+                    bothHoldConnection.countDown();
+                    try {
+                        assertThat(bothHoldConnection.await(5, TimeUnit.SECONDS)).isTrue();
+                    } catch (InterruptedException exception) {
+                        throw new IllegalStateException(exception);
+                    }
+                    authority.require(user, 0);
+                });
+                return null;
+            };
+            var first = nodes.submit(login);
+            var second = nodes.submit(login);
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(((HikariDataSource) context.getBean(DataSource.class)).getHikariPoolMXBean()
+                .getActiveConnections()).isZero();
+    }
+
+    @Test
+    void currentReadRejectsEpochFromAnExistingRepeatableReadSnapshot() throws Exception {
+        try (var node = Executors.newSingleThreadExecutor()) {
+            transaction.executeWithoutResult(status -> {
+                assertThat(jdbc.queryForObject("SELECT auth_epoch FROM users WHERE id = ?", Long.class,
+                        user.toString())).isZero();
+                try {
+                    node.submit(() -> authority.revoke(user)).get(10, TimeUnit.SECONDS);
+                } catch (Exception exception) {
+                    throw new IllegalStateException(exception);
+                }
+                assertThat(jdbc.queryForObject("SELECT auth_epoch FROM users WHERE id = ?", Long.class,
+                        user.toString())).isZero(); // MySQL consistent snapshot is still old.
+                assertThatThrownBy(() -> authority.require(user, 0)).isInstanceOf(RuntimeException.class);
+                status.setRollbackOnly();
+            });
+        }
     }
 
     @Test
@@ -265,8 +311,14 @@ class SessionAuthorityIntegrityIT {
     static class Database {
         @Bean
         DataSource dataSource() {
-            return new DriverManagerDataSource(MYSQL.getJdbcUrl() + "?connectTimeout=1000&socketTimeout=1000",
-                    MYSQL.getUsername(), MYSQL.getPassword());
+            var config = new HikariConfig();
+            config.setJdbcUrl(MYSQL.getJdbcUrl() + "?connectTimeout=1000&socketTimeout=1000");
+            config.setUsername(MYSQL.getUsername());
+            config.setPassword(MYSQL.getPassword());
+            config.setMaximumPoolSize(2);
+            config.setMinimumIdle(2);
+            config.setConnectionTimeout(500);
+            return new HikariDataSource(config);
         }
 
         @Bean

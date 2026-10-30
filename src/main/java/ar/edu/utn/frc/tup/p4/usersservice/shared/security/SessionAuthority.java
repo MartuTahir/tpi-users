@@ -9,7 +9,6 @@ import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,13 +40,15 @@ public class SessionAuthority {
     }
 
     /**
-     * Reads committed authority outside a caller's repeatable-read snapshot.
+     * Uses a MySQL current read, not the caller's repeatable-read snapshot.
      * @param userId session owner
      * @return current epoch, or minus one for an absent/deleted account
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = true)
+    @Transactional(propagation = Propagation.REQUIRED)
     public long current(UUID userId) {
-        return jdbc.query("SELECT auth_epoch FROM users WHERE id = ? AND deleted_at IS NULL",
+        // Join the existing connection. FOR UPDATE reads the latest row and fences
+        // revocation until this transaction ends; it never upgrades cached claims.
+        return jdbc.query("SELECT auth_epoch FROM users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
                 (row, index) -> row.getLong(1), userId.toString()).stream().findFirst().orElse(-1L);
     }
 
@@ -56,7 +57,7 @@ public class SessionAuthority {
      * @param userId credential owner
      * @param epoch captured authority
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED, readOnly = true)
+    @Transactional(propagation = Propagation.REQUIRED)
     public void require(UUID userId, long epoch) {
         if (epoch < 0 || current(userId) != epoch) {
             throw ApiException.sessionClosed();
