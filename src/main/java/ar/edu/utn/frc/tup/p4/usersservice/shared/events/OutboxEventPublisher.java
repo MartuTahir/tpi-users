@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.shared.events;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAuthority;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionRevocationDelivery;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.slf4j.Logger;
@@ -54,6 +56,15 @@ public class OutboxEventPublisher {
     /** Maximum time to wait for Kafka before the lease can expire. */
     private final Duration sendTimeout;
 
+    /** Local delivery participates in the same acknowledgement and retry state machine. */
+    private SessionRevocationDelivery revocations;
+
+    /** @param delivery local versioned session destination */
+    @Autowired
+    public void setRevocations(SessionRevocationDelivery delivery) {
+        this.revocations = delivery;
+    }
+
     /**
      * Creates a publisher with the default send timeout for direct callers.
      *
@@ -97,8 +108,14 @@ public class OutboxEventPublisher {
         Map<String, String> previousMdc = captureMdc();
         restoreClaimMdc(claim);
         try {
-            kafka.send(record(claim))
-                    .get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            if (SessionAuthority.DESTINATION.equals(claim.topic())) {
+                if (revocations == null) {
+                    throw new IllegalStateException("Session revocation delivery is required");
+                }
+                revocations.deliver(claim.payload());
+            } else {
+                kafka.send(record(claim)).get(sendTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            }
         } catch (InterruptedException exception) {
             LOG.warn("OUTBOX_PUBLISH_INTERRUPTED eventId={} topic={}", claim.eventId(), claim.topic());
             releaseInterruptedClaim(claim);

@@ -494,6 +494,7 @@ public class AuthService {
     private TokenResponse issueTokenPair(UUID userId, ClientContext client) {
         // Order matters: this read has to happen BEFORE saveSession.
         var tokenData = credentials.tokenData(userId);
+        store.requireAuthority(userId, null, tokenData.epoch());
         if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
             throw ApiException.pendingAccount(tokenData.accountStatus());
         }
@@ -511,7 +512,7 @@ public class AuthService {
         store.saveSession(userId, new TokenStore.SessionData(sid, familyId,
                 client == null ? null : client.userAgent(),
                 client == null ? null : client.ipAddress(),
-                place.country(), place.city(), now, now), dynamicParameters.refreshTtl());
+                place.country(), place.city(), now, now, tokenData.epoch()), dynamicParameters.refreshTtl());
         TokenResponse issued = issueWithSessionId(userId, sid, familyId);
         // After the session is stored: the pair is then never older than its session, which is
         // how the attendance rules tell a device this login introduced from one already known.
@@ -557,6 +558,7 @@ public class AuthService {
  */
     private TokenResponse issue(UUID userId, String sid, String familyId, String refreshJti, boolean storeRefresh) {
         var tokenData = credentials.tokenData(userId);   // See Task 14, Step 3.
+        store.requireAuthority(userId, sid, tokenData.epoch());
 
         // The chokepoint. Every token this service signs is built here, whoever
         // asked for it: phase two of the login, a direct issueTokenPair call, or a

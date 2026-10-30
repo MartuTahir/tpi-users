@@ -10,8 +10,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.UUID;
@@ -90,7 +88,7 @@ public class OrganizationLifecycleService {
         organizations.save(organization);
         statuses.publishAfterCommit(organization);
         publishPermissionInvalidation(organizationId);
-        afterCommit(() -> affectedUsers.forEach(ephemeral::deleteSession));
+        affectedUsers.forEach(ephemeral::deleteSession);
         return true;
     }
 
@@ -117,19 +115,6 @@ public class OrganizationLifecycleService {
         events.publish(topics.usersEvents(), organizationId.toString(), "PERMISSIONS_CHANGED", 1,
                 new EventSource("organization", organizationId, organizationId),
                 new PermissionsChangedPayload("organization", organizationId.toString()));
-    }
-
-    private void afterCommit(Runnable action) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            action.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                action.run();
-            }
-        });
     }
 
     /** Payload that tells permission consumers to evict an organization's cache.

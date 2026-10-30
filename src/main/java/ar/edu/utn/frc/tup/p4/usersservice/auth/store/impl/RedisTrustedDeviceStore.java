@@ -71,7 +71,7 @@ public class RedisTrustedDeviceStore implements TrustedDeviceStore {
                 TrustedDeviceData previous = read(rest);
                 yield new Rotation.Rotated(previous, new TrustedDeviceData(previous.id(), newTokenHash, now,
                         previous.device(), previous.browser(), previous.osFamily(), previous.ipAddress(),
-                        previous.country(), previous.city(), previous.createdAt(), now, previous.name()));
+                        previous.country(), previous.city(), previous.createdAt(), now, previous.name(), previous.epoch()));
             }
             case TrustedDeviceScripts.REUSED -> new Rotation.Reused(rest);
             case TrustedDeviceScripts.GRACE -> new Rotation.GraceReplay();

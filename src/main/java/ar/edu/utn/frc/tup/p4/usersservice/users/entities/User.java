@@ -59,6 +59,10 @@ public class User extends BaseSoftDeletableEntity {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID organizationId;
 
+    /** Changed only by the transactional revocation ledger, never by a stale JPA flush. */
+    @Column(name = "auth_epoch", nullable = false, insertable = false, updatable = false)
+    private long authEpoch;
+
     /** Active-email index value, read-only and omitted from audit snapshots. */
     @Formula("active_email")
     @AuditExclude
@@ -582,9 +586,14 @@ public class User extends BaseSoftDeletableEntity {
     }
 
     /**
- * Returns the owning organization, or null for a platform account.
- * @return the owning organization identifier, or null for a platform account
+ * Returns the authority snapshot loaded with this account's claims.
+ * @return the persisted session epoch
  */
+    public long getAuthEpoch() {
+        return authEpoch;
+    }
+
+    /** @return the organization identifier */
     public UUID getOrganizationId() {
         return organizationId;
     }

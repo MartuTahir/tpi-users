@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAuthority;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
@@ -59,6 +61,7 @@ class TrustedDeviceServiceTest {
     private TrustedDeviceAudit audit;
     private PlatformTransactionManager transactions;
     private TrustedDeviceService service;
+    private SessionAuthority authority;
     private FakeTransport transport;
 
     @BeforeEach
@@ -70,11 +73,15 @@ class TrustedDeviceServiceTest {
         when(geo.locate(anyString())).thenReturn(new GeoLocation("AR", "Cordoba"));
         service = new TrustedDeviceService(store, cookies, limit, audit, geo,
                 Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC), transactions);
+        authority = mock(SessionAuthority.class);
+        var credentials = mock(CredentialService.class);
+        when(credentials.tokenData(user)).thenReturn(new CredentialService.TokenData(List.of(), null, false, false, null));
+        service.setAuthority(authority, credentials);
         transport = new FakeTransport();
     }
 
     private static TrustedDeviceData device(String id, String hash) {
-        return new TrustedDeviceData(id, hash, 1L, "Windows", "Chrome", "Windows", "10.0.0.1", "AR", "Cordoba", 1L, 1L, null);
+        return new TrustedDeviceData(id, hash, 1L, "Windows", "Chrome", "Windows", "10.0.0.1", "AR", "Cordoba", 1L, 1L, null, 0L);
     }
 
     private String presentValidCookie() {
@@ -84,6 +91,34 @@ class TrustedDeviceServiceTest {
     }
 
     // ---- login with the cookie ----
+
+    @Test
+    void authority_revocation_invalidates_old_trust_without_deleting_other_devices() {
+        presentValidCookie();
+        var previous = device("d1", "h");
+        when(store.rotate(eq(user), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new Rotation.Rotated(previous, previous));
+        when(authority.current(user)).thenReturn(1L);
+
+        assertThat(service.tryConsume(user, transport, client)).isFalse();
+
+        verify(store).delete(user, "d1");
+        verify(store, never()).revokeAll(user);
+        assertThat(transport.written).isNull();
+    }
+
+    @Test
+    void unavailable_authority_cannot_skip_second_factor() {
+        presentValidCookie();
+        var previous = device("d1", "h");
+        when(store.rotate(eq(user), anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new Rotation.Rotated(previous, previous));
+        when(authority.current(user)).thenThrow(new IllegalStateException("SQL unavailable"));
+
+        assertThat(service.tryConsume(user, transport, client)).isFalse();
+        assertThat(transport.written).isNull();
+        verify(store, never()).revokeAll(user);
+    }
 
     @Test
     void without_a_cookie_the_second_factor_is_asked_and_redis_is_not_touched() {

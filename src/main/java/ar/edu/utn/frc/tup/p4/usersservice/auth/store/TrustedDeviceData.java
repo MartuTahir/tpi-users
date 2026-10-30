@@ -17,9 +17,10 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.store;
  * @param createdAt when the device was trusted
  * @param lastUsedAt latest successful use; it ranks the devices when the limit is exceeded
  * @param name optional label the owner gave the device; {@code null} when it has none
+ * @param epoch authority snapshot at second-factor verification
  */
 @SuppressWarnings("PMD.CommentSize")
 public record TrustedDeviceData(String id, String tokenHash, long tokenIssuedAt, String device,
                                 String browser, String osFamily, String ipAddress, String country,
-                                String city, long createdAt, long lastUsedAt, String name) {
+                                String city, long createdAt, long lastUsedAt, String name, long epoch) {
 }

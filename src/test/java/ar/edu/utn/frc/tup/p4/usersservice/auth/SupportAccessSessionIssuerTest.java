@@ -45,7 +45,7 @@ class SupportAccessSessionIssuerTest {
 
         String token = ephemeral.issueSupportSession(new EphemeralTokenService.SupportSessionRequest(
                 userId, List.of(Role.ADMIN), AccountStatus.ACTIVE, true, false, organizationId,
-                sessionId, lifetime, context));
+                sessionId, lifetime, context, 0L));
 
         assertThat(token).isEqualTo("signed-token");
         ArgumentCaptor<TokenClaims> claims = ArgumentCaptor.forClass(TokenClaims.class);

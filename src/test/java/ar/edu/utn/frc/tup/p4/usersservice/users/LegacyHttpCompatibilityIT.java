@@ -324,7 +324,7 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
                 String sid = UUID.randomUUID().toString();
                 ids.add(sid);
                 tokens.saveSession(admin.getId(), new TokenStore.SessionData(sid, sid, "Mozilla/5.0", null,
-                        null, null, START, START.plusSeconds(index)), Duration.ofMinutes(5));
+                        null, null, START, START.plusSeconds(index), 0L), Duration.ofMinutes(5));
             }
             var request = query("/auth/sessions", "page=1&size=1", admin).header("X-Session-Id", ids.get(0));
             JsonNode result = mapper.readTree(mvc.perform(request).andExpect(status().isOk())

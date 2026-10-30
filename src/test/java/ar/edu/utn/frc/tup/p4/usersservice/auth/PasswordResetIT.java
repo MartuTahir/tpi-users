@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAdmissionController;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -45,6 +46,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
     @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired TokenStore store;
+    @Autowired SessionAdmissionController admission;
     @Autowired TestResetSpy spy;      // captures the token, like TestOtpSpy
                                       // (RESET_PASSWORD only; see Step 4)
     @Autowired RollbackWrapper wrapper;
@@ -80,7 +82,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
         passwords.confirmReset(spy.lastToken(), "newvalidpassword1", context);
         assertThat(credentials.verifyCredentials(email, "newvalidpassword1", organization.getId())).isNotNull();
         assertThat(credentials.verifyCredentials(email, "validpassword1", organization.getId())).isNull();
-        assertThat(store.findSessionId(user.getId())).isEmpty();
+        assertRevoked(user.getId(), "org-reset-session");
     }
 
     @Test
@@ -98,7 +100,7 @@ class PasswordResetIT extends AbstractIntegrationTest {
 
         assertThat(credentials.verifyCredentials(email, "newvalidpassword1", organization.getId())).isNotNull();
         assertThat(credentials.verifyCredentials(email, "validpassword1", organization.getId())).isNull();
-        assertThat(store.findSessionId(user.getId())).isEmpty();
+        assertRevoked(user.getId(), "org-change-session");
     }
 
     @Test
@@ -120,7 +122,14 @@ class PasswordResetIT extends AbstractIntegrationTest {
         assertThat(credentials.verifyCredentials("res2" + SUF, "newvalidpassword1", null)).isNotNull();
         assertThat(credentials.verifyCredentials("res2" + SUF, "validpassword1", null)).isNull();
         // A changed password has to close the old sessions.
-        assertThat(store.findSessionId(user.getId())).isEmpty();
+        assertRevoked(user.getId(), "old-sid");
+    }
+
+    private void assertRevoked(UUID userId, String sid) {
+        // Security is immediate even with the cleanup poller disabled in this fixture.
+        assertThat(admission.admit(userId, sid).active()).isFalse();
+        assertThatThrownBy(() -> store.requireAuthority(userId, sid, 0L)).isInstanceOf(ApiException.class);
+        assertThat(countOutboxEvents(userId, "SessionAuthorityRevoked.v1")).isEqualTo(1);
     }
 
     @Test

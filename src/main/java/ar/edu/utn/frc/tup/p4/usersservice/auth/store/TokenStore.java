@@ -23,9 +23,26 @@ public interface TokenStore {
      * @param city approximate city
      * @param startedAt session creation time
      * @param lastUsedAt latest known use time
+     * @param epoch authority snapshot that issued the session
      */
     record SessionData(String sid, String familyId, String userAgent, String ipAddress,
-                       String country, String city, Instant startedAt, Instant lastUsedAt) {
+                       String country, String city, Instant startedAt, Instant lastUsedAt, long epoch) {
+        /** @param expected committed authority
+         * @return whether this session belongs to that authority snapshot
+         */
+        public boolean matchesEpoch(long expected) {
+            return epoch >= 0 && epoch == expected;
+        }
+
+        /** Updates activity without upgrading the original authority snapshot.
+         * @param activeFamily family supplied by the refresh, or null to preserve it
+         * @param usedAt latest activity time
+         * @return updated immutable metadata
+         */
+        public SessionData touched(String activeFamily, Instant usedAt) {
+            return new SessionData(sid, activeFamily == null ? familyId : activeFamily,
+                    userAgent, ipAddress, country, city, startedAt, usedAt, epoch);
+        }
     }
 
     /**
@@ -35,6 +52,13 @@ public interface TokenStore {
      * @param ttl session lifetime
      */
     void saveSession(UUID userId, SessionData session, Duration ttl);
+
+    /** Requires a current committed epoch before issuing or extending credentials.
+     * @param userId owner
+     * @param sid exact session, or null before initial issuance
+     * @param epoch epoch of the claims being signed
+     */
+    void requireAuthority(UUID userId, String sid, long epoch);
 
     /**
      * Compatibility helper that writes one session id with an expiry.

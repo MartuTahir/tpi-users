@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
-import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.LockoutProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAuthority;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -12,10 +14,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -25,9 +25,6 @@ import java.util.UUID;
  */
 @Component
 public class RedisTokenStore implements TokenStore {
-
-    /** Expiration duration in days for revoked token family tracking. */
-    private static final long REVOKED_FAMILY_TTL_DAYS = 7L;
 
     /** Redis key prefix for active sessions. */
     private static final String SESSION_PREFIX = "session:";
@@ -54,7 +51,8 @@ public class RedisTokenStore implements TokenStore {
             """
             redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
             redis.call('ZADD', KEYS[2], tonumber(ARGV[3]), ARGV[4])
-            redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[2]))
+            local indexTtl = math.max(redis.call('PTTL', KEYS[2]), tonumber(ARGV[2]))
+            redis.call('PEXPIRE', KEYS[2], indexTtl)
             return 1
             """,
             Long.class);
@@ -66,7 +64,8 @@ public class RedisTokenStore implements TokenStore {
             if current == 1 then
               redis.call('SET', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[2]))
               redis.call('ZADD', KEYS[2], tonumber(ARGV[3]), ARGV[4])
-              redis.call('PEXPIRE', KEYS[2], tonumber(ARGV[2]))
+              local indexTtl = math.max(redis.call('PTTL', KEYS[2]), tonumber(ARGV[2]))
+              redis.call('PEXPIRE', KEYS[2], indexTtl)
               return 1
             end
             return 0
@@ -158,9 +157,11 @@ public class RedisTokenStore implements TokenStore {
             """
             local raw = redis.call('GET', KEYS[1])
             if raw then
+              local remaining = redis.call('PTTL', KEYS[1])
               redis.call('DEL', KEYS[1])
               local family = cjson.decode(raw)['familyId']
-              redis.call('SET', KEYS[2], family, 'EX', tonumber(ARGV[1]))
+              local retention = math.max(remaining, tonumber(ARGV[1]) * 1000)
+              redis.call('SET', KEYS[2], family, 'PX', retention)
               if tonumber(ARGV[3]) > 0 then
                 redis.call('SET', KEYS[3], ARGV[2] .. '\\n' .. raw, 'EX', tonumber(ARGV[3]))
               end
@@ -190,8 +191,16 @@ public class RedisTokenStore implements TokenStore {
     /** Progressive lockout durations shared by every rate-limit budget. */
     private final LockoutProperties lockout;
 
-    /** DEC-56: trusted devices, revoked together with every session of the user. */
-    private final TrustedDeviceStore trustedDevices;
+    /** SQL authority, required in Spring; direct Redis tests may omit it. */
+    private SessionAuthority authority;
+
+    /**
+     * @param ledger committed authority and durable revocation intents
+     */
+    @Autowired
+    public void setAuthority(SessionAuthority ledger) {
+        this.authority = ledger;
+    }
 
     /**
      * Constructs a new RedisTokenStore.
@@ -199,14 +208,12 @@ public class RedisTokenStore implements TokenStore {
      * @param redisTemplate the Redis template for string operations
      * @param objectMapper the Jackson mapper for serializing token payloads
      * @param lockoutProperties the progressive lockout durations
-     * @param trustedDeviceStore the trusted devices revoked with the sessions
      */
     public RedisTokenStore(StringRedisTemplate redisTemplate, ObjectMapper objectMapper,
-                           LockoutProperties lockoutProperties, TrustedDeviceStore trustedDeviceStore) {
+                           LockoutProperties lockoutProperties) {
         this.redis = redisTemplate;
         this.mapper = objectMapper;
         this.lockout = lockoutProperties;
-        this.trustedDevices = trustedDeviceStore;
     }
 
     /**
@@ -220,7 +227,7 @@ public class RedisTokenStore implements TokenStore {
     @Override
     public void saveSession(UUID userId, String sid, Duration ttl) {
         Instant now = Instant.now();
-        saveSession(userId, new SessionData(sid, null, null, null, null, null, now, now), ttl);
+        saveSession(userId, new SessionData(sid, null, null, null, null, null, now, now, 0L), ttl);
     }
 
     /** {@inheritDoc} */
@@ -230,6 +237,18 @@ public class RedisTokenStore implements TokenStore {
                 List.of(sessionKey(userId, session.sid()), sessionIndexKey(userId)),
                 write(session), String.valueOf(ttl.toMillis()),
                 String.valueOf(expiresAt(ttl)), session.sid());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void requireAuthority(UUID userId, String sid, long epoch) {
+        if (sid != null && findSession(userId, sid).filter(session -> session.matchesEpoch(epoch)).isEmpty()) {
+            throw ApiException.sessionClosed();
+        }
+        if (authority == null) {
+            throw new IllegalStateException("Session authority is required");
+        }
+        authority.require(userId, epoch);
     }
 
     /**
@@ -251,11 +270,8 @@ public class RedisTokenStore implements TokenStore {
             return;
         }
         findSession(userId, sid).ifPresent(session -> {
-            String effectiveFamily = familyId == null ? session.familyId() : familyId;
-            SessionData touched = new SessionData(session.sid(), effectiveFamily,
-                    session.userAgent(), session.ipAddress(), session.country(), session.city(),
-                    session.startedAt(), Instant.now());
-        redis.execute(TOUCH_SESSION,
+            SessionData touched = session.touched(familyId, Instant.now());
+            redis.execute(TOUCH_SESSION,
                     List.of(sessionKey(userId, sid), sessionIndexKey(userId)),
                     write(touched), String.valueOf(ttl.toMillis()),
                     String.valueOf(expiresAt(ttl)), sid);
@@ -327,23 +343,17 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
- * Deletes all indexed sessions for the user; unindexed keys expire naturally.
+ * Fences all previous sessions and queues cleanup in the SQL transaction.
  * Subclasses may override this method to customize session removal.
  *
  * @param userId user identifier
  */
     @Override
     public void deleteSession(UUID userId) {
-        Set<String> keys = new LinkedHashSet<>();
-        Set<String> indexed = redis.opsForZSet().range(sessionIndexKey(userId), 0, -1);
-        if (indexed != null) {
-            indexed.forEach(sid -> keys.add(sessionKey(userId, sid)));
+        if (authority == null) {
+            throw new IllegalStateException("Session authority is required");
         }
-        keys.add(sessionIndexKey(userId));
-        redis.delete(keys);
-        // DEC-56: the one chokepoint of password change/reset, deactivate, changeRole and
-        // revokeTerms. Whatever ends every session also ends every trusted device.
-        trustedDevices.revokeAll(userId);
+        authority.revoke(userId);
     }
 
     /**
@@ -356,7 +366,7 @@ public class RedisTokenStore implements TokenStore {
  */
     @Override
     public void saveRefresh(String jti, RefreshData data, Duration ttl) {
-        redis.opsForValue().set(REFRESH_PREFIX + jti, write(data), ttl);
+        new RefreshFamilyRegistry(redis).save(REFRESH_PREFIX + jti, data, write(data), ttl);
     }
 
     /**
@@ -416,17 +426,14 @@ public class RedisTokenStore implements TokenStore {
     }
 
     /**
- * Marks an entire refresh token family as revoked for a week.
+ * Revokes a family through its maximum issued expiry and closes its bound SID.
  * Subclasses may override this method to customize family revocation.
  *
  * @param familyId token family identifier
  */
     @Override
     public void revokeFamily(String familyId) {
-        redis.opsForValue().set(
-                REVOKED_FAMILY_PREFIX + familyId,
-                "1",
-                Duration.ofDays(REVOKED_FAMILY_TTL_DAYS));
+        new RefreshFamilyRegistry(redis).revoke(familyId);
     }
 
     /**

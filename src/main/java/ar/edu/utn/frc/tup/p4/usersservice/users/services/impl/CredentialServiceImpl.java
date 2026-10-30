@@ -163,7 +163,7 @@ public class CredentialServiceImpl implements CredentialService {
         User u = repo.findByIdAndDeletedAtIsNull(userId)
                 .orElseThrow(ApiException::invalidCredentials);
         return new TokenData(List.of(u.getRole()), u.getAccountStatus(),
-                u.mustChangePassword(), u.isFirstLogin(), u.getOrganizationId());
+                u.mustChangePassword(), u.isFirstLogin(), u.getOrganizationId(), u.getAuthEpoch());
     }
 
     /** Data to start a password reset, or null if the email is unknown. */

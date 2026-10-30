@@ -82,7 +82,7 @@ class DeviceHistoryServiceTest {
 
     private void sessionStartedAt(Instant startedAt) {
         when(sessions.findSession(eq(student), eq(SID))).thenReturn(Optional.of(
-                new TokenStore.SessionData(SID, "family", "ua", "ip", null, null, startedAt, startedAt)));
+                new TokenStore.SessionData(SID, "family", "ua", "ip", null, null, startedAt, startedAt, 0L)));
     }
 
     private DeviceSignalsResponse ask(String device, List<UUID> inClass) {

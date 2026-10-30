@@ -110,9 +110,22 @@ public interface CredentialService {
  * @param mustChangePassword whether a password change is pending
  * @param firstLogin whether onboarding is still pending
  * @param organizationId the organization identifier, or null for platform accounts
+ * @param epoch authority snapshot of these claims
  */
     record TokenData(List<Role> roles, AccountStatus accountStatus,
-                     boolean mustChangePassword, boolean firstLogin, UUID organizationId) { }
+                     boolean mustChangePassword, boolean firstLogin, UUID organizationId, long epoch) {
+        /** Compatibility constructor for pre-fence callers.
+         * @param suppliedRoles role claims
+         * @param status account state
+         * @param changePassword password gate
+         * @param onboarding onboarding gate
+         * @param organization organization scope
+         */
+        public TokenData(List<Role> suppliedRoles, AccountStatus status,
+                         boolean changePassword, boolean onboarding, UUID organization) {
+            this(suppliedRoles, status, changePassword, onboarding, organization, 0L);
+        }
+    }
 
     /**
  * Reads the data that goes into a user's token claims.

@@ -40,8 +40,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -659,12 +657,9 @@ public class UserService {
         // TOKEN, not from this table. It also kills the refresh: AuthService
         // step 3 rejects a refresh whose session no longer exists.
         //
-        // Run after commit, not here: a concurrent login between this line and
-        // the commit could still read the pre-deactivation row, issue a session,
-        // and never see it revoked. Deleting after commit closes that window —
-        // any session created before the commit is gone once it lands, and any
-        // login after the commit already sees the deactivated row.
-        deleteSessionAfterCommit(targetId);
+        // The SQL fence and cleanup intent commit with deactivation. A late
+        // Redis writer cannot make a pre-commit authority snapshot valid again.
+        revokeSessions(targetId);
 
         events.publish(topics.usersEvents(), targetId.toString(), "ACCOUNT_DEACTIVATED", 1,
                 USER_AGGREGATE, targetId,
@@ -732,34 +727,17 @@ public class UserService {
         // already committed here. This also forces a fresh login, so the next
         // token issued carries newRole instead of the stale one.
         //
-        // Deferred to after commit for the same reason as deactivate(): deleting
-        // it here, before newRole is durable, leaves a window where a concurrent
-        // login reads the still-committed old role and issues a fresh session
-        // that this call never sees.
-        deleteSessionAfterCommit(targetId);
+        // The SQL fence and durable intent commit together with the new role.
+        revokeSessions(targetId);
     }
 
     /**
- * Deletes all sessions once the enclosing transaction commits,
- * instead of immediately. Both {@link #deactivate} and {@link #changeRole}
- * change the row that {@code AccountStateGuard} would otherwise still read
- * as authoritative if a login raced in before the commit; running the
- * deletion after commit means every session in existence once this returns
- * reflects the new state, not the one being replaced.
+ * Writes the authority fence and cleanup intent in the enclosing SQL transaction.
  *
  * @param targetId the id of the account whose session is deleted
  */
-    private void deleteSessionAfterCommit(UUID targetId) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            ephemeral.deleteSession(targetId);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                ephemeral.deleteSession(targetId);
-            }
-        });
+    private void revokeSessions(UUID targetId) {
+        ephemeral.deleteSession(targetId);
     }
 
     /**
@@ -858,7 +836,7 @@ public class UserService {
         repo.save(u);
         if (previousAccepted != null) {
             termsLog.revoked(userId, previousAccepted);
-            deleteSessionAfterCommit(userId);
+            revokeSessions(userId);
         }
         if (previousPreAccepted != null) {
             termsLog.revoked(userId, previousPreAccepted);

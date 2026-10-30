@@ -63,6 +63,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(publicPath + "/**").permitAll()
                         .requestMatchers("/.well-known/**").permitAll()
+                        .requestMatchers("/internal/session-admission/v1/*/*").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/prometheus").permitAll()
                         // The dispatch to /error runs WITHOUT the GatewayIdentityFilter

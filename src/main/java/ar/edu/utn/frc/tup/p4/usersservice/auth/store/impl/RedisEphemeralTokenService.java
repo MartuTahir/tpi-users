@@ -254,11 +254,6 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
  */
     @Override
     public void deleteSession(UUID userId) {
-        tokens.findSessions(userId).stream()
-                .map(TokenStore.SessionData::familyId)
-                .filter(familyId -> familyId != null && !familyId.isBlank())
-                .distinct()
-                .forEach(tokens::revokeFamily);
         tokens.deleteSession(userId);
     }
 
@@ -268,6 +263,7 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
      */
     @Override
     public String issueSupportSession(EphemeralTokenService.SupportSessionRequest request) {
+        tokens.requireAuthority(request.userId(), null, request.epoch());
         Instant now = Instant.now();
         TokenClaims claims = TokenClaims.forPerson(request.userId(), request.roles(), request.sessionId().toString(),
                 request.accountStatus(), request.passwordChangeRequired(), request.onboardingPending(),
@@ -276,7 +272,8 @@ public class RedisEphemeralTokenService implements EphemeralTokenService {
         ClientContext context = request.context();
         tokens.saveSession(request.userId(), new TokenStore.SessionData(request.sessionId().toString(), null,
                 context == null ? null : context.userAgent(), context == null ? null : context.ipAddress(),
-                null, null, now, now), issued.lifetime());
+                null, null, now, now, request.epoch()), issued.lifetime());
+        tokens.requireAuthority(request.userId(), request.sessionId().toString(), request.epoch());
         return issued.accessToken();
     }
 

@@ -187,7 +187,7 @@ public class SupportGrantService {
         String accessToken = ephemeral.issueSupportSession(new EphemeralTokenService.SupportSessionRequest(
                 platformUser.getId(), List.of(platformUser.getRole()), platformUser.getAccountStatus(),
                 platformUser.mustChangePassword(), platformUser.isFirstLogin(), organization.getId(),
-                sessionId, lifetime, context));
+                sessionId, lifetime, context, platformUser.getAuthEpoch()));
         closePreviousSession(platformUser.getId(), previousSessionId, organization.getId());
         if (previousGrantSession != null && !previousGrantSession.equals(sessionId)
                 && !previousGrantSession.toString().equals(previousSessionId)) {

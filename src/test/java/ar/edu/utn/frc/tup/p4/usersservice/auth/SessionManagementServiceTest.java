@@ -116,6 +116,6 @@ class SessionManagementServiceTest {
     private TokenStore.SessionData session(String sid, String familyId, String userAgent) {
         Instant now = Instant.parse("2026-10-06T00:00:00Z");
         return new TokenStore.SessionData(sid, familyId, userAgent, "203.0.113.10",
-                "AR", "Cordoba", now, now);
+                "AR", "Cordoba", now, now, 0L);
     }
 }

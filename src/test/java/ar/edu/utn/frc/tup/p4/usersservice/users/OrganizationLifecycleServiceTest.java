@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLifecycleSe
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationStatusPublisher;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
@@ -45,7 +44,7 @@ class OrganizationLifecycleServiceTest {
     }
 
     @Test
-    void suspension_persists_state_and_invalidates_sessions_after_commit() {
+    void suspension_persists_state_and_records_revocation_inside_the_transaction() {
         UUID organizationId = UUID.randomUUID();
         UUID firstUserId = UUID.randomUUID();
         UUID secondUserId = UUID.randomUUID();
@@ -60,8 +59,6 @@ class OrganizationLifecycleServiceTest {
         verify(organizations).save(organization);
         verify(statuses).publishAfterCommit(organization);
         verifyOrganizationChangedEvent(organizationId);
-        verify(ephemeral, never()).deleteSession(firstUserId);
-        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
         verify(ephemeral).deleteSession(firstUserId);
         verify(ephemeral).deleteSession(secondUserId);
     }

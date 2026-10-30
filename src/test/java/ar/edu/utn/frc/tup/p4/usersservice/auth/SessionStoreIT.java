@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Redis contract for the current indexed-session key layout. */
 class SessionStoreIT extends AbstractIntegrationTest {
@@ -95,21 +96,21 @@ class SessionStoreIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void bulk_deletion_removes_all_indexed_per_session_keys() {
+    void unknown_sql_owner_cannot_trigger_global_redis_deletion() {
         UUID userId = UUID.randomUUID();
         String key = "session:" + userId + ":orphan";
         redis.opsForValue().set(key, "not-indexed");
         redis.opsForZSet().add("sessions:" + userId, "orphan", Instant.now().toEpochMilli());
 
-        store.deleteSession(userId);
+        assertThatThrownBy(() -> store.deleteSession(userId)).isInstanceOf(RuntimeException.class);
 
-        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(redis.hasKey(key)).isTrue();
         assertThat(redis.hasKey("session:" + userId)).isFalse();
     }
 
     private TokenStore.SessionData session(String sid, String familyId) {
         Instant now = Instant.parse("2026-10-07T00:00:00Z");
         return new TokenStore.SessionData(sid, familyId, "Mozilla/5.0 Chrome/120.0",
-                "203.0.113.10", "AR", "Cordoba", now, now);
+                "203.0.113.10", "AR", "Cordoba", now, now, 0L);
     }
 }

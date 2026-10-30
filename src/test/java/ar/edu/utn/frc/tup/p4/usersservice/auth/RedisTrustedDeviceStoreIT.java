@@ -33,7 +33,7 @@ class RedisTrustedDeviceStoreIT extends AbstractIntegrationTest {
 
     private static TrustedDeviceData device(String hash, long at) {
         return new TrustedDeviceData(UUID.randomUUID().toString(), hash, at, "Windows", "Chrome", "Windows",
-                "10.0.0.1", "AR", "Cordoba", at, at, null);
+                "10.0.0.1", "AR", "Cordoba", at, at, null, 0L);
     }
 
     private static String hash() {

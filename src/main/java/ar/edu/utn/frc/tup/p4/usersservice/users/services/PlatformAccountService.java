@@ -26,8 +26,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.security.SecureRandom;
 import java.util.Base64;
@@ -177,7 +175,7 @@ public class PlatformAccountService {
             suspension.run();
         }
         users.save(target);
-        deleteSessionsAfterCommit(targetId);
+        revokeSessions(targetId);
     }
 
     /** Reactivates a suspended platform account without restoring old sessions.
@@ -299,16 +297,7 @@ public class PlatformAccountService {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(random);
     }
 
-    private void deleteSessionsAfterCommit(UUID userId) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            tokens.deleteSession(userId);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                tokens.deleteSession(userId);
-            }
-        });
+    private void revokeSessions(UUID userId) {
+        tokens.deleteSession(userId);
     }
 }

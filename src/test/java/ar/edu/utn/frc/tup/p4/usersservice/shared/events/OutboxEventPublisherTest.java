@@ -32,6 +32,42 @@ class OutboxEventPublisherTest {
             "user-events", "user-123", "{}", UUID.randomUUID());
 
     @Test
+    void localRevocationUsesExistingLeaseAndAcknowledgementWithoutKafka() throws Exception {
+        var delivery = mock(ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionRevocationDelivery.class);
+        publisher.setRevocations(delivery);
+        var local = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
+                ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAuthority.DESTINATION,
+                "user", "stored-intent", UUID.randomUUID());
+        when(store.renewLease(local)).thenReturn(true);
+
+        publisher.publish(local);
+
+        var order = inOrder(store, delivery);
+        order.verify(store).renewLease(local);
+        order.verify(delivery).deliver("stored-intent");
+        order.verify(store).markPublished(local);
+        verify(kafka, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
+    void failedLocalDeliveryIsRetriedWithoutAcknowledgingOrPublishingToKafka() throws Exception {
+        var delivery = mock(ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionRevocationDelivery.class);
+        publisher.setRevocations(delivery);
+        var local = new OutboxClaim(UUID.randomUUID(), UUID.randomUUID(),
+                ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAuthority.DESTINATION,
+                "user", "stored-intent", UUID.randomUUID());
+        when(store.renewLease(local)).thenReturn(true);
+        var failure = new IllegalStateException("Redis unavailable");
+        doThrow(failure).when(delivery).deliver("stored-intent");
+
+        publisher.publish(local);
+
+        verify(store).recordFailure(local, failure);
+        verify(store, never()).markPublished(local);
+        verify(kafka, never()).send(any(ProducerRecord.class));
+    }
+
+    @Test
     void sendsStoredSnapshotWithoutAnActiveTransaction() {
         when(store.renewLease(claim)).thenReturn(true);
         when(kafka.send(any(ProducerRecord.class))).thenAnswer(invocation -> {

@@ -7,6 +7,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceData;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore.Rotation;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.SessionAuthority;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
@@ -78,6 +81,21 @@ public class TrustedDeviceService {
 
     /** Writes the audit of the login path in a transaction of its own. */
     private final TransactionTemplate auditTransaction;
+
+    /** Reads committed fences without upgrading old credential snapshots. */
+    private SessionAuthority authority;
+    /** Supplies the same authority snapshot as the verified credentials. */
+    private CredentialService credentials;
+
+    /**
+     * @param ledger current committed authority
+     * @param credentialService snapshot-bound claims
+     */
+    @Autowired
+    public void setAuthority(SessionAuthority ledger, CredentialService credentialService) {
+        this.authority = ledger;
+        this.credentials = credentialService;
+    }
 
     /**
      * @param deviceStore Redis state
@@ -263,6 +281,11 @@ public class TrustedDeviceService {
                 UserAgentLabels.parse(client.userAgent()).osFamily(), max));
         return switch (result) {
             case Rotation.Rotated rotated -> {
+                long current = guarded(() -> authority.current(userId));
+                if (current < 0 || rotated.previous().epoch() != current) {
+                    guarded(() -> store.delete(userId, rotated.previous().id()));
+                    yield Outcome.REJECTED;
+                }
                 OnRollback.run(() -> store.undoRotate(userId, rotated));
                 transport.write(userId, token);
                 guarded(() -> store.trim(userId, max))
@@ -291,7 +314,7 @@ public class TrustedDeviceService {
         GeoLocation place = client.ipAddress() == null ? new GeoLocation(null, null) : geo.locate(client.ipAddress());
         TrustedDeviceData device = new TrustedDeviceData(UUID.randomUUID().toString(), cookies.hash(token), now,
                 labels.device(), labels.browser(), labels.osFamily(), client.ipAddress(), place.country(),
-                place.city(), now, now, null);
+                place.city(), now, now, null, credentials.tokenData(userId).epoch());
         List<String> evicted = guarded(() -> store.register(userId, device, max));
         OnRollback.run(() -> store.delete(userId, device.id()));
         transport.write(userId, token);

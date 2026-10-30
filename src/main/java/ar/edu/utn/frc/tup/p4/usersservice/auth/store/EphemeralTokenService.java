@@ -118,11 +118,13 @@ public interface EphemeralTokenService {
      * @param sessionId session identifier generated for this support grant
      * @param lifetime effective access and session lifetime
      * @param context trusted client metadata for the session record
+     * @param epoch authority snapshot of the supplied claims
      */
     record SupportSessionRequest(UUID userId, List<Role> roles, AccountStatus accountStatus,
                                  boolean passwordChangeRequired, boolean onboardingPending,
                                  UUID organizationId, UUID sessionId, Duration lifetime,
-                                 ClientContext context) { }
+                                 ClientContext context, long epoch) {
+    }
 
     /** Issues a person token and Redis session bounded by the requested grant lifetime.
      * @param request platform identity, granted organization and bounded session data
