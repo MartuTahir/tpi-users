@@ -218,6 +218,7 @@ public class AuthService {
         if (verifiedCredentials.accountStatus() == AccountStatus.PENDING_EMAIL) {
             throw ApiException.pendingAccount(verifiedCredentials.accountStatus());
         }
+        store.requireAuthority(verifiedCredentials.userId(), null, verifiedCredentials.epoch());
 
         // A successful attempt does not consume the budget, and forgives past
         // offenses: strikes and any running lock are cleared too.
@@ -226,7 +227,7 @@ public class AuthService {
         // DEC-56: the password is right and the account may log in; only now may the cookie
         // of THIS user decide whether a code is asked. force_challenge never reads it.
         if (!forceChallenge && trustedDevices.tryConsume(verifiedCredentials.userId(), transport, client)) {
-            return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client));
+            return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client, verifiedCredentials.epoch()));
         }
 
         // Limit ISSUED challenges. A correct password is no longer enough to send
@@ -248,6 +249,8 @@ public class AuthService {
                 otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId, organizationId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
+        var proof = new ChallengeAuthority(verifiedCredentials.userId(), namespace(organizationId), verifiedCredentials.epoch());
+        ephemeralTokens.save(ChallengeAuthority.key(challengeId, organizationId), proof.encode(), otpProps.twoFactorTtl());
         // The router decides once and says which factor it started. With TOTP it
         // sent nothing: the code is already on the phone.
         SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
@@ -285,9 +288,9 @@ public class AuthService {
  */
     @Transactional
     public AlternateCodeResponse sendAlternateCode(String challengeId, DeliveryChannel channel, UUID organizationId) {
-        UUID userId = ephemeralTokens.find(challengeKey(challengeId, organizationId))
-                .map(UUID::fromString)
-                .orElseThrow(ApiException::invalidCode);
+        ChallengeAuthority proof = challengeAuthority(challengeId, organizationId);
+        UUID userId = proof.userId();
+        store.requireAuthority(userId, null, proof.epoch());
         // No code is mailed to an app user, so there is nothing to send elsewhere.
         // It answers like an unknown challenge and spends none of the 2fa budget.
         if (totp.isActive(userId)) {
@@ -308,6 +311,7 @@ public class AuthService {
         String destination = channel == DeliveryChannel.SECONDARY ? backup.email() : backup.accountEmail();
         ephemeralTokens.save(challengeKey(challengeId, organizationId), userId.toString(), otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId, organizationId), channel.name(), otpProps.twoFactorTtl());
+        ephemeralTokens.save(ChallengeAuthority.key(challengeId, organizationId), proof.encode(), otpProps.twoFactorTtl());
         secondFactor.generateChallenge(userId, destination, backup.firstNames());
         return new AlternateCodeResponse(EmailMask.of(destination), channel, backup.verified());
     }
@@ -322,6 +326,12 @@ public class AuthService {
 
     private static String channelKey(String challengeId, UUID organizationId) {
         return "desafio-canal:" + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private ChallengeAuthority challengeAuthority(String challengeId, UUID organizationId) {
+        String owner = ephemeralTokens.find(challengeKey(challengeId, organizationId)).orElseThrow(ApiException::invalidCode);
+        String binding = ephemeralTokens.find(ChallengeAuthority.key(challengeId, organizationId)).orElseThrow(ApiException::invalidCode);
+        return ChallengeAuthority.decode(binding, owner, organizationId);
     }
 
     /**
@@ -376,22 +386,30 @@ public class AuthService {
                                         ClientContext client, boolean remember, TrustedDeviceTransport transport) {
         if (EmergencyCodeFormat.accepts(code)) {
             UUID userId = emergencyRecovery.consume(challengeId, code, organizationId);
-            return new VerifyResult(verificationTransaction.execute(status -> completeLogin(userId, client)), false);
+            String binding = ephemeralTokens.find(ChallengeAuthority.key(challengeId, organizationId))
+                    .orElseThrow(ApiException::invalidCode);
+            ChallengeAuthority proof = ChallengeAuthority.decode(binding, userId.toString(), organizationId);
+            return new VerifyResult(verificationTransaction.execute(status -> {
+                ephemeralTokens.consume(ChallengeAuthority.key(challengeId, organizationId));
+                return completeLogin(userId, client, proof.epoch());
+            }), false);
         }
         return verificationTransaction.execute(status -> {
             String key = challengeKey(challengeId, organizationId);
-            UUID userId = ephemeralTokens.find(key)
-                    .map(UUID::fromString)
-                    .orElseThrow(ApiException::invalidCode);
+            ChallengeAuthority proof = challengeAuthority(challengeId, organizationId);
+            UUID userId = proof.userId();
+            store.requireAuthority(userId, null, proof.epoch());
             secondFactor.verify(userId, code);
-            ephemeralTokens.consume(key);
+            ephemeralTokens.consume(key).filter(userId.toString()::equals).orElseThrow(ApiException::invalidCode);
             ephemeralTokens.consume(channelKey(challengeId, organizationId));
-            TokenResponse issued = completeLogin(userId, client);
+            ephemeralTokens.consume(ChallengeAuthority.key(challengeId, organizationId));
+            TokenResponse issued = completeLogin(userId, client, proof.epoch());
             return new VerifyResult(issued, remember && trustedDevices.remember(userId, transport, client));
         });
     }
 
-    private TokenResponse completeLogin(UUID userId, ClientContext client) {
+    private TokenResponse completeLogin(UUID userId, ClientContext client, long expectedEpoch) {
+        store.requireAuthority(userId, null, expectedEpoch);
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
@@ -399,7 +417,7 @@ public class AuthService {
         // HU #4068 & #4076 - recorded, with the new-device alert, in this transaction.
         credentials.recordLoginHistory(userId, client, LoginAlertPolicy.NOTIFY_IF_NEW);
 
-        return issueTokenPair(userId, client);
+        return issueTokenPair(userId, client, expectedEpoch);
     }
 
     /**
@@ -492,8 +510,15 @@ public class AuthService {
     }
 
     private TokenResponse issueTokenPair(UUID userId, ClientContext client) {
+        return issueTokenPair(userId, client, null);
+    }
+
+    private TokenResponse issueTokenPair(UUID userId, ClientContext client, Long expectedEpoch) {
         // Order matters: this read has to happen BEFORE saveSession.
         var tokenData = credentials.tokenData(userId);
+        if (expectedEpoch != null && tokenData.epoch() != expectedEpoch) {
+            throw ApiException.sessionClosed();
+        }
         store.requireAuthority(userId, null, tokenData.epoch());
         if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
             throw ApiException.pendingAccount(tokenData.accountStatus());

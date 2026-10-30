@@ -134,7 +134,7 @@ public class CredentialServiceImpl implements CredentialService {
         }
         return new VerifiedCredentials(
                 u.getId(), List.of(u.getRole()), u.getAccountStatus(),
-                u.mustChangePassword(), u.getEmail(), u.getFirstNames(), u.getOrganizationId());
+                u.mustChangePassword(), u.getEmail(), u.getFirstNames(), u.getOrganizationId(), u.getAuthEpoch());
     }
 
     /** Validates the new password ({@link PasswordPolicy}) and persists it. */

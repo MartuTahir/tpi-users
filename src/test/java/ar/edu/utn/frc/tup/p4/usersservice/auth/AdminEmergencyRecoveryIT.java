@@ -123,10 +123,24 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     @MockitoSpyBean TokenService signer;
     @Autowired MeterRegistry meters;
     @Autowired AuthService auth;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.auth.services.PasswordService passwords;
     @MockitoSpyBean HikariDataSource dataSource;
     @Autowired StringRedisTemplate redis;
     @MockitoSpyBean DeviceHistoryStore devices;
     @Autowired CookieProperties cookieProperties;
+
+    @Test
+    void emergencyFactorCannotUpgradeAPasswordProofRevokedBeforeCompletion() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String pending = challenge(admin);
+        passwords.change(admin.getId(), "validpassword1", "replacementpassword2");
+        assertThatThrownBy(() -> auth.verifyTwoFactor(pending, issued.code())).isInstanceOf(ApiException.class);
+        assertThat(sessions.findSessions(admin.getId())).isEmpty();
+        var freshCode = recovery.issue(admin.getId(), SECRET);
+        var freshChallenge = auth.login(admin.getEmail(), "replacementpassword2");
+        assertThat(auth.verifyTwoFactor(freshChallenge.challengeId(), freshCode.code()).accessToken()).isNotBlank();
+    }
 
     @Test
     void bothEmergencyEntryPointsReachAdmissionWithoutHoldingAJdbcConnection() throws Exception {

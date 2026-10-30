@@ -86,10 +86,25 @@ public interface CredentialService {
      * @param email the user's email
      * @param firstNames the user's first names
      * @param organizationId the organization identifier, or null for platform accounts
+     * @param epoch authority snapshot of the checked password
      */
     record VerifiedCredentials(UUID userId, List<Role> roles, AccountStatus accountStatus,
                                boolean mustChangePassword, String email, String firstNames,
-                               UUID organizationId) { }
+                               UUID organizationId, long epoch) {
+        /** Compatibility for callers without a persisted password snapshot.
+         * @param owner account identifier
+         * @param suppliedRoles role claims
+         * @param status account status
+         * @param passwordGate password change gate
+         * @param mailbox account mailbox
+         * @param names first names
+         * @param organization organization scope
+         */
+        public VerifiedCredentials(UUID owner, List<Role> suppliedRoles, AccountStatus status,
+                                   boolean passwordGate, String mailbox, String names, UUID organization) {
+            this(owner, suppliedRoles, status, passwordGate, mailbox, names, organization, 0L);
+        }
+    }
 
     /**
  * Checks an email and password pair.
