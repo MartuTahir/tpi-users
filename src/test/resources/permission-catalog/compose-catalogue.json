@@ -1,5 +1,5 @@
 {
-  "revision": "8baf950ea862d518a2d2efe0214bd48d74c8b7b461798207ee8b1bfd58272099",
+  "revision": "5cf7fb6fcd065a70f9104c3f52a54952e89809e6da606d78341c8a5c39b549b6",
   "permissions": [
     {
       "code": "accounting.account-self.read",
@@ -1761,17 +1761,6 @@
       ]
     },
     {
-      "code": "market.assigned-market.read",
-      "label": "Mercados asignados: ver",
-      "description": "Consultar los mercados asignados dentro de la organizaci\u00f3n.",
-      "scope": "organization",
-      "service": "market-service",
-      "default_packs": [
-        "PROFESSOR",
-        "STUDENT"
-      ]
-    },
-    {
       "code": "market.auction-management.read",
       "label": "Subastas de gesti\u00f3n: ver",
       "description": "Consultar borradores, programadas y el detalle de cualquier subasta de la organizaci\u00f3n.",
@@ -1911,17 +1900,6 @@
         "ADMIN",
         "GESTOR",
         "PROFESSOR"
-      ]
-    },
-    {
-      "code": "market.offer-status.write",
-      "label": "Cambiar estado de oferta",
-      "description": "Cambiar el estado de ofertas de la organizaci\u00f3n.",
-      "scope": "organization",
-      "service": "market-service",
-      "default_packs": [
-        "ADMIN",
-        "GESTOR"
       ]
     },
     {

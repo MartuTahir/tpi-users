@@ -131,7 +131,6 @@ public enum FactoryPack {
                 "llm.evaluation.appeal",
                 "llm.my-budget.read",
                 "llm.my-evaluation.read",
-                "market.assigned-market.read",
                 "market.auction.bid",
                 "market.auction.read",
                 "market.goal.contribute",
@@ -268,7 +267,6 @@ public enum FactoryPack {
                 "llm.rubric.write",
                 "llm.skill.read",
                 "llm.skill.write",
-                "market.assigned-market.read",
                 "market.auction-management.read",
                 "market.auction.read");
     }
@@ -461,7 +459,6 @@ public enum FactoryPack {
                 "market.chest.read",
                 "market.chest.write",
                 "market.goal.write",
-                "market.offer-status.write",
                 "market.offer.read",
                 "market.offer.write",
                 "market.order.purchase",
@@ -647,7 +644,6 @@ public enum FactoryPack {
                 "market.goal-contributors.read",
                 "market.goal.read",
                 "market.goal.write",
-                "market.offer-status.write",
                 "market.offer.read",
                 "market.offer.write",
                 "market.order.purchase",
