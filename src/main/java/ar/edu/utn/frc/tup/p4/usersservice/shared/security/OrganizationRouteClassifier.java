@@ -14,6 +14,9 @@ public class OrganizationRouteClassifier {
                 || path.equals("/api/users/internal/authz")
                 || path.equals("/api/users/platform/permissions/catalogue")
                 || path.startsWith("/.well-known/")
+                || path.equals("/api/users/actuator/health")
+                || path.startsWith("/api/users/actuator/health/")
+                || path.equals("/api/users/actuator/prometheus")
                 || path.equals("/actuator/health") || path.startsWith("/actuator/health/")
                 || path.equals("/actuator/prometheus")) {
             return OrganizationRouteClass.SERVICE_ORGLESS;

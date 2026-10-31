@@ -20,6 +20,12 @@ class OrganizationRouteClassifierTest {
                 .isEqualTo(OrganizationRouteClass.NON_SERVICE);
         assertThat(routes.classify("/api/users/whitelist"))
                 .isEqualTo(OrganizationRouteClass.SERVICE_TENANT);
+        assertThat(routes.classify("/api/users/actuator/health"))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(routes.classify("/api/users/actuator/health/readiness"))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
+        assertThat(routes.classify("/api/users/actuator/prometheus"))
+                .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
         assertThat(routes.classify("/actuator/health"))
                 .isEqualTo(OrganizationRouteClass.SERVICE_ORGLESS);
         assertThat(routes.classify("/actuator/health/readiness"))
