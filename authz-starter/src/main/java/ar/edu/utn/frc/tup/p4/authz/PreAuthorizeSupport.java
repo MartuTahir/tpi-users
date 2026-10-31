@@ -56,6 +56,49 @@ final class PreAuthorizeSupport {
         return false;
     }
 
+    static boolean usesOnlyDeclaredServiceScopes(String expression, Set<String> declaredScopes) {
+        if (expression == null || expression.isBlank() || declaredScopes.isEmpty()
+                || NEGATED_CALL.matcher(expression).find()) {
+            return false;
+        }
+        Set<String> expressionScopes = scopes(expression);
+        if (expressionScopes.isEmpty() || !declaredScopes.containsAll(expressionScopes)
+                || !expressionScopes.containsAll(declaredScopes)) {
+            return false;
+        }
+        String withoutAuthorities = stripCalls(expression, AUTHORITY_CALL, declaredScopes);
+        if (withoutAuthorities == null) {
+            return false;
+        }
+        String withoutRoles = stripCalls(withoutAuthorities, ROLE_CALL, SERVICE_ROLES);
+        if (withoutRoles == null) {
+            return false;
+        }
+        return withoutRoles.replaceAll("\\b(?:and|or)\\b|&&|\\|\\||[()\\s]", "").isEmpty();
+    }
+
+    private static String stripCalls(String expression, Pattern pattern, Set<String> allowedValues) {
+        Matcher calls = pattern.matcher(expression);
+        StringBuffer result = new StringBuffer();
+        while (calls.find()) {
+            Matcher literals = STRING_LITERAL.matcher(calls.group(1));
+            int count = 0;
+            while (literals.find()) {
+                String value = literals.group(1) == null ? literals.group(2) : literals.group(1);
+                if (!allowedValues.contains(value)) {
+                    return null;
+                }
+                count++;
+            }
+            if (count == 0) {
+                return null;
+            }
+            calls.appendReplacement(result, "");
+        }
+        calls.appendTail(result);
+        return result.toString();
+    }
+
     static boolean isServiceRole(String authority) {
         return authority != null && SERVICE_ROLES.contains(authority.toUpperCase(java.util.Locale.ROOT));
     }
