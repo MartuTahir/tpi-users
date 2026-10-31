@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -54,7 +55,9 @@ public class StaffInvitationSessionController {
             the invitee signs in with the password and the second factor.""")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationStepResponse verify(@Valid @RequestBody StaffInvitationVerifyOtpRequest request) {
-        var organization = credentials.requireActiveOrganization(request.organizationSlug());
-        return sessions.verify(request.token(), request.code(), organization.id());
+        // No slug means a platform invitation, which has no organization.
+        String slug = request.organizationSlug();
+        UUID organizationId = slug == null || slug.isBlank() ? null : credentials.requireActiveOrganization(slug).id();
+        return sessions.verify(request.token(), request.code(), organizationId);
     }
 }

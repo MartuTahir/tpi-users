@@ -399,6 +399,66 @@ public class WhitelistService {
     }
 
     /**
+     * Issues the invitation that lets a person register a platform account. The caller must already
+     * have checked the platform permissions of the inviter. A live invitation to the same address is
+     * replaced, so only the newest link works.
+     *
+     * @param platformActorId platform account issuing the invitation
+     * @param email invited address
+     * @return the newly issued invitation
+     */
+    @Transactional
+    StaffInvitation issuePlatformAccountInvitation(UUID platformActorId, String email) {
+        if (staffInvitationTokens == null || staffNotifications == null) {
+            throw new IllegalStateException("Staff invitation support is unavailable");
+        }
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
+                .anyMatch(user -> user.getDeletedAt() == null)) {
+            throw ApiException.alreadyRegistered();
+        }
+        EmailWhitelist entry = whitelist.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalized)
+                .map(existing -> {
+                    if (existing.getRole() != Role.ADMIN) {
+                        throw ApiException.duplicateEmail();
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> {
+                    EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                            null, normalized, Role.ADMIN, platformActorId));
+                    events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
+                            new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, created.getId(), null),
+                            new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
+                                    Role.ADMIN.name(), platformActorId.toString()));
+                    return created;
+                });
+        staffInvitationTokens.findLive(entry.getId()).ifPresent(existing -> {
+            if (existing.getExpiresAt().isAfter(java.time.Instant.now())) {
+                staffInvitationTokens.revokeById(existing.getId());
+            } else {
+                staffInvitationTokens.expireIfPastDeadline(existing.getId());
+            }
+        });
+        return queueRegistrationInvitation(entry, platformActorId);
+    }
+
+    /**
+     * Sends a platform invitation mail again, with a new link, for a pending invitation.
+     *
+     * @param invitationId pending invitation
+     */
+    @Transactional
+    void resendPlatformAccountInvitation(UUID invitationId) {
+        StaffInvitation invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
+                .filter(found -> found.getOrganizationId() == null)
+                .orElseThrow(ApiException::routeNotFound);
+        StaffInvitationTokenService.Issued issued = staffInvitationTokens.resendById(invitationId);
+        staffNotifications.staffInvitationIssued(invitationId, null, invitation.getEmail(), invitation.getRole(),
+                "", staffInvitationUrl(null, issued.rawToken()), issued.invitation().getExpiresAt());
+    }
+
+    /**
  * Marks the whitelist entry as deleted. Not found also covers an entry
  * that was already removed: {@code deletedAt} is only ever set once, so a
  * second call must not overwrite it or re-publish the event.

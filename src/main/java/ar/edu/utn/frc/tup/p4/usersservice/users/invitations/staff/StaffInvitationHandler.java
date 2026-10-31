@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationPeekResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationStepResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitationPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -24,6 +25,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsAcceptanceRecorder;
@@ -37,6 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -100,6 +104,12 @@ public class StaffInvitationHandler {
     /** Revalidates the inviter's authority when a queued initial invitation is redeemed. */
     @Autowired
     private EffectivePermissionService effectivePermissions;
+    /** Packs a platform operator picked when inviting a platform account. */
+    @Autowired
+    private StaffInvitationPackRepository invitationPacks;
+    /** Applies those packs with the same escalation rules as a manual assignment. */
+    @Autowired
+    private PermissionAdministration administration;
 
     /**
      * @param userRepository user accounts
@@ -156,6 +166,7 @@ public class StaffInvitationHandler {
     public StaffInvitationPeekResponse peek(String rawToken, UUID organizationId) {
         tokens.enforceRateLimit("peek", rawToken, PEEK_RATE_WINDOW, PEEK_RATE_LIMIT, organizationId);
         StaffInvitation invitation = organizationId == null ? tokens.peek(rawToken) : tokens.peek(rawToken, organizationId);
+        requireScope(invitation, organizationId);
         Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
@@ -194,6 +205,7 @@ public class StaffInvitationHandler {
         tokens.enforceRateLimit("register", request.token(), REGISTER_RATE_WINDOW, REGISTER_RATE_LIMIT, organizationId);
         StaffInvitation invitation = organizationId == null
                 ? tokens.peek(request.token()) : tokens.peek(request.token(), organizationId);
+        requireScope(invitation, organizationId);
         Optional<User> existing = findExisting(invitation.getOrganizationId(), invitation.getEmail());
         if (existing.filter(user -> user.getDeletedAt() != null).isPresent()) {
             throw ApiException.invalidInvitation();
@@ -259,6 +271,7 @@ public class StaffInvitationHandler {
         tokens.enforceRateLimit("verify-otp", token, PEEK_RATE_WINDOW, VERIFY_RATE_LIMIT, organizationId);
         StaffInvitation pending = organizationId == null
                 ? tokens.peek(token) : tokens.peek(token, organizationId);
+        requireScope(pending, organizationId);
         if (pending.getOrganizationId() != null) {
             emailPolicy.validate(pending.getEmail(), pending.getOrganizationId());
         }
@@ -291,13 +304,45 @@ public class StaffInvitationHandler {
                 stage.passwordHash(), invitation.getRole(), stage.termsVersion());
         promoteAvatar(created, stage, token);
         created.activate();
+        if (invitation.getOrganizationId() == null) {
+            created.resolveOnboardingNotApplicable();
+        }
         emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
         users.saveAndFlush(created);
         initialPacks.forNewAccount(created.getId(), created.getOrganizationId(), created.getRole());
         assignInitialOrganizationAdmin(invitation, created);
+        assignInvitedPlatformPacks(invitation, created);
         termsLog.recordSignUp(created);
         userUpserted.publish(created);
         return created.getId();
+    }
+
+    // No organization means the platform: an invitation of an organization never opens there.
+    private static void requireScope(StaffInvitation invitation, UUID organizationId) {
+        if (organizationId == null && invitation.getOrganizationId() != null) {
+            throw ApiException.invalidInvitation();
+        }
+    }
+
+    // Gives a new platform account the packs the inviter picked. The inviter's authority is checked
+    // again now, and the assignment runs the same escalation rules as a manual one.
+    private void assignInvitedPlatformPacks(StaffInvitation invitation, User user) {
+        if (invitation.getOrganizationId() != null) {
+            return;
+        }
+        List<StaffInvitationPack> carried = invitationPacks.findByInvitationId(invitation.getId());
+        if (carried.isEmpty()) {
+            return;
+        }
+        boolean stillAuthorized = effectivePermissions.snapshot(invitation.getInviterId())
+                .filter(snapshot -> snapshot.organizationId() == null)
+                .filter(snapshot -> snapshot.permissions().contains(UsersPermissions.PLATFORM_ACCOUNT_WRITE)
+                        && snapshot.permissions().contains(UsersPermissions.PLATFORM_ACCESS_WRITE))
+                .isPresent();
+        if (!stillAuthorized) {
+            throw ApiException.accessDenied();
+        }
+        carried.forEach(link -> administration.assignPack(invitation.getInviterId(), user.getId(), link.getPackId()));
     }
 
     private void assignInitialOrganizationAdmin(StaffInvitation invitation, User user) {
@@ -339,6 +384,7 @@ public class StaffInvitationHandler {
         try {
             StaffInvitation invitation = organizationId == null
                     ? tokens.resend(rawToken) : tokens.resend(rawToken, organizationId);
+            requireScope(invitation, organizationId);
             StaffInvitationTokenService.StageRegistration stage = tokens.peekRegistration(invitation.getId());
             queueOtp(invitation, tokens.issueOtp(invitation), stage.firstNames());
         } catch (ApiException exception) {
@@ -395,7 +441,7 @@ public class StaffInvitationHandler {
     }
 
     private Optional<User> findExisting(UUID organizationId, String email) {
-        return users.findByOrganizationIdAndEmailIn(organizationId, java.util.List.of(email)).stream()
+        return users.findByOrganizationIdAndEmailIn(organizationId, List.of(email)).stream()
                 .max(java.util.Comparator.comparing(User::getCreatedAt));
     }
 }

@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotBlank;
  * @param password initial password
  * @param passwordConfirmation confirmation of the initial password
  * @param termsVersion version of the accepted terms
- * @param organizationSlug slug that selects the organization
+ * @param organizationSlug slug that selects the organization; absent for a platform invitation
  * @param avatarKey optional key returned by the staff invitation avatar upload
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
@@ -21,7 +21,7 @@ public record StaffInvitationRegisterRequest(@NotBlank String token,
         @NotBlank String password,
         @NotBlank @JsonProperty("password_confirmation") String passwordConfirmation,
         @NotBlank @JsonProperty("terms_version") String termsVersion,
-        @NotBlank @JsonProperty("organization_slug") String organizationSlug,
+        @JsonProperty("organization_slug") String organizationSlug,
         @JsonProperty("avatar_key") String avatarKey) {
     /** Preserves the platform request constructor for legacy callers.
      *

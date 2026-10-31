@@ -6,12 +6,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AccessResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.EffectivePermissionsResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PackWriteRequests;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountCreateRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountCreateResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountInvitationResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountInviteRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformAccountInvitationService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformAccountService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -45,13 +47,19 @@ public class PlatformAccountController {
     /** Platform account lifecycle and access service. */
     private final PlatformAccountService accounts;
 
+    /** Invitations to register a platform account. */
+    private final PlatformAccountInvitationService invitations;
+
     /**
      * Creates the platform account controller.
      *
      * @param platformAccountService platform account lifecycle operations
+     * @param invitationService platform account invitations
      */
-    public PlatformAccountController(PlatformAccountService platformAccountService) {
+    public PlatformAccountController(PlatformAccountService platformAccountService,
+                                     PlatformAccountInvitationService invitationService) {
         this.accounts = platformAccountService;
+        this.invitations = invitationService;
     }
 
     /** Lists platform accounts.
@@ -74,17 +82,53 @@ public class PlatformAccountController {
         return accounts.list(requirePerson(principal), q, page, size);
     }
 
-    /** Creates a platform account with a forced password change.
+    /** Invites a person to register a platform account.
      * @param principal authenticated platform operator
-     * @param request account data
-     * @return account id and one-time temporary password
+     * @param request address and the packs the account receives once it registers
+     * @return the pending invitation
      */
-    @PostMapping
+    @PostMapping("/invitations")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Creates a platform account")
-    public PlatformAccountCreateResponse create(@AuthenticationPrincipal GatewayPrincipal principal,
-                                                @Valid @RequestBody PlatformAccountCreateRequest request) {
-        return accounts.create(requirePerson(principal), request);
+    @Operation(summary = "Invites a person to register a platform account",
+               description = """
+                       Sends a registration link to the address. The invitee chooses their name and
+                       password; the packs are given when they finish registering.""")
+    public PlatformAccountInvitationResponse invite(@AuthenticationPrincipal GatewayPrincipal principal,
+                                                    @Valid @RequestBody PlatformAccountInviteRequest request) {
+        return invitations.invite(requirePerson(principal), request);
+    }
+
+    /** Lists the platform invitations that can still be redeemed.
+     * @param principal authenticated platform operator
+     * @return pending invitations, newest first
+     */
+    @GetMapping("/invitations")
+    @Operation(summary = "Lists pending platform account invitations")
+    public List<PlatformAccountInvitationResponse> pendingInvitations(
+            @AuthenticationPrincipal GatewayPrincipal principal) {
+        return invitations.pending(requirePerson(principal));
+    }
+
+    /** Sends a pending invitation again, with a new link.
+     * @param principal authenticated platform operator
+     * @param id invitation identifier
+     */
+    @PostMapping("/invitations/{id}/resend")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Resends a platform account invitation")
+    public void resendInvitation(@AuthenticationPrincipal GatewayPrincipal principal, @PathVariable UUID id) {
+        invitations.resend(requirePerson(principal), id);
+    }
+
+    /** Revokes a pending invitation.
+     * @param principal authenticated platform operator
+     * @param id invitation identifier
+     */
+    @DeleteMapping("/invitations/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Revokes a platform account invitation")
+    public void revokeInvitation(@AuthenticationPrincipal GatewayPrincipal principal, @PathVariable UUID id) {
+        invitations.revoke(requirePerson(principal), id);
     }
 
     /** Suspends one platform account.

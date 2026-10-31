@@ -41,4 +41,13 @@ public interface StaffInvitationRepository extends JpaRepository<StaffInvitation
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select invitation from StaffInvitation invitation where invitation.id = :id")
     Optional<StaffInvitation> findByIdForUpdate(@Param("id") UUID id);
+
+    /**
+     * @param states invitation states to include
+     * @return the platform invitations in those states, newest first
+     */
+    @Query("select invitation from StaffInvitation invitation where invitation.organizationId is null "
+            + "and invitation.state in :states order by invitation.createdAt desc")
+    java.util.List<StaffInvitation> findPlatformByStateIn(
+            @Param("states") java.util.Collection<ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState> states);
 }
