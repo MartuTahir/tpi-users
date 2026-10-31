@@ -274,15 +274,17 @@ public class WhitelistService {
      * @param organizationId organization being provisioned
      * @param platformActorId platform account issuing the invitation
      * @param email first administrator address
+     * @param allowedDomains policy supplied with the organization creation request
      * @return an existing live invitation or the newly issued one
      */
     @Transactional
-    StaffInvitation issueInitialOrganizationAdminInvitation(UUID organizationId, UUID platformActorId, String email) {
+    StaffInvitation issueInitialOrganizationAdminInvitation(UUID organizationId, UUID platformActorId, String email,
+                                                            List<String> allowedDomains) {
         if (staffInvitationTokens == null || staffNotifications == null) {
             throw new IllegalStateException("Staff invitation support is unavailable");
         }
         String normalized = email.toLowerCase(Locale.ROOT);
-        institutionalEmailPolicy.validate(normalized, organizationId);
+        institutionalEmailPolicy.validate(normalized, allowedDomains);
         rejectIfAlreadyRegistered(organizationId, normalized, Role.ADMIN);
         if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
                 .anyMatch(user -> user.getDeletedAt() == null)

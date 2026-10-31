@@ -73,7 +73,8 @@ class PlatformOrganizationServiceTest {
         when(invitation.getEmail()).thenReturn("admin@example.edu");
         when(invitation.getRole()).thenReturn(Role.ADMIN);
         when(invitation.getState()).thenReturn(StaffInvitationState.ISSUED);
-        when(whitelist.issueInitialOrganizationAdminInvitation(organization.getId(), actor, "admin@example.edu"))
+        when(whitelist.issueInitialOrganizationAdminInvitation(organization.getId(), actor, "admin@example.edu",
+                List.of("example.edu")))
                 .thenReturn(invitation);
         PlatformOrganizationCreateRequest request = new PlatformOrganizationCreateRequest("new-school", "New School",
                 "admin@example.edu", List.of("Example.EDU"), null, null, null);

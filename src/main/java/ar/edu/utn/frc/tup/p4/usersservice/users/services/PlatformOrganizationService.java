@@ -121,7 +121,7 @@ public class PlatformOrganizationService {
         }
 
         StaffInvitation invitation = whitelist.issueInitialOrganizationAdminInvitation(
-                organization.getId(), actorId, email);
+                organization.getId(), actorId, email, requestedDomains);
         organization.setInitialAdminInvitation(invitation.getId());
         organizations.save(organization);
         if (created || firstProvisioning) {
