@@ -396,14 +396,14 @@ public final class TokenClaims {
         }
 
         /** Sets the organization context for a service token.
-         * @param organizationId organization being asserted, or null for orgless token
+         * @param organization organization being asserted, or null for orgless token
          * @return this builder
          */
-        public Builder withOrganizationId(UUID organizationId) {
+        public Builder withOrganizationId(UUID organization) {
             if (!TYPE_SERVICE.equals(type)) {
                 throw new IllegalStateException("org_id on service tokens only applies to service tokens");
             }
-            this.organizationId = organizationId == null ? null : organizationId.toString();
+            this.organizationId = organization == null ? null : organization.toString();
             return this;
         }
 

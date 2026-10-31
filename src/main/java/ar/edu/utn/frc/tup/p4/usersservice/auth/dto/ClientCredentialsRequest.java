@@ -13,8 +13,18 @@ public record ClientCredentialsRequest(
         @JsonProperty("on_behalf_of") String onBehalfOf,
         @JsonProperty("organization_id") UUID organizationId) {
 
-    public ClientCredentialsRequest(String clientId, String clientSecret, String grantType,
-                                    String scope, String audience, String onBehalfOf) {
-        this(clientId, clientSecret, grantType, scope, audience, onBehalfOf, null);
+    /**
+     * Creates a request without an organization assertion.
+     *
+     * @param clientIdValue the service client identifier
+     * @param clientSecretValue the client secret
+     * @param grantTypeValue the OAuth grant type
+     * @param scopeValue the requested scope
+     * @param audienceValue the token audience
+     * @param onBehalfOfValue the delegated account, or {@code null}
+     */
+    public ClientCredentialsRequest(String clientIdValue, String clientSecretValue, String grantTypeValue,
+                                    String scopeValue, String audienceValue, String onBehalfOfValue) {
+        this(clientIdValue, clientSecretValue, grantTypeValue, scopeValue, audienceValue, onBehalfOfValue, null);
     }
 }

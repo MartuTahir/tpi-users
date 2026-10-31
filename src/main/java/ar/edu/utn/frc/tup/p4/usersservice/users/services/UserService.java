@@ -292,7 +292,10 @@ public class UserService {
         }
     }
 
-    /** @return the effective Git-link requirement for student onboarding */
+    /** Returns the effective Git-link requirement for student onboarding.
+     * @param organizationId organization whose requirement is read
+     * @return true when students of that organization must link a Git provider
+     */
     public boolean gitLinkRequired(UUID organizationId) {
         return gitLinks.isLinkRequired(organizationId);
     }

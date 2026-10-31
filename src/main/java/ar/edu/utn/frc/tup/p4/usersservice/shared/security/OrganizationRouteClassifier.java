@@ -4,7 +4,14 @@ import org.springframework.stereotype.Component;
 
 /** Explicit route classes used by the gateway identity filter. */
 @Component
-public class OrganizationRouteClassifier {
+public final class OrganizationRouteClassifier {
+
+    /**
+     * Classifies a request path by the organization context it requires.
+     *
+     * @param path request path below the service prefix, or {@code null}
+     * @return the organization contract that applies to the path
+     */
     public OrganizationRouteClass classify(String path) {
         if (path == null) {
             return OrganizationRouteClass.NON_SERVICE;

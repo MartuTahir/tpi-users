@@ -8,18 +8,33 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Set;
 
 /** Reads the generated client registry's organization_assert metadata. */
 @Component
 public class OrganizationAssertionRegistry {
+
+    /** Index of the organization_assert field inside a registry line. */
+    private static final int ASSERTION_FIELD_INDEX = 3;
+
+    /** Maximum number of whitespace-separated fields read from a registry line. */
+    private static final int REGISTRY_FIELD_LIMIT = 4;
+
+    /** Generated registry file. */
     private final Path path;
+
+    /** Parses the organization_assert JSON payload. */
     private final ObjectMapper mapper = new ObjectMapper();
 
-    public OrganizationAssertionRegistry(@Value("${users.organization-assertions.path:${ORGANIZATION_ASSERTIONS_PATH:/registry/generated/clients.txt}}")
-                                        String path) {
-        this.path = Path.of(path);
+    /**
+     * Creates the registry reader.
+     *
+     * @param assertionsPath generated registry file
+     */
+    public OrganizationAssertionRegistry(
+            @Value("${users.organization-assertions.path:${ORGANIZATION_ASSERTIONS_PATH:/registry/generated/clients.txt}}")
+            String assertionsPath) {
+        this.path = Path.of(assertionsPath);
     }
 
     /** Checks that the client may request every exact scope for this audience with an organization.
@@ -37,18 +52,20 @@ public class OrganizationAssertionRegistry {
                 if (line.isBlank() || line.startsWith("#")) {
                     continue;
                 }
-                String[] fields = line.trim().split("\\s+", 4);
-                if (fields.length < 4 || !clientId.equals(fields[0])
-                        || !fields[3].startsWith("organization_assert=")) {
+                String[] fields = line.trim().split("\\s+", REGISTRY_FIELD_LIMIT);
+                if (fields.length <= ASSERTION_FIELD_INDEX || !clientId.equals(fields[0])
+                        || !fields[ASSERTION_FIELD_INDEX].startsWith("organization_assert=")) {
                     continue;
                 }
-                JsonNode assertion = mapper.readTree(fields[3].substring("organization_assert=".length()));
+                JsonNode assertion = mapper.readTree(fields[ASSERTION_FIELD_INDEX]
+                        .substring("organization_assert=".length()));
                 JsonNode allowedScopes = assertion.path("audiences").path(audience);
                 if (!allowedScopes.isArray()) {
                     return false;
                 }
                 Set<String> exact = java.util.stream.StreamSupport.stream(allowedScopes.spliterator(), false)
-                        .filter(JsonNode::isTextual).map(JsonNode::textValue).collect(java.util.stream.Collectors.toSet());
+                        .filter(JsonNode::isTextual).map(JsonNode::textValue)
+                        .collect(java.util.stream.Collectors.toSet());
                 return exact.stream().noneMatch(scope -> scope.contains("*")) && exact.containsAll(scopes);
             }
         } catch (IOException | RuntimeException ignored) {

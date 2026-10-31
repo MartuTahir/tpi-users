@@ -43,6 +43,9 @@ public class BackofficeParameterClient {
     /** Backoffice answered the parameter. */
     private static final int HTTP_OK = 200;
 
+    /** Backoffice has no value for the parameter yet. */
+    private static final int HTTP_NOT_FOUND = 404;
+
     /** Supplies the service token for Backoffice. */
     private final ServiceTokenProvider serviceTokens;
 
@@ -51,12 +54,15 @@ public class BackofficeParameterClient {
 
     /** HTTP client bound to the configured timeout. */
     private final RestClient rest;
+
+    /** Optional starter provider that binds the service token to an organization. */
     private final ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider organizationTokens;
 
     /**
      * Creates the client.
      *
      * @param serviceTokenProvider supplies the service token for Backoffice
+     * @param organizationTokenProvider optional provider that binds the token to an organization
      * @param properties gateway URL, path, audience, scope, key and timeout
      * @param restClientBuilder Spring-managed builder with tracing configuration
      */
@@ -71,7 +77,11 @@ public class BackofficeParameterClient {
         this.rest = buildRestClient(properties, restClientBuilder);
     }
 
-    /** Compatibility constructor for isolated clients that do not need tracing auto-configuration. */
+    /** Compatibility constructor for isolated clients that do not need tracing auto-configuration.
+     * @param serviceTokenProvider supplies the service token for Backoffice
+     * @param organizationTokenProvider optional provider that binds the token to an organization
+     * @param properties gateway URL, path, audience, scope, key and timeout
+     */
     public BackofficeParameterClient(ServiceTokenProvider serviceTokenProvider,
                                      ObjectProvider<ar.edu.utn.frc.tup.p4.authz.ServiceTokenProvider> organizationTokenProvider,
                                      BackofficeClientProperties properties) {
@@ -81,7 +91,10 @@ public class BackofficeParameterClient {
         this.rest = buildRestClient(properties, RestClient.builder());
     }
 
-    /** Compatibility constructor for callers that do not read tenant parameters. */
+    /** Compatibility constructor for callers that do not read tenant parameters.
+     * @param serviceTokenProvider supplies the service token for Backoffice
+     * @param properties gateway URL, path, audience, scope, key and timeout
+     */
     public BackofficeParameterClient(ServiceTokenProvider serviceTokenProvider,
                                      BackofficeClientProperties properties) {
         this.serviceTokens = serviceTokenProvider;
@@ -115,7 +128,7 @@ public class BackofficeParameterClient {
                             props.audience(), List.of(props.scope()), null, organizationId))
                     .header(IdentityHeaders.REQUEST_ID, requestId())
                     .exchange((request, response) -> {
-                        if (response.getStatusCode().value() == 404) {
+                        if (response.getStatusCode().value() == HTTP_NOT_FOUND) {
                             return Optional.of(new ParameterValue(List.of(), 0));
                         }
                         if (response.getStatusCode().value() != HTTP_OK) {

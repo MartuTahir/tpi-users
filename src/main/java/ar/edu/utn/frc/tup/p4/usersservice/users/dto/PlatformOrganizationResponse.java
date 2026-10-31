@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 /** Platform view of an organization and its initial administrator invitation.

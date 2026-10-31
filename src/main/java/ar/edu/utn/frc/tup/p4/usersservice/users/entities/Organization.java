@@ -234,7 +234,9 @@ public class Organization {
     }
 
     /** @return whether organization students must link a Git provider */
-    public boolean isGitLinkRequired() { return gitLinkRequired; }
+    public boolean isGitLinkRequired() {
+        return gitLinkRequired;
+    }
 
     /** Changes the organization-specific Git provider onboarding rule.
      * @param required whether students must link a provider

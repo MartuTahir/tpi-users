@@ -17,27 +17,54 @@ import java.util.regex.Pattern;
 /** Reads and caches the effective email-domain policy separately for each organization. */
 @Component
 public class InstitutionalDomainsProvider {
+
+    /** Shape of a normalized institutional domain. */
     private static final Pattern DOMAIN = Pattern.compile(
             "^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$");
+
+    /** Reads the PAR-26 parameter from Backoffice. */
     private final BackofficeParameterClient client;
+
+    /** How long a fetched list is fresh. */
     private final Duration ttl;
+
+    /** How long a stale list may still answer while Backoffice is down. */
     private final Duration staleGrace;
+
+    /** Clock used for every freshness comparison. */
     private final Clock clock;
+
+    /** Last known list per organization. */
     private final Map<UUID, CacheEntry> cache = new ConcurrentHashMap<>();
 
+    /**
+     * Creates the provider with the configured freshness windows.
+     *
+     * @param parameterClient reads the PAR-26 parameter from Backoffice
+     * @param cacheTtl how long a fetched list is fresh
+     * @param grace how long a stale list may still answer
+     */
     @Autowired
-    public InstitutionalDomainsProvider(BackofficeParameterClient client,
-            @Value("${users.backoffice.cache-ttl:PT60S}") Duration ttl,
-            @Value("${users.backoffice.stale-grace:PT5M}") Duration staleGrace) {
-        this(client, ttl, staleGrace, Clock.systemUTC());
+    public InstitutionalDomainsProvider(BackofficeParameterClient parameterClient,
+            @Value("${users.backoffice.cache-ttl:PT60S}") Duration cacheTtl,
+            @Value("${users.backoffice.stale-grace:PT5M}") Duration grace) {
+        this(parameterClient, cacheTtl, grace, Clock.systemUTC());
     }
 
-    public InstitutionalDomainsProvider(BackofficeParameterClient client, Duration ttl,
-                                        Duration staleGrace, Clock clock) {
-        this.client = client;
-        this.ttl = ttl;
-        this.staleGrace = staleGrace;
-        this.clock = clock;
+    /**
+     * Creates the provider.
+     *
+     * @param parameterClient reads the PAR-26 parameter from Backoffice
+     * @param cacheTtl how long a fetched list is fresh
+     * @param grace how long a stale list may still answer
+     * @param sourceClock clock used for every freshness comparison
+     */
+    public InstitutionalDomainsProvider(BackofficeParameterClient parameterClient, Duration cacheTtl,
+                                        Duration grace, Clock sourceClock) {
+        this.client = parameterClient;
+        this.ttl = cacheTtl;
+        this.staleGrace = grace;
+        this.clock = sourceClock;
     }
 
     /** Returns the effective domain list, or an empty unrestricted list when Backoffice returns {@code []}.

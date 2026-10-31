@@ -14,21 +14,44 @@ import java.util.UUID;
 /** Reads and changes Git-link requirements for an organization. */
 @Service
 public class OrganizationGitLinkSettingsService {
+
+    /** Snapshot of what the actor may do in its organization. */
     private final EffectivePermissionService permissions;
+
+    /** Organization rows that carry the rule. */
     private final OrganizationRepository organizations;
 
-    public OrganizationGitLinkSettingsService(EffectivePermissionService permissions,
-                                              OrganizationRepository organizations) {
-        this.permissions = permissions;
-        this.organizations = organizations;
+    /**
+     * Creates the service.
+     *
+     * @param permissionService snapshot of what the actor may do
+     * @param organizationRepository organization rows that carry the rule
+     */
+    public OrganizationGitLinkSettingsService(EffectivePermissionService permissionService,
+                                              OrganizationRepository organizationRepository) {
+        this.permissions = permissionService;
+        this.organizations = organizationRepository;
     }
 
+    /**
+     * Reads the rule of the actor's organization.
+     *
+     * @param actorId the signed-in person
+     * @return the organization and its current requirement
+     */
     @Transactional(readOnly = true)
     public OrganizationGitLinkSettingResponse mine(UUID actorId) {
         Organization organization = authorizedOrganization(actorId, UsersPermissions.ORGANIZATION_READ);
         return view(organization);
     }
 
+    /**
+     * Changes the rule of the actor's organization.
+     *
+     * @param actorId the signed-in person
+     * @param request the new requirement
+     * @return the organization and its updated requirement
+     */
     @Transactional
     public OrganizationGitLinkSettingResponse updateMine(UUID actorId, GitLinkSetting request) {
         Organization organization = authorizedOrganization(actorId, UsersPermissions.ORGANIZATION_WRITE);
@@ -37,6 +60,13 @@ public class OrganizationGitLinkSettingsService {
         return view(organization);
     }
 
+    /**
+     * Reads the rule of any organization, as a platform operator.
+     *
+     * @param actorId the signed-in person
+     * @param organizationId the target organization
+     * @return the organization and its current requirement
+     */
     @Transactional(readOnly = true)
     public OrganizationGitLinkSettingResponse platform(UUID actorId, UUID organizationId) {
         requirePlatformPermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_READ);
@@ -44,6 +74,14 @@ public class OrganizationGitLinkSettingsService {
         return view(organization);
     }
 
+    /**
+     * Changes the rule of any organization, as a platform operator.
+     *
+     * @param actorId the signed-in person
+     * @param organizationId the target organization
+     * @param request the new requirement
+     * @return the organization and its updated requirement
+     */
     @Transactional
     public OrganizationGitLinkSettingResponse updatePlatform(UUID actorId, UUID organizationId,
                                                               GitLinkSetting request) {

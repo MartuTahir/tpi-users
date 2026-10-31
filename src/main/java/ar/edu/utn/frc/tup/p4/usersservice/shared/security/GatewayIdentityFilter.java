@@ -50,13 +50,26 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     /** Logger recording only the service id of a rejected organization assertion. */
     private static final Logger LOG = LoggerFactory.getLogger(GatewayIdentityFilter.class);
 
+    /** Maximum length of a value copied to a log or an error message. */
+    private static final int MAX_LOG_VALUE_LENGTH = 64;
+
+    /** Writes RFC 7807 errors for rejected organization assertions. */
     private final ProblemJsonWriter problems;
+
+    /** Classifies routes by the organization context they require. */
     private final OrganizationRouteClassifier routes;
 
+    /** Creates the filter with production collaborators. */
     public GatewayIdentityFilter() {
         this(new ProblemJsonWriter(new ObjectMapper(), Clock.systemUTC()), new OrganizationRouteClassifier());
     }
 
+    /**
+     * Creates the filter.
+     *
+     * @param problemWriter writes RFC 7807 errors
+     * @param routeClassifier classifies routes by organization context
+     */
     @Autowired
     public GatewayIdentityFilter(ProblemJsonWriter problemWriter, OrganizationRouteClassifier routeClassifier) {
         this.problems = problemWriter;
@@ -185,7 +198,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
 
     private static String safe(String value) {
         return value == null ? "unknown" : value.replaceAll("[^A-Za-z0-9._-]", "_").substring(0,
-                Math.min(64, value.length()));
+                Math.min(MAX_LOG_VALUE_LENGTH, value.length()));
     }
 
     private void authenticate(GatewayPrincipal principal, List<GrantedAuthority> authorities) {

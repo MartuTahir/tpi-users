@@ -11,19 +11,39 @@ import java.util.UUID;
 /** Rejects backup and social addresses that belong to the organization's domain policy. */
 @Component
 public class SecondaryEmailDomainPolicy {
+
+    /** Reads the effective domain policy of each organization. */
     private final InstitutionalDomainsProvider domains;
 
+    /**
+     * Creates the policy.
+     *
+     * @param domainsProvider reads the effective domain policy
+     */
     @Autowired
-    public SecondaryEmailDomainPolicy(InstitutionalDomainsProvider domains) {
-        this.domains = domains;
+    public SecondaryEmailDomainPolicy(InstitutionalDomainsProvider domainsProvider) {
+        this.domains = domainsProvider;
     }
 
+    /**
+     * Rejects a backup address that is missing, equal to the account address or institutional.
+     *
+     * @param email backup address to validate
+     * @param accountEmail primary address of the same account
+     * @param organizationId organization context
+     */
     public void reject(String email, String accountEmail, UUID organizationId) {
         if (email == null || email.equals(accountEmail) || institutional(domainOf(email), organizationId)) {
             throw ApiException.institutionalEmail();
         }
     }
 
+    /**
+     * Rejects a social address that is missing or institutional.
+     *
+     * @param email social address to validate
+     * @param organizationId organization context
+     */
     public void rejectForGoogle(String email, UUID organizationId) {
         if (email == null || institutional(domainOf(email), organizationId)) {
             throw ApiException.institutionalEmail();

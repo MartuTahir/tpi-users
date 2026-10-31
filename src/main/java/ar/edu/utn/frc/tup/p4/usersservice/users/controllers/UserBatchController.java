@@ -46,6 +46,7 @@ public class UserBatchController {
     /**
      * Resolves a batch of email addresses for roster presentation.
      *
+     * @param principal trusted gateway service caller with an organization
      * @param request non-null list of up to 500 email candidates
      * @return one row per unique email in first-occurrence order
      */

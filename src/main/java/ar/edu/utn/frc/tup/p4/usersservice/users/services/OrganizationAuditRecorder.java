@@ -84,6 +84,7 @@ public class OrganizationAuditRecorder {
 
     /** Publishes the first completed organization provisioning through the outbox.
      * @param organization provisioned row
+     * @param allowedEmailDomains domains inherited from the previous platform settings
      */
     public void publishCreated(Organization organization, List<String> allowedEmailDomains) {
         events.publish(topics.usersEvents(), organization.getId().toString(),

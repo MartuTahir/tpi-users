@@ -39,6 +39,9 @@ public class ServiceClientService {
     /** Wire name of the acting account in an error item. */
     private static final String FIELD_ON_BEHALF_OF = "on_behalf_of";
 
+    /** Maximum length of a value copied to a log or an error message. */
+    private static final int LOG_VALUE_MAX_LENGTH = 256;
+
     /** Per-client grant stored in the allowed-scope list to opt into delegation. */
     public static final String ON_BEHALF_OF_SCOPE = "users.authz.on-behalf-of";
 
@@ -57,8 +60,11 @@ public class ServiceClientService {
     /** Active account lookup for delegated actors. */
     private final UserRepository users;
 
+    /** Registry metadata that allows a service client to assert an organization. */
     @Autowired
     private OrganizationAssertionRegistry organizationAssertions;
+
+    /** Organization rows used to validate the asserted organization. */
     @Autowired
     private OrganizationRepository organizations;
 
@@ -270,7 +276,7 @@ public class ServiceClientService {
             return "";
         }
         String safe = value.replaceAll("[^A-Za-z0-9._,: -]", "_");
-        return safe.substring(0, Math.min(256, safe.length()));
+        return safe.substring(0, Math.min(LOG_VALUE_MAX_LENGTH, safe.length()));
     }
 
     private static ApiException invalidActor() {

@@ -11,11 +11,18 @@ import java.util.UUID;
 /** Validates email addresses against the effective domain policy of their organization. */
 @Component
 public class InstitutionalEmailPolicy {
+
+    /** Reads the effective domain policy of each organization. */
     private final InstitutionalDomainsProvider domains;
 
+    /**
+     * Creates the policy.
+     *
+     * @param domainsProvider reads the effective domain policy
+     */
     @Autowired
-    public InstitutionalEmailPolicy(InstitutionalDomainsProvider domains) {
-        this.domains = domains;
+    public InstitutionalEmailPolicy(InstitutionalDomainsProvider domainsProvider) {
+        this.domains = domainsProvider;
     }
 
     /** Rejects a non-institutional address when the organization has a non-empty domain list.
