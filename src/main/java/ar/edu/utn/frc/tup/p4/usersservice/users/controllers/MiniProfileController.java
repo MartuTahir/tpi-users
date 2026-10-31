@@ -75,8 +75,8 @@ public class MiniProfileController {
             + "not exist, is deactivated or is not active yet; the three answer alike.")
     // Same gate as GET /profile/{id}: a person, or a service with the scope.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.profile.read",
-            legacyRoles = {"ADMIN"}, serviceScopes = {"users.profile.read"})
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.profile-card.read",
+            legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"}, serviceScopes = {"users.profile.read"})
     @GetMapping("/profile/{id}/mini")
     public MiniProfileResponse miniProfile(@AuthenticationPrincipal GatewayPrincipal principal,
                                            @PathVariable String id) {
@@ -116,8 +116,9 @@ public class MiniProfileController {
         @SecurityRequirement(name = OpenApiConfig.SERVICE_SCHEME)
     })
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.mini.read')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.profile.mini.read",
-            legacyRoles = {"ADMIN"}, serviceScopes = {"users.profile.mini.read"})
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.profile-card.read",
+            legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT"},
+            serviceScopes = {"users.profile.mini.read"})
     @PostMapping("/profile/mini/by-ids")
     public List<MiniProfileByIdResponse> miniProfilesByIds(@AuthenticationPrincipal GatewayPrincipal principal,
                                                            @Valid @RequestBody ByIdsRequest request) {

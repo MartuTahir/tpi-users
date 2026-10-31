@@ -196,7 +196,7 @@ public class UserController {
     // a second one exists, a token issued for `cursos.*` would walk into this
     // endpoint unless somebody had added this line first.
     @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.profile.read",
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.full-profile.read",
             legacyRoles = {"ADMIN"}, serviceScopes = {"users.profile.read"})
     public ProfileResponse profile(@AuthenticationPrincipal GatewayPrincipal p,
                                    Authentication authentication,
