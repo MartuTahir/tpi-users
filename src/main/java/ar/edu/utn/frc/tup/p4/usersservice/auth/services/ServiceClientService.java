@@ -158,6 +158,9 @@ public class ServiceClientService {
         }
     }
 
+    // Validates client, scopes, audience, actor and organization in one issuance path;
+    // splitting it would hide the order in which the rejections are reported.
+    @SuppressWarnings("PMD.CognitiveComplexity")
     private String issueServiceTokenInternal(String clientId, String secret, String scope, String audience,
                                              String onBehalfOf, UUID requestedOrganization) {
         // Same reasoning as the person login: an Optional.filter(...) here only
@@ -211,14 +214,13 @@ public class ServiceClientService {
                 && !requestedOrganization.equals(actor.getOrganizationId())) {
             throw invalidOrganizationContext();
         }
-        if (effectiveOrganization != null) {
-            if (organizationAssertions == null
-                    || !organizationAssertions.permits(clientId, audience, requestedScopes)
-                    || organizations == null
-                    || organizations.findById(effectiveOrganization)
-                        .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE).isEmpty()) {
-                throw invalidOrganizationContext();
-            }
+        if (effectiveOrganization != null
+                && (organizationAssertions == null
+                || !organizationAssertions.permits(clientId, audience, requestedScopes)
+                || organizations == null
+                || organizations.findById(effectiveOrganization)
+                    .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE).isEmpty())) {
+            throw invalidOrganizationContext();
         }
         MDC.put("serviceTokenOrganizationId", effectiveOrganization == null ? "" : effectiveOrganization.toString());
         TokenClaims.Builder claims = TokenClaims.forService(clientId, audience, requestedScopes);
@@ -251,10 +253,9 @@ public class ServiceClientService {
             throw invalidActor();
         }
 
-        User actor = users.findByIdAndDeletedAtIsNull(actorId)
+        return users.findByIdAndDeletedAtIsNull(actorId)
                 .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
                 .orElseThrow(ServiceClientService::invalidActor);
-        return actor;
     }
 
     private static ApiException invalidOrganizationContext() {

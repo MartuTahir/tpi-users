@@ -6,7 +6,7 @@ import java.util.UUID;
 /** Organization-specific Git provider onboarding setting.
  *
  * @param organizationId organization the setting belongs to
- * @param gitLinkRequired whether students of that organization must link a Git provider
+ * @param gitLinkRequired whether students must link a provider
  */
 public record OrganizationGitLinkSettingResponse(
         @JsonProperty("organization_id") UUID organizationId,

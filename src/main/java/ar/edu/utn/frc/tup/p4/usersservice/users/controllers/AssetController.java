@@ -33,6 +33,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/assets")
 public class AssetController {
 
+    /** Service scope that authorizes asset writes. */
+    private static final String USERS_ASSETS_WRITE = "users.assets.write";
+
     /** Application service for asset writes. */
     private final AssetService assets;
 
@@ -64,8 +67,8 @@ public class AssetController {
             + "unconfigured or unavailable.",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @PreAuthorize("hasAuthority('users.assets.write')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.assets.write", serviceScopes = {"users.assets.write"})
+    @PreAuthorize("hasAuthority('" + USERS_ASSETS_WRITE + "')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = USERS_ASSETS_WRITE, serviceScopes = {USERS_ASSETS_WRITE})
     @PostMapping("/upload-url")
     public AssetUploadResponse uploadUrl(@AuthenticationPrincipal GatewayPrincipal principal,
                                          @Valid @RequestBody AssetUploadRequest body) {
@@ -101,8 +104,8 @@ public class AssetController {
             + "is exhausted.",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
-    @PreAuthorize("hasAuthority('users.assets.write')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.assets.write", serviceScopes = {"users.assets.write"})
+    @PreAuthorize("hasAuthority('" + USERS_ASSETS_WRITE + "')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = USERS_ASSETS_WRITE, serviceScopes = {USERS_ASSETS_WRITE})
     @PostMapping("/confirm")
     public AssetResponse confirm(@AuthenticationPrincipal GatewayPrincipal principal,
                                  @Valid @RequestBody AssetConfirmRequest body) {

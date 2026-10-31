@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import java.time.Duration;
 
 /**
- * Self-registration lifetime settings; organization email domains come from Backoffice.
+ * Self-registration lifetime settings; domains come from Backoffice.
  *
  * @param invitationTtl how long the invitation code lives in Redis; it must
  *                      outlast the activation link and the roster reconciler

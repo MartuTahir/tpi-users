@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Validates email addresses against the effective domain policy of their organization. */
+/** Validates addresses against the organization domain policy. */
 @Component
 public class InstitutionalEmailPolicy {
 
@@ -25,7 +25,7 @@ public class InstitutionalEmailPolicy {
         this.domains = domainsProvider;
     }
 
-    /** Rejects a non-institutional address when the organization has a non-empty domain list.
+    /** Rejects a non-institutional address under the organization policy.
      * @param email address to validate
      * @param organizationId organization context
      */

@@ -14,7 +14,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
-/** Reads and caches the effective email-domain policy separately for each organization. */
+/** Reads and caches the effective email-domain policy per organization. */
 @Component
 public class InstitutionalDomainsProvider {
 
@@ -67,7 +67,7 @@ public class InstitutionalDomainsProvider {
         this.clock = sourceClock;
     }
 
-    /** Returns the effective domain list, or an empty unrestricted list when Backoffice returns {@code []}.
+    /** Returns the effective domain list; empty means unrestricted.
      * @param organizationId organization whose policy is read
      * @return normalized allowed domains
      */

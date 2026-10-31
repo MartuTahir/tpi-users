@@ -53,6 +53,9 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     /** Maximum length of a value copied to a log or an error message. */
     private static final int MAX_LOG_VALUE_LENGTH = 64;
 
+    /** A service may assert its organization at most once. */
+    private static final int SINGLE_ORGANIZATION_ASSERTION = 1;
+
     /** Writes RFC 7807 errors for rejected organization assertions. */
     private final ProblemJsonWriter problems;
 
@@ -97,10 +100,8 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
                             UUID.fromString(req.getHeader(IdentityHeaders.USER_ID)), null,
                             req.getHeader(IdentityHeaders.SESSION_ID), organizationIdFrom(req)),
                     rolesFrom(req.getHeader(IdentityHeaders.USER_ROLES)));
-        } else if (SERVICE_PRINCIPAL.equals(principalType)) {
-            if (!authenticateService(req, res)) {
-                return;
-            }
+        } else if (SERVICE_PRINCIPAL.equals(principalType) && !authenticateService(req, res)) {
+            return;
         }
         // Third case: no headers -> public route.
         // It does not authenticate and does not fail.
@@ -108,7 +109,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         chain.doFilter(req, res);
     }
 
-    /** Authenticates service identity only when the signed organization context matches the optional query.
+    /** Authenticates service identity when the organization matches the query.
      * @param req the incoming request
      * @param response response for a typed organization rejection
      * @return true after authentication, false after writing a rejection
@@ -162,7 +163,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         if (assertedValues == null) {
             return false;
         }
-        if (assertedValues.length != 1) {
+        if (assertedValues.length != SINGLE_ORGANIZATION_ASSERTION) {
             writeInvalidOrganizationQuery(request, response);
             return true;
         }

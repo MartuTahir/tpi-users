@@ -8,7 +8,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 
 /** Reads the generated client registry's organization_assert metadata. */
 @Component
@@ -37,11 +40,11 @@ public class OrganizationAssertionRegistry {
         this.path = Path.of(assertionsPath);
     }
 
-    /** Checks that the client may request every exact scope for this audience with an organization.
+    /** Checks that the client may request these scopes with an organization.
      * @param clientId service client identifier
      * @param audience token audience
      * @param scopes requested scopes
-     * @return true only when generated registry metadata grants the complete request
+     * @return true only when the registry grants the complete request
      */
     public boolean permits(String clientId, String audience, Set<String> scopes) {
         if (clientId == null || audience == null || scopes == null || scopes.isEmpty()) {
@@ -49,28 +52,35 @@ public class OrganizationAssertionRegistry {
         }
         try {
             for (String line : Files.readAllLines(path, StandardCharsets.UTF_8)) {
-                if (line.isBlank() || line.startsWith("#")) {
-                    continue;
+                Optional<Boolean> decision = decisionFor(line, clientId, audience, scopes);
+                if (decision.isPresent()) {
+                    return decision.get();
                 }
-                String[] fields = line.trim().split("\\s+", REGISTRY_FIELD_LIMIT);
-                if (fields.length <= ASSERTION_FIELD_INDEX || !clientId.equals(fields[0])
-                        || !fields[ASSERTION_FIELD_INDEX].startsWith("organization_assert=")) {
-                    continue;
-                }
-                JsonNode assertion = mapper.readTree(fields[ASSERTION_FIELD_INDEX]
-                        .substring("organization_assert=".length()));
-                JsonNode allowedScopes = assertion.path("audiences").path(audience);
-                if (!allowedScopes.isArray()) {
-                    return false;
-                }
-                Set<String> exact = java.util.stream.StreamSupport.stream(allowedScopes.spliterator(), false)
-                        .filter(JsonNode::isTextual).map(JsonNode::textValue)
-                        .collect(java.util.stream.Collectors.toSet());
-                return exact.stream().noneMatch(scope -> scope.contains("*")) && exact.containsAll(scopes);
             }
         } catch (IOException | RuntimeException ignored) {
             return false;
         }
         return false;
+    }
+
+    private Optional<Boolean> decisionFor(String line, String clientId, String audience, Set<String> scopes)
+            throws IOException {
+        if (line.isBlank() || line.startsWith("#")) {
+            return Optional.empty();
+        }
+        String[] fields = line.trim().split("\\s+", REGISTRY_FIELD_LIMIT);
+        if (fields.length <= ASSERTION_FIELD_INDEX || !clientId.equals(fields[0])
+                || !fields[ASSERTION_FIELD_INDEX].startsWith("organization_assert=")) {
+            return Optional.empty();
+        }
+        JsonNode assertion = mapper.readTree(fields[ASSERTION_FIELD_INDEX]
+                .substring("organization_assert=".length()));
+        JsonNode allowedScopes = assertion.path("audiences").path(audience);
+        if (!allowedScopes.isArray()) {
+            return Optional.of(false);
+        }
+        Set<String> exact = StreamSupport.stream(allowedScopes.spliterator(), false)
+                .filter(JsonNode::isTextual).map(JsonNode::textValue).collect(Collectors.toSet());
+        return Optional.of(exact.stream().noneMatch(scope -> scope.contains("*")) && exact.containsAll(scopes));
     }
 }

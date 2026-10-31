@@ -22,7 +22,13 @@ import java.util.UUID;
 @RequestMapping("${app.api.private-path}")
 public class OrganizationGitLinkSettingsController {
 
-    /** Reads and changes the rule for the caller's organization or any platform organization. */
+    /** Only a signed-in person may call these endpoints. */
+    private static final String PERSON_ONLY = "principal.isPerson()";
+
+    /** Legacy role that keeps access during the permission transition. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Settings service used by every endpoint of this controller. */
     private final OrganizationGitLinkSettingsService settings;
 
     /**
@@ -41,8 +47,8 @@ public class OrganizationGitLinkSettingsController {
      * @return the organization and its current requirement
      */
     @GetMapping("/me/organization/settings/git-link")
-    @PreAuthorize("principal.isPerson()")
-    @RequirePermission(value = "users.organization.read", legacyRoles = {"ADMIN"})
+    @PreAuthorize(PERSON_ONLY)
+    @RequirePermission(value = "users.organization.read", legacyRoles = {ADMIN_ROLE})
     public OrganizationGitLinkSettingResponse mine(@AuthenticationPrincipal GatewayPrincipal principal) {
         return settings.mine(requirePerson(principal));
     }
@@ -55,8 +61,8 @@ public class OrganizationGitLinkSettingsController {
      * @return the organization and its updated requirement
      */
     @PutMapping("/me/organization/settings/git-link")
-    @PreAuthorize("principal.isPerson()")
-    @RequirePermission(value = "users.organization.write", legacyRoles = {"ADMIN"})
+    @PreAuthorize(PERSON_ONLY)
+    @RequirePermission(value = "users.organization.write", legacyRoles = {ADMIN_ROLE})
     public OrganizationGitLinkSettingResponse updateMine(@AuthenticationPrincipal GatewayPrincipal principal,
             @Valid @RequestBody GitLinkSetting request) {
         return settings.updateMine(requirePerson(principal), request);
@@ -70,8 +76,8 @@ public class OrganizationGitLinkSettingsController {
      * @return the organization and its current requirement
      */
     @GetMapping("/platform/organizations/{id}/settings/git-link")
-    @PreAuthorize("principal.isPerson()")
-    @RequirePermission(value = "platform.organization.read", legacyRoles = {"ADMIN"})
+    @PreAuthorize(PERSON_ONLY)
+    @RequirePermission(value = "platform.organization.read", legacyRoles = {ADMIN_ROLE})
     public OrganizationGitLinkSettingResponse platform(@AuthenticationPrincipal GatewayPrincipal principal,
                                                        @PathVariable UUID id) {
         return settings.platform(requirePerson(principal), id);
@@ -86,8 +92,8 @@ public class OrganizationGitLinkSettingsController {
      * @return the organization and its updated requirement
      */
     @PutMapping("/platform/organizations/{id}/settings/git-link")
-    @PreAuthorize("principal.isPerson()")
-    @RequirePermission(value = "platform.organization.write", legacyRoles = {"ADMIN"})
+    @PreAuthorize(PERSON_ONLY)
+    @RequirePermission(value = "platform.organization.write", legacyRoles = {ADMIN_ROLE})
     public OrganizationGitLinkSettingResponse updatePlatform(@AuthenticationPrincipal GatewayPrincipal principal,
             @PathVariable UUID id,
             @Valid @RequestBody GitLinkSetting request) {

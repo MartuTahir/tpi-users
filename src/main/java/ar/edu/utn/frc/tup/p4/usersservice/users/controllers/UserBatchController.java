@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.config.OpenApiConfig;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -29,6 +30,9 @@ import java.util.List;
 @RestController
 @RequestMapping("${app.api.private-path}")
 public class UserBatchController {
+
+    /** Service scope that authorizes the roster lookup. */
+    private static final String USERS_ROSTER_READ = "users.roster.read";
 
     /** Logger recording only batch size, never email addresses or bodies. */
     private static final Logger LOG = LoggerFactory.getLogger(UserBatchController.class);
@@ -90,8 +94,8 @@ public class UserBatchController {
                          + "`type`: `access-denied`.")
     @ApiResponse(responseCode = "415",
                  description = "Unsupported Content-Type. `type`: `unsupported-media-type`.")
-    @PreAuthorize("hasAuthority('users.roster.read')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.roster.read", serviceScopes = {"users.roster.read"})
+    @PreAuthorize("hasAuthority('" + USERS_ROSTER_READ + "')")
+    @RequirePermission(value = USERS_ROSTER_READ, serviceScopes = {USERS_ROSTER_READ})
     @PostMapping("/by-emails")
     public List<UserBatchResponse> byEmails(@AuthenticationPrincipal GatewayPrincipal principal,
                                             @Valid @RequestBody ByEmailsRequest request) {
@@ -115,8 +119,8 @@ public class UserBatchController {
     @ApiResponse(responseCode = "200", description = "One row per unique email in first-occurrence request order.")
     @ApiResponse(responseCode = "403", description = "`type`: `access-denied`. Missing organization context.")
     @ApiResponse(responseCode = "404", description = "Cross-organization rows are classified as not found.")
-    @PreAuthorize("hasAuthority('users.roster.read')")
-    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.roster.read", serviceScopes = {"users.roster.read"})
+    @PreAuthorize("hasAuthority('" + USERS_ROSTER_READ + "')")
+    @RequirePermission(value = USERS_ROSTER_READ, serviceScopes = {USERS_ROSTER_READ})
     @PostMapping("/by-emails/contextual")
     public List<UserBatchResponse> byEmailsContextual(@AuthenticationPrincipal GatewayPrincipal principal,
                                                        @Valid @RequestBody ByEmailsRequest request) {

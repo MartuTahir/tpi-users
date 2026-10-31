@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Rejects backup and social addresses that belong to the organization's domain policy. */
+/** Rejects backup and social addresses under the organization domain policy. */
 @Component
 public class SecondaryEmailDomainPolicy {
 
@@ -26,7 +26,7 @@ public class SecondaryEmailDomainPolicy {
     }
 
     /**
-     * Rejects a backup address that is missing, equal to the account address or institutional.
+     * Rejects a backup address that is missing, repeated or institutional.
      *
      * @param email backup address to validate
      * @param accountEmail primary address of the same account

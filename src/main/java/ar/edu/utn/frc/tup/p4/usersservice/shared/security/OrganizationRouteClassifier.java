@@ -6,6 +6,11 @@ import org.springframework.stereotype.Component;
 @Component
 public final class OrganizationRouteClassifier {
 
+    /** Creates the classifier. */
+    public OrganizationRouteClassifier() {
+        // Stateless: the route table is code, not configuration.
+    }
+
     /**
      * Classifies a request path by the organization context it requires.
      *
@@ -16,24 +21,24 @@ public final class OrganizationRouteClassifier {
         if (path == null) {
             return OrganizationRouteClass.NON_SERVICE;
         }
-        if (path.equals("/api/users/public/auth/token")
+        if ("/api/users/public/auth/token".equals(path)
                 || path.startsWith("/api/users/internal/authz/")
-                || path.equals("/api/users/internal/authz")
-                || path.equals("/api/users/platform/permissions/catalogue")
+                || "/api/users/internal/authz".equals(path)
+                || "/api/users/platform/permissions/catalogue".equals(path)
                 || path.startsWith("/.well-known/")
-                || path.equals("/api/users/actuator/health")
+                || "/api/users/actuator/health".equals(path)
                 || path.startsWith("/api/users/actuator/health/")
-                || path.equals("/api/users/actuator/prometheus")
-                || path.equals("/actuator/health") || path.startsWith("/actuator/health/")
-                || path.equals("/actuator/prometheus")) {
+                || "/api/users/actuator/prometheus".equals(path)
+                || "/actuator/health".equals(path) || path.startsWith("/actuator/health/")
+                || "/actuator/prometheus".equals(path)) {
             return OrganizationRouteClass.SERVICE_ORGLESS;
         }
-        if (path.equals("/api/users/me") || path.startsWith("/api/users/me/")
+        if ("/api/users/me".equals(path) || path.startsWith("/api/users/me/")
                 || path.startsWith("/api/users/platform/")
                 || path.startsWith("/api/users/auth/")
-                || path.equals("/api/users/permissions/catalogue")
-                || path.equals("/api/users/packs") || path.startsWith("/api/users/packs/")
-                || path.equals("/api/users/access") || path.startsWith("/api/users/access/")) {
+                || "/api/users/permissions/catalogue".equals(path)
+                || "/api/users/packs".equals(path) || path.startsWith("/api/users/packs/")
+                || "/api/users/access".equals(path) || path.startsWith("/api/users/access/")) {
             return OrganizationRouteClass.PLATFORM;
         }
         if (path.startsWith("/api/users/public/")) {
