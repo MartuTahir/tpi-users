@@ -9,6 +9,8 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,17 +22,17 @@ class ParameterCatalogTest {
 
     /**
      * Fingerprint of the declared list at {@link #EXPECTED_VERSION}: keys, types,
-     * defaults, ranges and readiness (not the wording). When the
+     * scopes, defaults, ranges and readiness (not the wording). When the
      * list changes this fails: bump {@code CATALOG_VERSION} and update both
      * constants here.
      */
     private static final String EXPECTED_FINGERPRINT = String.join("\n",
-            "t01.jwt.refresh_ttl_days|SYSTEM|INTEGER|7|{min=1, max=30}|READY",
-            "t01.registration.invitation_ttl_days|SYSTEM|INTEGER|7|{min=1, max=30}|READY",
-            "t01.invitations.staff_ttl_hours|SYSTEM|INTEGER|168|{min=24, max=336}|READY",
-            "t01.device_history.retention_days|SYSTEM|INTEGER|365|{min=30, max=730}|READY",
-            "t01.whitelist.request_expiration_days|SYSTEM|INTEGER|7|{min=1, max=30}|READY");
-    private static final long EXPECTED_VERSION = 2;
+            "t01.jwt.refresh_ttl_days|SYSTEM|PLATFORM|INTEGER|7|{min=1, max=30}|READY",
+            "t01.registration.invitation_ttl_days|SYSTEM|ORGANIZATION|INTEGER|7|{min=1, max=30}|READY",
+            "t01.invitations.staff_ttl_hours|SYSTEM|ORGANIZATION|INTEGER|168|{min=24, max=336}|READY",
+            "t01.device_history.retention_days|SYSTEM|ORGANIZATION|INTEGER|365|{min=30, max=730}|READY",
+            "t01.whitelist.request_expiration_days|SYSTEM|ORGANIZATION|INTEGER|7|{min=1, max=30}|READY");
+    private static final long EXPECTED_VERSION = 3;
 
     private final ObjectMapper wire = KafkaEventMapper.snakeCase(
             new ObjectMapper().registerModule(new JavaTimeModule()));
@@ -38,9 +40,9 @@ class ParameterCatalogTest {
     @Test
     void catalogVersionMustBeBumpedWhenTheListChanges() throws Exception {
         String fingerprint = ParameterCatalog.ENTRIES.stream()
-                .map(entry -> String.join("|", entry.paramKey(), entry.parameterType(), entry.valueType(),
-                        String.valueOf(entry.defaultValue()), String.valueOf(entry.validationRules()),
-                        entry.readiness()))
+                .map(entry -> String.join("|", entry.paramKey(), entry.parameterType(), entry.scope(),
+                        entry.valueType(), String.valueOf(entry.defaultValue()),
+                        String.valueOf(entry.validationRules()), entry.readiness()))
                 .collect(Collectors.joining("\n"));
 
         assertThat(fingerprint)
@@ -78,6 +80,24 @@ class ParameterCatalogTest {
         assertThat(json.has("organization_id")).isTrue();
         assertThat(json.get("organization_id").isNull()).isTrue();
         assertThat(json.toString()).doesNotContain("eventType", "ownerMicroservice", "catalogVersion");
+    }
+
+    @Test
+    void eachDeclaredEntryCarriesItsScope() throws Exception {
+        JsonNode parameters = wire.readTree(wire.writeValueAsString(ParameterCatalog.payload()))
+                .get("parameters");
+
+        Map<String, String> scopes = new LinkedHashMap<>();
+        parameters.forEach(node -> scopes.put(node.get("param_key").asText(),
+                node.has("scope") && !node.get("scope").isNull() ? node.get("scope").asText() : null));
+
+        assertThat(scopes)
+                .as("the refresh-token lifetime is platform-wide; the rest is per organization")
+                .containsEntry("t01.jwt.refresh_ttl_days", "PLATFORM")
+                .containsEntry("t01.registration.invitation_ttl_days", "ORGANIZATION")
+                .containsEntry("t01.invitations.staff_ttl_hours", "ORGANIZATION")
+                .containsEntry("t01.device_history.retention_days", "ORGANIZATION")
+                .containsEntry("t01.whitelist.request_expiration_days", "ORGANIZATION");
     }
 
     @Test
