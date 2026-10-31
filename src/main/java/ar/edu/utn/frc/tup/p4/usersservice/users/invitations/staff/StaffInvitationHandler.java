@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
@@ -75,8 +74,6 @@ public class StaffInvitationHandler {
     private final UserRepository users;
     /** Stores the emailPolicy value. */
     private final InstitutionalEmailPolicy emailPolicy;
-    /** Stores the properties value. */
-    private final StaffInvitationProperties properties;
     /** Stores the encoder value. */
     private final PasswordEncoder encoder;
     /** Stores the mails value. */
@@ -114,7 +111,6 @@ public class StaffInvitationHandler {
     /**
      * @param userRepository user accounts
      * @param institutionalEmailPolicy institutional address validation
-     * @param invitationProperties role policy settings
      * @param passwordEncoder password hashing
      * @param invitationTokenService token and OTP operations
      * @param notificationPublisher notification outbox writer
@@ -126,7 +122,6 @@ public class StaffInvitationHandler {
     public StaffInvitationHandler(StaffInvitationTokenService invitationTokenService,
                                   UserRepository userRepository,
                                   InstitutionalEmailPolicy institutionalEmailPolicy,
-                                  StaffInvitationProperties invitationProperties,
                                   PasswordEncoder passwordEncoder,
                                   NotificationEventPublisher notificationPublisher,
                                   TermsVersionService termsVersionService,
@@ -136,7 +131,6 @@ public class StaffInvitationHandler {
         this.tokens = invitationTokenService;
         this.users = userRepository;
         this.emailPolicy = institutionalEmailPolicy;
-        this.properties = invitationProperties;
         this.encoder = passwordEncoder;
         this.mails = notificationPublisher;
         this.termsVersions = termsVersionService;
@@ -217,10 +211,9 @@ public class StaffInvitationHandler {
                 || user.getAccountStatus() == AccountStatus.SUSPENDED).isPresent()) {
             throw ApiException.invalidInvitation();
         }
+        // A platform account may use any address, as it did when operators created it directly.
         if (invitation.getOrganizationId() != null) {
             emailPolicy.validate(invitation.getEmail(), invitation.getOrganizationId());
-        } else if (properties.institutionalEmailRequired(invitation.getRole())) {
-            emailPolicy.validate(invitation.getEmail());
         }
         // DEC-T01/T05: read from the live ACTIVE row, never a fixed property.
         String currentTermsVersion = termsVersions.getActiveVersion()

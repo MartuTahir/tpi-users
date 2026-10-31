@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
@@ -71,7 +70,7 @@ class StaffInvitationHandlerTest {
     private final TermsAcceptanceRecorder termsLog = mock(TermsAcceptanceRecorder.class);
     private final AvatarService avatars = mock(AvatarService.class);
     private final StaffInvitationHandler handler = new StaffInvitationHandler(tokens, users, emailPolicy,
-            new StaffInvitationProperties(), encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class), avatars);
+            encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class), avatars);
     private final UserEmailScopeGuard emailScopeGuard = mock(UserEmailScopeGuard.class);
     private final InitialPackAssignment initialPacks = mock(InitialPackAssignment.class);
     private final OrganizationRepository organizations = mock(OrganizationRepository.class);
@@ -491,6 +490,7 @@ class StaffInvitationHandlerTest {
 
     // ---- invitations of the platform ----
 
+
     private static final UUID PACK_ID = UUID.fromString("00000000-0000-4000-8000-0000000000aa");
 
     private void inviterHolds(String... permissions) {
@@ -517,6 +517,18 @@ class StaffInvitationHandlerTest {
         assertInvalid(() -> handler.verifyOtp(TOKEN, "123456"));
         verify(tokens, never()).stageRegistration(any(), any(), any(), any());
         verify(tokens, never()).consumeAfterOtp(eq(TOKEN), anyString());
+    }
+
+    @Test
+    void aPlatformInvitationAcceptsAnyAddress() {
+        platformInvitation();
+        when(tokens.stageRegistration(any(), any(), any(), any()))
+                .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
+
+        handler.register(form(PASSWORD, PASSWORD, "v7"));
+
+        verify(emailPolicy, never()).validate(anyString());
+        verify(emailPolicy, never()).validate(anyString(), any());
     }
 
     @Test
