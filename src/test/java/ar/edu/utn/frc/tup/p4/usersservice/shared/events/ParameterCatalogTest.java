@@ -9,11 +9,9 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -90,9 +88,15 @@ class ParameterCatalogTest {
 
         publisher.publish();
 
+        ArgumentCaptor<AccountEventPublisher.EventSource> source =
+                ArgumentCaptor.forClass(AccountEventPublisher.EventSource.class);
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(outbox).publish(eq("users.events"), eq("T01_USERS"), eq("PARAMETER_CATALOG_DECLARED"), eq(1),
-                eq("parameter_catalog"), any(UUID.class), payload.capture());
+                source.capture(), payload.capture());
+        // A platform event: no organization scope, which the user/session overload would reject.
+        assertThat(source.getValue().aggregateType()).isEqualTo("parameter_catalog");
+        assertThat(source.getValue().aggregateId()).isNotNull();
+        assertThat(source.getValue().organizationId()).isNull();
         assertThat(payload.getValue()).isEqualTo(ParameterCatalog.payload());
     }
 

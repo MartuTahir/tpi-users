@@ -71,9 +71,11 @@ public class ParameterCatalogPublisher {
                 ParameterCatalog.OWNER,
                 ParameterCatalog.EVENT_TYPE,
                 ParameterCatalog.EVENT_VERSION,
-                AGGREGATE,
-                UUID.nameUUIDFromBytes(ParameterCatalog.OWNER.getBytes(
-                        StandardCharsets.UTF_8)),
+                // The catalog describes the platform, not a row of any organization.
+                new AccountEventPublisher.EventSource(AGGREGATE,
+                        UUID.nameUUIDFromBytes(ParameterCatalog.OWNER.getBytes(
+                                StandardCharsets.UTF_8)),
+                        null),
                 ParameterCatalog.payload()));
         LOG.info("PARAMETER_CATALOG_DECLARED owner={} catalogVersion={} parameters={}",
                 ParameterCatalog.OWNER, ParameterCatalog.CATALOG_VERSION, ParameterCatalog.ENTRIES.size());
