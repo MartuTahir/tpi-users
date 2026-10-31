@@ -325,6 +325,8 @@ public class StaffInvitationHandler {
         }
         List<StaffInvitationPack> carried = invitationPacks.findByInvitationId(invitation.getId());
         if (carried.isEmpty()) {
+            // Nothing was picked: the account can look at the platform but not change it.
+            initialPacks.give(user.getId(), FactoryPack.PLATFORM_VIEWER);
             return;
         }
         boolean stillAuthorized = effectivePermissions.snapshot(invitation.getInviterId())

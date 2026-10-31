@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
@@ -547,6 +548,16 @@ class StaffInvitationHandlerTest {
     }
 
     @Test
+    void aPlatformInvitationWithoutPacksGivesTheReadOnlyPack() {
+        platformInvitation();
+        codeIsRight();
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        verify(initialPacks).give(id, FactoryPack.PLATFORM_VIEWER);
+    }
+
+    @Test
     void aPlatformInvitationGivesItsPacksToTheNewAccountAsTheInviter() {
         platformInvitation();
         codeIsRight();
@@ -556,6 +567,7 @@ class StaffInvitationHandlerTest {
         UUID id = handler.verifyOtp(TOKEN, "123456");
 
         verify(administration).assignPack(invitation.getInviterId(), id, PACK_ID);
+        verify(initialPacks, never()).give(id, FactoryPack.PLATFORM_VIEWER);
     }
 
     @Test

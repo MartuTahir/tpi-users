@@ -95,16 +95,17 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
         assertThat(account.getFirstNames()).isEqualTo("Grace");
         assertThat(account.getAccountStatus()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(account.mustChangePassword()).isFalse();
-        grants.saveAndFlush(UserPermissionGrant.of(account.getId(), "platform.organization.read",
-                UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
-
         JWTClaimsSet claims = login(email, PASSWORD);
         assertThat(claims.getStringClaim("est")).isEqualTo("ACTIVE");
         assertThat(claims.getBooleanClaim("pwd")).isFalse();
         assertThat(claims.getBooleanClaim("onb")).isFalse();
         assertThat(call(account.getId(), "GET", "/api/users/platform/organizations", null).statusCode())
                 .isEqualTo(200);
-        assertProblem(call(account.getId(), "GET", "/api/users/platform/accounts?page=0&size=20", null),
+        // Nothing was picked, so the account got the read-only pack: it can look, not change.
+        assertThat(call(account.getId(), "GET", "/api/users/platform/accounts?page=0&size=20", null).statusCode())
+                .isEqualTo(200);
+        assertProblem(call(account.getId(), "POST", "/api/users/platform/accounts/invitations",
+                mapper.writeValueAsString(Map.of("email", "other-" + UUID.randomUUID() + "@example.edu"))),
                 403, "access-denied");
     }
 
