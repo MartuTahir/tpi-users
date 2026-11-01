@@ -37,6 +37,7 @@ import java.util.function.Supplier;
 @PreAuthorize("principal.isPerson()")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @Tag(name = "Platform base packs", description = "Permissions of the system packs every organization starts from.")
+@SuppressWarnings("PMD.CommentSize")
 public class PlatformBasePackController {
 
     /** How the history names each operation. */

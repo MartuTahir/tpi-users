@@ -55,6 +55,11 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 public class LegalAdminController {
 
+    /** Role allowed through the legacy role check. */
+    private static final String ADMIN = "ADMIN";
+    /** Permission that guards every write of the terms slice. */
+    private static final String LEGAL_WRITE = "users.legal-terms.write";
+
     /** Successful response code shared by read operations. */
     private static final String OK = "200";
     /** Response code for a version that does not exist. */
@@ -122,7 +127,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Duplicate code or missing fallback locale.")
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/terms-versions")
-    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public Map<String, String> create(@Valid @RequestBody CreateTermsVersionRequest r) {
         UUID id = termsVersions.createDraft(r.versionCode(), r.sections(), r.changeSummary());
         return Map.of("id", id.toString());
@@ -140,7 +145,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-draft`.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/terms-versions/{id}")
-    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void edit(@PathVariable UUID id, @Valid @RequestBody TermsVersionContentRequest r) {
         termsVersions.editDraft(id, r.sections(), r.changeSummary());
     }
@@ -159,7 +164,7 @@ public class LegalAdminController {
             `type`: `terms-cooldown-not-elapsed` (body has `next_allowed_date`),
             `terms-version-already-scheduled`, or `terms-version-not-draft`.""")
     @PostMapping("/terms-versions/{id}/schedule")
-    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void schedule(@PathVariable UUID id, @Valid @RequestBody ScheduleTermsVersionRequest r) {
         termsVersions.schedule(id, r.versionCode(), r.effectiveFrom(), r.enforcementDate());
     }
@@ -174,7 +179,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-scheduled`.")
     @PostMapping("/terms-versions/{id}/cancel")
-    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void cancel(@PathVariable UUID id) {
         termsVersions.cancelSchedule(id);
     }
@@ -190,7 +195,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-deletable`.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @DeleteMapping("/terms-versions/{id}")
-    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void delete(@PathVariable UUID id) {
         termsVersions.deleteDraft(id);
     }
@@ -215,14 +220,14 @@ public class LegalAdminController {
     @ApiResponse(responseCode = "204", description = "Updated.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/settings")
-    @RequirePermission(value = "users.legal-terms.write", legacyRoles = {"ADMIN"})
+    @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void updateSettings(@Valid @RequestBody UpdateLegalSettingsRequest r) {
         settings.update(r.minDaysBetweenVersions(), r.fallbackLocale());
     }
 
     // The per-role map is only ever allocated once per role actually present
     // (computeIfAbsent), but PMD cannot see that from the loop shape alone.
-    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
+    @SuppressWarnings({"PMD.AvoidInstantiatingObjectsInLoops", "PMD.UnusedPrivateMethod"})
     private TermsVersionAdminResponse toAdminResponse(TermsVersion version) {
         Map<Role, Map<String, String>> sections = new EnumMap<>(Role.class);
         for (TermsVersionSection section : termsVersions.rawSections(version.getId())) {

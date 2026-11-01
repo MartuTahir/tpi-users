@@ -110,6 +110,8 @@ public class FactoryPackSeeder implements ApplicationRunner {
 
     /** Creates, aligns or extends every system pack as its definition and the seen pairs say. */
     @Transactional
+    // Each iteration needs its own object: it is the per-target working copy.
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     public void seed() {
         Map<String, Set<String>> defaults = BasePacks.catalogDefaults(catalog);
         for (FactoryPack definition : FactoryPack.values()) {
@@ -157,6 +159,8 @@ public class FactoryPackSeeder implements ApplicationRunner {
         LOG.info("system pack aligned: {} ({} holders get a new version)", pack.getKey(), holders.size());
     }
 
+    // Each iteration needs its own object: it is the per-target working copy.
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     private void extend(PermissionPack pack, Set<String> desired, Set<String> known) {
         Set<String> added = new TreeSet<>(desired);
         added.removeAll(known);

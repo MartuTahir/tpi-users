@@ -49,6 +49,11 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 public class WhitelistController {
 
+    /** Role allowed through the legacy role check. */
+    private static final String ADMIN = "ADMIN";
+    /** Second role allowed through the legacy role check. */
+    private static final String GESTOR = "GESTOR";
+
     /** Successful response code shared by whitelist operations. */
     private static final String HTTP_OK = "200";
     /** Applies whitelist and authorization-request business rules. */
@@ -88,7 +93,7 @@ public class WhitelistController {
             `type`: `already-registered` when an account with that role already exists.
             `type`: `already-registered-other-role` (with `current_role`) when the account has another role.""")
     @PostMapping
-    @RequirePermission(value = "users.whitelist.write", legacyRoles = {"ADMIN", "GESTOR"})
+    @RequirePermission(value = "users.whitelist.write", legacyRoles = {ADMIN, GESTOR})
     public WhitelistEntryCreatedResponse add(@AuthenticationPrincipal GatewayPrincipal p,
                                              @Valid @RequestBody AddEmailRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);
@@ -117,7 +122,7 @@ public class WhitelistController {
     @ApiResponse(responseCode = HTTP_OK, description = "Returns content, page, size, total_elements, and total_pages.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Invalid parameters or page out of range.")
     @GetMapping
-    @RequirePermission(value = "users.whitelist.read", legacyRoles = {"ADMIN", "GESTOR"})
+    @RequirePermission(value = "users.whitelist.read", legacyRoles = {ADMIN, GESTOR})
     public WhitelistPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = QueryPaging.LEGACY_DEFAULT_SIZE_PARAMETER) int size,
@@ -142,7 +147,7 @@ public class WhitelistController {
                         authorization to register and does not deactivate anyone.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Removed.")
     @DeleteMapping("/{id}")
-    @RequirePermission(value = "users.whitelist.write", legacyRoles = {"ADMIN", "GESTOR"})
+    @RequirePermission(value = "users.whitelist.write", legacyRoles = {ADMIN, GESTOR})
     public void remove(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id) {
         organizationGuard.requireWritableOrganizationActor(p);
         whitelist.remove(p.id(), id);
@@ -190,7 +195,7 @@ public class WhitelistController {
             `created_at`, `expires_at`, and additive nullable `resolved_at` (approval/rejection timestamp).
             Status is PENDING, APPROVED, REJECTED, or EXPIRED. The response remains a complete array.""")
     @GetMapping("/requests")
-    @RequirePermission(value = "users.whitelist-requests.read", legacyRoles = {"ADMIN", "GESTOR"})
+    @RequirePermission(value = "users.whitelist-requests.read", legacyRoles = {ADMIN, GESTOR})
     public List<WhitelistRequestResponse> listRequests(@AuthenticationPrincipal GatewayPrincipal p) {
         UUID organizationId = organizationGuard.requireReadableTenant(p);
         return whitelist.listRequests(p.id(), organizationId);
@@ -215,7 +220,7 @@ public class WhitelistController {
             `type`: `whitelist-request-expired`. The request is EXPIRED or its deadline has elapsed,
             even if the expiration job has not run yet.""")
     @PatchMapping("/requests/{id}")
-    @RequirePermission(value = "users.whitelist-requests.resolve", legacyRoles = {"ADMIN", "GESTOR"})
+    @RequirePermission(value = "users.whitelist-requests.resolve", legacyRoles = {ADMIN, GESTOR})
     public void resolve(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                         @Valid @RequestBody ResolveWhitelistRequest r) {
         organizationGuard.requireWritableOrganizationActor(p);

@@ -30,6 +30,7 @@ import java.util.UUID;
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}")
+@SuppressWarnings("PMD.CommentSize")
 public class MiniProfileController {
 
     /** Builds the card. */

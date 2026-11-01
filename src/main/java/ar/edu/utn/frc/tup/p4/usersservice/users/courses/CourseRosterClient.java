@@ -29,6 +29,7 @@ import java.util.UUID;
  * caller falls back to the asynchronous STUDENT_REGISTERED path.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class CourseRosterClient {
 
     /** Logs failed lookups, never the email or the token. */

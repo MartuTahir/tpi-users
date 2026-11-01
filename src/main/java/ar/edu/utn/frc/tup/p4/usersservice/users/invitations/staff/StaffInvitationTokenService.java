@@ -508,6 +508,8 @@ public class StaffInvitationTokenService implements InvitationPurposeHandler {
         }
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private Optional<StageRegistration> deserialize(String serialized) {
         try {
             return Optional.of(objectMapper.readValue(serialized, StageRegistration.class));

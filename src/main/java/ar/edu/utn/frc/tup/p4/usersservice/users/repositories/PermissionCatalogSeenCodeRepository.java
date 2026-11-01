@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.Set;
 
 /** Persistence of the (system pack, permission) pairs already seen by the startup reconciliation. */
+@SuppressWarnings("PMD.CommentSize")
 public interface PermissionCatalogSeenCodeRepository
         extends JpaRepository<PermissionCatalogSeenCode, PermissionCatalogSeenCode.Key> {
 

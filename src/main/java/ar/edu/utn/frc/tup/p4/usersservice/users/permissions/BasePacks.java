@@ -13,6 +13,7 @@ import java.util.Set;
  * {@link FactoryPack} defines. {@code ADMIN} and {@code ORG_ADMIN} share one permission set, so a change to one
  * applies to both.
  */
+@SuppressWarnings("PMD.CommentSize")
 public final class BasePacks {
 
     private BasePacks() { }
@@ -50,6 +51,8 @@ public final class BasePacks {
      * @param catalog the loaded catalogue
      * @return codes by pack key; {@code ADMIN} defaults also reach {@code ORG_ADMIN}
      */
+    // Each iteration needs its own object: it is the per-target working copy.
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     public static Map<String, Set<String>> catalogDefaults(PermissionCatalog catalog) {
         Map<String, Set<String>> defaults = new HashMap<>();
         for (PermissionCatalog.Entry entry : catalog.entries()) {

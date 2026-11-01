@@ -93,6 +93,8 @@ public class PermissionsController {
                 .orElseThrow(ApiException::accessDenied);
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private EffectivePermissionsResponse response(EffectivePermissionService.Snapshot snapshot) {
         String organizationSlug = snapshot.organizationId() == null ? null
                 : organizations.findById(snapshot.organizationId()).map(organization -> organization.getSlug())

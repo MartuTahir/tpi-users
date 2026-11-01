@@ -383,6 +383,8 @@ public class PermissionAdminController {
         return pack(pack, pack.getPermissions(), null);
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private static PackResponse pack(PermissionQueries.PackView view) {
         return pack(view.pack(), view.permissions(), view.pack().getKind() == PermissionPack.Kind.SYSTEM
                 && view.pack().getHolderKind() == AccountKind.ORGANIZATION ? view.customized() : null);

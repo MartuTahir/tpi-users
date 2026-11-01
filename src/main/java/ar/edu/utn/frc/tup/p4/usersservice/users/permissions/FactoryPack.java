@@ -9,6 +9,8 @@ import java.util.Set;
  * {@code ADMIN} permission set and remains a distinct system marker for the
  * last-organization-administrator invariant. The platform pack is separate.
  */
+// Literal permission-code tables: one constant per code would hide the matrix.
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public enum FactoryPack {
 
     /** Students. */
