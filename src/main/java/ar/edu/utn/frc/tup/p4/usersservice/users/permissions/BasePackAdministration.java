@@ -43,7 +43,7 @@ public class BasePackAdministration {
     public static final String REMOVED = "base pack permission removed";
 
     /** Operations the base pack history shows. */
-    private static final List<String> HISTORY = List.of(ADDED, REMOVED, FactoryPackSeeder.SEEDED);
+    private static final List<String> HISTORY_ACTIONS = List.of(ADDED, REMOVED, FactoryPackSeeder.SEEDED);
 
     /** Most history entries one read returns. */
     private static final int MAX_HISTORY = 200;
@@ -157,6 +157,8 @@ public class BasePackAdministration {
      * @param code the permission
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    // Each iteration needs its own object: it is the per-target working copy.
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     public void add(UUID actorId, String packKey, String code) {
         platformActor(actorId, UsersPermissions.PLATFORM_BASE_PACKS_WRITE);
         FactoryPack definition = BasePacks.byKey(packKey);
@@ -185,6 +187,8 @@ public class BasePackAdministration {
      *     manages packs and access
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    // Each iteration needs its own object: it is the per-target working copy.
+    @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     public void remove(UUID actorId, String packKey, String code) {
         platformActor(actorId, UsersPermissions.PLATFORM_BASE_PACKS_WRITE);
         FactoryPack definition = BasePacks.byKey(packKey);
@@ -215,7 +219,7 @@ public class BasePackAdministration {
     public List<HistoryEntry> history(UUID actorId, int limit) {
         platformActor(actorId, UsersPermissions.PLATFORM_ACCESS_READ);
         List<PermissionAuditEntry> entries = audit.findByOrganizationIdIsNullAndOperationInOrderByCreatedAtDesc(
-                HISTORY, PageRequest.of(0, Math.max(1, Math.min(limit, MAX_HISTORY))));
+                HISTORY_ACTIONS, PageRequest.of(0, Math.max(1, Math.min(limit, MAX_HISTORY))));
         Map<UUID, String> packKeys = store.packs().findAllById(entries.stream().map(PermissionAuditEntry::getPackId)
                         .filter(Objects::nonNull).collect(Collectors.toSet())).stream()
                 .collect(Collectors.toMap(PermissionPack::getId, PermissionPack::getKey));

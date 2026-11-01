@@ -272,7 +272,7 @@ public class PermissionAdministration {
             return;
         }
         boolean valid = kind == AccountKind.PLATFORM
-                ? "PLATFORM_SUPER_ADMIN".equals(role)
+                ? Set.of("PLATFORM_SUPER_ADMIN", "PLATFORM_VIEWER").contains(role)
                 : Set.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT").contains(role);
         if (!valid) {
             throw ApiException.validation("default_for_role is not valid for this account scope.");

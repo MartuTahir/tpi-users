@@ -125,6 +125,8 @@ public final class InvitationCodeStore {
         return organizationId == null ? "platform" : organizationId.toString();
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private static int parse(String value) {
         try {
             return Integer.parseInt(value);

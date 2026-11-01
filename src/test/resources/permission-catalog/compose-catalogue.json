@@ -1,5 +1,5 @@
 {
-  "revision": "0f344e3fa58fd27ad8b7104ac97a02a2d6897caece7cb1544aaf3e0138713ab9",
+  "revision": "060d24f6b073a866cb98a68eb01528dcada23d5cce04a39daa7a84254e93a5c7",
   "permissions": [
     {
       "code": "accounting.account-self.read",
@@ -247,7 +247,8 @@
       "scope": "platform",
       "service": "backoffice-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
@@ -2340,7 +2341,8 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
@@ -2360,7 +2362,8 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
@@ -2390,7 +2393,8 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
@@ -2452,7 +2456,8 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {

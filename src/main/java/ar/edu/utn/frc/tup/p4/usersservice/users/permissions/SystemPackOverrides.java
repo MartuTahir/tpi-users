@@ -182,6 +182,8 @@ public class SystemPackOverrides {
         return actor;
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private static boolean editable(PermissionPack pack) {
         return pack.getKind() == PermissionPack.Kind.SYSTEM && pack.getOrganizationId() == null
                 && pack.getHolderKind() == AccountKind.ORGANIZATION && EDITABLE_KEYS.contains(pack.getKey());

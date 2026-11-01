@@ -12,6 +12,8 @@ import java.util.Set;
  * {@code ADMIN} permission set and remains a distinct system marker for the
  * last-organization-administrator invariant. The platform pack is separate.
  */
+// Literal permission-code tables: one constant per code would hide the matrix.
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public enum FactoryPack {
 
     /** Students. */
@@ -41,7 +43,13 @@ public enum FactoryPack {
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, platformPermissions(),
             "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
-            "Manages platform organizations and accounts.");
+            "Manages platform organizations and accounts."),
+
+    /** Looks at the platform without changing anything. */
+    PLATFORM_VIEWER(AccountKind.PLATFORM, platformViewerPermissions(),
+            "Solo lectura de plataforma", "Platform read-only",
+            "Consulta organizaciones, cuentas y permisos de la plataforma, sin modificar nada.",
+            "Reads platform organizations, accounts and permissions without changing anything.");
 
     /** The kind of account that may hold this pack. */
     private final AccountKind holder;
@@ -740,6 +748,16 @@ public enum FactoryPack {
                 "users.whitelist-requests.resolve",
                 "users.whitelist.read",
                 "users.whitelist.write");
+    }
+
+    // Only what the super administrator can read: no code that changes anything.
+    private static Set<String> platformViewerPermissions() {
+        return Set.of(
+                "backoffice.global-parameters.read",
+                "platform.access.read",
+                "platform.account.read",
+                "platform.organization.read",
+                "platform.user-stats.read");
     }
 
     private static Set<String> platformPermissions() {

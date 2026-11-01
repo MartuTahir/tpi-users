@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path}/platform/stats")
 @Tag(name = "Platform stats")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
+@SuppressWarnings("PMD.CommentSize")
 public class PlatformStatsController {
     /** Aggregate reads. */
     private final AdminStatsService service;

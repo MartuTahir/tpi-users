@@ -19,6 +19,9 @@ final class PermissionCatalogRevision {
     /** Last printable ASCII character: DEL and everything above it is escaped. */
     private static final char LAST_PRINTABLE = '~';
 
+    /** Initial buffer size; the canonical JSON of a catalogue is far larger. */
+    private static final int JSON_CAPACITY = 64;
+
     private PermissionCatalogRevision() { }
 
     /**
@@ -27,8 +30,11 @@ final class PermissionCatalogRevision {
      * @param entries the permissions in file order
      * @return the lowercase hex SHA-256
      */
+    // Flat serializer: one branch per optional field of the canonical JSON.
+    @SuppressWarnings("PMD.CognitiveComplexity")
     static String of(List<PermissionCatalog.Entry> entries) {
-        StringBuilder json = new StringBuilder("[");
+        StringBuilder json = new StringBuilder(JSON_CAPACITY);
+        json.append('[');
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0) {
                 json.append(',');

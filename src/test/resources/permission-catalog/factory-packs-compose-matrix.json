@@ -1,13 +1,14 @@
 {
   "source": "docs/entregables/equipos/paquetes-base.yml",
-  "compose_permissions_revision": "8baf950ea862d518a2d2efe0214bd48d74c8b7b461798207ee8b1bfd58272099",
+  "compose_permissions_revision": "45975d3d62708f8fff4e803bcb3fab690b4fe8f2429e707e92191230872a8b5f",
   "java_pack_mapping": {
     "STUDENT": "ESTUDIANTE",
     "PROFESSOR": "PROFESOR",
     "GESTOR": "GESTOR",
     "ADMIN": "ADMIN",
     "ORG_ADMIN": "ADMIN",
-    "PLATFORM_SUPER_ADMIN": "ADMIN_PLATAFORMA"
+    "PLATFORM_SUPER_ADMIN": "ADMIN_PLATAFORMA",
+    "PLATFORM_VIEWER": "SOLO_LECTURA_PLATAFORMA"
   },
   "packs": {
     "STUDENT": [
@@ -880,6 +881,13 @@
       "platform.pack.write",
       "platform.support.access",
       "platform.support.write",
+      "platform.user-stats.read"
+    ],
+    "PLATFORM_VIEWER": [
+      "backoffice.global-parameters.read",
+      "platform.access.read",
+      "platform.account.read",
+      "platform.organization.read",
       "platform.user-stats.read"
     ]
   }

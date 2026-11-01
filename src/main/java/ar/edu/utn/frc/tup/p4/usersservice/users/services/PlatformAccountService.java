@@ -2,8 +2,6 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountCreateRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountCreateResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformAccountResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
@@ -29,8 +27,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.security.SecureRandom;
-import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,12 +34,6 @@ import java.util.UUID;
 @Service
 @SuppressWarnings("PMD.CommentSize")
 public class PlatformAccountService {
-
-    /** Number of random bytes used to create temporary account passwords. */
-    private static final int TEMPORARY_PASSWORD_BYTES = 32;
-
-    /** Cryptographically secure source for one-time temporary passwords. */
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Maximum number of accounts returned by one listing request. */
     private static final int MAX_PAGE_SIZE = 100;
@@ -56,9 +46,6 @@ public class PlatformAccountService {
 
     /** Platform account persistence. */
     private final UserRepository users;
-
-    /** Creates new user identities with the existing account workflow. */
-    private final UserService userService;
 
     /** Enforces permission-granting rules for access updates. */
     private final PermissionAdministration administration;
@@ -82,7 +69,6 @@ public class PlatformAccountService {
      * Creates the platform account service.
      *
      * @param effectivePermissionService effective permission calculator
-     * @param accountService existing user creation workflow
      * @param permissionAdministration access mutation rules
      * @param permissionQueries explicit and effective permission reads
      * @param permissionStore account and pack repositories
@@ -90,13 +76,11 @@ public class PlatformAccountService {
      * @param tokenService session revocation service
      */
     public PlatformAccountService(EffectivePermissionService effectivePermissionService,
-                                  UserService accountService,
                                   PermissionAdministration permissionAdministration,
                                   PermissionQueries permissionQueries, PermissionStore permissionStore,
                                   PlatformAdminGuard platformAdminGuard, EphemeralTokenService tokenService) {
         this.permissionCalculator = effectivePermissionService;
         this.users = permissionStore.users();
-        this.userService = accountService;
         this.administration = permissionAdministration;
         this.queries = permissionQueries;
         this.packs = permissionStore.packs();
@@ -139,22 +123,6 @@ public class PlatformAccountService {
         return new PlatformAccountPageResponse(result.getContent().stream()
                 .map(PlatformAccountResponse::from).toList(), result.getNumber(), result.getSize(),
                 result.getTotalElements(), result.getTotalPages());
-    }
-
-    /** Creates a platform admin without a pack and returns a generated temporary password once.
-     * @param actorId authenticated platform operator
-     * @param request account names and email
-     * @return new id and one-time temporary password
-     */
-    @Transactional
-    public PlatformAccountCreateResponse create(UUID actorId, PlatformAccountCreateRequest request) {
-        requirePlatformPermission(actorId, UsersPermissions.PLATFORM_ACCOUNT_WRITE);
-        String temporaryPassword = temporaryPassword();
-        String email = request.email().trim().toLowerCase(java.util.Locale.ROOT);
-        UUID id = userService.create(actorId, request.firstNames(), request.lastNames(), email,
-                temporaryPassword, null);
-        return new PlatformAccountCreateResponse(id, email,
-                temporaryPassword, true);
     }
 
     /** Suspends a platform account and revokes its sessions after commit.
@@ -291,12 +259,6 @@ public class PlatformAccountService {
         PermissionPack pack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("PLATFORM_SUPER_ADMIN")
                 .orElse(null);
         return pack != null && assignments.existsById(new UserPackAssignment.Key(userId, pack.getId()));
-    }
-
-    private static String temporaryPassword() {
-        byte[] random = new byte[TEMPORARY_PASSWORD_BYTES];
-        RANDOM.nextBytes(random);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(random);
     }
 
     private void deleteSessionsAfterCommit(UUID userId) {

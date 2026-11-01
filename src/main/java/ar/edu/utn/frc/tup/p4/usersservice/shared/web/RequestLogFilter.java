@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@SuppressWarnings("PMD.AtLeastOneConstructor")
+@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.CommentSize"})
 public class RequestLogFilter extends OncePerRequestFilter {
 
     // Without this filter, following a request end to end is impossible: the

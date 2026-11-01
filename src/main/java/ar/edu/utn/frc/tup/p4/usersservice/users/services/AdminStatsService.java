@@ -33,6 +33,7 @@ import java.util.UUID;
  */
 @Service
 @Transactional(readOnly = true)
+@SuppressWarnings("PMD.CommentSize")
 public class AdminStatsService {
     /** Default signup range when {@code from} is absent. */
     private static final Duration DEFAULT_RANGE = Duration.ofDays(84);

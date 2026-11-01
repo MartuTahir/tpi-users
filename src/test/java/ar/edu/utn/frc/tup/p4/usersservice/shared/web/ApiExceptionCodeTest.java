@@ -129,6 +129,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_INVALID_INVITATION, 404),
                 new Case(ApiException.invitationLocked(), "invitation-locked",
                         UsersErrorCode.USERS_INVITATION_LOCKED, 409),
+                new Case(ApiException.invitationNoLongerValid(), "invitation-no-longer-valid",
+                        UsersErrorCode.USERS_INVITATION_NO_LONGER_VALID, 409),
                 new Case(ApiException.courseUnavailable(), "course-unavailable",
                         UsersErrorCode.SERVICE_UNAVAILABLE, 503),
                 new Case(ApiException.notesUnavailable(), "notes-unavailable",

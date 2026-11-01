@@ -997,6 +997,15 @@ public final class ApiException extends RuntimeException {
     }
 
     /**
+     * @return a 409 for an invitation whose inviter lost the authority it needed, or whose pack is gone
+     */
+    public static ApiException invitationNoLongerValid() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_INVITATION_NO_LONGER_VALID,
+                "Invitation no longer valid",
+                "This invitation can no longer be completed. Ask the person who invited you for a new one.");
+    }
+
+    /**
      * Courses answered 429/5xx/timeout: the request is retryable and no
      * attempt or token was consumed.
      *

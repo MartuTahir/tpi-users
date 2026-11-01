@@ -165,6 +165,19 @@ class WhitelistStaffInvitationTest {
     // ---- revoking ----
 
     @Test
+    void everyPlatformInvitationOperationSaysSoWhenInvitationSupportIsMissing() {
+        WhitelistService withoutSupport = service(null);
+        UUID invitation = UUID.randomUUID();
+
+        assertThatThrownBy(() -> withoutSupport.issuePlatformAccountInvitation(UUID.randomUUID(), "new@example.edu"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unavailable");
+        assertThatThrownBy(() -> withoutSupport.revokePlatformAccountInvitation(UUID.randomUUID(), invitation))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unavailable");
+        assertThatThrownBy(() -> withoutSupport.resendPlatformAccountInvitation(invitation))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unavailable");
+    }
+
+    @Test
     void revokingNeedsTheInvitationServiceAnExistingActorAndAnExistingInvitation() {
         UUID admin = actor(Role.ADMIN);
         UUID id = UUID.randomUUID();

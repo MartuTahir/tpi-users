@@ -287,7 +287,7 @@ present when the rejection has a reason; limits come from configuration, never f
 
 Some rejections (for instance a missing content type) have no params at all: treat `params` as optional.
 
-### Invitations (2)
+### Invitations (3)
 
 Redeeming a course or staff invitation.
 
@@ -295,6 +295,7 @@ Redeeming a course or staff invitation.
 |---|---|---|---|---|---|
 | `USERS_INVALID_INVITATION` | 404 | `invalid-invitation` | — | The invitation is invalid, expired, used or revoked (one answer for all, anti-enumeration). | Show the message; ask for a new invitation. |
 | `USERS_INVITATION_LOCKED` | 409 | `invitation-locked` | — | Too many wrong course codes burned the invitation. | Ask for a new invitation. |
+| `USERS_INVITATION_NO_LONGER_VALID` | 409 | `invitation-no-longer-valid` | — | A platform invitation could not be completed as issued: whoever invited lost the authority to give its pack, or the pack no longer exists. Nothing was created. | Ask the person who invited for a new invitation. |
 
 ### Secondary e-mail (7)
 
@@ -371,7 +372,7 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 
 <!-- catalog:end -->
 
-Totals: 104 constants in `UsersErrorCode`, 104 rows above, each exactly once.
+Totals: 105 constants in `UsersErrorCode`, 105 rows above, each exactly once.
 Of them, `USERS_SESSION_SUPERSEDED` and `USERS_TERMS_VERSION_NOT_ACCEPTABLE` are
 defined but no endpoint emits them today (see *Not emitted today*).
 

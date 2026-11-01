@@ -21,7 +21,8 @@ import java.util.stream.Collectors;
  * service scopes. A new permission reaches Users with a redeploy.
  */
 // The nested record's Javadoc keeps one @param per field, which does not fit six lines.
-@SuppressWarnings("PMD.CommentSize")
+// GodClass: catalogue model, parser and validator are one cohesive file on purpose.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 public final class PermissionCatalog {
 
     /** {@code service.entity.action}: three lowercase parts, never a wildcard. */
@@ -39,7 +40,7 @@ public final class PermissionCatalog {
     /** System packs a new code of each scope may be seeded into; ADMIN also covers ORG_ADMIN. */
     private static final Map<String, Set<String>> DEFAULT_PACKS = Map.of(
             "organization", Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN"),
-            "platform", Set.of("PLATFORM_SUPER_ADMIN"));
+            "platform", Set.of("PLATFORM_SUPER_ADMIN", "PLATFORM_VIEWER"));
 
     /** Optional keys of a permission. */
     private static final Set<String> OPTIONAL_ENTRY_KEYS = Set.of("reason", "default_packs");
@@ -90,7 +91,7 @@ public final class PermissionCatalog {
          * @param descriptionEnglish optional English description from the i18n sidecar
          * @param defaultPacks the system packs a new code is seeded into, sorted; empty when none
          */
-        @SuppressWarnings("PMD.CommentSize")
+        @SuppressWarnings({"PMD.CommentSize", "PMD.UnusedAssignment"})
         public Entry {
             defaultPacks = defaultPacks == null ? List.of() : List.copyOf(defaultPacks);
         }
