@@ -65,8 +65,8 @@ public class RegistrationController {
     @ApiResponse(responseCode = RESPONSE_CODE_OK,
             description = "Registration accepted. The activation link is sent by email.")
     @ApiResponse(responseCode = "403", description = """
-            `type`: `email-not-whitelisted`. The email is not on the configured institutional
-            domain (`users.registration.allowed-domains`).""")
+            `type`: `email-not-whitelisted`. The email is outside PAR-26 for the selected
+            organization in Backoffice.""")
     @ApiResponse(responseCode = "409", description = """
             `type`: `duplicate-email`. An ACTIVE account with that email already exists.
             Uniqueness applies to active rows, not historical ones: nothing is physically

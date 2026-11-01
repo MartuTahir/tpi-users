@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
@@ -27,6 +29,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -34,6 +37,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
@@ -44,6 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -70,10 +75,13 @@ class RegistrationIT extends AbstractIntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired TermsVersionRepository terms;
     @Autowired TermsAcceptanceRepository acceptances;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     @BeforeEach
     void resetRosterStub() {
         roster.reset();
+        when(backoffice.fetchDomainParameter(TUP_ID))
+                .thenReturn(Optional.of(new ParameterValue(List.of("frc.utn.edu.ar"), 1)));
     }
 
     /**
@@ -96,10 +104,11 @@ class RegistrationIT extends AbstractIntegrationTest {
     private UUID organizationWithDomains(String domain) {
         Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
                 "Test organization");
-        if (domain != null) {
-            organization.replaceAllowedEmailDomains(Set.of(domain));
-        }
-        return organizations.saveAndFlush(organization).getId();
+        UUID organizationId = organizations.saveAndFlush(organization).getId();
+        List<String> domains = domain == null ? List.of() : List.of(domain);
+        when(backoffice.fetchDomainParameter(organizationId))
+                .thenReturn(Optional.of(new ParameterValue(domains, 1)));
+        return organizationId;
     }
 
     private void assertDomainRejected(UUID organizationId, String email) {

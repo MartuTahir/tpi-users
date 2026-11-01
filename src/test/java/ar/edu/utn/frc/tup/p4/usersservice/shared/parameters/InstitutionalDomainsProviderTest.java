@@ -1,157 +1,89 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.parameters;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import org.junit.jupiter.api.Test;
-
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
-
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class InstitutionalDomainsProviderTest {
+    @Test
+    void caches_effective_values_per_organization_and_accepts_an_empty_policy() {
+        BackofficeParameterClient client = mock(BackofficeParameterClient.class);
+        UUID orgA = UUID.randomUUID();
+        UUID orgB = UUID.randomUUID();
+        when(client.fetchDomainParameter(orgA)).thenReturn(Optional.of(new ParameterValue(List.of(), 1)));
+        when(client.fetchDomainParameter(orgB)).thenReturn(Optional.of(
+                new ParameterValue(List.of(" @Example.EDU ", "example.edu"), 1)));
+        InstitutionalDomainsProvider provider = provider(client, new TestClock());
 
-    private static InstitutionalDomainsProvider provider(String... seed) {
-        return new InstitutionalDomainsProvider(
-                new RegistrationProperties(List.of(seed), Duration.ofDays(7)));
+        assertThat(provider.domains(orgA)).isEmpty();
+        assertThat(provider.domains(orgB)).containsExactly("example.edu");
+        assertThat(provider.domains(orgA)).isEmpty();
+        verify(client).fetchDomainParameter(orgA);
+        verify(client).fetchDomainParameter(orgB);
     }
 
     @Test
-    void starts_with_the_normalized_seed() {
-        InstitutionalDomainsProvider domains = provider(" @FRC.UTN.EDU.AR ", "utn.edu.ar");
+    void uses_the_last_good_value_for_five_minutes_then_returns_503() {
+        BackofficeParameterClient client = mock(BackofficeParameterClient.class);
+        UUID organizationId = UUID.randomUUID();
+        when(client.fetchDomainParameter(organizationId)).thenReturn(
+                Optional.of(new ParameterValue(List.of("frc.utn.edu.ar"), 1)),
+                Optional.empty(), Optional.empty());
+        TestClock clock = new TestClock();
+        InstitutionalDomainsProvider provider = provider(client, clock);
 
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar", "utn.edu.ar");
-        assertThat(domains.version()).isZero();
+        assertThat(provider.domains(organizationId)).containsExactly("frc.utn.edu.ar");
+        clock.advance(Duration.ofSeconds(61));
+        assertThat(provider.domains(organizationId)).containsExactly("frc.utn.edu.ar");
+        clock.advance(Duration.ofSeconds(240));
+
+        assertThatThrownBy(() -> provider.domains(organizationId))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.getStatus().value()).isEqualTo(503));
     }
 
     @Test
-    void a_newer_version_replaces_the_value() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
+    void returns_503_when_backoffice_fails_without_a_cached_value() {
+        BackofficeParameterClient client = mock(BackofficeParameterClient.class);
+        UUID organizationId = UUID.randomUUID();
+        when(client.fetchDomainParameter(organizationId)).thenReturn(Optional.empty());
 
-        domains.reconcile(List.of(" @UTN.EDU.AR "), 1);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(1);
+        assertThatThrownBy(() -> provider(client, new TestClock()).domains(organizationId))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.getStatus().value()).isEqualTo(503));
     }
 
     @Test
-    void the_same_version_and_value_is_a_no_op() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 2);
+    void valid_domains_are_kept_when_only_some_entries_are_invalid() {
+        BackofficeParameterClient client = mock(BackofficeParameterClient.class);
+        UUID organizationId = UUID.randomUUID();
+        when(client.fetchDomainParameter(organizationId)).thenReturn(
+                Optional.of(new ParameterValue(List.of("com", "example.edu"), 1)));
 
-        domains.reconcile(List.of("utn.edu.ar"), 2);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(2);
+        assertThat(provider(client, new TestClock()).domains(organizationId)).containsExactly("example.edu");
     }
 
-    @Test
-    void a_different_value_under_the_same_version_is_applied() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 1);
-
-        domains.reconcile(List.of("frc.utn.edu.ar"), 1);
-
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(1);
+    private static InstitutionalDomainsProvider provider(BackofficeParameterClient client, Clock clock) {
+        return new InstitutionalDomainsProvider(client, Duration.ofSeconds(60), Duration.ofMinutes(5), clock);
     }
 
-    @Test
-    void a_single_lower_read_that_raced_a_change_is_ignored() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 3);
-
-        domains.reconcile(List.of("frc.utn.edu.ar"), 2);
-        domains.reconcile(List.of("utn.edu.ar"), 3);
-        domains.reconcile(List.of("frc.utn.edu.ar"), 2);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(3);
-    }
-
-    @Test
-    void a_reset_backoffice_is_followed_once_a_matching_second_read_confirms_it() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 5);
-
-        domains.reconcile(List.of("frc.utn.edu.ar"), 1);
-        assertThat(domains.version()).isEqualTo(5);
-
-        domains.reconcile(List.of("frc.utn.edu.ar"), 1);
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(1);
-
-        domains.reconcile(List.of("frc.utn.edu.ar", "utn.edu.ar"), 2);
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar", "utn.edu.ar");
-    }
-
-    @Test
-    void two_lower_reads_that_disagree_do_not_confirm_a_reset() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 5);
-
-        domains.reconcile(List.of("a.edu.ar"), 2);
-        domains.reconcile(List.of("b.edu.ar"), 4);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(5);
-    }
-
-    @Test
-    void the_same_lower_version_with_other_domains_does_not_confirm_a_reset() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 5);
-
-        domains.reconcile(List.of("a.edu.ar"), 2);
-        domains.reconcile(List.of("b.edu.ar"), 2);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(5);
-
-        domains.reconcile(List.of("b.edu.ar"), 2);
-
-        assertThat(domains.domains()).containsExactly("b.edu.ar");
-        assertThat(domains.version()).isEqualTo(2);
-    }
-
-    @Test
-    void a_bare_suffix_is_dropped_so_it_cannot_make_a_whole_tld_institutional() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-
-        domains.reconcile(List.of("com", "utn.edu.ar", "http://x.edu.ar", "a b.edu.ar", "-bad.edu.ar"), 1);
-
-        assertThat(domains.domains()).containsExactly("utn.edu.ar");
-        assertThat(domains.version()).isEqualTo(1);
-    }
-
-    @Test
-    void a_value_with_no_valid_domain_never_applies() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-
-        boolean waiting = domains.reconcile(List.of("com", "localhost"), 1);
-
-        assertThat(waiting).isFalse();
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
-        assertThat(domains.version()).isZero();
-    }
-
-    @Test
-    void reconcile_reports_a_lower_read_waiting_for_confirmation() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-        domains.reconcile(List.of("utn.edu.ar"), 5);
-
-        assertThat(domains.reconcile(List.of("frc.utn.edu.ar"), 1)).isTrue();
-        assertThat(domains.reconcile(List.of("frc.utn.edu.ar"), 1)).isFalse();
-        assertThat(domains.reconcile(List.of("utn.edu.ar"), 6)).isFalse();
-    }
-
-    @Test
-    void an_empty_or_null_value_never_replaces_the_current_domains() {
-        InstitutionalDomainsProvider domains = provider("frc.utn.edu.ar");
-
-        domains.reconcile(List.of(), 1);
-        domains.reconcile(null, 1);
-
-        assertThat(domains.domains()).containsExactly("frc.utn.edu.ar");
-        assertThat(domains.version()).isZero();
+    private static final class TestClock extends Clock {
+        private final AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+        @Override public ZoneId getZone() { return ZoneId.of("UTC"); }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return now.get(); }
+        void advance(Duration duration) { now.updateAndGet(value -> value.plus(duration)); }
     }
 }

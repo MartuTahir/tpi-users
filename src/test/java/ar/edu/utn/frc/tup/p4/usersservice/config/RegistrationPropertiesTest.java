@@ -62,7 +62,7 @@ class RegistrationPropertiesTest {
 
     @Test
     void aNullTtlFailsConstruction() {
-        assertThatThrownBy(() -> new RegistrationProperties(List.of("frc.utn.edu.ar"), null))
+        assertThatThrownBy(() -> new RegistrationProperties(null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(TTL_PROPERTY);
     }

@@ -888,6 +888,13 @@ public final class ApiException extends RuntimeException {
                 .param(PARAM_DEPENDENCY, "storage");
     }
 
+    /** @return a 503 when Backoffice cannot supply a fresh or recent domain policy */
+    public static ApiException backofficeUnavailable() {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, UsersErrorCode.SERVICE_UNAVAILABLE,
+                "Backoffice unavailable", "The organization email policy is temporarily unavailable.")
+                .param(PARAM_DEPENDENCY, "backoffice");
+    }
+
     /**
      * @param detail what is wrong with the asset
      * @return a 400 for an asset type, size or content that is not allowed

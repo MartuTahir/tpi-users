@@ -77,7 +77,20 @@ public final class PermissionCatalog {
     public record Entry(String code, String label, String description, String scope, String service,
             String reason, String labelEnglish, String descriptionEnglish, List<String> defaultPacks) {
 
-        /** Keeps the default packs immutable and never null. */
+        /**
+         * Canonical constructor that keeps the default packs immutable.
+         *
+         * @param code {@code service.entity.action}
+         * @param label Spanish name shown where packs are built
+         * @param description Spanish explanation shown next to the label
+         * @param scope {@code organization} or {@code platform}
+         * @param service the service that declared it
+         * @param reason why two roles differ today; required for a third action, otherwise {@code null}
+         * @param labelEnglish optional English name from the i18n sidecar
+         * @param descriptionEnglish optional English description from the i18n sidecar
+         * @param defaultPacks the system packs a new code is seeded into, sorted; empty when none
+         */
+        @SuppressWarnings("PMD.CommentSize")
         public Entry {
             defaultPacks = defaultPacks == null ? List.of() : List.copyOf(defaultPacks);
         }

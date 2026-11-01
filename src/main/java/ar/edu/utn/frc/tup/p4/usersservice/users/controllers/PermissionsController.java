@@ -69,6 +69,7 @@ public class PermissionsController {
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`. The account does not exist.")
     @GetMapping("/internal/authz/users/{id}/permissions")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.authz.read')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.authz.read", serviceScopes = {"users.authz.read"})
     public EffectivePermissionsResponse ofAccount(@AuthenticationPrincipal GatewayPrincipal principal,
                                                   @PathVariable UUID id) {
         organizationGuard.requirePermissionTarget(principal, id);
