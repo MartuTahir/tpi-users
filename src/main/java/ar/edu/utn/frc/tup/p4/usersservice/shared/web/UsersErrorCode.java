@@ -128,6 +128,10 @@ public enum UsersErrorCode {
     USERS_BANNER_NOT_UPLOADED(ErrorTypes.BANNER_NOT_UPLOADED, HttpStatus.NOT_FOUND),
     /** Another banner change was saved first. */
     USERS_BANNER_CONFLICT(ErrorTypes.BANNER_CONFLICT, HttpStatus.CONFLICT),
+    /** The organization logo has a disallowed type, size or content. */
+    USERS_INVALID_LOGO(ErrorTypes.INVALID_LOGO, HttpStatus.BAD_REQUEST),
+    /** No organization logo was uploaded for that key. */
+    USERS_LOGO_NOT_UPLOADED(ErrorTypes.LOGO_NOT_UPLOADED, HttpStatus.BAD_REQUEST),
     /** The asset has a disallowed type, size or content. */
     USERS_INVALID_ASSET(ErrorTypes.INVALID_ASSET, HttpStatus.BAD_REQUEST),
     /** No asset was uploaded for that key. */

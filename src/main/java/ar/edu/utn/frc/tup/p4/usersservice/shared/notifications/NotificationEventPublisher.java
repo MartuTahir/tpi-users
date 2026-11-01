@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoUrls;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -42,6 +43,8 @@ public class NotificationEventPublisher {
     private final NotificationEventWire wire;
     /** Organization identity and brand values used by organization-scoped mail. */
     private final OrganizationRepository organizations;
+    /** Resolves the absolute logo address mail clients can load. */
+    private final OrganizationLogoUrls logoUrls;
 
     /**
      * A mail request handed off to the notifications service. Field names
@@ -79,13 +82,13 @@ public class NotificationEventPublisher {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MailOrganizationBranding(String displayName, String logoUrl, String primaryColor) {
 
-        private static MailOrganizationBranding from(Organization organization) {
+        private static MailOrganizationBranding from(Organization organization, String logoUrl) {
             String displayName = organization.getDisplayName();
             if (displayName == null || displayName.length() > OrganizationBranding.MAX_DISPLAY_NAME_LENGTH
                     || !DISPLAY_NAME_PATTERN.matcher(displayName).matches()) {
                 throw new IllegalStateException("Organization display name is invalid for mail branding");
             }
-            return new MailOrganizationBranding(displayName, validLogo(organization.getLogoUrl()),
+            return new MailOrganizationBranding(displayName, validLogo(logoUrl),
                     validColor(organization.getPrimaryColor()));
         }
 
@@ -105,16 +108,19 @@ public class NotificationEventPublisher {
      * @param kafkaTopicsProperties Kafka topic names for mail-request events
      * @param notificationEventWire serializer of the notifications.events wire
      * @param organizationRepository reads recipient organizations and their public branding
+     * @param organizationLogoUrls builds the absolute logo address of an uploaded logo
      */
     public NotificationEventPublisher(
             AccountEventPublisher accountEventPublisher,
             KafkaTopicsProperties kafkaTopicsProperties,
             NotificationEventWire notificationEventWire,
-            OrganizationRepository organizationRepository) {
+            OrganizationRepository organizationRepository,
+            OrganizationLogoUrls organizationLogoUrls) {
         this.outbox = accountEventPublisher;
         this.topics = kafkaTopicsProperties;
         this.wire = notificationEventWire;
         this.organizations = organizationRepository;
+        this.logoUrls = organizationLogoUrls;
     }
 
     /**
@@ -189,7 +195,8 @@ public class NotificationEventPublisher {
         }
         Organization organization = organizations.findById(organizationId)
                 .orElseThrow(() -> new IllegalStateException("Organization not found for mail request"));
-        return hasOwnBranding(organization) ? MailOrganizationBranding.from(organization) : null;
+        return hasOwnBranding(organization)
+                ? MailOrganizationBranding.from(organization, logoUrls.mailUrl(organization)) : null;
     }
 
     /** An organization with no stored display name, logo or color sends mail with the platform brand.
@@ -200,6 +207,7 @@ public class NotificationEventPublisher {
         String storedName = organization.getStoredDisplayName();
         return (storedName != null && !storedName.isBlank())
                 || organization.getLogoUrl() != null
+                || organization.getLogoRef() != null
                 || organization.getPrimaryColor() != null;
     }
 }

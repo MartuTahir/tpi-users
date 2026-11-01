@@ -125,6 +125,10 @@ public final class ErrorTypes {
     public static final URI BANNER_NOT_UPLOADED      = URI.create(BASE + "banner-not-uploaded");
     /** Another banner change for the same user was saved first. */
     public static final URI BANNER_CONFLICT          = URI.create(BASE + "banner-conflict");
+    /** The organization logo content type, size or bytes are not allowed. */
+    public static final URI INVALID_LOGO             = URI.create(BASE + "invalid-logo");
+    /** The organization logo object was never uploaded (or the upload URL expired). */
+    public static final URI LOGO_NOT_UPLOADED        = URI.create(BASE + "logo-not-uploaded");
     /** The object storage is not configured or did not respond. */
     public static final URI STORAGE_UNAVAILABLE      = URI.create(BASE + "storage-unavailable");
     /** The asset type or size is not allowed, or its bytes do not match. */

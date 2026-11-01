@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 /** Organization identity and brand settings. */
 @Entity
+@SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
 @Table(name = "organizations")
 public class Organization {
 
@@ -27,6 +28,8 @@ public class Organization {
     private static final int MAX_STATUS_LENGTH = 20;
     /** Maximum logo URL length. */
     private static final int MAX_LOGO_URL_LENGTH = 2048;
+    /** Maximum uploaded-logo object key length. */
+    private static final int MAX_LOGO_REF_LENGTH = 512;
     /** Maximum primary-color value length. */
     private static final int MAX_PRIMARY_COLOR_LENGTH = 32;
 
@@ -59,6 +62,10 @@ public class Organization {
     /** Optional logo URL used by the public organization context. */
     @Column(name = "logo_url", length = MAX_LOGO_URL_LENGTH)
     private String logoUrl;
+
+    /** Object key of an uploaded logo; never set together with {@link #logoUrl}. */
+    @Column(name = "logo_ref", length = MAX_LOGO_REF_LENGTH)
+    private String logoRef;
 
     /** Optional brand color in the frontend's CSS color format. */
     @Column(name = "primary_color", length = MAX_PRIMARY_COLOR_LENGTH)
@@ -120,12 +127,15 @@ public class Organization {
     /** Updates the organization brand fields.
      *
      * @param newName display name shown to users
-     * @param newLogoUrl optional logo URL
+     * @param newLogoUrl optional external logo URL; a non-null one replaces an uploaded logo
      * @param newPrimaryColor optional primary brand color
      */
     public void updateBrand(String newName, String newLogoUrl, String newPrimaryColor) {
         this.name = requireName(newName);
         this.logoUrl = newLogoUrl;
+        if (newLogoUrl != null) {
+            this.logoRef = null;
+        }
         this.primaryColor = newPrimaryColor;
         this.updatedAt = Instant.now();
     }
@@ -133,13 +143,33 @@ public class Organization {
     /** Replaces the branding shown on the public entry page and in the app shell.
      *
      * @param newDisplayName optional display name, or null to fall back to the name
-     * @param newLogoUrl optional https logo URL
+     * @param newLogoUrl external https logo URL, replaces an uploaded one
      * @param newPrimaryColor optional hex brand color
      */
     public void updateBranding(String newDisplayName, String newLogoUrl, String newPrimaryColor) {
         this.displayName = newDisplayName;
         this.logoUrl = newLogoUrl;
+        if (newLogoUrl != null) {
+            this.logoRef = null;
+        }
         this.primaryColor = newPrimaryColor;
+        this.updatedAt = Instant.now();
+    }
+
+    /** Makes an uploaded object the logo, dropping any external logo URL.
+     *
+     * @param newLogoRef object key of the confirmed logo
+     */
+    public void changeLogo(String newLogoRef) {
+        this.logoRef = newLogoRef;
+        this.logoUrl = null;
+        this.updatedAt = Instant.now();
+    }
+
+    /** Removes the logo, uploaded or external. */
+    public void clearLogo() {
+        this.logoRef = null;
+        this.logoUrl = null;
         this.updatedAt = Instant.now();
     }
 
@@ -214,11 +244,18 @@ public class Organization {
         return status;
     }
 
-    /** @return the optional logo URL
+    /** @return the optional external logo URL
      * @implSpec Overrides must return the persisted logo URL unchanged.
      */
     public String getLogoUrl() {
         return logoUrl;
+    }
+
+    /** @return the object key of the uploaded logo, or {@code null}
+     * @implSpec Overrides must return the persisted logo key unchanged.
+     */
+    public String getLogoRef() {
+        return logoRef;
     }
 
     /** @return the optional primary brand color

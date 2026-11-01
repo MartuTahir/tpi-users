@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventWire;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoUrls;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -29,8 +30,8 @@ public class TestOtpSpy extends NotificationEventPublisher {
     private volatile String lastCode;
 
     public TestOtpSpy(AccountEventPublisher outbox, KafkaTopicsProperties topics, NotificationEventWire wire,
-                      OrganizationRepository organizations) {
-        super(outbox, topics, wire, organizations);
+                      OrganizationRepository organizations, OrganizationLogoUrls logoUrls) {
+        super(outbox, topics, wire, organizations, logoUrls);
     }
 
     @Override
@@ -55,8 +56,8 @@ public class TestOtpSpy extends NotificationEventPublisher {
     public static class Config {
         @Bean @Primary
         TestOtpSpy spy(AccountEventPublisher outbox, KafkaTopicsProperties topics, NotificationEventWire wire,
-                       OrganizationRepository organizations) {
-            return new TestOtpSpy(outbox, topics, wire, organizations);
+                       OrganizationRepository organizations, OrganizationLogoUrls logoUrls) {
+            return new TestOtpSpy(outbox, topics, wire, organizations, logoUrls);
         }
     }
 }

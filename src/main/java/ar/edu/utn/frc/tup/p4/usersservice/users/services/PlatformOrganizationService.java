@@ -11,9 +11,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationManagementAuditEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState;
-import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
-import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
-import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.LastOrgAdminRule;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
@@ -29,7 +26,7 @@ import java.util.UUID;
 
 /** Platform use cases for creating, listing and changing organization lifecycle state. */
 @Service
-@SuppressWarnings({"PMD.CommentSize", "PMD.ParameterNumber"})
+@SuppressWarnings({"PMD.CommentSize", "PMD.ParameterNumber", "PMD.GodClass"})
 public class PlatformOrganizationService {
 
     /** Fixed seed organization that cannot receive a platform onboarding invitation. */
@@ -41,42 +38,42 @@ public class PlatformOrganizationService {
     private final OrganizationRepository organizations;
     /** Existing lifecycle operations, including Redis state and session revocation. */
     private final OrganizationLifecycleService lifecycle;
-    /** Live permission calculation used on every request. */
-    private final EffectivePermissionService permissions;
     /** Existing invitation and whitelist flow. */
     private final WhitelistService whitelist;
     /** Invitation lifecycle and expiry handling. */
     private final StaffInvitationTokenService invitationTokens;
-    /** Qualification of existing active organization administrators. */
-    private final AdministratorGuard administrators;
     /** Append-only operation audit and outbox publisher. */
     private final OrganizationAuditRecorder audit;
+    /** Logo promotion and cleanup, and the logo address every response exposes. */
+    private final OrganizationLogoService logos;
+    /** Permission check and organization presentation shared with the logo commands. */
+    private final PlatformOrganizationSupport support;
 
     /**
      * Creates platform organization use cases.
      *
      * @param organizationRepository organization persistence
      * @param lifecycleService existing lifecycle operations
-     * @param effectivePermissionService live actor authorization
      * @param whitelistService existing staff invitation flow
      * @param invitationTokenService invitation state management
-     * @param administratorGuard organization administrator qualification
      * @param auditRecorder platform audit and event writer
+     * @param logoService logo promotion and cleanup
+     * @param platformSupport permission check and organization presentation
      */
     public PlatformOrganizationService(OrganizationRepository organizationRepository,
                                        OrganizationLifecycleService lifecycleService,
-                                       EffectivePermissionService effectivePermissionService,
                                        WhitelistService whitelistService,
                                        StaffInvitationTokenService invitationTokenService,
-                                       AdministratorGuard administratorGuard,
-                                       OrganizationAuditRecorder auditRecorder) {
+                                       OrganizationAuditRecorder auditRecorder,
+                                       OrganizationLogoService logoService,
+                                       PlatformOrganizationSupport platformSupport) {
         this.organizations = organizationRepository;
         this.lifecycle = lifecycleService;
-        this.permissions = effectivePermissionService;
         this.whitelist = whitelistService;
         this.invitationTokens = invitationTokenService;
-        this.administrators = administratorGuard;
         this.audit = auditRecorder;
+        this.logos = logoService;
+        this.support = platformSupport;
     }
 
     /** Creates an organization and its exclusive first administrator invitation, or recovers that workflow.
@@ -86,7 +83,8 @@ public class PlatformOrganizationService {
      */
     @Transactional
     public ProvisioningResult create(UUID actorId, PlatformOrganizationCreateRequest request) {
-        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
+        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
+        requireOneLogoSource(request);
         String slug = request.slug();
         List<String> requestedDomains = ar.edu.utn.frc.tup.p4.usersservice.users.EmailDomains
                 .normalize(request.allowedEmailDomains());
@@ -96,6 +94,7 @@ public class PlatformOrganizationService {
             organization = lifecycle.create(slug, request.name());
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
             organizations.saveAndFlush(organization);
+            promoteLogo(actorId, organization, request.logoKey());
         } else if (!organization.getName().equals(request.name())) {
             throw ApiException.conflict("The organization slug is already assigned to another name.");
         } else if (!brandingMatches(organization, request)) {
@@ -114,9 +113,9 @@ public class PlatformOrganizationService {
                         null);
                 audit.publishCreated(organization, requestedDomains);
             }
-            return new ProvisioningResult(PlatformOrganizationResponse.from(organization, linked), created);
+            return new ProvisioningResult(support.view(organization, linked), created);
         }
-        if (administrators.states(organization.getId()).stream().anyMatch(LastOrgAdminRule.AdminState::qualifies)) {
+        if (lifecycle.hasQualifyingAdministrator(organization.getId())) {
             throw ApiException.conflict("The organization already has an active ORG_ADMIN.");
         }
 
@@ -133,7 +132,7 @@ public class PlatformOrganizationService {
         }
         audit.record(organization.getId(), actorId,
                 OrganizationManagementAuditEntry.Action.INITIAL_ADMIN_INVITED, invitation.getEmail());
-        return new ProvisioningResult(PlatformOrganizationResponse.from(organization, invitation), created);
+        return new ProvisioningResult(support.view(organization, invitation), created);
     }
 
     /** Lists organizations for an authorized platform reader.
@@ -144,12 +143,13 @@ public class PlatformOrganizationService {
      */
     @Transactional(readOnly = true)
     public PlatformOrganizationPageResponse list(UUID actorId, int page, int size) {
-        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_READ);
+        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_READ);
         validatePage(page, size);
         Page<Organization> result = organizations.findAll(PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("slug"))));
         return new PlatformOrganizationPageResponse(result.getContent().stream()
-                .map(organization -> PlatformOrganizationResponse.from(organization, null)).toList(),
+                .map(organization -> support.view(organization, null))
+                        .toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }
 
@@ -160,42 +160,56 @@ public class PlatformOrganizationService {
      */
     @Transactional(readOnly = true)
     public PlatformOrganizationResponse get(UUID actorId, UUID organizationId) {
-        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_READ);
+        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_READ);
         Organization organization = organizations.findById(organizationId).orElseThrow(ApiException::routeNotFound);
-        StaffInvitation invitation = organization.getInitialAdminInvitationId() == null ? null
-                : invitationTokens.findById(organization.getInitialAdminInvitationId()).orElse(null);
-        return PlatformOrganizationResponse.from(organization, invitation);
+        return support.view(organization);
     }
 
-    /** Replaces the organization branding; absent fields are cleared and an unchanged request is a no-op.
+    /** Replaces display name and color (absent values are cleared) and, when it carries one, the external logo URL;
+     * an absent logo URL leaves the logo alone. An unchanged request is a no-op.
      * @param actorId authenticated platform actor
      * @param organizationId organization being changed
-     * @param request complete replacement branding
+     * @param request branding replacement
      * @return the organization with its new branding
      */
     @Transactional
     public PlatformOrganizationResponse replaceBranding(UUID actorId, UUID organizationId,
                                                         OrganizationBrandingRequest request) {
-        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
+        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
         Organization organization = organizations.findByIdForUpdate(organizationId)
                 .orElseThrow(ApiException::routeNotFound);
-        OrganizationBranding previous = new OrganizationBranding(organization.getStoredDisplayName(),
-                organization.getLogoUrl(), organization.getPrimaryColor());
-        OrganizationBranding next = new OrganizationBranding(request.displayName(), request.logoUrl(),
-                request.primaryColor());
+        OrganizationBranding previous = support.brandingOf(organization);
+        String previousRef = organization.getLogoRef();
+        // The one place an absent logo_url is resolved: the stored external URL stays as it is.
+        String logoUrl = request.logoUrl() != null ? request.logoUrl() : organization.getLogoUrl();
+        OrganizationBranding next = new OrganizationBranding(request.displayName(),
+                logoUrl != null ? logoUrl : previousRef, request.primaryColor());
         if (!previous.equals(next)) {
-            organization.updateBranding(next.displayName(), next.logoUrl(), next.primaryColor());
+            organization.updateBranding(request.displayName(), logoUrl, request.primaryColor());
             organizations.save(organization);
+            logos.deleteAfterCommit(request.logoUrl() != null ? previousRef : null);
             audit.recordBranding(organizationId, actorId, previous, next);
         }
-        StaffInvitation invitation = organization.getInitialAdminInvitationId() == null ? null
-                : invitationTokens.findById(organization.getInitialAdminInvitationId()).orElse(null);
-        return PlatformOrganizationResponse.from(organization, invitation);
+        return support.view(organization);
+    }
+
+    private static void requireOneLogoSource(PlatformOrganizationCreateRequest request) {
+        if (request.logoKey() != null && request.logoUrl() != null) {
+            throw ApiException.validation("Send either logo_url or logo_key, not both.");
+        }
+    }
+
+    // Promoted inside the creating transaction: a rollback deletes the copy (see OrganizationLogoService).
+    private void promoteLogo(UUID actorId, Organization organization, String logoKey) {
+        if (logoKey != null) {
+            organization.changeLogo(logos.promoteInTransaction(actorId, logoKey, organization.getId()));
+        }
     }
 
     private static boolean brandingMatches(Organization organization, PlatformOrganizationCreateRequest request) {
         return java.util.Objects.equals(request.displayName(), organization.getStoredDisplayName())
                 && java.util.Objects.equals(request.logoUrl(), organization.getLogoUrl())
+                && (request.logoKey() != null) == (organization.getLogoRef() != null)
                 && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor());
     }
 
@@ -205,7 +219,7 @@ public class PlatformOrganizationService {
      */
     @Transactional
     public void suspend(UUID actorId, UUID organizationId) {
-        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND);
+        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND);
         if (lifecycle.suspend(organizationId)) {
             audit.record(organizationId, actorId, OrganizationManagementAuditEntry.Action.SUSPENDED, null);
             audit.publishStatus(organizationId, Organization.Status.SUSPENDED,
@@ -219,7 +233,7 @@ public class PlatformOrganizationService {
      */
     @Transactional
     public void reactivate(UUID actorId, UUID organizationId) {
-        requirePermission(actorId, UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND);
+        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND);
         if (lifecycle.reactivate(organizationId)) {
             audit.record(organizationId, actorId, OrganizationManagementAuditEntry.Action.REACTIVATED, null);
             audit.publishStatus(organizationId, Organization.Status.ACTIVE,
@@ -241,10 +255,8 @@ public class PlatformOrganizationService {
             return invitation;
         }
         if (invitation.isLive() && invitation.getExpiresAt().isAfter(Instant.now())) {
-            boolean inviterStillAuthorized = permissions.snapshot(invitation.getInviterId())
-                    .filter(snapshot -> snapshot.organizationId() == null)
-                    .filter(snapshot -> snapshot.permissions().contains(UsersPermissions.PLATFORM_ORGANIZATION_WRITE))
-                    .isPresent();
+            boolean inviterStillAuthorized = support.holds(invitation.getInviterId(),
+                    UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
             if (inviterStillAuthorized) {
                 return invitation;
             }
@@ -255,16 +267,6 @@ public class PlatformOrganizationService {
             invitationTokens.expireIfPastDeadline(invitation.getId());
         }
         return null;
-    }
-
-    private void requirePermission(UUID actorId, String permission) {
-        boolean allowed = permissions.snapshot(actorId)
-                .filter(snapshot -> snapshot.organizationId() == null)
-                .filter(snapshot -> snapshot.permissions().contains(permission))
-                .isPresent();
-        if (!allowed) {
-            throw ApiException.accessDenied();
-        }
     }
 
     private void validatePage(int page, int size) {

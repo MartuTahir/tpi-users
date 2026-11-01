@@ -133,14 +133,22 @@ class PlatformOrganizationBrandingIT extends AbstractIntegrationTest {
                 + "\",\"primary_color\":\"#fff\"}").statusCode()).isEqualTo(200);
         assertThat(brandingAudit.count()).isEqualTo(before + 1);
 
+        // display_name and primary_color are a full replacement; an absent logo_url leaves the logo alone.
         HttpResponse<String> cleared = call(actor, "PUT", path, "{}");
         assertThat(cleared.statusCode()).isEqualTo(200);
         JsonNode clearedBody = mapper.readTree(cleared.body());
-        assertThat(clearedBody.path("logo_url").isNull()).isTrue();
+        assertThat(clearedBody.path("logo_url").asText()).isEqualTo(LOGO);
+        assertThat(clearedBody.path("primary_color").isNull()).isTrue();
         assertThat(clearedBody.path("display_name").asText()).isEqualTo(clearedBody.path("name").asText());
         assertThat(brandingAudit.count()).isEqualTo(before + 2);
         JsonNode detail = mapper.readTree(call(actor, "GET", "/api/users/platform/organizations/" + id, null).body());
-        assertThat(detail.path("logo_url").isNull()).isTrue();
+        assertThat(detail.path("logo_url").asText()).isEqualTo(LOGO);
+
+        // The external logo is removed explicitly, like an uploaded one.
+        assertThat(call(actor, "DELETE", path.replace("/branding", "/logo"), null).statusCode()).isEqualTo(204);
+        JsonNode removed = mapper.readTree(call(actor, "GET", "/api/users/platform/organizations/" + id, null).body());
+        assertThat(removed.path("logo_url").isNull()).isTrue();
+        assertThat(brandingAudit.count()).isEqualTo(before + 3);
     }
 
     @Test

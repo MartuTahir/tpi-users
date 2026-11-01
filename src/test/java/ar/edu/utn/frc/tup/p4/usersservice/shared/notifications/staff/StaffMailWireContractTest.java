@@ -33,7 +33,9 @@ class StaffMailWireContractTest {
         OrganizationRepository organizations = mock(OrganizationRepository.class);
         UserRepository users = mock(UserRepository.class);
         NotificationEventPublisher mails = new NotificationEventPublisher(outbox,
-                new KafkaTopicsProperties("users", "notifications", "audit", "courses"), wire, organizations);
+                new KafkaTopicsProperties("users", "notifications", "audit", "courses"), wire, organizations,
+                new ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoUrls(
+                        "/api/users/public", "https://front.example"));
         NotificationPreferenceService preferences = mock(NotificationPreferenceService.class);
         StaffNotificationAdapter adapter = new StaffNotificationAdapter(mails,
                 users, preferences);

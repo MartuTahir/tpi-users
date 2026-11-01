@@ -12,7 +12,7 @@ import java.util.UUID;
  * @param slug immutable organization slug
  * @param name organization display name
  * @param displayName name shown on login, sidebar and topbar; equals name when none was set
- * @param logoUrl optional https logo URL
+ * @param logoUrl relative public path of the uploaded logo when there is one, else the external https logo URL
  * @param primaryColor optional hex brand color
  * @param status organization lifecycle state
  * @param createdAt creation instant
@@ -35,10 +35,16 @@ public record PlatformOrganizationResponse(
         @JsonProperty("initial_admin_invitation") PlatformOrganizationInvitationResponse initialAdminInvitation) {
 
 
-    /** Maps a persisted organization to its platform representation. */
-    public static PlatformOrganizationResponse from(Organization organization, StaffInvitation invitation) {
+    /** Maps a persisted organization to its platform representation.
+     * @param organization the organization
+     * @param invitation its initial administrator invitation, or null
+     * @param logoUrl the logo address to expose, already resolved by {@code OrganizationLogoUrls}
+     * @return the platform representation
+     */
+    public static PlatformOrganizationResponse from(Organization organization, StaffInvitation invitation,
+                                                    String logoUrl) {
         return new PlatformOrganizationResponse(organization.getId(), organization.getSlug(), organization.getName(),
-                organization.getDisplayName(), organization.getLogoUrl(), organization.getPrimaryColor(),
+                organization.getDisplayName(), logoUrl, organization.getPrimaryColor(),
                 organization.getStatus(), organization.getCreatedAt(), organization.getUpdatedAt(),
                 organization.getInitialAdminInvitationId(), PlatformOrganizationInvitationResponse.from(invitation));
     }

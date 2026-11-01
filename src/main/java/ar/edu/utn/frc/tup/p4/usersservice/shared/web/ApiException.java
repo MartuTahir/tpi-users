@@ -880,6 +880,30 @@ public final class ApiException extends RuntimeException {
                 "Banner conflict", "Another banner change was saved first. Reload and try again.");
     }
 
+    /**
+     * @param detail why the logo is rejected
+     * @return a 400 for an organization logo with a disallowed content type, size or content
+     */
+    public static ApiException invalidLogo(String detail) {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INVALID_LOGO,
+                "Invalid logo", detail);
+    }
+
+    /**
+     * @param detail why the logo is rejected
+     * @param rejection the reason, with the limits that apply
+     * @return a 400 for an organization logo with a disallowed content type, size or content
+     */
+    public static ApiException invalidLogo(String detail, MediaRejection rejection) {
+        return invalidLogo(detail).mergeParams(rejection.params());
+    }
+
+    /** @return a 400 for an organization logo object that is not in the storage */
+    public static ApiException logoNotUploaded() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_LOGO_NOT_UPLOADED,
+                "Logo not uploaded", "No uploaded logo was found for that key.");
+    }
+
     /** @return a 503 for an object storage that is not configured or did not respond */
     public static ApiException storageUnavailable() {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, ErrorTypes.STORAGE_UNAVAILABLE,
