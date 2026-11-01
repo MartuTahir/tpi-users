@@ -74,6 +74,9 @@ public class WhitelistService {
     /** Aggregate type used by invitation mail requests before a user exists. */
     private static final String WHITELIST_AGGREGATE = "whitelist";
 
+    /** Raised when the optional invitation collaborators are not wired. */
+    private static final String INVITATION_SUPPORT_UNAVAILABLE = "Staff invitation support is unavailable";
+
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
 
@@ -281,7 +284,7 @@ public class WhitelistService {
     StaffInvitation issueInitialOrganizationAdminInvitation(UUID organizationId, UUID platformActorId, String email,
                                                             List<String> allowedDomains) {
         if (staffInvitationTokens == null || staffNotifications == null) {
-            throw new IllegalStateException("Staff invitation support is unavailable");
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
         }
         String normalized = email.toLowerCase(Locale.ROOT);
         institutionalEmailPolicy.validate(normalized, allowedDomains);
@@ -331,7 +334,7 @@ public class WhitelistService {
     @Transactional
     StaffInvitation issuePlatformAccountInvitation(UUID platformActorId, String email) {
         if (staffInvitationTokens == null || staffNotifications == null) {
-            throw new IllegalStateException("Staff invitation support is unavailable");
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
         }
         String normalized = email.trim().toLowerCase(Locale.ROOT);
         if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
@@ -375,7 +378,7 @@ public class WhitelistService {
     @Transactional
     void revokePlatformAccountInvitation(UUID platformActorId, UUID invitationId) {
         if (staffInvitationTokens == null) {
-            throw new IllegalStateException("Staff invitation support is unavailable");
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
         }
         StaffInvitation invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
                 .filter(found -> found.getOrganizationId() == null)
@@ -402,6 +405,9 @@ public class WhitelistService {
      */
     @Transactional
     void resendPlatformAccountInvitation(UUID invitationId) {
+        if (staffInvitationTokens == null || staffNotifications == null) {
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
+        }
         StaffInvitation invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
                 .filter(found -> found.getOrganizationId() == null)
                 .orElseThrow(ApiException::routeNotFound);
