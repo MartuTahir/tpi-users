@@ -107,6 +107,9 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.bannerNotUploaded(), "banner-not-uploaded",
                         UsersErrorCode.USERS_BANNER_NOT_UPLOADED, 404),
                 new Case(ApiException.bannerConflict(), "banner-conflict", UsersErrorCode.USERS_BANNER_CONFLICT, 409),
+                new Case(ApiException.invalidLogo("x"), "invalid-logo", UsersErrorCode.USERS_INVALID_LOGO, 400),
+                new Case(ApiException.logoNotUploaded(), "logo-not-uploaded",
+                        UsersErrorCode.USERS_LOGO_NOT_UPLOADED, 400),
                 new Case(ApiException.storageUnavailable(), "storage-unavailable",
                         UsersErrorCode.SERVICE_UNAVAILABLE, 503),
                 new Case(ApiException.invalidAsset("x"), "invalid-asset", UsersErrorCode.USERS_INVALID_ASSET, 400),
@@ -228,6 +231,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_INVALID_AVATAR, 400),
                 new Case(ApiException.invalidBanner("x", rejection), "invalid-banner",
                         UsersErrorCode.USERS_INVALID_BANNER, 400),
+                new Case(ApiException.invalidLogo("x", rejection), "invalid-logo",
+                        UsersErrorCode.USERS_INVALID_LOGO, 400),
                 new Case(ApiException.invalidAsset("x", rejection), "invalid-asset",
                         UsersErrorCode.USERS_INVALID_ASSET, 400));
     }

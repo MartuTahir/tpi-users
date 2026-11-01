@@ -20,14 +20,20 @@ public class OrganizationEntryService {
     /** Google sign-in capability, enabled only when a client id is configured. */
     private final GoogleProperties google;
 
+    /** Resolves the logo address: the uploaded logo public path or the external URL. */
+    private final OrganizationLogoUrls logoUrls;
+
     /** Creates the public organization context resolver.
      *
      * @param organizationRepository repository used to load organizations
      * @param googleProperties Google sign-in configuration
+     * @param organizationLogoUrls logo address resolution
      */
-    public OrganizationEntryService(OrganizationRepository organizationRepository, GoogleProperties googleProperties) {
+    public OrganizationEntryService(OrganizationRepository organizationRepository, GoogleProperties googleProperties,
+                                    OrganizationLogoUrls organizationLogoUrls) {
         this.organizations = organizationRepository;
         this.google = googleProperties;
+        this.logoUrls = organizationLogoUrls;
     }
 
     /**
@@ -53,7 +59,7 @@ public class OrganizationEntryService {
     public OrganizationPublicResponse publicContext(String slug) {
         Organization organization = requireActive(slug);
         return new OrganizationPublicResponse(
-                organization.getSlug(), organization.getName(), organization.getDisplayName(), organization.getLogoUrl(),
+                organization.getSlug(), organization.getName(), organization.getDisplayName(), logoUrls.url(organization),
                 organization.getPrimaryColor(), accessMethods(), false);
     }
 

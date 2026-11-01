@@ -11,11 +11,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -25,7 +27,9 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
+import java.io.InputStream;
 import java.time.Duration;
+import java.util.Optional;
 
 /**
  * The object-storage plumbing every profile image shares (avatar and banner):
@@ -77,6 +81,15 @@ public class ProfileImageStorage {
     public record Verified(String extension, long length) { }
 
     /**
+     * A stored image as the public read sees it.
+     *
+     * @param contentType the type the object was stored with
+     * @param length its size in bytes
+     * @param body the open stream, or {@code null} for a metadata-only read
+     */
+    public record Stored(String contentType, long length, InputStream body) { }
+
+    /**
      * @param storageProperties storage settings
      * @param s3Client client for head, copy and delete
      * @param s3Presigner signer for browser-facing URLs
@@ -125,17 +138,29 @@ public class ProfileImageStorage {
      * @return the extension and size of the object
      */
     Verified verifyUploaded(String pendingKey, Errors errors) {
+        return verifyUploaded(pendingKey, AvatarRules.MAX_BYTES, errors);
+    }
+
+    /**
+     * Same check with the ceiling of the image kind (a logo is smaller than an avatar).
+     *
+     * @param pendingKey the validated key under {@code pending/}
+     * @param maxBytes the largest size this image kind accepts
+     * @param errors how this image kind words a failure
+     * @return the extension and size of the object
+     */
+    Verified verifyUploaded(String pendingKey, long maxBytes, Errors errors) {
         HeadObjectResponse head = head(pendingKey, errors);
         String ext = pendingKey.substring(pendingKey.lastIndexOf('.') + 1);
         long length = head.contentLength() == null ? -1 : head.contentLength();
         // Map.of rejects a null lookup: an object stored without a type gets "" instead.
         String type = head.contentType() == null ? "" : head.contentType();
-        if (length < 1 || length > AvatarRules.MAX_BYTES || !ext.equals(AvatarRules.extensionOfType(type))) {
+        if (length < 1 || length > maxBytes || !ext.equals(AvatarRules.extensionOfType(type))) {
             deleteQuietly(pendingKey);
-            boolean sizeOk = length >= 1 && length <= AvatarRules.MAX_BYTES;
+            boolean sizeOk = length >= 1 && length <= maxBytes;
             throw errors.invalid("The uploaded object is too large or not an allowed image type.",
                     sizeOk ? MediaRejection.contentTypeNotAllowed(AvatarRules.allowedTypes())
-                            : MediaRejection.sizeOutOfRange(AvatarRules.MAX_BYTES));
+                            : MediaRejection.sizeOutOfRange(maxBytes));
         }
         return new Verified(ext, length);
     }
@@ -188,6 +213,52 @@ public class ProfileImageStorage {
             throw errors.invalid("The uploaded file is not an allowed image type.",
                     MediaRejection.contentMismatch(AvatarRules.allowedTypes()));
         }
+    }
+
+    /**
+     * Reads the metadata of a stored object.
+     *
+     * @param key the object key
+     * @return its type and size, or empty when the object does not exist
+     */
+    Optional<Stored> stat(String key) {
+        try {
+            HeadObjectResponse head = s3.headObject(
+                    HeadObjectRequest.builder().bucket(props.bucket()).key(key).build());
+            return Optional.of(new Stored(head.contentType(),
+                    head.contentLength() == null ? -1 : head.contentLength(), null));
+        } catch (S3Exception e) {
+            return missingOrUnavailable("stat", e);
+        } catch (SdkException e) {
+            throw unavailable("stat", e);
+        }
+    }
+
+    /**
+     * Opens a stored object for streaming; the caller closes the body.
+     *
+     * @param key the object key
+     * @return the object, or empty when it does not exist
+     */
+    Optional<Stored> open(String key) {
+        try {
+            ResponseInputStream<GetObjectResponse> object = s3.getObject(
+                    GetObjectRequest.builder().bucket(props.bucket()).key(key).build());
+            GetObjectResponse meta = object.response();
+            return Optional.of(new Stored(meta.contentType(),
+                    meta.contentLength() == null ? -1 : meta.contentLength(), object));
+        } catch (S3Exception e) {
+            return missingOrUnavailable("open", e);
+        } catch (SdkException e) {
+            throw unavailable("open", e);
+        }
+    }
+
+    private static Optional<Stored> missingOrUnavailable(String operation, S3Exception e) {
+        if (e.statusCode() == HttpStatus.NOT_FOUND.value()) {
+            return Optional.empty();
+        }
+        throw unavailable(operation, e);
     }
 
     /**
