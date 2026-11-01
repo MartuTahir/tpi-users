@@ -239,6 +239,9 @@ public class AuthService {
                     throw ApiException.tooManyAttempts(remaining);
                 });
 
+        // A forced password change ends every trusted device (DEC-56) a moment later, so offering to
+        // remember this browser now would only promise something that is revoked right away.
+        boolean offerRemember = trustedDevices.allowed() && !verifiedCredentials.mustChangePassword();
         String challengeId = UUID.randomUUID().toString();
         // The challenge and code must have the SAME lifetime. With a hardcoded
         // five-minute value, raising users.otp.two-factor-ttl to PT10M broke every
@@ -255,12 +258,12 @@ public class AuthService {
         if (method == SecondFactorMethod.TOTP) {
             return new LoginResult.Challenge(new LoginResponse(challengeId,
                     "Ingresá el código de tu app de autenticación.", null, null, false,
-                    SecondFactorMethod.TOTP, trustedDevices.allowed()));
+                    SecondFactorMethod.TOTP, offerRemember));
         }
         boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
         return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
                 EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
-                SecondFactorMethod.EMAIL, trustedDevices.allowed()));
+                SecondFactorMethod.EMAIL, offerRemember));
     }
 
     /**
@@ -363,7 +366,8 @@ public class AuthService {
     }
 
     /**
-     * Phase two can remember the browser (DEC-56); emergency codes never do.
+     * Phase two can remember the browser (DEC-56); emergency codes never do, and neither does an
+     * account with a forced password change pending (the change would revoke the device).
      * @param challengeId open challenge identifier
      * @param code submitted factor
      * @param organizationId organization scope, or null for platform accounts
@@ -387,7 +391,10 @@ public class AuthService {
             ephemeralTokens.consume(key);
             ephemeralTokens.consume(channelKey(challengeId, organizationId));
             TokenResponse issued = completeLogin(userId, client);
-            return new VerifyResult(issued, remember && trustedDevices.remember(userId, transport, client));
+            // The offer is hidden at login, but the flag in the body is client-controlled: the
+            // eligibility is decided again here, so a forced change never leaves a trusted device.
+            boolean eligible = remember && !credentials.tokenData(userId).mustChangePassword();
+            return new VerifyResult(issued, eligible && trustedDevices.remember(userId, transport, client));
         });
     }
 
