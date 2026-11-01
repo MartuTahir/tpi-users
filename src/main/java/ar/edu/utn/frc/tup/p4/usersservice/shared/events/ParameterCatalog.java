@@ -17,6 +17,7 @@ import java.util.Map;
  * accepts a null scope and reads it as {@code ORGANIZATION}, but this catalog
  * states it explicitly.</p>
  */
+@SuppressWarnings("PMD.CommentSize") // The scope contract is explained here on purpose.
 public final class ParameterCatalog {
 
     /** Owner id in the Backoffice vocabulary; also the Kafka record key. */

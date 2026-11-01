@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
 
 /** Authenticates service clients and validates token scope and audience. */
 @Service
-@SuppressWarnings("PMD.CommentSize") // Public contracts document each request field.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Public contracts and token issuance live here.
 public class ServiceClientService {
 
     /** A service token may target only one destination audience. */

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import java.util.UUID;
 
+@SuppressWarnings("PMD.CommentSize") // Every constructor parameter needs its contract.
 public record ClientCredentialsRequest(
         @NotBlank @JsonProperty("client_id") String clientId,
         @NotBlank @JsonProperty("client_secret") String clientSecret,
@@ -23,7 +24,6 @@ public record ClientCredentialsRequest(
      * @param audienceValue the token audience
      * @param onBehalfOfValue the delegated account, or {@code null}
      */
-    @SuppressWarnings("PMD.CommentSize") // Each constructor parameter needs its contract.
     public ClientCredentialsRequest(String clientIdValue, String clientSecretValue, String grantTypeValue,
                                     String scopeValue, String audienceValue, String onBehalfOfValue) {
         this(clientIdValue, clientSecretValue, grantTypeValue, scopeValue, audienceValue, onBehalfOfValue, null);

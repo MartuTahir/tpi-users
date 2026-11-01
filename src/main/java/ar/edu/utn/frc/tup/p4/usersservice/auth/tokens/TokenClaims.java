@@ -399,6 +399,7 @@ public final class TokenClaims {
          * @param organization organization being asserted, or null for orgless token
          * @return this builder
          */
+        @SuppressWarnings("PMD.NullAssignment") // Intentional: a null organization clears the claim.
         public Builder withOrganizationId(UUID organization) {
             if (!TYPE_SERVICE.equals(type)) {
                 throw new IllegalStateException("org_id on service tokens only applies to service tokens");

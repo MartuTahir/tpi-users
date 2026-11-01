@@ -4,12 +4,8 @@ import org.springframework.stereotype.Component;
 
 /** Explicit route classes used by the gateway identity filter. */
 @Component
+@SuppressWarnings("PMD.AtLeastOneConstructor") // Stateless: the route table is code, not configuration.
 public final class OrganizationRouteClassifier {
-
-    /** Creates the classifier. */
-    public OrganizationRouteClassifier() {
-        // Stateless: the route table is code, not configuration.
-    }
 
     /**
      * Classifies a request path by the organization context it requires.
