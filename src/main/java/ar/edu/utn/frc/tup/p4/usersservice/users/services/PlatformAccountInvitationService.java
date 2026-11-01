@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationRepo
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -103,7 +104,7 @@ public class PlatformAccountInvitationService {
     @Transactional(readOnly = true)
     public List<PlatformAccountInvitationResponse> pending(UUID actorId) {
         requirePlatformPermission(actorId, UsersPermissions.PLATFORM_ACCOUNT_READ);
-        List<StaffInvitation> found = invitations.findPlatformByStateIn(PENDING_STATES);
+        List<StaffInvitation> found = invitations.findPlatformUnexpiredByStateIn(PENDING_STATES, Instant.now());
         Map<UUID, List<UUID>> packsByInvitation = invitationPacks
                 .findByInvitationIdIn(found.stream().map(StaffInvitation::getId).toList()).stream()
                 .collect(Collectors.groupingBy(StaffInvitationPack::getInvitationId,
@@ -137,9 +138,10 @@ public class PlatformAccountInvitationService {
         whitelist.revokePlatformAccountInvitation(actorId, invitationId);
     }
 
-    // The pack must be a platform one, and the operator cannot give away more than they hold.
+    // The pack must be a live platform one, and the operator cannot give away more than they hold. A removed
+    // pack is refused here, before the mail goes out, rather than when the person finishes registering.
     private PermissionPack platformPack(UUID packId, Collection<String> held) {
-        PermissionPack pack = packs.findById(packId).orElseThrow(ApiException::routeNotFound);
+        PermissionPack pack = packs.findByIdAndDeletedAtIsNull(packId).orElseThrow(ApiException::routeNotFound);
         if (pack.getHolderKind() != AccountKind.PLATFORM || pack.getOrganizationId() != null) {
             throw ApiException.validation("Only platform packs can be given to a platform account.");
         }

@@ -231,6 +231,37 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anExpiredInvitationIsNoLongerListedAsPending() throws Exception {
+        UUID inviter = operatorWith("platform.account.write", "platform.account.read");
+        String expired = "expired-" + UUID.randomUUID() + "@example.edu";
+        String live = "live-" + UUID.randomUUID() + "@example.edu";
+        UUID expiredId = invite(inviter, expired, List.of()).invitation().getId();
+        invite(inviter, live, List.of());
+
+        // The link lasts days: the test moves its deadline instead of waiting for it.
+        jdbc.update("UPDATE staff_invitations SET expires_at = TIMESTAMPADD(MINUTE, -1, CURRENT_TIMESTAMP(6)) "
+                + "WHERE id = ?", expiredId.toString());
+
+        String listed = call(inviter, "GET", "/api/users/platform/accounts/invitations", null).body();
+        assertThat(listed).contains(live).doesNotContain(expired);
+    }
+
+    @Test
+    void aRemovedPackIsRefusedWhenInvitingAndNoMailGoesOut() throws Exception {
+        UUID inviter = operatorWith(inviterPermissions());
+        PermissionPack pack = customPlatformPack("removed", "platform.account.read");
+        jdbc.update("UPDATE permission_packs SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+                pack.getId().toString());
+        String email = "removed-" + UUID.randomUUID() + "@example.edu";
+
+        assertProblem(call(inviter, "POST", "/api/users/platform/accounts/invitations",
+                mapper.writeValueAsString(Map.of("email", email, "pack_ids", List.of(pack.getId())))),
+                404, "route-not-found");
+        assertThat(call(inviter, "GET", "/api/users/platform/accounts/invitations", null).body())
+                .doesNotContain(email);
+    }
+
+    @Test
     void invitingAgainTheSameAddressAfterRevokingWorksAndOnlyTheLastLinkServes() throws Exception {
         UUID inviter = operatorWith("platform.account.write");
         String email = "again-" + UUID.randomUUID() + "@example.edu";
