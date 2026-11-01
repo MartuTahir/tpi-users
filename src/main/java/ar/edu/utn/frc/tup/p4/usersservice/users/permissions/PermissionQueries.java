@@ -257,7 +257,12 @@ public class PermissionQueries {
         return new AccessView(targetId, assignedPacks, extras, denials, account, sources);
     }
 
-    /** The widest platform factory pack the account holds; null when it holds none of them. */
+    /**
+     * Names what a platform account is from the factory packs it holds.
+     *
+     * @param assignedPacks the packs the account holds
+     * @return the widest platform factory pack it holds, or null when it holds none of them
+     */
     private static String platformRole(List<PermissionPack> assignedPacks) {
         return PLATFORM_ROLE_PACKS.stream()
                 .filter(key -> assignedPacks.stream().anyMatch(pack -> isFactoryPack(pack, key)))
