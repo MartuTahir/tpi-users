@@ -29,6 +29,10 @@ public class PermissionQueries {
     /** Shared public response detail for absent resources. */
     private static final String RESOURCE_NOT_FOUND = "not found";
 
+    /** Factory packs that name what a platform account is, the widest first. */
+    private static final List<String> PLATFORM_ROLE_PACKS = List.of(FactoryPack.PLATFORM_SUPER_ADMIN.name(),
+            FactoryPack.PLATFORM_VIEWER.name());
+
     /** Accounts, packs, assignments and grants. */
     private final PermissionStore store;
 
@@ -171,10 +175,10 @@ public class PermissionQueries {
         }
         String key;
         if (platform) {
-            if (!FactoryPack.PLATFORM_SUPER_ADMIN.name().equals(role)) {
+            if (!PLATFORM_ROLE_PACKS.contains(role)) {
                 throw new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND);
             }
-            key = FactoryPack.PLATFORM_SUPER_ADMIN.name();
+            key = role;
         } else {
             if (!Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN").contains(role)) {
                 throw new PermissionRuleException(Rule.NOT_FOUND, Set.of(), RESOURCE_NOT_FOUND);
@@ -238,30 +242,40 @@ public class PermissionQueries {
                 .sorted(Comparator.comparing(PermissionPack::getKey)).toList();
         Set<String> extras = scopedCodes(grants.extras(), targetKind);
         Set<String> denials = scopedCodes(grants.denials(), targetKind);
+        // A platform account has no role column: what it is comes from the factory pack it holds.
+        String role = target.getOrganizationId() == null ? platformRole(assignedPacks) : target.getRole().name();
         Map<String, List<AccessSourceView>> sources = accessSources(target, assignedPacks, extras, denials,
-                targetKind);
+                targetKind, role);
         String displayName = java.util.stream.Stream.of(target.getFirstNames(), target.getLastNames())
                 .filter(Objects::nonNull).map(String::trim).filter(value -> !value.isEmpty())
                 .collect(java.util.stream.Collectors.joining(" "));
         boolean canSeeEmail = target.getOrganizationId() == null
                 ? actor.permissions().contains(UsersPermissions.PLATFORM_ACCOUNT_READ)
                 : actor.permissions().contains(UsersPermissions.USERS_CREATE);
-        AccountView account = new AccountView(displayName, canSeeEmail ? target.getEmail() : null,
-                target.getOrganizationId() == null ? FactoryPack.PLATFORM_SUPER_ADMIN.name()
-                        : target.getRole().name(), target.getAccountStatus().name());
+        AccountView account = new AccountView(displayName, canSeeEmail ? target.getEmail() : null, role,
+                target.getAccountStatus().name());
         return new AccessView(targetId, assignedPacks, extras, denials, account, sources);
+    }
+
+    /** The widest platform factory pack the account holds; null when it holds none of them. */
+    private static String platformRole(List<PermissionPack> assignedPacks) {
+        return PLATFORM_ROLE_PACKS.stream()
+                .filter(key -> assignedPacks.stream().anyMatch(pack -> isFactoryPack(pack, key)))
+                .findFirst().orElse(null);
+    }
+
+    private static boolean isFactoryPack(PermissionPack pack, String key) {
+        return pack.getOrganizationId() == null && pack.getKind() == PermissionPack.Kind.SYSTEM
+                && pack.getKey().equals(key);
     }
 
     @SuppressWarnings("PMD.AvoidInstantiatingObjectsInLoops")
     private Map<String, List<AccessSourceView>> accessSources(User target, List<PermissionPack> assignedPacks,
                                                                Set<String> extras, Set<String> denials,
-                                                               AccountKind targetKind) {
+                                                               AccountKind targetKind, String rolePackKey) {
         Map<String, List<AccessSourceView>> sources = new TreeMap<>();
-        String rolePackKey = target.getOrganizationId() == null ? FactoryPack.PLATFORM_SUPER_ADMIN.name()
-                : target.getRole().name();
         for (PermissionPack pack : assignedPacks) {
-            boolean rolePack = pack.getOrganizationId() == null && pack.getKind() == PermissionPack.Kind.SYSTEM
-                    && pack.getKey().equals(rolePackKey);
+            boolean rolePack = rolePackKey != null && isFactoryPack(pack, rolePackKey);
             String type = rolePack ? "ROLE_PACK" : "PACK";
             store.permissionsOf(pack, target.getOrganizationId()).stream().sorted().forEach(code -> addSource(sources, code,
                     new AccessSourceView(type, pack.getId().toString(), pack.getName(), null), targetKind));

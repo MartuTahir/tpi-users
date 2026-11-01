@@ -184,6 +184,26 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anInvitedViewerReadsAsAViewerInItsAccessView() throws Exception {
+        UUID inviter = operatorWith(inviterPermissions());
+        String email = "viewer-" + UUID.randomUUID() + "@example.edu";
+        assertThat(completeRegistration(invite(inviter, email, List.of(viewerPackId()))).statusCode())
+                .isEqualTo(200);
+        UUID account = users.findByOrganizationIdAndEmailIn(null, List.of(email)).get(0).getId();
+
+        HttpResponse<String> access = call(inviter, "GET", "/api/users/platform/accounts/" + account + "/access",
+                null);
+
+        assertThat(access.statusCode()).isEqualTo(200);
+        JsonNode view = mapper.readTree(access.body());
+        assertThat(view.path("account").path("role").asText()).isEqualTo(FactoryPack.PLATFORM_VIEWER.name());
+        assertThat(view.path("sources").path("platform.account.read").get(0).path("type").asText())
+                .isEqualTo("ROLE_PACK");
+        assertThat(call(inviter, "GET", "/api/users/platform/permissions/roles/PLATFORM_VIEWER", null)
+                .statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void anInviterWhoLostAccessBeforeTheRegistrationCreatesNoAccount() throws Exception {
         UUID inviter = operatorWith(inviterPermissions());
         String email = "lost-" + UUID.randomUUID() + "@example.edu";
