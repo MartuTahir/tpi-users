@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitationPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState;
-import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AccountKind;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
@@ -43,9 +42,6 @@ public class PlatformAccountInvitationService {
     /** Issues the invitation and its mail. */
     private final WhitelistService whitelist;
 
-    /** Invitation lifecycle. */
-    private final StaffInvitationTokenService tokens;
-
     /** Invitation persistence. */
     private final StaffInvitationRepository invitations;
 
@@ -60,20 +56,17 @@ public class PlatformAccountInvitationService {
      *
      * @param effectivePermissionService effective permission calculator
      * @param whitelistService issues the invitation and its mail
-     * @param invitationTokens invitation lifecycle
      * @param invitationRepository invitation persistence
      * @param invitationPackRepository packs carried by invitations
      * @param packRepository permission packs
      */
     public PlatformAccountInvitationService(EffectivePermissionService effectivePermissionService,
                                             WhitelistService whitelistService,
-                                            StaffInvitationTokenService invitationTokens,
                                             StaffInvitationRepository invitationRepository,
                                             StaffInvitationPackRepository invitationPackRepository,
                                             PermissionPackRepository packRepository) {
         this.permissionCalculator = effectivePermissionService;
         this.whitelist = whitelistService;
-        this.tokens = invitationTokens;
         this.invitations = invitationRepository;
         this.invitationPacks = invitationPackRepository;
         this.packs = packRepository;
@@ -141,10 +134,7 @@ public class PlatformAccountInvitationService {
     @Transactional
     public void revoke(UUID actorId, UUID invitationId) {
         requirePlatformPermission(actorId, UsersPermissions.PLATFORM_ACCOUNT_WRITE);
-        StaffInvitation invitation = tokens.findById(invitationId)
-                .filter(found -> found.getOrganizationId() == null)
-                .orElseThrow(ApiException::routeNotFound);
-        tokens.revokeById(invitation.getId());
+        whitelist.revokePlatformAccountInvitation(actorId, invitationId);
     }
 
     // The pack must be a platform one, and the operator cannot give away more than they hold.

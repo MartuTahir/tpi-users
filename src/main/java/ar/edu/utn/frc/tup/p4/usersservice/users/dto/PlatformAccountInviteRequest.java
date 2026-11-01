@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Invitation to register a platform account. The invitee supplies the name and password.
+ * Invitation to register a platform account.
+ * The invitee picks name and password.
  *
  * @param email address that receives the invitation
  * @param packIds platform packs given once the account registers

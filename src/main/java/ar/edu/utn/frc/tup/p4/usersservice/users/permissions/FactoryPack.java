@@ -39,6 +39,8 @@ public enum FactoryPack {
             "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
             "Manages platform organizations and accounts."),
+
+    /** Looks at the platform without changing anything. */
     PLATFORM_VIEWER(AccountKind.PLATFORM, platformViewerPermissions(),
             "Solo lectura de plataforma", "Platform read-only",
             "Consulta organizaciones, cuentas y permisos de la plataforma, sin modificar nada.",

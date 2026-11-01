@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionS
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -544,7 +545,8 @@ class StaffInvitationHandlerTest {
         assertThat(saved.getValue().getId()).isEqualTo(id);
         assertThat(saved.getValue().getOrganizationId()).isNull();
         assertThat(saved.getValue().mustChangePassword()).isFalse();
-        verify(initialPacks).forNewAccount(id, null, Role.PROFESSOR);
+        // The default pack of new platform accounts must not add more than the operator picked.
+        verify(initialPacks, never()).forNewAccount(any(), any(), any());
     }
 
     @Test
@@ -578,8 +580,33 @@ class StaffInvitationHandlerTest {
         PermissionAdministration administration = invitedWithPack();
 
         assertThatThrownBy(() -> handler.verifyOtp(TOKEN, "123456")).isInstanceOfSatisfying(ApiException.class,
-                e -> assertThat(e.getCode()).isEqualTo(ApiException.accessDenied().getCode()));
+                e -> assertThat(e.getCode()).isEqualTo(ApiException.invitationNoLongerValid().getCode()));
 
         verify(administration, never()).assignPack(any(), any(), any());
+    }
+
+    @Test
+    void aPlatformInvitationWhosePackIsGoneTellsToAskForANewOne() {
+        platformInvitation();
+        codeIsRight();
+        inviterHolds("platform.account.write", "platform.access.write");
+        PermissionAdministration administration = invitedWithPack();
+        doThrow(new PermissionRuleException(PermissionRuleException.Rule.NOT_FOUND, Set.of(), "not found"))
+                .when(administration).assignPack(any(), any(), any());
+
+        assertThatThrownBy(() -> handler.verifyOtp(TOKEN, "123456")).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getCode()).isEqualTo(ApiException.invitationNoLongerValid().getCode()));
+    }
+
+    @Test
+    void aPlatformInvitationWithoutPacksStillGivesTheReadOnlyPackWhenTheInviterIsGone() {
+        platformInvitation();
+        codeIsRight();
+        // No snapshot for the inviter at all: suspended or deleted since the invitation.
+        ReflectionTestUtils.setField(handler, "effectivePermissions", mock(EffectivePermissionService.class));
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        verify(initialPacks).give(id, FactoryPack.PLATFORM_VIEWER);
     }
 }

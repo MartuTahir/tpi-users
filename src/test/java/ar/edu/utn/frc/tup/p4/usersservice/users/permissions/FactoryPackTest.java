@@ -18,9 +18,10 @@ class FactoryPackTest {
             "notifications.templates.write", "notifications.triggers.write", "users.platform-settings.write");
 
     @Test
-    void thereAreSixPacksAndTheRoleOnesAreTheFourRoles() {
+    void thereAreSevenPacksAndTheRoleOnesAreTheFourRoles() {
         assertThat(FactoryPack.values()).extracting(Enum::name).containsExactly(
-                "STUDENT", "PROFESSOR", "GESTOR", "ADMIN", "ORG_ADMIN", "PLATFORM_SUPER_ADMIN");
+                "STUDENT", "PROFESSOR", "GESTOR", "ADMIN", "ORG_ADMIN", "PLATFORM_SUPER_ADMIN",
+                "PLATFORM_VIEWER");
     }
 
     @Test

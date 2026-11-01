@@ -54,6 +54,10 @@ public class StaffInvitationSessionController {
             `next_step`: `sign_in`. The account is active and no session cookie is issued:
             the invitee signs in with the password and the second factor.""")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
+    @ApiResponse(responseCode = "409", description = """
+            `type`: `invitation-no-longer-valid`. A platform invitation that can no longer be completed as
+            issued (whoever invited lost the authority to give its pack, or the pack is gone). Nothing was
+            created: ask the person who invited for a new invitation.""")
     public StaffInvitationStepResponse verify(@Valid @RequestBody StaffInvitationVerifyOtpRequest request) {
         // No slug means a platform invitation, which has no organization.
         String slug = request.organizationSlug();

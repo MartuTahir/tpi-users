@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
@@ -302,7 +303,11 @@ public class StaffInvitationHandler {
         }
         emailScopeGuard.assertAvailable(created.getOrganizationId(), created.getEmail(), created.getId());
         users.saveAndFlush(created);
-        initialPacks.forNewAccount(created.getId(), created.getOrganizationId(), created.getRole());
+        // A platform account gets only what the inviter picked (assignInvitedPlatformPacks): the default
+        // pack of new platform accounts must not add more than the operator chose.
+        if (created.getOrganizationId() != null) {
+            initialPacks.forNewAccount(created.getId(), created.getOrganizationId(), created.getRole());
+        }
         assignInitialOrganizationAdmin(invitation, created);
         assignInvitedPlatformPacks(invitation, created);
         termsLog.recordSignUp(created);
@@ -318,7 +323,10 @@ public class StaffInvitationHandler {
     }
 
     // Gives a new platform account the packs the inviter picked. The inviter's authority is checked
-    // again now, and the assignment runs the same escalation rules as a manual one.
+    // again now, and the assignment runs the same escalation rules as a manual one. If the inviter
+    // lost that authority, or a pack is gone, the person is told to ask for a new invitation and the
+    // transaction rolls back, so no account is created. An invitation without packs gives the
+    // read-only pack whatever became of the inviter: the person was invited and that pack only reads.
     private void assignInvitedPlatformPacks(StaffInvitation invitation, User user) {
         if (invitation.getOrganizationId() != null) {
             return;
@@ -335,9 +343,15 @@ public class StaffInvitationHandler {
                         && snapshot.permissions().contains(UsersPermissions.PLATFORM_ACCESS_WRITE))
                 .isPresent();
         if (!stillAuthorized) {
-            throw ApiException.accessDenied();
+            throw ApiException.invitationNoLongerValid();
         }
-        carried.forEach(link -> administration.assignPack(invitation.getInviterId(), user.getId(), link.getPackId()));
+        try {
+            carried.forEach(link -> administration.assignPack(invitation.getInviterId(), user.getId(), link.getPackId()));
+        } catch (PermissionRuleException rule) {
+            ApiException failure = ApiException.invitationNoLongerValid();
+            failure.initCause(rule);
+            throw failure;
+        }
     }
 
     private void assignInitialOrganizationAdmin(StaffInvitation invitation, User user) {

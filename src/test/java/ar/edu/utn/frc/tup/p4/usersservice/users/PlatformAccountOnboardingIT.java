@@ -4,20 +4,28 @@ import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.TestOtpSpy;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserPermissionGrant;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AccessVersionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.EmailWhitelistRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrantRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +33,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.io.IOException;
 import java.net.URI;
@@ -33,7 +42,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,10 +70,25 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
     @Autowired EphemeralTokenService ephemeral;
     @Autowired TermsVersionRepository terms;
     @Autowired ObjectMapper mapper;
+    @Autowired PermissionPackRepository packs;
+    @Autowired UserPackAssignmentRepository assignments;
+    @Autowired AccessVersionService versions;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired EmailWhitelistRepository whitelist;
 
     @BeforeEach
     void seedPacks() {
         seeder.seed();
+        clearPlatformDefaults();
+    }
+
+    @AfterEach
+    void clearPlatformDefaultsAgain() {
+        clearPlatformDefaults();
+    }
+
+    private void clearPlatformDefaults() {
+        jdbc.update("UPDATE permission_packs SET default_for_role = NULL WHERE holder_kind = 'PLATFORM'");
     }
 
     @Test
@@ -131,6 +157,132 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
                 .isEqualTo(204);
         assertThat(call(inviter, "GET", "/api/users/platform/accounts/invitations", null).body())
                 .doesNotContain(email);
+    }
+
+    @Test
+    void theDefaultPackOfNewPlatformAccountsIsNotAddedToAnInvitedOne() throws Exception {
+        markAsDefaultForNewPlatformAccounts(customPlatformPack("default", "platform.account.write"));
+        UUID inviter = operatorWith("platform.account.write");
+        String email = "default-" + UUID.randomUUID() + "@example.edu";
+
+        assertThat(completeRegistration(invite(inviter, email, List.of())).statusCode()).isEqualTo(200);
+
+        // Nothing was picked: the read-only pack and nothing else, not the configured default.
+        assertThat(packIdsOf(email)).containsExactly(viewerPackId());
+    }
+
+    @Test
+    void anInvitedAccountGetsOnlyThePackThatWasPicked() throws Exception {
+        markAsDefaultForNewPlatformAccounts(customPlatformPack("default", "platform.account.write"));
+        UUID inviter = operatorWith(inviterPermissions());
+        String email = "picked-" + UUID.randomUUID() + "@example.edu";
+
+        assertThat(completeRegistration(invite(inviter, email, List.of(viewerPackId()))).statusCode())
+                .isEqualTo(200);
+
+        assertThat(packIdsOf(email)).containsExactly(viewerPackId());
+    }
+
+    @Test
+    void anInviterWhoLostAccessBeforeTheRegistrationCreatesNoAccount() throws Exception {
+        UUID inviter = operatorWith(inviterPermissions());
+        String email = "lost-" + UUID.randomUUID() + "@example.edu";
+        StaffInvitationTokenService.Issued issued = invite(inviter, email, List.of(viewerPackId()));
+
+        grants.delete(grants.findByUserIdAndPermissionCode(inviter, "platform.access.write").orElseThrow());
+        versions.advance(List.of(inviter));
+
+        assertProblem(completeRegistration(issued), 409, "invitation-no-longer-valid");
+        assertThat(users.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
+    }
+
+    @Test
+    void aPackThatWasRemovedBeforeTheRegistrationCreatesNoAccount() throws Exception {
+        UUID inviter = operatorWith(inviterPermissions());
+        PermissionPack pack = customPlatformPack("gone", "platform.account.read");
+        String email = "gone-" + UUID.randomUUID() + "@example.edu";
+        StaffInvitationTokenService.Issued issued = invite(inviter, email, List.of(pack.getId()));
+
+        jdbc.update("UPDATE permission_packs SET deleted_at = CURRENT_TIMESTAMP(6) WHERE id = ?",
+                pack.getId().toString());
+
+        assertProblem(completeRegistration(issued), 409, "invitation-no-longer-valid");
+        assertThat(users.findByOrganizationIdAndEmailIn(null, List.of(email))).isEmpty();
+    }
+
+    @Test
+    void invitingAgainTheSameAddressAfterRevokingWorksAndOnlyTheLastLinkServes() throws Exception {
+        UUID inviter = operatorWith("platform.account.write");
+        String email = "again-" + UUID.randomUUID() + "@example.edu";
+        StaffInvitationTokenService.Issued first = invite(inviter, email, List.of());
+        UUID firstId = first.invitation().getId();
+
+        assertThat(call(inviter, "DELETE", "/api/users/platform/accounts/invitations/" + firstId, null)
+                .statusCode()).isEqualTo(204);
+        // Nobody registered under the address: the entry that only authorized the invitation is gone too.
+        assertThat(whitelist.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, email)).isEmpty();
+        StaffInvitationTokenService.Issued second = invite(inviter, email, List.of());
+        StaffInvitationTokenService.Issued third = invite(inviter, email, List.of());
+
+        assertThat(peek(first.rawToken()).statusCode()).isEqualTo(404);
+        assertThat(peek(second.rawToken()).statusCode()).isEqualTo(404);
+        assertThat(peek(third.rawToken()).statusCode()).isEqualTo(200);
+        assertThat(completeRegistration(third).statusCode()).isEqualTo(200);
+    }
+
+    private String[] inviterPermissions() {
+        Set<String> held = new HashSet<>(FactoryPack.PLATFORM_VIEWER.permissions());
+        held.add("platform.account.write");
+        held.add("platform.access.write");
+        return held.toArray(new String[0]);
+    }
+
+    private PermissionPack customPlatformPack(String prefix, String... codes) {
+        return packs.saveAndFlush(PermissionPack.customPlatform(prefix + "-" + UUID.randomUUID(),
+                "Pack " + prefix, Set.of(codes), null, Instant.now()));
+    }
+
+    private void markAsDefaultForNewPlatformAccounts(PermissionPack pack) {
+        jdbc.update("UPDATE permission_packs SET default_for_role = 'PLATFORM_SUPER_ADMIN' WHERE id = ?",
+                pack.getId().toString());
+    }
+
+    private UUID viewerPackId() {
+        return packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(FactoryPack.PLATFORM_VIEWER.name())
+                .orElseThrow().getId();
+    }
+
+    private Set<UUID> packIdsOf(String email) {
+        UUID id = users.findByOrganizationIdAndEmailIn(null, List.of(email)).get(0).getId();
+        Set<UUID> ids = new HashSet<>();
+        assignments.findByUserId(id).forEach(assignment -> ids.add(assignment.getPackId()));
+        return ids;
+    }
+
+    private StaffInvitationTokenService.Issued invite(UUID inviter, String email, List<UUID> packIds)
+            throws Exception {
+        HttpResponse<String> invited = call(inviter, "POST", "/api/users/platform/accounts/invitations",
+                mapper.writeValueAsString(Map.of("email", email, "pack_ids", packIds)));
+        assertThat(invited.statusCode()).isEqualTo(201);
+        // The link only travels by mail, so the test takes a fresh one for the same invitation.
+        return tokens.resendById(UUID.fromString(mapper.readTree(invited.body()).path("id").asText()));
+    }
+
+    private HttpResponse<String> peek(String token) throws Exception {
+        return send("/api/users/public/staff-invitations/peek", mapper.writeValueAsString(Map.of("token", token)));
+    }
+
+    /** Registers and verifies the mailbox code; returns the answer of the verification. */
+    private HttpResponse<String> completeRegistration(StaffInvitationTokenService.Issued issued) throws Exception {
+        String token = issued.rawToken();
+        assertThat(send("/api/users/public/staff-invitations/register", mapper.writeValueAsString(Map.of(
+                "token", token, "first_names", "Grace", "last_names", "Hopper",
+                "password", PASSWORD, "password_confirmation", PASSWORD,
+                "terms_version", currentTermsVersion()))).statusCode()).isEqualTo(200);
+        String code = ephemeral.find("invit:staff:otp:platform:" + issued.invitation().getWhitelistEntryId())
+                .orElseThrow();
+        return send("/api/users/public/staff-invitations/verify-otp",
+                mapper.writeValueAsString(Map.of("token", token, "code", code)));
     }
 
     private String currentTermsVersion() {

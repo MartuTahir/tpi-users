@@ -140,6 +140,8 @@ public enum UsersErrorCode {
     USERS_INVALID_INVITATION(ErrorTypes.INVALID_INVITATION, HttpStatus.NOT_FOUND),
     /** Too many wrong course codes burned the invitation. */
     USERS_INVITATION_LOCKED(ErrorTypes.INVITATION_LOCKED, HttpStatus.CONFLICT),
+    /** Whoever invited can no longer give what the invitation carried, or a pack is gone. */
+    USERS_INVITATION_NO_LONGER_VALID(ErrorTypes.INVITATION_NO_LONGER_VALID, HttpStatus.CONFLICT),
     /** The backup address belongs to another account. */
     USERS_SECONDARY_EMAIL_TAKEN(ErrorTypes.SECONDARY_EMAIL_TAKEN, HttpStatus.CONFLICT),
     /** The backup address must be a personal e-mail. */

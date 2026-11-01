@@ -444,6 +444,37 @@ public class WhitelistService {
     }
 
     /**
+     * Revokes a pending platform invitation. The whitelist entry only authorized that invitation, so
+     * when nobody is registered under the address the entry is removed too and the address is clean
+     * for a later invitation. A person who already registered keeps their entry untouched.
+     *
+     * @param platformActorId platform account revoking the invitation
+     * @param invitationId pending invitation
+     */
+    @Transactional
+    void revokePlatformAccountInvitation(UUID platformActorId, UUID invitationId) {
+        if (staffInvitationTokens == null) {
+            throw new IllegalStateException("Staff invitation support is unavailable");
+        }
+        StaffInvitation invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
+                .filter(found -> found.getOrganizationId() == null)
+                .orElseThrow(ApiException::routeNotFound);
+        staffInvitationTokens.revokeById(invitation.getId());
+        boolean registered = users.findByOrganizationIdAndEmailIn(null, List.of(invitation.getEmail())).stream()
+                .anyMatch(user -> user.getDeletedAt() == null);
+        if (registered) {
+            return;
+        }
+        whitelist.findByIdAndDeletedAtIsNull(invitation.getWhitelistEntryId()).ifPresent(entry -> {
+            entry.remove();
+            whitelist.save(entry);
+            events.publish(topics.identityAuditEvents(), entry.getId().toString(), "WHITELIST_ENTRY_REMOVED", 1,
+                    new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, entry.getId(), null),
+                    new WhitelistEntryRemovedPayload(entry.getId().toString(), platformActorId.toString()));
+        });
+    }
+
+    /**
      * Sends a platform invitation mail again, with a new link, for a pending invitation.
      *
      * @param invitationId pending invitation
