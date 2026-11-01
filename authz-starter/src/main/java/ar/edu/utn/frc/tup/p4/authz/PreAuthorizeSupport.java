@@ -46,6 +46,7 @@ final class PreAuthorizeSupport {
             Pattern.compile("!\\s*has(?:Any)?(?:Role|Authority)\\s*\\([^)]*\\)");
     private static final Pattern GENERIC_CALL = Pattern.compile("\\b(?:isAuthenticated|permitAll)\\s*\\(\\s*\\)");
     private static final Pattern CONJUNCTION = Pattern.compile("\\band\\b|&&");
+    private static final Pattern DISJUNCTION = Pattern.compile("\\bor\\b|\\|\\|");
 
     static boolean admitsService(String expression) {
         if (expression == null || expression.isBlank()) { return false; }
@@ -56,9 +57,16 @@ final class PreAuthorizeSupport {
             return true;
         }
         // isAuthenticated() and permitAll() are satisfied by a gateway-authenticated service principal too.
-        // Only a conjunction ("... and hasRole('X')") can narrow them down, so without one the route is
-        // service-reachable even though it never names a service role or scope.
-        return GENERIC_CALL.matcher(positive).find() && !CONJUNCTION.matcher(positive).find();
+        // Fail closed: the route is service-reachable unless it is a pure conjunction (no "or") that also
+        // requires a positive, non-service role or authority, which is the only proven person-only shape.
+        // A negated guard such as "and !hasRole('ADMIN')" or a second generic call proves nothing.
+        if (!GENERIC_CALL.matcher(positive).find()) { return false; }
+        return DISJUNCTION.matcher(positive).find() || !requiresPositiveRoleOrAuthority(positive);
+    }
+
+    private static boolean requiresPositiveRoleOrAuthority(String positiveExpression) {
+        return CONJUNCTION.matcher(positiveExpression).find()
+                && (ROLE_CALL.matcher(positiveExpression).find() || AUTHORITY_CALL.matcher(positiveExpression).find());
     }
 
     static boolean usesOnlyDeclaredServiceScopes(String expression, Set<String> declaredScopes) {

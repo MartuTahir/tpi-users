@@ -42,6 +42,18 @@ class ServiceEndpointArchitectureTest {
         @PreAuthorize("isAuthenticated() and hasRole('ADMIN')")
         public void authenticatedAdminOnly() { }
 
+        @PreAuthorize("isAuthenticated() and !hasRole('ADMIN')")
+        public void authenticatedAndNotAdmin() { }
+
+        @PreAuthorize("isAuthenticated() and permitAll()")
+        public void authenticatedAndPermitAll() { }
+
+        @PreAuthorize("isAuthenticated() && !hasAuthority('course.admin')")
+        public void authenticatedAndNotAuthority() { }
+
+        @PreAuthorize("isAuthenticated() and hasRole('ADMIN') or isAuthenticated()")
+        public void adminBranchOrAnyAuthenticated() { }
+
         @PreAuthorize("isAuthenticated()")
         @RequirePermission(value = "course.cohort.read", serviceScopes = "course.cohort.read")
         public void authenticatedWithServiceScopes() { }
@@ -87,6 +99,21 @@ class ServiceEndpointArchitectureTest {
                 .hasMessageContaining("GET /open")
                 .hasMessageContaining("GET /either")
                 .hasMessageContaining("serviceScopes");
+    }
+
+    @Test void failsClosedForCompoundGenericExpressionsWithoutAProvenPersonOnlyRole() throws Exception {
+        var context = context();
+        register(context, "/not-admin", Controller.class.getMethod("authenticatedAndNotAdmin"));
+        register(context, "/both-generic", Controller.class.getMethod("authenticatedAndPermitAll"));
+        register(context, "/not-authority", Controller.class.getMethod("authenticatedAndNotAuthority"));
+        register(context, "/admin-or-any", Controller.class.getMethod("adminBranchOrAnyAuthenticated"));
+
+        assertThatThrownBy(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("GET /not-admin")
+                .hasMessageContaining("GET /both-generic")
+                .hasMessageContaining("GET /not-authority")
+                .hasMessageContaining("GET /admin-or-any");
     }
 
     @Test void genericAuthenticatedRoutesPassWithServiceScopesOrANamedException() throws Exception {
