@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEvent
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import org.slf4j.Logger;
@@ -49,6 +51,8 @@ public class AdminRecoveryCommand {
     private final AccountEventPublisher events;
     /** Publisher of break-glass e-mail alerts. */
     private final NotificationEventPublisher mails;
+    /** Gives the recovered administrator the platform super-admin pack. */
+    private final InitialPackAssignment initialPacks;
     /** Kafka topic names. */
     private final KafkaTopicsProperties topics;
 
@@ -63,6 +67,7 @@ public class AdminRecoveryCommand {
      * @param notificationPublisher publisher of break-glass e-mail alerts
      * @param topicProperties Kafka topic properties
      * @param scopeGuard serializes platform/organization primary-email claims
+     * @param packAssignment initial permission-pack assignment routine
      */
     public AdminRecoveryCommand(UserRepository repoDependency, PasswordEncoder passwordEncoder,
                                 @Value("${users.breakglass.secret-hash:}") String configuredSecretHash,
@@ -70,7 +75,8 @@ public class AdminRecoveryCommand {
                                 AccountEventPublisher eventPublisher,
                                 NotificationEventPublisher notificationPublisher,
                                 KafkaTopicsProperties topicProperties,
-                                UserEmailScopeGuard scopeGuard) {
+                                UserEmailScopeGuard scopeGuard,
+                                InitialPackAssignment packAssignment) {
         this.repo = repoDependency;
         this.encoder = passwordEncoder;
         this.secretHash = configuredSecretHash;
@@ -79,6 +85,7 @@ public class AdminRecoveryCommand {
         this.mails = notificationPublisher;
         this.topics = topicProperties;
         this.emailScopeGuard = scopeGuard;
+        this.initialPacks = packAssignment;
     }
 
     // Subclasses overriding this operation must retain secret and password
@@ -112,6 +119,10 @@ public class AdminRecoveryCommand {
             admin.resolveOnboardingNotApplicable();
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
+            // Authorization is pack-based, not role-based: without the pack the recovered ADMIN has no
+            // platform permission. The pack must already be seeded (the seeder is off in break-glass mode);
+            // if it is not, the whole recovery rolls back instead of leaving a powerless account.
+            initialPacks.give(admin.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
 
             events.publish(topics.identityAuditEvents(), admin.getId().toString(), "ADMIN_BREAKGLASS_RECOVERY", 1,
                     "user", admin.getId(),
