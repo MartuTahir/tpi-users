@@ -174,7 +174,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
                 return true;
             }
             UUID headerOrganization = organizationIdFrom(request);
-            if (queryOrganization == null || !queryOrganization.equals(headerOrganization)) {
+            if (!queryOrganization.equals(headerOrganization)) {
                 writeOrganizationMismatch(request, response);
                 return true;
             }
@@ -198,7 +198,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     }
 
     private static String safe(String value) {
-        return value == null ? "unknown" : value.replaceAll("[^A-Za-z0-9._-]", "_").substring(0,
+        return value == null || value.isEmpty() ? "unknown" : value.replaceAll("[^A-Za-z0-9._-]", "_").substring(0,
                 Math.min(MAX_LOG_VALUE_LENGTH, value.length()));
     }
 

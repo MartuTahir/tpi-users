@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.auth.services;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import java.io.IOException;
@@ -16,6 +18,9 @@ import java.util.stream.StreamSupport;
 /** Reads the generated client registry's organization_assert metadata. */
 @Component
 public class OrganizationAssertionRegistry {
+
+    /** Logger for denied assertions caused by a missing or unreadable registry. */
+    private static final Logger LOG = LoggerFactory.getLogger(OrganizationAssertionRegistry.class);
 
     /** Index of the organization_assert field inside a registry line. */
     private static final int ASSERTION_FIELD_INDEX = 3;
@@ -57,9 +62,12 @@ public class OrganizationAssertionRegistry {
                     return decision.get();
                 }
             }
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException | RuntimeException failure) {
+            LOG.warn("Organization assertion registry unreadable, request denied: {}",
+                    failure.getClass().getSimpleName());
             return false;
         }
+        LOG.warn("Organization assertion registry has no entry for the requested client, request denied");
         return false;
     }
 

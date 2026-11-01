@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.shared.parameters;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,9 @@ import java.util.regex.Pattern;
 /** Reads and caches the effective email-domain policy per organization. */
 @Component
 public class InstitutionalDomainsProvider {
+
+    /** Logger for dropped or unusable domain entries. */
+    private static final Logger LOG = LoggerFactory.getLogger(InstitutionalDomainsProvider.class);
 
     /** Shape of a normalized institutional domain. */
     private static final Pattern DOMAIN = Pattern.compile(
@@ -82,7 +87,7 @@ public class InstitutionalDomainsProvider {
         }
         if (client != null) {
             var fetched = client.fetchDomainParameter(organizationId);
-            if (fetched.isPresent()) {
+            if (fetched.isPresent() && isUsable(organizationId, fetched.get().domains())) {
                 List<String> normalized = normalize(fetched.get().domains());
                 CacheEntry next = new CacheEntry(normalized, now, fetched.get().version());
                 cache.put(organizationId, next);
@@ -93,6 +98,23 @@ public class InstitutionalDomainsProvider {
             return current.domains();
         }
         throw ApiException.backofficeUnavailable();
+    }
+
+    /**
+     * Logs the entries that normalization drops so a misconfigured value is visible.
+     *
+     * @param organizationId organization whose value is checked
+     * @param raw domains as configured
+     * @return always true: invalid entries are ignored, as before
+     */
+    private static boolean isUsable(UUID organizationId, List<String> raw) {
+        int normalized = normalize(raw).size();
+        int provided = raw == null ? 0 : (int) raw.stream().filter(d -> d != null && !d.isBlank()).count();
+        if (provided > normalized) {
+            LOG.warn("Institutional domains dropped as invalid: organization={} provided={} valid={}",
+                    organizationId, provided, normalized);
+        }
+        return true;
     }
 
     private static List<String> normalize(List<String> domains) {

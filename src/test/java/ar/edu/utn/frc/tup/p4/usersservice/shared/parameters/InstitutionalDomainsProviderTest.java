@@ -65,6 +65,16 @@ class InstitutionalDomainsProviderTest {
                         error -> assertThat(error.getStatus().value()).isEqualTo(503));
     }
 
+    @Test
+    void valid_domains_are_kept_when_only_some_entries_are_invalid() {
+        BackofficeParameterClient client = mock(BackofficeParameterClient.class);
+        UUID organizationId = UUID.randomUUID();
+        when(client.fetchDomainParameter(organizationId)).thenReturn(
+                Optional.of(new ParameterValue(List.of("com", "example.edu"), 1)));
+
+        assertThat(provider(client, new TestClock()).domains(organizationId)).containsExactly("example.edu");
+    }
+
     private static InstitutionalDomainsProvider provider(BackofficeParameterClient client, Clock clock) {
         return new InstitutionalDomainsProvider(client, Duration.ofSeconds(60), Duration.ofMinutes(5), clock);
     }
