@@ -225,7 +225,9 @@ that also requires a positive role or authority, e.g.
 `isAuthenticated() and hasRole('ADMIN')`, which stays person-only. A negated
 guard (`isAuthenticated() and !hasRole('ADMIN')`), a second generic call
 (`isAuthenticated() and permitAll()`) or any `or` branch keeps the route
-service-reachable. Routes with no `@PreAuthorize` at all are still skipped by
+service-reachable. The same goes for any form the helper cannot prove, such as
+textual `not hasRole('ADMIN')` or `hasRole('ADMIN') == false`: it fails closed.
+Routes with no `@PreAuthorize` at all are still skipped by
 this check because their policy lives elsewhere.
 
 ### Shared service token provider

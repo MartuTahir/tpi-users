@@ -45,8 +45,6 @@ final class PreAuthorizeSupport {
     private static final Pattern NEGATED_CALL =
             Pattern.compile("!\\s*has(?:Any)?(?:Role|Authority)\\s*\\([^)]*\\)");
     private static final Pattern GENERIC_CALL = Pattern.compile("\\b(?:isAuthenticated|permitAll)\\s*\\(\\s*\\)");
-    private static final Pattern CONJUNCTION = Pattern.compile("\\band\\b|&&");
-    private static final Pattern DISJUNCTION = Pattern.compile("\\bor\\b|\\|\\|");
 
     static boolean admitsService(String expression) {
         if (expression == null || expression.isBlank()) { return false; }
@@ -61,12 +59,22 @@ final class PreAuthorizeSupport {
         // requires a positive, non-service role or authority, which is the only proven person-only shape.
         // A negated guard such as "and !hasRole('ADMIN')" or a second generic call proves nothing.
         if (!GENERIC_CALL.matcher(positive).find()) { return false; }
-        return DISJUNCTION.matcher(positive).find() || !requiresPositiveRoleOrAuthority(positive);
+        return !isProvenPersonOnlyConjunction(positive);
     }
 
-    private static boolean requiresPositiveRoleOrAuthority(String positiveExpression) {
-        return CONJUNCTION.matcher(positiveExpression).find()
-                && (ROLE_CALL.matcher(positiveExpression).find() || AUTHORITY_CALL.matcher(positiveExpression).find());
+    /**
+     * True only when the whole expression is generic calls and positive role/authority calls joined by
+     * "and" / "&&" (parentheses allowed) with at least one role or authority. Anything left over, such as
+     * "not", "==", "or" or an unknown call, is not proven and the route is treated as service-reachable.
+     */
+    private static boolean isProvenPersonOnlyConjunction(String positiveExpression) {
+        if (!ROLE_CALL.matcher(positiveExpression).find() && !AUTHORITY_CALL.matcher(positiveExpression).find()) {
+            return false;
+        }
+        String residue = ROLE_CALL.matcher(positiveExpression).replaceAll("");
+        residue = AUTHORITY_CALL.matcher(residue).replaceAll("");
+        residue = GENERIC_CALL.matcher(residue).replaceAll("");
+        return residue.replaceAll("\\band\\b|&&|[()\\s]", "").isEmpty();
     }
 
     static boolean usesOnlyDeclaredServiceScopes(String expression, Set<String> declaredScopes) {

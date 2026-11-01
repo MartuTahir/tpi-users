@@ -51,6 +51,15 @@ class ServiceEndpointArchitectureTest {
         @PreAuthorize("isAuthenticated() && !hasAuthority('course.admin')")
         public void authenticatedAndNotAuthority() { }
 
+        @PreAuthorize("isAuthenticated() and not hasRole('ADMIN')")
+        public void authenticatedAndTextualNot() { }
+
+        @PreAuthorize("isAuthenticated() and hasRole('ADMIN') == false")
+        public void authenticatedAndRoleEqualsFalse() { }
+
+        @PreAuthorize("isAuthenticated() and (hasRole('ADMIN') and hasAuthority('ROLE_STAFF'))")
+        public void parenthesizedPersonOnlyConjunction() { }
+
         @PreAuthorize("isAuthenticated() and hasRole('ADMIN') or isAuthenticated()")
         public void adminBranchOrAnyAuthenticated() { }
 
@@ -107,13 +116,17 @@ class ServiceEndpointArchitectureTest {
         register(context, "/both-generic", Controller.class.getMethod("authenticatedAndPermitAll"));
         register(context, "/not-authority", Controller.class.getMethod("authenticatedAndNotAuthority"));
         register(context, "/admin-or-any", Controller.class.getMethod("adminBranchOrAnyAuthenticated"));
+        register(context, "/textual-not", Controller.class.getMethod("authenticatedAndTextualNot"));
+        register(context, "/equals-false", Controller.class.getMethod("authenticatedAndRoleEqualsFalse"));
 
         assertThatThrownBy(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("GET /not-admin")
                 .hasMessageContaining("GET /both-generic")
                 .hasMessageContaining("GET /not-authority")
-                .hasMessageContaining("GET /admin-or-any");
+                .hasMessageContaining("GET /admin-or-any")
+                .hasMessageContaining("GET /textual-not")
+                .hasMessageContaining("GET /equals-false");
     }
 
     @Test void genericAuthenticatedRoutesPassWithServiceScopesOrANamedException() throws Exception {
@@ -128,6 +141,7 @@ class ServiceEndpointArchitectureTest {
     @Test void aRolePairedWithAuthenticationByConjunctionRemainsPersonOnly() throws Exception {
         var context = context();
         register(context, "/admin", Controller.class.getMethod("authenticatedAdminOnly"));
+        register(context, "/grouped", Controller.class.getMethod("parenthesizedPersonOnlyConjunction"));
 
         assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
                 .doesNotThrowAnyException();
