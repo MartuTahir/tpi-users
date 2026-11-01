@@ -35,8 +35,11 @@ public class PermissionRuleException extends RuntimeException {
         /** A missing resource, or one of another organization (answered alike). */
         NOT_FOUND,
 
-        /** A change that clashes with the current state, such as a duplicated key. */
-        CONFLICT
+        /** A change that clashes with the current state, such as an assigned pack. */
+        CONFLICT,
+
+        /** A pack name already used by another live pack of the same scope. */
+        PACK_NAME_TAKEN
     }
 
     /** The rule broken. */

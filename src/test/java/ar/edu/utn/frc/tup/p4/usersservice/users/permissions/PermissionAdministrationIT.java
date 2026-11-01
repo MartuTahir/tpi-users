@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionCatalogSeenCode;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.PermissionPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
@@ -9,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException.Rule;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionAuditRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionCatalogSeenCodeRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -17,7 +19,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 
+import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -41,6 +46,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     @Autowired private PermissionAdministration administration;
     @Autowired private EffectivePermissionService effective;
     @Autowired private PermissionAuditRepository audit;
+    @Autowired private PermissionCatalogSeenCodeRepository seen;
 
     @BeforeEach
     void seedSystemPacks() {
@@ -84,8 +90,8 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         UUID professor = account(org, Role.PROFESSOR);
         initial.forRole(professor, Role.PROFESSOR);
 
-        assertThat(permissionsOf(professor)).containsExactlyInAnyOrder("users.users.read",
-                "users.whitelist-requests.write");
+        assertThat(permissionsOf(professor)).containsExactlyInAnyOrderElementsOf(
+                packs.findById(systemPack(FactoryPack.PROFESSOR)).orElseThrow().getPermissions());
         assertThat(effective.snapshot(UUID.randomUUID())).isEmpty();
     }
 
@@ -104,20 +110,23 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void anAdministratorCanClearADenialForAPermissionOutsideTheirPack() {
+    void anAdministratorClearsADenialOnlyForAPermissionTheyHold() {
         UUID org = organization();
         UUID admin = orgAdmin(org);
         UUID gestor = account(org, Role.GESTOR);
         initial.forRole(gestor, Role.GESTOR);
-        String code = "course.attendances.read";
+        String outsideTheirPack = "course.attendances.read";
         long before = effective.snapshot(gestor).orElseThrow().version();
 
-        administration.denyPermission(admin, gestor, code);
+        administration.denyPermission(admin, gestor, outsideTheirPack);
+        administration.denyPermission(admin, gestor, UsersPermissions.USERS_READ);
 
-        assertThat(permissionsOf(gestor)).doesNotContain(code);
+        assertThat(permissionsOf(gestor)).doesNotContain(outsideTheirPack, UsersPermissions.USERS_READ);
         assertThat(effective.snapshot(gestor).orElseThrow().version()).isGreaterThan(before);
-        administration.clearPermission(admin, gestor, code);
-        assertThat(permissionsOf(gestor)).contains(code);
+        assertRule(() -> administration.clearPermission(admin, gestor, outsideTheirPack), Rule.ESCALATION);
+        assertThat(permissionsOf(gestor)).doesNotContain(outsideTheirPack);
+        administration.clearPermission(admin, gestor, UsersPermissions.USERS_READ);
+        assertThat(permissionsOf(gestor)).contains(UsersPermissions.USERS_READ);
     }
 
     @Test
@@ -129,11 +138,11 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         administration.addPermission(admin, actor, UsersPermissions.ACCESS_WRITE);
         administration.addPermission(admin, actor, UsersPermissions.PACK_WRITE);
 
-        UUID customPack = administration.createPack(admin, "custom-reader", "Custom reader", null,
+        UUID customPack = administration.createPack(admin, "Custom reader", null,
                 Set.of(UsersPermissions.USERS_READ)).getId();
         assertRule(() -> administration.assignPack(actor, student, customPack), Rule.ESCALATION);
         assertRule(() -> administration.addPermission(actor, student, UsersPermissions.AUDIT_READ), Rule.ESCALATION);
-        assertRule(() -> administration.createPack(actor, "mine", "Mine", null,
+        assertRule(() -> administration.createPack(actor, "Mine", null,
                 Set.of(UsersPermissions.USERS_READ)), Rule.ESCALATION);
         assertRule(() -> administration.addPermission(actor, actor, UsersPermissions.USERS_READ), Rule.ESCALATION);
     }
@@ -162,7 +171,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
                 Rule.WRONG_SCOPE);
         assertRule(() -> administration.assignPack(admin, student, systemPack(FactoryPack.PLATFORM_SUPER_ADMIN)),
                 Rule.WRONG_SCOPE);
-        assertRule(() -> administration.createPack(admin, "bad", "Bad", null,
+        assertRule(() -> administration.createPack(admin, "Bad", null,
                 Set.of(UsersPermissions.PLATFORM_ORGANIZATION_WRITE)), Rule.WRONG_SCOPE);
         assertRule(() -> administration.addPermission(admin, student, "users.nothing.read"),
                 Rule.UNKNOWN_PERMISSION);
@@ -174,7 +183,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         UUID orgB = organization();
         UUID adminA = orgAdmin(orgA);
         UUID studentB = account(orgB, Role.STUDENT);
-        UUID packB = administration.createPack(orgAdmin(orgB), "pb", "Pack B", null,
+        UUID packB = administration.createPack(orgAdmin(orgB), "Pack B", null,
                 Set.of(UsersPermissions.USERS_READ)).getId();
         UUID studentA = account(orgA, Role.STUDENT);
 
@@ -203,7 +212,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     void aCopyOfTheAdministratorPackDoesNotKeepTheOrganizationAlive() {
         UUID org = organization();
         UUID only = orgAdmin(org);
-        UUID copy = administration.copyPack(only, systemPack(FactoryPack.ORG_ADMIN), "copy", "Copy").getId();
+        UUID copy = administration.copyPack(only, systemPack(FactoryPack.ORG_ADMIN), "Copy").getId();
         UUID holder = account(org, Role.STUDENT);
         administration.assignPack(only, holder, copy);
 
@@ -251,7 +260,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     void editingAnAssignedPackAdvancesEveryHolderAndASystemPackCannotBeEdited() {
         UUID org = organization();
         UUID admin = orgAdmin(org);
-        UUID pack = administration.createPack(admin, "readers", "Readers", "Read only",
+        UUID pack = administration.createPack(admin, "Readers", "Read only",
                 Set.of(UsersPermissions.USERS_READ)).getId();
         UUID holder = account(org, Role.STUDENT);
         administration.assignPack(admin, holder, pack);
@@ -266,35 +275,73 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
         assertRule(() -> administration.replacePackPermissions(admin, systemPack(FactoryPack.ADMIN), Set.of()),
                 Rule.NOT_FOUND);
         assertRule(() -> administration.deletePack(admin, pack), Rule.CONFLICT);
-        assertRule(() -> administration.createPack(admin, "readers", "Again", null, Set.of()), Rule.CONFLICT);
+        assertRule(() -> administration.createPack(admin, "READERS", null, Set.of()), Rule.PACK_NAME_TAKEN);
     }
 
     @Test
-    void aPackNobodyHoldsCanBeDeletedAndItsKeyReused() {
+    void aPackNobodyHoldsCanBeDeletedAndItsNameReused() {
         UUID org = organization();
         UUID admin = orgAdmin(org);
-        UUID pack = administration.createPack(admin, "temp", "Temp", null, Set.of()).getId();
+        UUID pack = administration.createPack(admin, "Temp", null, Set.of()).getId();
 
         administration.deletePack(admin, pack);
 
-        assertThat(administration.createPack(admin, "temp", "Temp again", null, Set.of())).isNotNull();
+        assertThat(administration.createPack(admin, "Temp", null, Set.of())).isNotNull();
     }
 
     @Test
-    void theSeederRestoresADriftedSystemPackAndMovesItsHoldersToANewVersion() {
+    void aPackGetsAGeneratedKeyAndItsNameIsUniqueInsideItsOrganization() {
+        UUID org = organization();
+        UUID admin = orgAdmin(org);
+
+        PermissionPack created = administration.createPack(admin, "Tutorías", null, Set.of());
+
+        assertThat(created.getKey()).matches("PACK_[0-9a-f]{32}");
+        assertRule(() -> administration.createPack(admin, " TUTORIAS ", null, Set.of()), Rule.PACK_NAME_TAKEN);
+        assertRule(() -> administration.copyPack(admin, created.getId(), "tutorías"), Rule.PACK_NAME_TAKEN);
+        assertRule(() -> administration.createPack(admin, "Profesor", null, Set.of()), Rule.PACK_NAME_TAKEN);
+        assertThat(administration.createPack(orgAdmin(organization()), "Tutorías", null, Set.of())).isNotNull();
+    }
+
+    @Test
+    void theUniqueIndexRefusesARepeatedNameThatSkipsTheCheck() {
+        UUID org = organization();
+        packs.saveAndFlush(PermissionPack.custom(org, "first-key", "Same name", Set.of(), null, null, Instant.now()));
+        PermissionPack repeated = PermissionPack.custom(org, "second-key", "same name", Set.of(), null, null,
+                Instant.now());
+
+        assertThatThrownBy(() -> packs.saveAndFlush(repeated)).isInstanceOfSatisfying(
+                DataIntegrityViolationException.class, e -> assertThat(e.getMostSpecificCause().getMessage())
+                        .contains("uq_permission_packs_active_name"));
+    }
+
+    @Test
+    void theSeederAddsOnlyCodesItHasNotSeenAndMovesTheHoldersToANewVersion() {
         UUID org = organization();
         UUID professor = account(org, Role.PROFESSOR);
         initial.forRole(professor, Role.PROFESSOR);
         long before = effective.snapshot(professor).orElseThrow().version();
         PermissionPack pack = packs.findById(systemPack(FactoryPack.PROFESSOR)).orElseThrow();
-        pack.replacePermissions(Set.of(UsersPermissions.AUDIT_READ), java.time.Instant.now());
+        Set<String> original = pack.getPermissions();
+        String removedByAnAdministrator = "users.whitelist-requests.write";
+        String notSeenYet = "users.directory.read";
+        Set<String> remaining = new HashSet<>(original);
+        remaining.removeAll(Set.of(removedByAnAdministrator, notSeenYet));
+        pack.replacePermissions(remaining, Instant.now());
         packs.saveAndFlush(pack);
+        seen.deleteById(new PermissionCatalogSeenCode.Key(FactoryPack.PROFESSOR.name(), notSeenYet));
 
-        seeder.seed();
+        try {
+            seeder.seed();
 
-        assertThat(permissionsOf(professor)).containsExactlyInAnyOrder("users.users.read",
-                "users.whitelist-requests.write");
-        assertThat(effective.snapshot(professor).orElseThrow().version()).isGreaterThan(before);
+            assertThat(permissionsOf(professor)).contains(notSeenYet).doesNotContain(removedByAnAdministrator);
+            assertThat(effective.snapshot(professor).orElseThrow().version()).isGreaterThan(before);
+        } finally {
+            // System packs are shared by every test of the run.
+            PermissionPack changed = packs.findById(pack.getId()).orElseThrow();
+            changed.replacePermissions(original, Instant.now());
+            packs.saveAndFlush(changed);
+        }
     }
 
     @Test
@@ -342,7 +389,7 @@ class PermissionAdministrationIT extends AbstractIntegrationTest {
     void editingAPackLeavesOneEventForThePackNotOnePerHolder() {
         UUID org = organization();
         UUID admin = orgAdmin(org);
-        UUID pack = administration.createPack(admin, "events", "Events", null, Set.of()).getId();
+        UUID pack = administration.createPack(admin, "Events", null, Set.of()).getId();
         administration.assignPack(admin, account(org, Role.STUDENT), pack);
         administration.assignPack(admin, account(org, Role.STUDENT), pack);
 

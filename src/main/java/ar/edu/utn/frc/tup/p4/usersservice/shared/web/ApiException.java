@@ -608,6 +608,12 @@ public final class ApiException extends RuntimeException {
                 "Conflict", "The change clashes with the current packs or assignments.");
     }
 
+    /** @return a 409 for a pack name already used by another live pack of its scope */
+    public static ApiException permissionPackNameTaken() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_PERMISSION_PACK_NAME_TAKEN,
+                "Pack name taken", "Another pack already has that name.");
+    }
+
     /** @return a 409 for an e-mail already used by an active account */
     public static ApiException duplicateEmail() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_DUPLICATE_EMAIL,

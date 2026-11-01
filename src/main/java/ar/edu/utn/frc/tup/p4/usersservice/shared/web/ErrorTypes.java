@@ -64,6 +64,8 @@ public final class ErrorTypes {
     public static final URI LAST_ORG_ADMIN          = URI.create(BASE + "last-org-admin");
     /** The change clashes with the current state of packs or assignments. */
     public static final URI PERMISSION_CONFLICT     = URI.create(BASE + "permission-conflict");
+    /** Another live pack of the same scope already has that name. */
+    public static final URI PERMISSION_PACK_NAME_TAKEN = URI.create(BASE + "permission-pack-name-taken");
     /** The requested account-state transition is not permitted. */
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */
