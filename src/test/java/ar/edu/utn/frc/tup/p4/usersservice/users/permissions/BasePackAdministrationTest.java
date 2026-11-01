@@ -209,6 +209,7 @@ class BasePackAdministrationTest {
         platformAdmin();
 
         assertThat(service.packs(actorId)).extracting(PermissionPack::getKey)
-                .containsExactly("STUDENT", "PROFESSOR", "GESTOR", "ADMIN", "ORG_ADMIN", "PLATFORM_SUPER_ADMIN");
+                .containsExactly("STUDENT", "PROFESSOR", "GESTOR", "ADMIN", "ORG_ADMIN", "PLATFORM_SUPER_ADMIN",
+                        "PLATFORM_VIEWER");
     }
 }

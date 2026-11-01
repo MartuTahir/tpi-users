@@ -152,6 +152,8 @@ public final class ErrorTypes {
     public static final URI INVALID_INVITATION       = URI.create(BASE + "invalid-invitation");
     /** The invitation is burned after exhausting its wrong-code budget. */
     public static final URI INVITATION_LOCKED        = URI.create(BASE + "invitation-locked");
+    /** An invitation can no longer be completed as it was issued: ask for a new one. */
+    public static final URI INVITATION_NO_LONGER_VALID = URI.create(BASE + "invitation-no-longer-valid");
     /** Courses did not answer the roster check; the request is retryable. */
     public static final URI COURSE_UNAVAILABLE       = URI.create(BASE + "course-unavailable");
     /** That backup address belongs to another active account. */

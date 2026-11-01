@@ -39,7 +39,7 @@ public final class PermissionCatalog {
     /** System packs a new code of each scope may be seeded into; ADMIN also covers ORG_ADMIN. */
     private static final Map<String, Set<String>> DEFAULT_PACKS = Map.of(
             "organization", Set.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN"),
-            "platform", Set.of("PLATFORM_SUPER_ADMIN"));
+            "platform", Set.of("PLATFORM_SUPER_ADMIN", "PLATFORM_VIEWER"));
 
     /** Optional keys of a permission. */
     private static final Set<String> OPTIONAL_ENTRY_KEYS = Set.of("reason", "default_packs");
