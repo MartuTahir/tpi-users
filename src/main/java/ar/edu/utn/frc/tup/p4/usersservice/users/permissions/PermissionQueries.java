@@ -242,7 +242,8 @@ public class PermissionQueries {
                 .sorted(Comparator.comparing(PermissionPack::getKey)).toList();
         Set<String> extras = scopedCodes(grants.extras(), targetKind);
         Set<String> denials = scopedCodes(grants.denials(), targetKind);
-        // A platform account has no role column: what it is comes from the factory pack it holds.
+        // A platform account has no role column: what it is comes from
+        // the factory pack it holds.
         String role = target.getOrganizationId() == null ? platformRole(assignedPacks) : target.getRole().name();
         Map<String, List<AccessSourceView>> sources = accessSources(target, assignedPacks, extras, denials,
                 targetKind, role);
@@ -261,7 +262,8 @@ public class PermissionQueries {
      * Names what a platform account is from the factory packs it holds.
      *
      * @param assignedPacks the packs the account holds
-     * @return the widest platform factory pack it holds, or null when it holds none of them
+     * @return the widest platform factory pack it holds, or null when it
+     *         holds none of them
      */
     private static String platformRole(List<PermissionPack> assignedPacks) {
         return PLATFORM_ROLE_PACKS.stream()
