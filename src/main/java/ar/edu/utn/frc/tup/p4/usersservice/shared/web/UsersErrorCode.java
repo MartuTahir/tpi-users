@@ -78,6 +78,8 @@ public enum UsersErrorCode {
     USERS_LAST_ORG_ADMIN(ErrorTypes.LAST_ORG_ADMIN, HttpStatus.CONFLICT),
     /** The change clashes with the current state of packs or assignments. */
     USERS_PERMISSION_CONFLICT(ErrorTypes.PERMISSION_CONFLICT, HttpStatus.CONFLICT),
+    /** Another live pack of the same scope already has that name. */
+    USERS_PERMISSION_PACK_NAME_TAKEN(ErrorTypes.PERMISSION_PACK_NAME_TAKEN, HttpStatus.CONFLICT),
     /** The account-state change is not allowed; {@code from}, {@code to}. */
     USERS_INVALID_TRANSITION(ErrorTypes.INVALID_TRANSITION, HttpStatus.CONFLICT),
     /** An active account already has that e-mail. */

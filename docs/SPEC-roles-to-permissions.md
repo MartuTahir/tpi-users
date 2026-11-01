@@ -388,7 +388,7 @@ Any signed-in person may call these routes; each operation checks the permission
 | `PUT /access/{userId}/permissions/{code}` body `{"effect":"ALLOW"\|"DENY"}` | same | Adds or denies a permission |
 | `DELETE /access/{userId}/permissions/{code}` | same | Removes the mark; removing a denial is checked as a grant |
 
-Answers: a broken rule has its own `type`. Escalation, `403 permission-escalation`; an unknown code, `422 unknown-permission`; a permission or pack of the wrong scope, `422 permission-wrong-scope`; the last administrator, `409 last-org-admin`; a clash (duplicated key, pack still assigned), `409 permission-conflict`; a missing permission, `403 access-denied`; a missing resource or one of another organization, the same generic `404 route-not-found`.
+Answers: a broken rule has its own `type`. Escalation, `403 permission-escalation`; an unknown code, `422 unknown-permission`; a permission or pack of the wrong scope, `422 permission-wrong-scope`; the last administrator, `409 last-org-admin`; a clash (pack still assigned), `409 permission-conflict`; a pack name already used in its scope, `409 permission-pack-name-taken`; a missing permission, `403 access-denied`; a missing resource or one of another organization, the same generic `404 route-not-found`.
 
 ## 10. Event `PERMISSIONS_CHANGED`
 

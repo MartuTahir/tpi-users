@@ -237,6 +237,7 @@ Permission assignment and organization-administration rules.
 | `USERS_PERMISSION_WRONG_SCOPE` | 422 | `permission-wrong-scope` | — | A permission or pack belongs to a different account scope. | Do not retry the same assignment. |
 | `USERS_LAST_ORG_ADMIN` | 409 | `last-org-admin` | — | An operation would leave an organization without an active administrator. | Keep the action disabled until another administrator is assigned. |
 | `USERS_PERMISSION_CONFLICT` | 409 | `permission-conflict` | — | A permission change conflicts with the current pack or grant state. | Reload effective access and retry if the conflict is resolved. |
+| `USERS_PERMISSION_PACK_NAME_TAKEN` | 409 | `permission-pack-name-taken` | — | Another live pack of the same scope, or a system pack it can see, already has that name. Case and accents do not count. | Ask for a different name. |
 
 ### Git provider linking (10)
 

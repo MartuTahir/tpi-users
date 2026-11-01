@@ -138,8 +138,8 @@ public class PermissionAdminController {
     @ResponseStatus(HttpStatus.CREATED)
     public PackResponse create(@AuthenticationPrincipal GatewayPrincipal p,
                                @Valid @RequestBody PackWriteRequests.Create request) {
-        return call(() -> pack(administration.createPack(p.id(), request.key(), request.name(),
-                request.description(), request.permissions())));
+        return call(() -> pack(administration.createPack(p.id(), request.name(), request.description(),
+                request.permissions())));
     }
 
     /**
@@ -147,7 +147,7 @@ public class PermissionAdminController {
      *
      * @param p the signed-in person
      * @param id the pack to copy
-     * @param request key and name of the copy
+     * @param request name of the copy
      * @return the copy
      */
     @Operation(summary = "Copies a pack; the copy never counts as the administrator pack")
@@ -155,7 +155,7 @@ public class PermissionAdminController {
     @ResponseStatus(HttpStatus.CREATED)
     public PackResponse copy(@AuthenticationPrincipal GatewayPrincipal p, @PathVariable UUID id,
                              @Valid @RequestBody PackWriteRequests.Copy request) {
-        return call(() -> pack(administration.copyPack(p.id(), id, request.key(), request.name())));
+        return call(() -> pack(administration.copyPack(p.id(), id, request.name())));
     }
 
     /**
@@ -347,6 +347,7 @@ public class PermissionAdminController {
             case LAST_ORG_ADMIN -> ApiException.lastOrgAdmin();
             case LAST_PLATFORM_ADMIN -> ApiException.lastAdmin();
             case CONFLICT -> ApiException.permissionConflict();
+            case PACK_NAME_TAKEN -> ApiException.permissionPackNameTaken();
         };
     }
 

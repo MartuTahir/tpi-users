@@ -63,6 +63,8 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.lastOrgAdmin(), "last-org-admin", UsersErrorCode.USERS_LAST_ORG_ADMIN, 409),
                 new Case(ApiException.permissionConflict(), "permission-conflict",
                         UsersErrorCode.USERS_PERMISSION_CONFLICT, 409),
+                new Case(ApiException.permissionPackNameTaken(), "permission-pack-name-taken",
+                        UsersErrorCode.USERS_PERMISSION_PACK_NAME_TAKEN, 409),
                 new Case(ApiException.duplicateEmail(), "duplicate-email", UsersErrorCode.USERS_DUPLICATE_EMAIL, 409),
                 new Case(ApiException.alreadyRegistered(), "already-registered",
                         UsersErrorCode.USERS_ALREADY_REGISTERED, 409),

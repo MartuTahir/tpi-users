@@ -43,13 +43,40 @@ public interface PermissionPackRepository extends JpaRepository<PermissionPack, 
     Optional<PermissionPack> findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(String key);
 
     /**
-     * Looks a pack of one organization up by key.
+     * Tells whether an organization already has a live pack with a name.
+     * The column collation ignores case and accents.
      *
+     * @param name the pack name
      * @param organizationId the organization
-     * @param key the pack key
-     * @return the pack, or empty when the organization has none with that key
+     * @return {@code true} when the name is taken
      */
-    Optional<PermissionPack> findByOrganizationIdAndKeyAndDeletedAtIsNull(UUID organizationId, String key);
+    boolean existsByNameAndOrganizationIdAndDeletedAtIsNull(String name, UUID organizationId);
+
+    /**
+     * Tells whether a live shared pack for one kind of account has a name.
+     *
+     * @param name the pack name
+     * @param holderKind kind of account that may hold the pack
+     * @return {@code true} when the name is taken
+     */
+    boolean existsByNameAndOrganizationIdIsNullAndHolderKindAndDeletedAtIsNull(String name, AccountKind holderKind);
+
+    /**
+     * Tells whether any live shared pack has a name.
+     *
+     * @param name the pack name
+     * @return {@code true} when the name is taken
+     */
+    boolean existsByNameAndOrganizationIdIsNullAndDeletedAtIsNull(String name);
+
+    /**
+     * Tells whether another live shared pack has a name.
+     *
+     * @param name the pack name
+     * @param id the pack that is renamed
+     * @return {@code true} when the name is taken by a different pack
+     */
+    boolean existsByNameAndOrganizationIdIsNullAndIdNotAndDeletedAtIsNull(String name, UUID id);
 
     /**
      * Finds the live pack currently selected for a role in one scope.

@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import java.text.Collator;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -800,6 +803,21 @@ public enum FactoryPack {
      */
     public Set<String> permissions() {
         return codes;
+    }
+
+    /**
+     * Tells whether a name is what a system pack shows to one kind of account.
+     * Case and accents do not count.
+     *
+     * @param name the name to compare
+     * @param kind the kind of account that sees the system packs
+     * @return {@code true} when a system pack of that kind shows that name
+     */
+    public static boolean isDisplayName(String name, AccountKind kind) {
+        Collator collator = Collator.getInstance(Locale.ROOT);
+        collator.setStrength(Collator.PRIMARY);
+        return Arrays.stream(values()).filter(pack -> pack.holder == kind)
+                .anyMatch(pack -> collator.equals(name, pack.spanishName) || collator.equals(name, pack.englishName));
     }
 
     /**

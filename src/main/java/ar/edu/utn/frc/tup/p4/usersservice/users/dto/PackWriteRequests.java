@@ -10,9 +10,6 @@ import java.util.Set;
 /** Bodies of the pack administration requests. */
 public final class PackWriteRequests {
 
-    /** Longest pack key. */
-    public static final int KEY_MAX = 60;
-
     /** Longest pack name. */
     public static final int NAME_MAX = 120;
 
@@ -22,15 +19,13 @@ public final class PackWriteRequests {
     private PackWriteRequests() { }
 
     /**
-     * Builds a pack.
+     * Builds a pack; the service generates its key.
      *
-     * @param key short key, unique inside the organization
-     * @param name display name
+     * @param name display name, unique inside the scope of the pack
      * @param description description, or null
      * @param permissions the permissions it holds
      */
     public record Create(
-            @JsonProperty("key") @NotBlank @Size(max = KEY_MAX) String key,
             @JsonProperty("name") @NotBlank @Size(max = NAME_MAX) String name,
             @JsonProperty("description") @Size(max = DESCRIPTION_MAX) String description,
             @JsonProperty("permissions") @NotNull Set<String> permissions) { }
@@ -53,14 +48,11 @@ public final class PackWriteRequests {
     public record DefaultRole(@JsonProperty("default_for_role") String defaultForRole) { }
 
     /**
-     * Copies a pack.
+     * Copies a pack; the service generates the key of the copy.
      *
-     * @param key key of the copy
-     * @param name name of the copy
+     * @param name name of the copy, unique inside the scope of the pack
      */
-    public record Copy(
-            @JsonProperty("key") @NotBlank @Size(max = KEY_MAX) String key,
-            @JsonProperty("name") @NotBlank @Size(max = NAME_MAX) String name) { }
+    public record Copy(@JsonProperty("name") @NotBlank @Size(max = NAME_MAX) String name) { }
 
     /**
      * Replaces the permissions of a pack.

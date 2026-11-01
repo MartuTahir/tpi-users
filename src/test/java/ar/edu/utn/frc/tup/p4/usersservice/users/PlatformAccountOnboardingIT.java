@@ -289,8 +289,9 @@ class PlatformAccountOnboardingIT extends AbstractIntegrationTest {
     }
 
     private PermissionPack customPlatformPack(String prefix, String... codes) {
-        return packs.saveAndFlush(PermissionPack.customPlatform(prefix + "-" + UUID.randomUUID(),
-                "Pack " + prefix, Set.of(codes), null, Instant.now()));
+        String unique = prefix + "-" + UUID.randomUUID();
+        return packs.saveAndFlush(PermissionPack.customPlatform(unique, "Pack " + unique, Set.of(codes), null,
+                Instant.now()));
     }
 
     private void markAsDefaultForNewPlatformAccounts(PermissionPack pack) {

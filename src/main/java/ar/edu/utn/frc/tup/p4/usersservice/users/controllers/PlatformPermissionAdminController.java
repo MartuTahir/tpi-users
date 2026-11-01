@@ -91,7 +91,7 @@ public class PlatformPermissionAdminController {
     public PackResponse create(@AuthenticationPrincipal GatewayPrincipal principal,
                                @Valid @RequestBody PackWriteRequests.Create request) {
         return call(() -> PermissionAdminController.pack(administration.createPlatformPack(principal.id(),
-                request.key(), request.name(), request.description(), request.permissions())));
+                request.name(), request.description(), request.permissions())));
     }
 
     /**
