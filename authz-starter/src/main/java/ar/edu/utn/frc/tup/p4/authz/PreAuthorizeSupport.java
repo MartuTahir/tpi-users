@@ -42,13 +42,82 @@ final class PreAuthorizeSupport {
         return Set.copyOf(scopes);
     }
 
+    private static final Pattern NEGATED_CALL =
+            Pattern.compile("!\\s*has(?:Any)?(?:Role|Authority)\\s*\\([^)]*\\)");
+    private static final Pattern GENERIC_CALL = Pattern.compile("\\b(?:isAuthenticated|permitAll)\\s*\\(\\s*\\)");
+
     static boolean admitsService(String expression) {
         if (expression == null || expression.isBlank()) { return false; }
-        if (!scopes(expression).isEmpty()) { return true; }
-        if (containsServiceRole(ROLE_CALL, expression) || containsServiceRole(AUTHORITY_CALL, expression)) {
+        // A negated role guard such as !hasRole('MS') excludes services; it never admits them.
+        String positive = NEGATED_CALL.matcher(expression).replaceAll("");
+        if (!scopes(positive).isEmpty()) { return true; }
+        if (containsServiceRole(ROLE_CALL, positive) || containsServiceRole(AUTHORITY_CALL, positive)) {
             return true;
         }
-        return false;
+        // isAuthenticated() and permitAll() are satisfied by a gateway-authenticated service principal too.
+        // Fail closed: the route is service-reachable unless it is a pure conjunction (no "or") that also
+        // requires a positive, non-service role or authority, which is the only proven person-only shape.
+        // A negated guard such as "and !hasRole('ADMIN')" or a second generic call proves nothing.
+        if (!GENERIC_CALL.matcher(positive).find()) { return false; }
+        return !isProvenPersonOnlyConjunction(positive);
+    }
+
+    /**
+     * True only when the whole expression is generic calls and positive role/authority calls joined by
+     * "and" / "&&" (parentheses allowed) with at least one role or authority. Anything left over, such as
+     * "not", "==", "or" or an unknown call, is not proven and the route is treated as service-reachable.
+     */
+    private static boolean isProvenPersonOnlyConjunction(String positiveExpression) {
+        if (!ROLE_CALL.matcher(positiveExpression).find() && !AUTHORITY_CALL.matcher(positiveExpression).find()) {
+            return false;
+        }
+        String residue = ROLE_CALL.matcher(positiveExpression).replaceAll("");
+        residue = AUTHORITY_CALL.matcher(residue).replaceAll("");
+        residue = GENERIC_CALL.matcher(residue).replaceAll("");
+        return residue.replaceAll("\\band\\b|&&|[()\\s]", "").isEmpty();
+    }
+
+    static boolean usesOnlyDeclaredServiceScopes(String expression, Set<String> declaredScopes) {
+        if (expression == null || expression.isBlank() || declaredScopes.isEmpty()
+                || NEGATED_CALL.matcher(expression).find()) {
+            return false;
+        }
+        Set<String> expressionScopes = scopes(expression);
+        if (expressionScopes.isEmpty() || !declaredScopes.containsAll(expressionScopes)
+                || !expressionScopes.containsAll(declaredScopes)) {
+            return false;
+        }
+        String withoutAuthorities = stripCalls(expression, AUTHORITY_CALL, declaredScopes);
+        if (withoutAuthorities == null) {
+            return false;
+        }
+        String withoutRoles = stripCalls(withoutAuthorities, ROLE_CALL, SERVICE_ROLES);
+        if (withoutRoles == null) {
+            return false;
+        }
+        return withoutRoles.replaceAll("\\b(?:and|or)\\b|&&|\\|\\||[()\\s]", "").isEmpty();
+    }
+
+    private static String stripCalls(String expression, Pattern pattern, Set<String> allowedValues) {
+        Matcher calls = pattern.matcher(expression);
+        StringBuffer result = new StringBuffer();
+        while (calls.find()) {
+            Matcher literals = STRING_LITERAL.matcher(calls.group(1));
+            int count = 0;
+            while (literals.find()) {
+                String value = literals.group(1) == null ? literals.group(2) : literals.group(1);
+                if (!allowedValues.contains(value)) {
+                    return null;
+                }
+                count++;
+            }
+            if (count == 0) {
+                return null;
+            }
+            calls.appendReplacement(result, "");
+        }
+        calls.appendTail(result);
+        return result.toString();
     }
 
     static boolean isServiceRole(String authority) {

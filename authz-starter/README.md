@@ -217,6 +217,19 @@ class ServiceScopeArchitectureTest {
 The host owns the exception names and routes. Include only actual PUBLIC or
 SERVICE_ORGLESS mappings that intentionally need no service scope.
 
+A route guarded by `isAuthenticated()` or `permitAll()` counts as
+service-reachable, because a gateway-authenticated service principal satisfies
+both. The check fails closed: such a route must declare `serviceScopes` or be
+named as an exception unless the expression is a pure conjunction (no `or`)
+that also requires a positive role or authority, e.g.
+`isAuthenticated() and hasRole('ADMIN')`, which stays person-only. A negated
+guard (`isAuthenticated() and !hasRole('ADMIN')`), a second generic call
+(`isAuthenticated() and permitAll()`) or any `or` branch keeps the route
+service-reachable. The same goes for any form the helper cannot prove, such as
+textual `not hasRole('ADMIN')` or `hasRole('ADMIN') == false`: it fails closed.
+Routes with no `@PreAuthorize` at all are still skipped by
+this check because their policy lives elsewhere.
+
 ### Shared service token provider
 
 The public API is

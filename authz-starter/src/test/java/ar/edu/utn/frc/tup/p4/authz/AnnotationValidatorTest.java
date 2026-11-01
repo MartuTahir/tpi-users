@@ -48,6 +48,18 @@ class AnnotationValidatorTest {
         public String read() { return "ok"; }
     }
 
+    static class ServiceOnlyScope {
+        @PreAuthorize("hasRole('MS') and hasAuthority('users.assets.write')")
+        @RequirePermission(value = "users.assets.write", serviceScopes = "users.assets.write")
+        public String write() { return "ok"; }
+    }
+
+    static class MixedPersonAndServiceScope {
+        @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
+        @RequirePermission(value = "users.profile.read", serviceScopes = "users.profile.read")
+        public String read() { return "ok"; }
+    }
+
     static class InvalidServiceScopes {
         @PreAuthorize("hasAuthority('course.cohort.read')")
         @RequirePermission(value = "course.cohort.read", serviceScopes = "course.cohort.write")
@@ -85,6 +97,16 @@ class AnnotationValidatorTest {
     @Configuration(proxyBeanMethods = false)
     static class ValidServiceScopesConfig {
         @Bean ValidServiceScopes scoped() { return new ValidServiceScopes(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ServiceOnlyScopeConfig {
+        @Bean ServiceOnlyScope scoped() { return new ServiceOnlyScope(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class MixedPersonAndServiceScopeConfig {
+        @Bean MixedPersonAndServiceScope scoped() { return new MixedPersonAndServiceScope(); }
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -145,6 +167,21 @@ class AnnotationValidatorTest {
     @Test void serviceScopesContainedInPreAuthorizeStart() {
         runner.withUserConfiguration(ValidServiceScopesConfig.class)
                 .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test void aServiceOnlyScopeDoesNotNeedToBeInThePersonCatalogue(@TempDir Path dir) throws IOException {
+        runner.withUserConfiguration(ServiceOnlyScopeConfig.class)
+                .withPropertyValues("authz.catalog-path=" + catalogue(dir))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test void aMixedPersonAndServiceEndpointStillNeedsItsPersonPermission(@TempDir Path dir) throws IOException {
+        runner.withUserConfiguration(MixedPersonAndServiceScopeConfig.class)
+                .withPropertyValues("authz.catalog-path=" + catalogue(dir))
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).hasStackTraceContaining("users.profile.read");
+                });
     }
 
     @Test void serviceScopesOutsidePreAuthorizeScopesFailWithMethodDetails() {

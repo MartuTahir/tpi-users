@@ -16,8 +16,8 @@ import org.springframework.util.ReflectionUtils;
 
 /**
  * Checks every {@link RequirePermission} when the application starts, so a typo fails the boot and not the first
- * request. The code must be three lowercase parts; and, when {@code authz.catalog-path} is set, it must be declared in
- * the catalogue compose generates.
+ * request. Permission codes used by people must be in the generated catalogue; service-only methods are validated
+ * against their declared service scopes instead.
  */
 final class AnnotationValidator implements SmartInitializingSingleton {
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
@@ -45,9 +45,11 @@ final class AnnotationValidator implements SmartInitializingSingleton {
             }
             Class<?> userClass = ClassUtils.getUserClass(type);
             Set<String> codes = new HashSet<>();
+            Set<String> catalogueRequiredCodes = new HashSet<>();
             RequirePermission onClass = AnnotatedElementUtils.findMergedAnnotation(userClass, RequirePermission.class);
             if (onClass != null) {
                 codes.add(onClass.value());
+                catalogueRequiredCodes.add(onClass.value());
             }
             ReflectionUtils.doWithMethods(userClass, method -> {
                 RequirePermission onMethod = AnnotatedElementUtils.findMergedAnnotation(method, RequirePermission.class);
@@ -73,13 +75,17 @@ final class AnnotationValidator implements SmartInitializingSingleton {
                         mismatchedServiceScopes.add(userClass.getSimpleName() + "." + method.getName()
                                 + " declares " + missing + " outside @PreAuthorize scopes " + preAuthorizeScopes);
                     }
+                    if (onMethod != null && !PreAuthorizeSupport.usesOnlyDeclaredServiceScopes(
+                            expression, declaredScopes)) {
+                        catalogueRequiredCodes.add(onMethod.value());
+                    }
                 }
             });
             for (String code : codes) {
                 String where = userClass.getSimpleName() + ": " + code;
                 if (!CODE.matcher(code).matches()) {
                     malformed.add(where);
-                } else if (catalogue != null && !catalogue.contains(code)) {
+                } else if (catalogue != null && catalogueRequiredCodes.contains(code) && !catalogue.contains(code)) {
                     unknown.add(where);
                 }
             }
