@@ -2,7 +2,10 @@
 
 Independent Java 21 Maven library for servlet/MVC services. It evaluates effective
 person permissions locally and isolates resource organizations for person, platform,
-service and assessment callers. This directory is not a module of the Users service build.
+service and assessment callers. Version 0.2.0 also denies service identities unless
+an endpoint explicitly declares a matching `serviceScopes` entry and provides a
+shared organization-aware service-token provider. This directory is not a module
+of the Users service build.
 
 ## Install and consume
 
@@ -22,6 +25,13 @@ release tag (`authz-starter-vX.Y.Z`) and declare it in their `pom.xml`:
 Verify the vendored files with `cd .mvn/tpi-libs && sha256sum --check SHA256SUMS`.
 A published version is never rebuilt; fixes ship as a new patch version.
 
+From a clean, committed Users worktree, run `./authz-starter/scripts/package-vendor-repo.sh`.
+It verifies both starter variants and writes Maven JARs, POMs and checksums to
+`authz-starter/target/tpi-libs/`. The script deploys only to that local file
+repository; copy those generated files into a consumer's `.mvn/tpi-libs/` when
+that microservice adopts the release. Run it offline after dependencies and
+plugins are cached with `MAVEN_ARGS="-o -T 1"`.
+
 For local development of the starter itself, from the repository root:
 
 ```sh
@@ -35,7 +45,7 @@ In a consuming Spring Boot application:
 <dependency>
     <groupId>ar.edu.utn.frc.tup.p4</groupId>
     <artifactId>authz-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 <dependency>
     <groupId>org.aspectj</groupId>
@@ -54,13 +64,13 @@ listener requires the JSON invalidator bean and fails startup if it is absent.
 No Spring Security dependency, JWT decoder, database, Redis, broker or HTTP call
 is required by the unit suite.
 
-Provide a `ServiceTokenProvider` bean whose `token()` returns a raw service token
-with Users audience and scope `users.authz.read`. Token acquisition, secure
-storage and renewal belong to the host; never return a person's credential.
-Set the Users base URL through deployment configuration. The HTTP source appends
+The starter can auto-configure `HttpServiceTokenProvider` when the service-token
+properties below and a Micrometer `MeterRegistry` are present. It can also be
+provided as a `ServiceTokenProvider` bean by the host. Set the Users base URL through deployment configuration. The HTTP source appends
 `/internal/authz/users/{user_id}/permissions` and accepts the agreed snake_case
-response. It forwards validated correlation headers and its own service token.
-It uses the host's `RestClient.Builder` when available. The deployment must make
+response. It requests a token for audience `users-service` and scope `users.authz.read`,
+forwards validated correlation headers and its own service token, and uses the host's
+`RestClient.Builder` when available. The deployment must make
 that agreed internal endpoint reachable; see the routing question in NOTES.
 
 Users itself supplies a local calculation instead:
@@ -89,6 +99,7 @@ The default `off` mode needs no source.
 | `authz.connect-timeout` | `500ms` | HTTP connection timeout |
 | `authz.read-timeout` | `2s` | HTTP read timeout |
 | `authz.headers.principal-type` | `X-Principal-Type` | Gateway principal classification |
+| `authz.headers.service-scopes` | `X-Service-Scopes` | Comma or whitespace separated service scopes from the trusted gateway |
 | `authz.headers.user-id` | `X-User-Id` | UUID of a person |
 | `authz.headers.organization-id` | `X-Organization-Id` | Optional UUID; absent for platform accounts |
 | `authz.headers.roles` | `X-User-Roles` | Comma-separated legacy roles |
@@ -96,6 +107,10 @@ The default `off` mode needs no source.
 | `authz.headers.attempt-id` | `X-Attempt-Id` | Assessment attempt identifier |
 | `authz.headers.request-id` | `X-Request-Id` | Platform correlation id |
 | `authz.headers.traceparent` | `traceparent` | W3C correlation header |
+| `authz.service-token.url` | unset | Full Users URL for `POST /api/users/public/auth/token` |
+| `authz.service-token.client-id` | unset | Service client id for `client_credentials` |
+| `authz.service-token.client-secret` | unset | Service client secret; inject from deployment secret storage |
+| `authz.service-token.cache-max-entries` | `1000` | Positive LRU token cache capacity |
 | `authz.kafka.enabled` | `false` | Enable invalidation listener when Kafka is present |
 | `authz.kafka.topic` | `users.events` | Agreed event topic |
 | `authz.kafka.group-id` | unset | Required when enabled; unique for each running replica |
@@ -106,6 +121,9 @@ Example deployment properties:
 ```properties
 authz.mode=shadow
 authz.users-base-url=${USERS_AUTHZ_BASE_URL}
+authz.service-token.url=${USERS_TOKEN_URL}
+authz.service-token.client-id=${USERS_CLIENT_ID}
+authz.service-token.client-secret=${USERS_CLIENT_SECRET}
 authz.kafka.enabled=true
 authz.kafka.group-id=${spring.application.name}-authz-${INSTANCE_ID}
 ```
@@ -150,6 +168,111 @@ methods are outside Spring proxy enforcement. Use constructor injection.
 At startup every code is checked: it must be three lowercase parts, and, with `authz.catalog-path`, declared in the
 catalogue. A typo fails the boot, not the first request.
 
+`serviceScopes` is a separate declaration for a service identity. It is an
+explicit endpoint-to-scope mapping; the starter never infers a scope from the
+permission code, endpoint path, method name or audience. The evaluator allows a
+service only when the endpoint declares one or more scopes and `X-Service-Scopes`
+contains at least one of them. An absent declaration, missing scope, `legacyRoles`
+or `ROLE_MS` alone denies with the regular 403 problem response. `assessment`
+continues to bypass person permission evaluation, and person behavior is unchanged.
+
+```java
+@PreAuthorize("hasAuthority('course.cohort.read') and hasRole('MS')")
+@RequirePermission(value = "course.cohort.view", serviceScopes = "course.cohort.read")
+public Cohort read(UUID id) { ... }
+```
+
+Here `course.cohort.view` is the person's permission and `course.cohort.read`
+is the service scope; their relationship exists only because the endpoint
+declares both values. Matching names are never interpreted as a mapping.
+
+At startup, declared `serviceScopes` must be a subset of the scope authorities
+found in that endpoint's `@PreAuthorize` expression when it declares any. The
+check reads `@PreAuthorize` reflectively, so the starter does not add a Spring
+Security dependency.
+
+### Service endpoint architecture test
+
+The starter publishes `ServiceEndpointArchitecture.assertServiceScopesDeclared`
+for host repositories. Call it from a test that loads the application's real
+Spring MVC context. It enumerates every registered HTTP mapping, resolves method
+and class `@PreAuthorize` / `@RequirePermission`, and fails when a scope or
+service-role accessible endpoint lacks `serviceScopes`. Pass a named exception
+map for deliberately public or service-orgless routes; values use exact
+`"HTTP_METHOD /path-pattern"` mapping identifiers, and stale exceptions fail.
+
+```java
+@SpringBootTest
+class ServiceScopeArchitectureTest {
+    @Autowired ApplicationContext context;
+
+    @Test void everyServiceRouteHasAnExplicitScopeRule() {
+        ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of(
+                "public-service-discovery", "GET /api/catalog/public"
+        ));
+    }
+}
+```
+
+The host owns the exception names and routes. Include only actual PUBLIC or
+SERVICE_ORGLESS mappings that intentionally need no service scope.
+
+A route guarded by `isAuthenticated()` or `permitAll()` counts as
+service-reachable, because a gateway-authenticated service principal satisfies
+both. The check fails closed: such a route must declare `serviceScopes` or be
+named as an exception unless the expression is a pure conjunction (no `or`)
+that also requires a positive role or authority, e.g.
+`isAuthenticated() and hasRole('ADMIN')`, which stays person-only. A negated
+guard (`isAuthenticated() and !hasRole('ADMIN')`), a second generic call
+(`isAuthenticated() and permitAll()`) or any `or` branch keeps the route
+service-reachable. The same goes for any form the helper cannot prove, such as
+textual `not hasRole('ADMIN')` or `hasRole('ADMIN') == false`: it fails closed.
+A pure conjunction that negates the service role (`isAuthenticated() and !hasRole('MS')`)
+excludes services and stays person-only. Routes with no `@PreAuthorize` at all are still skipped by
+this check because their policy lives elsewhere.
+
+### Shared service token provider
+
+The public API is
+`String token(String audience, Collection<String> scopes, UUID onBehalfOf, UUID organizationId)`.
+Scopes are trimmed, deduplicated and sorted before they form both the request and
+cache key. The complete key is `(audience, sorted scopes, on_behalf_of,
+organization_id)`, so neither organization nor delegated actor tokens are shared.
+The provider posts to the configured Users URL with the existing JSON fields
+`client_id`, `client_secret`, `grant_type`, `scope`, `audience`, and optional
+`on_behalf_of`; it adds optional `organization_id` in snake_case as a UUID only
+when supplied. With no organization, that field is omitted. The Users issuer must
+accept this optional field and emit the corresponding organization claim.
+
+The provider reads the signed token's `exp` claim and stops serving it locally at
+`exp - 30 seconds`. Concurrent misses for one key share a single HTTP request;
+the bounded LRU evicts least-recently-used entries. Micrometer reports only
+cache outcomes, issuance/failure counts and cache size under
+`authz.service.token.*`; tags and logs never contain tokens. The provider emits a
+fixed warning on failed issuance without logging request data, credentials or the
+upstream response body.
+
+### Upgrade from 0.1.0
+
+Service authorization changes incompatibly in 0.2.0: services now receive 403
+unless the endpoint explicitly declares a matching `serviceScopes` entry. Update
+each host microservice as follows:
+
+1. Change the starter coordinate to `0.2.0` (`authz-starter` for Boot 4 or
+   `authz-starter-boot3` for Boot 3).
+2. Add the service scopes that the endpoint's `@PreAuthorize` explicitly accepts.
+   Review audiences and client scopes separately; no scope mapping is inferred.
+3. Add the `ServiceEndpointArchitecture` test above and name exact PUBLIC or
+   SERVICE_ORGLESS exceptions.
+4. Replace the old zero-argument `ServiceTokenProvider.token()` implementation
+   with the shared provider or an implementation of the tuple-based API. Configure
+   the token URL and service credentials through deployment properties.
+5. Configure the Users issuer version that accepts optional `organization_id`
+   before requesting organization-bound service tokens.
+
+Do not enable service routes until the architecture test passes and the host's
+client registry grants each declared scope to the corresponding audience.
+
 Mark a reversal, an export or a download with `sensitive = true`: with Users unreachable it denies at once and never uses
 the stale grace (fresh entries younger than the TTL still serve). Revalidate the permission yourself when a queued job
 executes and when its result is downloaded.
@@ -166,9 +289,9 @@ Keep host authentication and service/assessment scope security in place.
 
 Identity comes exclusively from trusted gateway headers. `user` requires a valid
 UUID and a valid organization UUID when that header is present. A malformed
-organization is never treated as a platform account. Explicit `service` and
-`assessment` principals bypass person permission evaluation; missing or unknown
-principal context denies person permission evaluation. The host creates typed
+organization is never treated as a platform account. Explicit `service` principals
+use `serviceScopes`; `assessment` continues to bypass person permission evaluation.
+Missing or unknown principal context denies person permission evaluation. The host creates typed
 `CallerContext` values only after validating the gateway identity, service token,
 or assessment attempt. Scope checks stay separate from person permissions.
 

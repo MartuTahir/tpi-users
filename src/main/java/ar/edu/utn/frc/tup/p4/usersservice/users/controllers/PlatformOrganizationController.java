@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AllowedEmailDomainsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoCommandService;
@@ -96,20 +95,6 @@ public class PlatformOrganizationController {
     public PlatformOrganizationResponse get(@AuthenticationPrincipal GatewayPrincipal principal,
                                             @PathVariable UUID id) {
         return organizations.get(requirePerson(principal), id);
-    }
-
-    /** Replaces the allow-list for new organization account emails.
-     * @param principal authenticated platform actor
-     * @param id organization identifier
-     * @param request replacement domain list
-     */
-    @PutMapping("/{id}/allowed-email-domains")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "Replaces allowed email domains for an organization")
-    public void replaceAllowedEmailDomains(@AuthenticationPrincipal GatewayPrincipal principal,
-                                           @PathVariable UUID id,
-                                           @Valid @RequestBody AllowedEmailDomainsRequest request) {
-        organizations.replaceAllowedEmailDomains(requirePerson(principal), id, request);
     }
 
     /** Replaces the branding shown on the organization's login, sidebar and topbar.

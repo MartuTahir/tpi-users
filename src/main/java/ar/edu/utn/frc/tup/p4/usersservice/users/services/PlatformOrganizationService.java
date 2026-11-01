@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OrganizationEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AllowedEmailDomainsRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -22,7 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -94,7 +92,6 @@ public class PlatformOrganizationService {
         boolean created = organization == null;
         if (created) {
             organization = lifecycle.create(slug, request.name());
-            organization.replaceAllowedEmailDomains(new LinkedHashSet<>(requestedDomains));
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
             organizations.saveAndFlush(organization);
             promoteLogo(actorId, organization, request.logoKey());
@@ -102,8 +99,6 @@ public class PlatformOrganizationService {
             throw ApiException.conflict("The organization slug is already assigned to another name.");
         } else if (!brandingMatches(organization, request)) {
             throw ApiException.conflict("The requested branding differs from the existing organization.");
-        } else if (!organization.getAllowedEmailDomains().equals(requestedDomains)) {
-            throw ApiException.conflict("The requested email-domain policy differs from the existing organization.");
         }
         if (TUP_ORGANIZATION_ID.equals(organization.getId())) {
             throw ApiException.conflict("The seeded TUP organization cannot use platform first-administrator provisioning.");
@@ -116,7 +111,7 @@ public class PlatformOrganizationService {
             if (created) {
                 audit.record(organization.getId(), actorId, OrganizationManagementAuditEntry.Action.ORGANIZATION_CREATED,
                         null);
-                audit.publishCreated(organization);
+                audit.publishCreated(organization, requestedDomains);
             }
             return new ProvisioningResult(support.view(organization, linked), created);
         }
@@ -125,7 +120,7 @@ public class PlatformOrganizationService {
         }
 
         StaffInvitation invitation = whitelist.issueInitialOrganizationAdminInvitation(
-                organization.getId(), actorId, email);
+                organization.getId(), actorId, email, requestedDomains);
         organization.setInitialAdminInvitation(invitation.getId());
         organizations.save(organization);
         if (created || firstProvisioning) {
@@ -133,7 +128,7 @@ public class PlatformOrganizationService {
                     null);
         }
         if (created || firstProvisioning) {
-            audit.publishCreated(organization);
+            audit.publishCreated(organization, requestedDomains);
         }
         audit.record(organization.getId(), actorId,
                 OrganizationManagementAuditEntry.Action.INITIAL_ADMIN_INVITED, invitation.getEmail());
@@ -168,37 +163,6 @@ public class PlatformOrganizationService {
         support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_READ);
         Organization organization = organizations.findById(organizationId).orElseThrow(ApiException::routeNotFound);
         return support.view(organization);
-    }
-
-    /** Replaces the email-domain list while preserving a pending first-admin invitation.
-     * @param actorId authenticated platform actor
-     * @param organizationId organization being changed
-     * @param request complete replacement list
-     */
-    @Transactional
-    public void replaceAllowedEmailDomains(UUID actorId, UUID organizationId, AllowedEmailDomainsRequest request) {
-        support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
-        Organization organization = organizations.findByIdForUpdate(organizationId)
-                .orElseThrow(ApiException::routeNotFound);
-        List<String> nextDomains = ar.edu.utn.frc.tup.p4.usersservice.users.EmailDomains
-                .normalize(request.allowedEmailDomains());
-        UUID invitationId = organization.getInitialAdminInvitationId();
-        if (invitationId != null) {
-            invitationTokens.findById(invitationId).filter(StaffInvitation::isLive).ifPresent(invitation -> {
-                String emailDomain = ar.edu.utn.frc.tup.p4.usersservice.users.EmailDomains
-                        .fromEmail(invitation.getEmail());
-                if (!nextDomains.isEmpty() && !nextDomains.contains(emailDomain)) {
-                    throw ApiException.permissionConflict();
-                }
-            });
-        }
-        List<String> previousDomains = organization.getAllowedEmailDomains();
-        if (previousDomains.equals(nextDomains)) {
-            return;
-        }
-        organization.replaceAllowedEmailDomains(new LinkedHashSet<>(nextDomains));
-        organizations.save(organization);
-        audit.recordEmailDomains(organizationId, actorId, previousDomains, nextDomains);
     }
 
     /** Replaces display name and color (absent values are cleared) and, when it carries one, the external logo URL;

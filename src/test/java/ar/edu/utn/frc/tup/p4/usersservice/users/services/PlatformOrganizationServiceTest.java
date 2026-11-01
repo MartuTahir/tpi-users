@@ -1,19 +1,20 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.AvatarUploadResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -48,8 +49,9 @@ class PlatformOrganizationServiceTest {
     }
 
     private final StaffInvitationTokenService tokens = mock(StaffInvitationTokenService.class);
+    private final WhitelistService whitelist = mock(WhitelistService.class);
     private final PlatformOrganizationService service = new PlatformOrganizationService(organizations,
-            lifecycle, mock(WhitelistService.class), tokens, audit, logos,
+            lifecycle, whitelist, tokens, audit, logos,
             new PlatformOrganizationSupport(effective, tokens, logos));
 
     @Test
@@ -60,7 +62,7 @@ class PlatformOrganizationServiceTest {
 
         assertThatThrownBy(() -> service.list(actor, 0, 20))
                 .isInstanceOfSatisfying(ApiException.class, exception ->
-                        org.assertj.core.api.Assertions.assertThat(exception.getStatus().value()).isEqualTo(403));
+                        assertThat(exception.getStatus().value()).isEqualTo(403));
     }
 
     @Test
@@ -71,7 +73,37 @@ class PlatformOrganizationServiceTest {
 
         assertThatThrownBy(() -> service.list(actor, 0, 20))
                 .isInstanceOfSatisfying(ApiException.class, exception ->
-                        org.assertj.core.api.Assertions.assertThat(exception.getStatus().value()).isEqualTo(403));
+                        assertThat(exception.getStatus().value()).isEqualTo(403));
+    }
+
+    @Test
+    void creation_passes_domains_to_the_outbox_without_storing_them_on_the_organization() {
+        UUID actor = UUID.randomUUID();
+        when(effective.snapshot(actor)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(actor,
+                null, 1, Set.of("platform.organization.write"))));
+        when(organizations.findBySlugForUpdate("new-school")).thenReturn(Optional.empty());
+        Organization organization = Organization.create("new-school", "New School");
+        when(lifecycle.create("new-school", "New School")).thenReturn(organization);
+        when(organizations.saveAndFlush(organization)).thenReturn(organization);
+        when(organizations.save(organization)).thenReturn(organization);
+        when(lifecycle.hasQualifyingAdministrator(organization.getId())).thenReturn(false);
+        UUID invitationId = UUID.randomUUID();
+        StaffInvitation invitation = mock(StaffInvitation.class);
+        when(invitation.getId()).thenReturn(invitationId);
+        when(invitation.getEmail()).thenReturn("admin@example.edu");
+        when(invitation.getRole()).thenReturn(Role.ADMIN);
+        when(invitation.getState()).thenReturn(StaffInvitationState.ISSUED);
+        when(whitelist.issueInitialOrganizationAdminInvitation(organization.getId(), actor, "admin@example.edu",
+                List.of("example.edu")))
+                .thenReturn(invitation);
+        PlatformOrganizationCreateRequest request = new PlatformOrganizationCreateRequest("new-school", "New School",
+                "admin@example.edu", List.of("Example.EDU"), null, null, null, null);
+
+        service.create(actor, request);
+
+        verify(audit).publishCreated(organization, List.of("example.edu"));
+        assertThat(java.util.Arrays.stream(Organization.class.getDeclaredFields())
+                .noneMatch(field -> field.getName().toLowerCase(java.util.Locale.ROOT).contains("emaildomain"))).isTrue();
     }
 
     @Test

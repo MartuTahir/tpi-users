@@ -11,8 +11,19 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 /** Only gateway headers and existing correlation context are read; never request bodies. */
 public record AuthzIdentity(UUID userId, UUID organizationId, Set<String> roles, boolean excluded,
-                            boolean valid, String traceId, String requestId, String traceparent) {
-    public AuthzIdentity { roles = Set.copyOf(roles); }
+                            boolean valid, String traceId, String requestId, String traceparent,
+                            String principalType, Set<String> serviceScopes) {
+    public AuthzIdentity {
+        roles = Set.copyOf(roles);
+        serviceScopes = Set.copyOf(serviceScopes);
+    }
+
+    /** Source-compatible constructor for hosts that create person identities directly. */
+    public AuthzIdentity(UUID userId, UUID organizationId, Set<String> roles, boolean excluded,
+                         boolean valid, String traceId, String requestId, String traceparent) {
+        this(userId, organizationId, roles, excluded, valid, traceId, requestId, traceparent,
+                valid ? "user" : null, Set.of());
+    }
 
     public static AuthzIdentity current(AuthzProperties.Headers headers) {
         var attributes = RequestContextHolder.getRequestAttributes();
@@ -20,7 +31,9 @@ public record AuthzIdentity(UUID userId, UUID organizationId, Set<String> roles,
     }
 
     public static AuthzIdentity from(HttpServletRequest request, AuthzProperties.Headers headers) {
-        if (request == null) { return new AuthzIdentity(null, null, Set.of(), false, false, null, null, null); }
+        if (request == null) {
+            return new AuthzIdentity(null, null, Set.of(), false, false, null, null, null, null, Set.of());
+        }
         String type = request.getHeader(headers.getPrincipalType());
         boolean excluded = "service".equals(type) || "assessment".equals(type);
         String user = request.getHeader(headers.getUserId());
@@ -31,6 +44,10 @@ public record AuthzIdentity(UUID userId, UUID organizationId, Set<String> roles,
         String rolesHeader = request.getHeader(headers.getRoles());
         Set<String> roles = rolesHeader == null ? Set.of() : Arrays.stream(rolesHeader.split(","))
                 .map(String::trim).collect(Collectors.toUnmodifiableSet());
+        String scopesHeader = request.getHeader(headers.getServiceScopes());
+        Set<String> serviceScopes = scopesHeader == null ? Set.of() : Arrays.stream(scopesHeader.split("[,\\s]+"))
+                .map(String::trim).filter(scope -> !scope.isEmpty() && !PreAuthorizeSupport.isServiceRole(scope))
+                .collect(Collectors.toUnmodifiableSet());
         String parent = validTraceparent(request.getHeader(headers.getTraceparent()));
         String trace = parent == null ? MDC.get("traceId") : parent.substring(3, 35);
         if (trace != null && (!trace.matches("[0-9a-f]{32}") || trace.matches("0{32}"))) { trace = null; }
@@ -38,8 +55,12 @@ public record AuthzIdentity(UUID userId, UUID organizationId, Set<String> roles,
         if (requestId == null) { requestId = MDC.get("requestId"); }
         // Correlation ids are identifiers, never arbitrary client-controlled text.
         if (!validRequestId(requestId)) { requestId = null; }
-        return new AuthzIdentity(userId, orgId, roles, excluded, valid, trace, requestId, parent);
+        return new AuthzIdentity(userId, orgId, roles, excluded, valid, trace, requestId, parent, type, serviceScopes);
     }
+
+    public boolean isService() { return "service".equals(principalType); }
+
+    public boolean isAssessment() { return "assessment".equals(principalType); }
 
     static boolean validRequestId(String value) {
         return value != null && value.matches("[A-Za-z0-9._-]{1,64}");

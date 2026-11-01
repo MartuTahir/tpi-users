@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 /** Platform view of an organization and its initial administrator invitation.
@@ -18,7 +17,6 @@ import java.util.UUID;
  * @param status organization lifecycle state
  * @param createdAt creation instant
  * @param updatedAt last update instant
- * @param allowedEmailDomains allowed email domains, empty for unrestricted registration
  * @param initialAdminInvitationId linked invitation identifier
  * @param initialAdminInvitation safe invitation metadata
  */
@@ -33,7 +31,6 @@ public record PlatformOrganizationResponse(
         @JsonProperty("status") Organization.Status status,
         @JsonProperty("created_at") Instant createdAt,
         @JsonProperty("updated_at") Instant updatedAt,
-        @JsonProperty("allowed_email_domains") List<String> allowedEmailDomains,
         @JsonProperty("initial_admin_invitation_id") UUID initialAdminInvitationId,
         @JsonProperty("initial_admin_invitation") PlatformOrganizationInvitationResponse initialAdminInvitation) {
 
@@ -49,7 +46,6 @@ public record PlatformOrganizationResponse(
         return new PlatformOrganizationResponse(organization.getId(), organization.getSlug(), organization.getName(),
                 organization.getDisplayName(), logoUrl, organization.getPrimaryColor(),
                 organization.getStatus(), organization.getCreatedAt(), organization.getUpdatedAt(),
-                organization.getAllowedEmailDomains(),
                 organization.getInitialAdminInvitationId(), PlatformOrganizationInvitationResponse.from(invitation));
     }
 }

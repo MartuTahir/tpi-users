@@ -15,7 +15,7 @@ class FactoryPackTest {
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
     private static final Set<String> PLATFORM_SCOPED_SERVICE_PERMISSIONS = Set.of(
             "backoffice.global-parameters.read", "notifications.categories.write",
-            "notifications.templates.write", "notifications.triggers.write", "users.platform-settings.write");
+            "notifications.templates.write", "notifications.triggers.write");
 
     @Test
     void thereAreSixPacksAndTheRoleOnesAreTheFourRoles() {
@@ -90,7 +90,7 @@ class FactoryPackTest {
                 "sandbox.grading-profile.write", "sandbox.pipeline-target.read", "sandbox.pipeline-target.write",
                 "llm.course-admin.write", "notifications.chat-broadcast.write");
         assertThat(FactoryPack.ORG_ADMIN.permissions()).hasSize(225);
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(17);
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(16);
     }
 
     @Test
@@ -197,13 +197,13 @@ class FactoryPackTest {
 
     @Test
     void theSuperAdminHoldsOnlyPlatformPermissions() {
-        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(17).containsExactlyInAnyOrder(
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).hasSize(16).containsExactlyInAnyOrder(
                 "backoffice.global-parameters.read", "notifications.categories.write",
                 "notifications.templates.write", "notifications.triggers.write", "platform.access.read",
                 "platform.access.write", "platform.account.read", "platform.account.write",
                 "platform.base-packs.write", "platform.organization.read", "platform.organization.suspend",
                 "platform.organization.write", "platform.pack.write", "platform.support.access",
-                "platform.support.write", "platform.user-stats.read", "users.platform-settings.write");
+                "platform.support.write", "platform.user-stats.read");
     }
 
     @Test

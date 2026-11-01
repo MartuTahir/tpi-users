@@ -1,37 +1,46 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.support.FakeGoogleVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GoogleLinkResult;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GoogleLinkService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.TestPropertySource;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
-/**
- * Gmail may self-register (it is in the registration list) and must still be a
- * valid Google address: the backup rule has its own institutional list.
- */
+/** The social-login domain check uses the same organization-scoped PAR-26 policy as other flows. */
 @Import(FakeGoogleVerifier.Config.class)
-@TestPropertySource(properties = "users.registration.allowed-domains=utn.edu.ar,gmail.com")
 class GoogleLinkGmailRegistrationIT extends AbstractIntegrationTest {
 
     @Autowired GoogleLinkService google;
+    @Autowired OrganizationRepository organizations;
     @Autowired UserRepository users;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     @Test
-    void aGmailAddressLinksEvenWhenGmailIsAllowedToRegister() {
-        User user = User.create("Ana", "Perez", "gr-" + UUID.randomUUID() + "@utn.edu.ar", "hash",
-                Role.STUDENT, "v1");
+    void aGmailAddressRemainsValidWhenTheOrganizationAllowsOnlyItsInstitutionalDomain() {
+        Organization organization = organizations.saveAndFlush(
+                Organization.create("google-" + UUID.randomUUID().toString().substring(0, 8), "Google policy"));
+        when(backoffice.fetchDomainParameter(organization.getId()))
+                .thenReturn(Optional.of(new ParameterValue(List.of("utn.edu.ar"), 1)));
+        User user = User.createForOrganization(organization.getId(), "Ana", "Perez",
+                "gr-" + UUID.randomUUID() + "@utn.edu.ar", "hash", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user = users.saveAndFlush(user);
 

@@ -199,7 +199,10 @@ public class NotificationEventPublisher {
                 ? MailOrganizationBranding.from(organization, logoUrls.mailUrl(organization)) : null;
     }
 
-    /** An organization with no stored display name, logo or color sends mail with the platform brand. */
+    /** An organization with no stored display name, logo or color sends mail with the platform brand.
+     * @param organization organization whose branding is checked
+     * @return true when the organization stores at least one branding value
+     */
     private static boolean hasOwnBranding(Organization organization) {
         String storedName = organization.getStoredDisplayName();
         return (storedName != null && !storedName.isBlank())

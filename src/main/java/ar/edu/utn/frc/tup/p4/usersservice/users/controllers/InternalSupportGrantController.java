@@ -43,6 +43,7 @@ public class InternalSupportGrantController {
      */
     @GetMapping("/active")
     @PreAuthorize("hasRole('MS') and hasAuthority('" + READ_SCOPE + "')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ_SCOPE, serviceScopes = {READ_SCOPE})
     @Operation(summary = "Checks the current delegated support grant")
     public ResponseEntity<SupportGrantStatusResponse> current(
             @AuthenticationPrincipal GatewayPrincipal caller,

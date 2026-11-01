@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.WhitelistRequestProperties;
 
 import java.time.Duration;
-import java.util.List;
 
 /** Builds {@link DynamicParameters} from launch lifetimes, for tests that only need those. */
 public final class DynamicParametersFixture {
@@ -39,7 +38,7 @@ public final class DynamicParametersFixture {
         return new DynamicParameters(
                 new JwtProperties("issuer", Duration.ofMinutes(15), refresh, Duration.ofMinutes(5),
                         Duration.ofHours(1), "key", "keys", "kid", Duration.ofSeconds(30)),
-                new RegistrationProperties(List.of("frc.utn.edu.ar"), invitation),
+                new RegistrationProperties(invitation),
                 new StaffInvitationProperties(staff, null, null),
                 new DeviceHistoryProperties(deviceRetention, deviceRetention, DEVICE_IDS),
                 new WhitelistRequestProperties(whitelist, Duration.ofMinutes(5), Duration.ofMinutes(4), LIMIT,

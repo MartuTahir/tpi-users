@@ -202,7 +202,7 @@ public class UserService {
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id) {
         User user = find(id);
-        return me(id, user.getOrganizationId(), gitLinks::isLinkRequired);
+        return me(id, user.getOrganizationId(), () -> gitLinks.isLinkRequired(user.getOrganizationId()));
     }
 
     /**
@@ -213,7 +213,7 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public UserMeResponse me(UUID id, UUID organizationId) {
-        return me(id, organizationId, gitLinks::isLinkRequired);
+        return me(id, organizationId, () -> gitLinks.isLinkRequired(organizationId));
     }
 
     /**
@@ -292,9 +292,12 @@ public class UserService {
         }
     }
 
-    /** @return the effective Git-link requirement for student onboarding */
-    public boolean gitLinkRequired() {
-        return gitLinks.isLinkRequired();
+    /** Returns the effective Git-link requirement for student onboarding.
+     * @param organizationId organization whose requirement is read
+     * @return true when students of that organization must link a Git provider
+     */
+    public boolean gitLinkRequired(UUID organizationId) {
+        return gitLinks.isLinkRequired(organizationId);
     }
 
     /**

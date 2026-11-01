@@ -53,15 +53,4 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
      */
     Optional<Organization> findByInitialAdminInvitationId(UUID invitationId);
 
-    /**
-     * Counts other organizations that allow one exact email domain.
-     * @param organizationId organization to exclude
-     * @param domain normalized domain to count
-     * @return number of other organizations allowing the domain
-     */
-    @Query("select count(distinct organization.id) from Organization organization "
-            + "join organization.allowedEmailDomains allowedDomain "
-            + "where organization.id <> :organizationId and allowedDomain = :domain")
-    long countOtherOrganizationsAllowingDomain(@Param("organizationId") UUID organizationId,
-                                               @Param("domain") String domain);
 }

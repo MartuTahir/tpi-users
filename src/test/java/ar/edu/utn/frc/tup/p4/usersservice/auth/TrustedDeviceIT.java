@@ -8,10 +8,12 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -59,6 +61,8 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String LOGIN = "/api/users/public/platform/login";
     private static final String VERIFY = "/api/users/public/platform/2fa/verify";
+    private static final String ORG_LOGIN = "/api/users/public/auth/login";
+    private static final String ORG_VERIFY = "/api/users/public/auth/2fa/verify";
     private static final String DEVICES = "/api/users/auth/trusted-devices";
     private static final String CHROME_WINDOWS =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36";
@@ -68,6 +72,7 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired UserRepository users;
     @Autowired TermsVersionRepository terms;
+    @Autowired OrganizationRepository organizations;
     @Autowired PasswordEncoder encoder;
     @Autowired TestOtpSpy otpSpy;
     @Autowired CookieProperties cookieProperties;
@@ -366,6 +371,81 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(body(other.login(user, PASSWORD, false)).has("challenge_id")).isTrue();
         assertThat(audit(user, "TRUSTED_DEVICE_THEFT_DETECTED", "revoked_devices")).isEqualTo(1);
         assertThat(audit(user, "TRUSTED_DEVICE_REMOVED", "SECURITY")).isEqualTo(2);
+    }
+
+    @Test
+    void a_login_that_forces_a_password_change_does_not_offer_to_remember_the_device() throws Exception {
+        User user = newUser("td-pwd");
+        user.requirePasswordChange();
+        users.saveAndFlush(user);
+        Browser browser = windows();
+
+        HttpResponse<String> challenge = browser.login(user, PASSWORD, false);
+
+        assertThat(body(challenge).has("challenge_id")).isTrue();
+        assertThat(body(challenge).get("remember_device_allowed").asBoolean()).isFalse();
+    }
+
+    @Test
+    void an_explicit_remember_during_a_forced_password_change_does_not_register_a_device() throws Exception {
+        User user = newUser("td-pwd-verify");
+        user.requirePasswordChange();
+        users.saveAndFlush(user);
+        Browser browser = windows();
+        String id = body(browser.login(user, PASSWORD, false)).get("challenge_id").asText();
+
+        HttpResponse<String> verified = browser.send("POST", VERIFY, "{\"challenge_id\":\"" + id
+                + "\",\"code\":\"" + otpSpy.lastCode() + "\",\"remember_device\":true}");
+
+        assertThat(verified.statusCode()).isEqualTo(200);
+        assertThat(body(verified).get("trusted_device").asBoolean()).isFalse();
+        assertThat(browser.token(user)).isNull();
+    }
+
+    @Test
+    void an_organization_login_follows_the_same_rule_with_and_without_a_forced_change() throws Exception {
+        Organization org = organizations.saveAndFlush(Organization.create(
+                "td-" + UUID.randomUUID().toString().substring(0, 8), "Trusted devices"));
+        User free = orgUser(org, "free");
+        User forced = orgUser(org, "forced");
+        forced.requirePasswordChange();
+        users.saveAndFlush(forced);
+
+        Browser freeBrowser = windows();
+        HttpResponse<String> freeChallenge = freeBrowser.send("POST", ORG_LOGIN, orgLogin(free, org));
+        assertThat(body(freeChallenge).get("remember_device_allowed").asBoolean()).isTrue();
+        HttpResponse<String> freeVerified = freeBrowser.send("POST", ORG_VERIFY,
+                orgVerify(freeChallenge, org, true));
+        assertThat(body(freeVerified).get("trusted_device").asBoolean()).isTrue();
+
+        Browser forcedBrowser = windows();
+        HttpResponse<String> forcedChallenge = forcedBrowser.send("POST", ORG_LOGIN, orgLogin(forced, org));
+        assertThat(body(forcedChallenge).get("remember_device_allowed").asBoolean()).isFalse();
+        HttpResponse<String> forcedVerified = forcedBrowser.send("POST", ORG_VERIFY,
+                orgVerify(forcedChallenge, org, true));
+        assertThat(body(forcedVerified).get("trusted_device").asBoolean()).isFalse();
+        assertThat(forcedBrowser.token(forced)).isNull();
+    }
+
+    private User orgUser(Organization org, String tag) {
+        User user = User.createForOrganization(org.getId(), "Org", "User", tag + SUF, encoder.encode(PASSWORD),
+                Role.STUDENT, terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow()
+                        .getVersionCode());
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user.completeOnboarding(true);
+        user.clearFirstLogin();
+        return users.saveAndFlush(user);
+    }
+
+    private static String orgLogin(User user, Organization org) {
+        return "{\"email\":\"" + user.getEmail() + "\",\"password\":\"" + PASSWORD
+                + "\",\"organization_slug\":\"" + org.getSlug() + "\"}";
+    }
+
+    private String orgVerify(HttpResponse<String> challenge, Organization org, boolean remember) throws Exception {
+        return "{\"challenge_id\":\"" + body(challenge).get("challenge_id").asText() + "\",\"code\":\""
+                + otpSpy.lastCode() + "\",\"organization_slug\":\"" + org.getSlug()
+                + "\",\"remember_device\":" + remember + "}";
     }
 
     // ---- the limit ----

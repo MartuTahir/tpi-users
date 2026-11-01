@@ -1,24 +1,16 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 
-import ar.edu.utn.frc.tup.p4.usersservice.users.EmailDomains;
 import jakarta.persistence.Column;
-import jakarta.persistence.CollectionTable;
-import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OrderBy;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -39,8 +31,6 @@ public class Organization {
     private static final int MAX_LOGO_REF_LENGTH = 512;
     /** Maximum primary-color value length. */
     private static final int MAX_PRIMARY_COLOR_LENGTH = 32;
-    /** Maximum DNS domain value length. */
-    private static final int MAX_EMAIL_DOMAIN_LENGTH = 253;
 
     /** Pattern accepted for public organization slugs. */
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{2,39}$");
@@ -85,13 +75,9 @@ public class Organization {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID initialAdminInvitationId;
 
-    /** Domains accepted for new organization accounts; an empty set is unrestricted. */
-    @ElementCollection
-    @CollectionTable(name = "organization_allowed_email_domains",
-            joinColumns = @JoinColumn(name = "organization_id"))
-    @Column(name = "domain", nullable = false, length = MAX_EMAIL_DOMAIN_LENGTH)
-    @OrderBy("domain ASC")
-    private Set<String> allowedEmailDomains = new LinkedHashSet<>();
+    /** Whether students must link a Git provider during onboarding. */
+    @Column(name = "git_link_required", nullable = false)
+    private boolean gitLinkRequired = true;
 
     /** Creation time of this organization. */
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -283,27 +269,16 @@ public class Organization {
         return initialAdminInvitationId;
     }
 
-    /** @return the normalized and sorted allowed email domains */
-    public List<String> getAllowedEmailDomains() {
-        return allowedEmailDomains.stream().sorted().toList();
+    /** @return whether organization students must link a Git provider */
+    public boolean isGitLinkRequired() {
+        return gitLinkRequired;
     }
 
-    /** Replaces the complete email-domain allow-list.
-     * @param domains normalized domains without an at-sign
+    /** Changes the organization-specific Git provider onboarding rule.
+     * @param required whether students must link a provider
      */
-    public void replaceAllowedEmailDomains(Set<String> domains) {
-        if (domains == null) {
-            throw new IllegalArgumentException("Allowed email domains are required.");
-        }
-        Set<String> normalized = new LinkedHashSet<>();
-        for (String domain : EmailDomains.normalize(domains)) {
-            if (!EmailDomains.valid(domain)) {
-                throw new IllegalArgumentException("Allowed email domain is invalid.");
-            }
-            normalized.add(domain);
-        }
-        this.allowedEmailDomains.clear();
-        this.allowedEmailDomains.addAll(normalized);
+    public void setGitLinkRequired(boolean required) {
+        this.gitLinkRequired = required;
         this.updatedAt = Instant.now();
     }
 

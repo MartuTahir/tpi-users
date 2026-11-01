@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.util.UUID;
+import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
@@ -27,7 +28,8 @@ public final class HttpPermissionSource implements PermissionSource {
         try {
             var request = client.get().uri("/internal/authz/users/{user_id}/permissions", userId)
                     .accept(MediaType.APPLICATION_JSON)
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token());
+                    .header(HttpHeaders.AUTHORIZATION,
+                            "Bearer " + tokens.token("users-service", Set.of("users.authz.read"), null, null));
             var identity = AuthzIdentity.current(headers);
             if (identity.traceparent() != null) {
                 request.header(headers.getTraceparent(), identity.traceparent());

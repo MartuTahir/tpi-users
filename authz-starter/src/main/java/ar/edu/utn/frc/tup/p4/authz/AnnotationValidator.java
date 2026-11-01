@@ -16,8 +16,8 @@ import org.springframework.util.ReflectionUtils;
 
 /**
  * Checks every {@link RequirePermission} when the application starts, so a typo fails the boot and not the first
- * request. The code must be three lowercase parts; and, when {@code authz.catalog-path} is set, it must be declared in
- * the catalogue compose generates.
+ * request. Permission codes used by people must be in the generated catalogue; service-only methods are validated
+ * against their declared service scopes instead.
  */
 final class AnnotationValidator implements SmartInitializingSingleton {
     private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*$");
@@ -36,6 +36,8 @@ final class AnnotationValidator implements SmartInitializingSingleton {
         Set<String> catalogue = catalogue();
         Set<String> malformed = new TreeSet<>();
         Set<String> unknown = new TreeSet<>();
+        Set<String> invalidServiceScopes = new TreeSet<>();
+        Set<String> mismatchedServiceScopes = new TreeSet<>();
         for (String name : beans.getBeanDefinitionNames()) {
             Class<?> type = beans.getType(name, false);
             if (type == null || type.getName().startsWith("org.springframework.") || type.getName().startsWith("java.")) {
@@ -43,28 +45,57 @@ final class AnnotationValidator implements SmartInitializingSingleton {
             }
             Class<?> userClass = ClassUtils.getUserClass(type);
             Set<String> codes = new HashSet<>();
+            Set<String> catalogueRequiredCodes = new HashSet<>();
             RequirePermission onClass = AnnotatedElementUtils.findMergedAnnotation(userClass, RequirePermission.class);
             if (onClass != null) {
                 codes.add(onClass.value());
+                catalogueRequiredCodes.add(onClass.value());
             }
             ReflectionUtils.doWithMethods(userClass, method -> {
                 RequirePermission onMethod = AnnotatedElementUtils.findMergedAnnotation(method, RequirePermission.class);
                 if (onMethod != null) {
                     codes.add(onMethod.value());
                 }
+                RequirePermission rule = onMethod == null
+                        ? AnnotatedElementUtils.findMergedAnnotation(userClass, RequirePermission.class) : onMethod;
+                if (rule != null) {
+                    Set<String> declaredScopes = new HashSet<>();
+                    for (String scope : rule.serviceScopes()) {
+                        if (scope == null || scope.isBlank() || PreAuthorizeSupport.isServiceRole(scope)) {
+                            invalidServiceScopes.add(userClass.getSimpleName() + "." + method.getName());
+                        } else {
+                            declaredScopes.add(scope);
+                        }
+                    }
+                    String expression = PreAuthorizeSupport.expression(method, userClass);
+                    Set<String> preAuthorizeScopes = PreAuthorizeSupport.scopes(expression);
+                    if (!preAuthorizeScopes.isEmpty() && !preAuthorizeScopes.containsAll(declaredScopes)) {
+                        Set<String> missing = new TreeSet<>(declaredScopes);
+                        missing.removeAll(preAuthorizeScopes);
+                        mismatchedServiceScopes.add(userClass.getSimpleName() + "." + method.getName()
+                                + " declares " + missing + " outside @PreAuthorize scopes " + preAuthorizeScopes);
+                    }
+                    if (onMethod != null && !PreAuthorizeSupport.usesOnlyDeclaredServiceScopes(
+                            expression, declaredScopes)) {
+                        catalogueRequiredCodes.add(onMethod.value());
+                    }
+                }
             });
             for (String code : codes) {
                 String where = userClass.getSimpleName() + ": " + code;
                 if (!CODE.matcher(code).matches()) {
                     malformed.add(where);
-                } else if (catalogue != null && !catalogue.contains(code)) {
+                } else if (catalogue != null && catalogueRequiredCodes.contains(code) && !catalogue.contains(code)) {
                     unknown.add(where);
                 }
             }
         }
-        if (!malformed.isEmpty() || !unknown.isEmpty()) {
+        if (!malformed.isEmpty() || !unknown.isEmpty() || !invalidServiceScopes.isEmpty()
+                || !mismatchedServiceScopes.isEmpty()) {
             throw new IllegalStateException("Invalid @RequirePermission. Not service.entity.action: " + malformed
-                    + ". Not in the catalogue: " + unknown);
+                    + ". Not in the catalogue: " + unknown
+                    + ". Invalid serviceScopes (blank or role names): " + invalidServiceScopes
+                    + ". serviceScopes outside @PreAuthorize scopes: " + mismatchedServiceScopes);
         }
     }
 

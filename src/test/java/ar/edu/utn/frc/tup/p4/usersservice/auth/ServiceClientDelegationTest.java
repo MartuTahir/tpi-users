@@ -6,13 +6,16 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.ServiceClient;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.keys.SigningKeyProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.ServiceClientRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.ServiceClientService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.OrganizationAssertionRegistry;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JOSEException;
@@ -23,7 +26,11 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -48,6 +55,7 @@ class ServiceClientDelegationTest {
 
     private final ServiceClientRepository clients = mock(ServiceClientRepository.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final UniformCostPasswordVerifier secrets = mock(UniformCostPasswordVerifier.class);
     private final RSAKey signingKey = generateKey();
     private final JwtProperties jwtProperties = new JwtProperties("users-service",
@@ -104,6 +112,110 @@ class ServiceClientDelegationTest {
         assertThat(jwt.getJWTClaimsSet().getClaim("on_behalf_of")).isNull();
         assertThat(jwt.getJWTClaimsSet().getAudience()).containsExactly(AUDIENCE);
         assertThat(jwt.getJWTClaimsSet().getStringClaim("scope")).isEqualTo(SCOPE);
+        assertThat(jwt.getJWTClaimsSet().getClaim("org_id")).isNull();
+    }
+
+    @Test
+    void a_permitted_organization_is_signed_without_changing_the_single_audience_or_scopes() throws Exception {
+        registerClient(false);
+        UUID organizationId = UUID.randomUUID();
+        Organization organization = Organization.create("org-token", "Organization Token");
+        ReflectionTestUtils.setField(organization, "id", organizationId);
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
+        organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
+
+        SignedJWT jwt = SignedJWT.parse(accessToken(controller.token(request(null, organizationId))));
+
+        assertThat(jwt.verify(new RSASSAVerifier(signingKey.toRSAPublicKey()))).isTrue();
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("org_id")).isEqualTo(organizationId.toString());
+        assertThat(jwt.getJWTClaimsSet().getAudience()).containsExactly(AUDIENCE);
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("scope")).isEqualTo(SCOPE);
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("scope")).doesNotContain("users.organization.assert");
+        assertThat(MDC.get("serviceTokenResult")).isEqualTo("issued");
+    }
+
+    @Test
+    void an_active_actors_organization_is_derived_when_the_request_omits_organization_id() throws Exception {
+        allowClientToDelegate();
+        UUID organizationId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        Organization organization = Organization.create("org-derived", "Organization Derived");
+        ReflectionTestUtils.setField(organization, "id", organizationId);
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
+        User actor = mock(User.class);
+        when(actor.getId()).thenReturn(actorId);
+        when(actor.getOrganizationId()).thenReturn(organizationId);
+        when(actor.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.of(actor));
+        organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
+
+        SignedJWT jwt = SignedJWT.parse(accessToken(controller.token(request(actorId.toString(), null))));
+
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("org_id")).isEqualTo(organizationId.toString());
+        assertThat(jwt.getJWTClaimsSet().getStringClaim("on_behalf_of")).isEqualTo(actorId.toString());
+    }
+
+    @Test
+    void missing_and_suspended_organizations_and_a_missing_assertion_have_the_same_rejection() throws Exception {
+        registerClient(false);
+        UUID organizationId = UUID.randomUUID();
+        organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
+        when(organizations.findById(organizationId)).thenReturn(Optional.empty());
+        ApiException missingOrganization = rejection(() -> controller.token(request(null, organizationId)));
+
+        Organization suspended = Organization.create("org-suspended", "Suspended Organization");
+        ReflectionTestUtils.setField(suspended, "id", organizationId);
+        suspended.suspend();
+        when(organizations.findById(organizationId)).thenReturn(Optional.of(suspended));
+        organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
+        ApiException suspendedOrganization = rejection(() -> controller.token(request(null, organizationId)));
+
+        organizationAssertions("another-client", AUDIENCE, SCOPE);
+        ApiException missingAssertion = rejection(() -> controller.token(request(null, organizationId)));
+
+        assertThat(missingOrganization.getStatus()).isEqualTo(missingAssertion.getStatus());
+        assertThat(missingOrganization.getType()).isEqualTo(missingAssertion.getType());
+        assertThat(missingOrganization.getMessage()).isEqualTo(missingAssertion.getMessage());
+        assertThat(suspendedOrganization.getStatus()).isEqualTo(missingOrganization.getStatus());
+        assertThat(suspendedOrganization.getType()).isEqualTo(missingOrganization.getType());
+        assertThat(suspendedOrganization.getMessage()).isEqualTo(missingOrganization.getMessage());
+    }
+
+    @Test
+    void an_on_behalf_of_actor_from_another_organization_is_rejected_uniformly() throws Exception {
+        allowClientToDelegate();
+        UUID requestedOrganization = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID actorOrganization = UUID.randomUUID();
+        Organization organization = Organization.create("org-target", "Target Organization");
+        ReflectionTestUtils.setField(organization, "id", requestedOrganization);
+        when(organizations.findById(requestedOrganization)).thenReturn(Optional.of(organization));
+        User actor = mock(User.class);
+        when(actor.getId()).thenReturn(actorId);
+        when(actor.getOrganizationId()).thenReturn(actorOrganization);
+        when(actor.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
+        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.of(actor));
+        organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
+
+        ApiException rejection = rejection(() -> controller.token(request(actorId.toString(), requestedOrganization)));
+
+        assertThat(rejection.getStatus().value()).isEqualTo(400);
+        assertThat(rejection.getMessage()).isEqualTo("The requested organization context is not allowed.");
+    }
+
+    @Test
+    void request_accepts_the_optional_snake_case_organization_id_field() throws Exception {
+        UUID organizationId = UUID.randomUUID();
+        String json = "{\"client_id\":\"" + CLIENT_ID + "\",\"client_secret\":\""
+                + CLIENT_SECRET + "\",\"grant_type\":\"client_credentials\",\"scope\":\""
+                + SCOPE + "\",\"audience\":\"" + AUDIENCE + "\",\"organization_id\":\""
+                + organizationId + "\"}";
+
+        ClientCredentialsRequest request = new ObjectMapper().readValue(json, ClientCredentialsRequest.class);
+
+        assertThat(request.organizationId()).isEqualTo(organizationId);
+        assertThat(new ObjectMapper().readValue(json.replace(",\"organization_id\":\"" + organizationId + "\"", ""),
+                ClientCredentialsRequest.class).organizationId()).isNull();
     }
 
     @Test
@@ -160,7 +272,29 @@ class ServiceClientDelegationTest {
 
     private ClientCredentialsRequest request(String actorId) {
         return new ClientCredentialsRequest(CLIENT_ID, CLIENT_SECRET, "client_credentials", SCOPE, AUDIENCE,
-                actorId);
+                actorId, null);
+    }
+
+    private ClientCredentialsRequest request(String actorId, UUID organizationId) {
+        return new ClientCredentialsRequest(CLIENT_ID, CLIENT_SECRET, "client_credentials", SCOPE, AUDIENCE,
+                actorId, organizationId);
+    }
+
+    private void organizationAssertions(String clientId, String audience, String scope) throws Exception {
+        Path registry = Files.createTempFile("organization-assertions", ".txt");
+        String json = "{\"audiences\":{\"" + audience + "\":[\"" + scope + "\"]}}";
+        Files.writeString(registry, clientId + " test " + scope + " organization_assert=" + json + "\n");
+        ReflectionTestUtils.setField(service, "organizationAssertions", new OrganizationAssertionRegistry(registry.toString()));
+        ReflectionTestUtils.setField(service, "organizations", organizations);
+    }
+
+    private static ApiException rejection(Runnable action) {
+        try {
+            action.run();
+        } catch (ApiException exception) {
+            return exception;
+        }
+        throw new AssertionError("Expected organization token issuance to be rejected");
     }
 
     private String accessToken(Map<String, Object> response) {
