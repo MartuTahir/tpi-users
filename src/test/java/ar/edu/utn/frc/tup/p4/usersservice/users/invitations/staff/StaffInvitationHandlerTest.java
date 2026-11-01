@@ -42,6 +42,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -529,8 +530,8 @@ class StaffInvitationHandlerTest {
 
         handler.register(form(PASSWORD, PASSWORD, "v7"));
 
-        verify(emailPolicy, never()).validate(anyString());
-        verify(emailPolicy, never()).validate(anyString(), any());
+        verify(emailPolicy, never()).validate(anyString(), any(UUID.class));
+        verify(emailPolicy, never()).validate(anyString(), anyList());
     }
 
     @Test

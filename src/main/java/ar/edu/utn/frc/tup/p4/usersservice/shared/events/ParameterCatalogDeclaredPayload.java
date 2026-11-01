@@ -23,6 +23,8 @@ public record ParameterCatalogDeclaredPayload(
      * @param name readable name, in Spanish
      * @param description what it controls, in Spanish
      * @param parameterType {@code COURSE} or {@code SYSTEM}
+     * @param scope {@code PLATFORM} or {@code ORGANIZATION}; a null value is
+     *              read by the Backoffice as {@code ORGANIZATION}
      * @param valueType INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT or ARRAY
      * @param defaultValue factory value, the one the code uses as fallback
      * @param validationRules declarative rules, or null
@@ -33,6 +35,7 @@ public record ParameterCatalogDeclaredPayload(
             String name,
             String description,
             String parameterType,
+            String scope,
             String valueType,
             Object defaultValue,
             Object validationRules,

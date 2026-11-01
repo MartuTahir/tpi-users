@@ -6,7 +6,8 @@ import jakarta.validation.constraints.NotBlank;
  *
  * @param token staff invitation token
  * @param code code received by email
- * @param organizationSlug slug that selects the organization; absent for a platform invitation
+ * @param organizationSlug slug that selects the organization;
+ *        absent for a platform invitation
  */
 public record StaffInvitationVerifyOtpRequest(@NotBlank String token, @NotBlank String code,
         @com.fasterxml.jackson.annotation.JsonProperty("organization_slug") String organizationSlug) {

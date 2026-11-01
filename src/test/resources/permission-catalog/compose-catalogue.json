@@ -1,5 +1,5 @@
 {
-  "revision": "45975d3d62708f8fff4e803bcb3fab690b4fe8f2429e707e92191230872a8b5f",
+  "revision": "060d24f6b073a866cb98a68eb01528dcada23d5cce04a39daa7a84254e93a5c7",
   "permissions": [
     {
       "code": "accounting.account-self.read",
@@ -3592,16 +3592,6 @@
       "service": "users-service",
       "default_packs": [
         "ADMIN"
-      ]
-    },
-    {
-      "code": "users.platform-settings.write",
-      "label": "Ajustes de plataforma: editar",
-      "description": "Consultar y actualizar los ajustes globales de la plataforma.",
-      "scope": "platform",
-      "service": "users-service",
-      "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
       ]
     },
     {

@@ -3,17 +3,17 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.GitProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.providers.GitProviderIdentity;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GitProviderLinkService;
-import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformSettingsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -49,19 +49,21 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
     @Autowired UserService users;
     @Autowired UserRepository repo;
     @Autowired GitProviderLinkService gitLinks;
-    @Autowired PlatformSettingsService settings;
+    @Autowired OrganizationRepository organizations;
     @Autowired ObjectMapper json;
 
-    @AfterEach
-    void restoreDefault() {
-        settings.changeGitLinkRequired(true);
+    private Organization organization(boolean linkRequired) {
+        Organization organization = Organization.create("onb-" + UUID.randomUUID().toString().substring(0, 8),
+                "Onboarding organization");
+        organization.setGitLinkRequired(linkRequired);
+        return organizations.saveAndFlush(organization);
     }
 
-    private User activeStudent() {
-        User u = User.create("Ana", "P", "onb-opt-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", Role.STUDENT, "v1");
-        u.forceStatusForTest(AccountStatus.ACTIVE);
-        return repo.saveAndFlush(u);
+    private User activeStudent(Organization organization) {
+        User user = User.createForOrganization(organization.getId(), "Ana", "P",
+                "onb-opt-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return repo.saveAndFlush(user);
     }
 
     private GitProviderIdentity identityOf(User u) {
@@ -70,7 +72,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void a_required_link_keeps_onboarding_pending_and_says_so_on_me() {
-        User u = activeStudent();
+        User u = activeStudent(organization(true));
 
         users.completeOnboarding(u.getId(), true);
 
@@ -81,8 +83,7 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void an_optional_link_lets_the_student_finish_with_the_tour_alone() {
-        settings.changeGitLinkRequired(false);
-        User u = activeStudent();
+        User u = activeStudent(organization(false));
 
         users.completeOnboarding(u.getId(), true);
 
@@ -95,25 +96,26 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void a_student_stuck_before_the_change_is_released_on_the_next_me_exactly_once() {
-        User u = activeStudent();
+        Organization organization = organization(true);
+        User u = activeStudent(organization);
         users.completeOnboarding(u.getId(), true);
         assertThat(users.me(u.getId()).firstLogin()).isTrue();
 
-        settings.changeGitLinkRequired(false);
+        organization.setGitLinkRequired(false);
+        organizations.save(organization);
 
-        users.releaseOnboardingIfReady(u.getId(), settings::gitLinkRequired);
+        users.releaseOnboardingIfReady(u.getId(), () -> users.gitLinkRequired(u.getOrganizationId()));
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
-        users.releaseOnboardingIfReady(u.getId(), settings::gitLinkRequired);
+        users.releaseOnboardingIfReady(u.getId(), () -> users.gitLinkRequired(u.getOrganizationId()));
         users.completeOnboarding(u.getId(), true);
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isEqualTo(1);
     }
 
     @Test
     void a_student_who_has_not_done_the_tour_is_not_released_by_the_change() {
-        User u = activeStudent();
+        User u = activeStudent(organization(false));
 
-        settings.changeGitLinkRequired(false);
-        users.releaseOnboardingIfReady(u.getId(), settings::gitLinkRequired);
+        users.releaseOnboardingIfReady(u.getId(), () -> users.gitLinkRequired(u.getOrganizationId()));
 
         assertThat(users.me(u.getId()).firstLogin()).isTrue();
         assertThat(countOutboxEvents(u.getId(), "PROFILE_COMPLETED")).isZero();
@@ -121,19 +123,19 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void turning_the_requirement_back_on_does_not_reopen_a_finished_onboarding() {
-        settings.changeGitLinkRequired(false);
-        User u = activeStudent();
+        Organization organization = organization(false);
+        User u = activeStudent(organization);
         users.completeOnboarding(u.getId(), true);
 
-        settings.changeGitLinkRequired(true);
+        organization.setGitLinkRequired(true);
+        organizations.save(organization);
 
         assertThat(users.me(u.getId()).firstLogin()).isFalse();
     }
 
     @Test
     void a_student_who_skipped_the_link_can_link_later_from_the_profile() {
-        settings.changeGitLinkRequired(false);
-        User u = activeStudent();
+        User u = activeStudent(organization(false));
         users.completeOnboarding(u.getId(), true);
 
         gitLinks.link(u.getId(), GitProvider.GITHUB, identityOf(u));
@@ -148,15 +150,18 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void me_is_reachable_while_onboarding_is_pending_and_releases_the_student() throws Exception {
-        User u = activeStudent();
+        Organization organization = organization(true);
+        User u = activeStudent(organization);
         users.completeOnboarding(u.getId(), true);
-        settings.changeGitLinkRequired(false);
+        organization.setGitLinkRequired(false);
+        organizations.save(organization);
 
         HttpResponse<String> response = HttpClient.newHttpClient().send(
                 HttpRequest.newBuilder()
                         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                         .header(IdentityHeaders.USER_ID, u.getId().toString())
                         .header(IdentityHeaders.USER_ROLES, "STUDENT")
+                        .header(IdentityHeaders.ORGANIZATION_ID, u.getOrganizationId().toString())
                         .uri(URI.create("http://localhost:" + port + "/api/users/me"))
                         .GET().build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -169,12 +174,13 @@ class OnboardingGitLinkOptionalIT extends AbstractIntegrationTest {
 
     @Test
     void git_link_required_on_me_is_only_for_students() {
-        User professor = User.create("Pablo", "P", "onb-prof-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", Role.PROFESSOR, "v1");
+        Organization organization = organization(true);
+        User professor = User.createForOrganization(organization.getId(), "Pablo", "P",
+                "onb-prof-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.PROFESSOR, "v1");
         professor.forceStatusForTest(AccountStatus.ACTIVE);
         repo.saveAndFlush(professor);
 
         assertThat(users.me(professor.getId()).gitLinkRequired()).isFalse();
-        assertThat(users.me(activeStudent().getId()).gitLinkRequired()).isTrue();
+        assertThat(users.me(activeStudent(organization).getId()).gitLinkRequired()).isTrue();
     }
 }

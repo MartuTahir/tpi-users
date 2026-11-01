@@ -20,13 +20,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The only path that changes the institutional domains: an authenticated read
- * of the Backoffice parameter, on startup, on every refresh interval and when
- * an event hints that the value moved. Reads run one at a time on a thread of
- * their own, so a slow Backoffice never holds the shared scheduler or the
- * Kafka consumer. Requests made while a read is queued join it, and reads are
- * at least min-read-interval apart, so a flood of hints costs Backoffice at
- * most one read per interval per instance.
+ * Refreshes shared Backoffice values that are not organization scoped. PAR-26 is
+ * fetched on demand by organization and is cached by {@link InstitutionalDomainsProvider}.
  */
 @SuppressWarnings("PMD.CommentSize") // The concurrency contract needs the lines.
 @Component
@@ -38,9 +33,6 @@ public class InstitutionalDomainsRefresher {
 
     /** Fetches the parameter from Backoffice. */
     private final BackofficeParameterClient client;
-
-    /** Cache the fetched value reconciles. */
-    private final InstitutionalDomainsProvider domains;
 
     /** DEC-56: the trusted-device limit read in the same cycle. */
     private final TrustedDeviceLimitProvider limits;
@@ -71,7 +63,6 @@ public class InstitutionalDomainsRefresher {
 
     /**
      * @param parameterClient fetches the parameter from Backoffice
-     * @param domainsProvider the cache the fetched value reconciles
      * @param limitProvider the trusted-device limit cache
      * @param dynamicParameters the t01.* parameters cache
      * @param refreshEvery time between periodic reads
@@ -79,12 +70,11 @@ public class InstitutionalDomainsRefresher {
      */
     @Autowired
     public InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
-                                         InstitutionalDomainsProvider domainsProvider,
                                          TrustedDeviceLimitProvider limitProvider,
                                          DynamicParameters dynamicParameters,
                                          @Value("${users.backoffice.refresh-interval:PT5M}") Duration refreshEvery,
                                          @Value("${users.backoffice.min-read-interval:PT30S}") Duration minReadGap) {
-        this(parameterClient, domainsProvider, limitProvider, dynamicParameters,
+        this(parameterClient, limitProvider, dynamicParameters,
                 new Schedule(refreshEvery, minReadGap),
                 Executors.newSingleThreadScheduledExecutor(task -> {
                     Thread thread = new Thread(task, "backoffice-parameters");
@@ -96,7 +86,6 @@ public class InstitutionalDomainsRefresher {
 
     /**
      * @param parameterClient fetches the parameter from Backoffice
-     * @param domainsProvider the cache the fetched value reconciles
      * @param limitProvider the trusted-device limit cache
      * @param dynamicParameters the t01.* parameters cache
      * @param schedule time between periodic reads and between the start of two reads
@@ -104,13 +93,11 @@ public class InstitutionalDomainsRefresher {
      * @param timeSource source of "now"
      */
     InstitutionalDomainsRefresher(BackofficeParameterClient parameterClient,
-                                  InstitutionalDomainsProvider domainsProvider,
                                   TrustedDeviceLimitProvider limitProvider,
                                   DynamicParameters dynamicParameters,
                                   Schedule schedule,
                                   ScheduledExecutorService readWorker, Clock timeSource) {
         this.client = parameterClient;
-        this.domains = domainsProvider;
         this.limits = limitProvider;
         this.dynamic = dynamicParameters;
         this.limitKey = limitProvider.backofficeKey();
@@ -154,11 +141,6 @@ public class InstitutionalDomainsRefresher {
     synchronized void read() {
         readQueued.set(false);
         lastRead = clock.instant();
-        client.fetchDomainParameter().ifPresent(value -> {
-            if (domains.reconcile(value.domains(), value.version())) {
-                requestRead();
-            }
-        });
         // DEC-56: the trusted-device limit rides the same cycle, so one hint or one tick
         // costs Backoffice at most one read per parameter.
         client.fetchIntegerParameter(limitKey).ifPresent(value -> {

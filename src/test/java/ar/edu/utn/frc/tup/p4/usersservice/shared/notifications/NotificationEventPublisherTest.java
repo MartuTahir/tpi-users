@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoUrls;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -55,7 +56,8 @@ class NotificationEventPublisherTest {
     private NotificationEventPublisher publisher() {
         return new NotificationEventPublisher(outbox, new KafkaTopicsProperties(
                 "users.events", "notifications.events", "identity.audit.events", "courses.events"),
-                new NotificationEventWire(), organizations);
+                new NotificationEventWire(), organizations,
+                new OrganizationLogoUrls("/api/users/public", "https://app.example.edu"));
     }
 
     @Test
@@ -171,6 +173,26 @@ class NotificationEventPublisherTest {
         JsonNode root = NOTIFICATIONS_MIRROR.readTree(jsonCaptor.getValue());
         assertThat(root.path("organization_id").asText()).isEqualTo(organizationId.toString());
         assertThat(root.path("payload").has("organization")).isFalse();
+    }
+
+    @Test
+    void an_uploaded_logo_is_sent_as_an_absolute_url_on_the_public_frontend_origin() throws Exception {
+        UUID userId = UUID.randomUUID();
+        Organization organization = Organization.create("uba", "Universidad de Buenos Aires");
+        organization.changeLogo("organizations/" + organization.getId()
+                + "/logo-6f1c0f4e-0000-4000-8000-000000000001.png");
+        when(outbox.userOrganization(userId)).thenReturn(organization.getId());
+        when(organizations.findById(organization.getId())).thenReturn(Optional.of(organization));
+
+        publisher().send(EmailType.TWO_FACTOR_CODE, userId, "ana@frc.utn.edu.ar",
+                Map.of("firstNames", "Ana", "code", "123456"));
+
+        verify(outbox).publishSerialized(eq("notifications.events"), eq(userId.toString()),
+                envelopeCaptor.capture(), eq("user"), eq(userId), jsonCaptor.capture());
+
+        JsonNode branding = NOTIFICATIONS_MIRROR.readTree(jsonCaptor.getValue()).path("payload").path("organization");
+        assertThat(branding.path("logo_url").asText()).isEqualTo("https://app.example.edu"
+                + "/api/users/public/organizations/uba/logo/6f1c0f4e-0000-4000-8000-000000000001");
     }
 
     @Test

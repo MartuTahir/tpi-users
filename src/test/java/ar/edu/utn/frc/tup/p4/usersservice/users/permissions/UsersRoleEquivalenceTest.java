@@ -62,8 +62,6 @@ class UsersRoleEquivalenceTest {
             Map.entry("LegalAdminController#cancel", Set.of("users.legal-terms.write")),
             Map.entry("LegalAdminController#delete", Set.of("users.legal-terms.write")),
             Map.entry("LegalAdminController#updateSettings", Set.of("users.legal-terms.write")),
-            Map.entry("PlatformSettingsController#gitLink", Set.of("users.platform-settings.write")),
-            Map.entry("PlatformSettingsController#changeGitLink", Set.of("users.platform-settings.write")),
             Map.entry("PlatformStatsController#stats", Set.of("platform.user-stats.read"))));
 
     /** Controller#method to the person roles allowed before permission enforcement. */
@@ -100,8 +98,6 @@ class UsersRoleEquivalenceTest {
 
     /** Platform-only permissions use the platform pack for their default grant. */
     private static final Map<String, Set<String>> PLATFORM_ROLE_EXCEPTIONS = Map.of(
-            "PlatformSettingsController#gitLink", Set.of("ADMIN"),
-            "PlatformSettingsController#changeGitLink", Set.of("ADMIN"),
             "PlatformStatsController#stats", Set.of("ADMIN"));
 
     private static final Map<String, Set<String>> GUARDED_PERMISSIONS = new TreeMap<>();

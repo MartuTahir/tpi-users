@@ -35,7 +35,8 @@ class OrganizationLifecycleServiceTest {
     private final KafkaTopicsProperties topics = new KafkaTopicsProperties(
             "users.events", "notifications.events", "identity.audit.events", "courses.events");
     private final OrganizationLifecycleService service = new OrganizationLifecycleService(
-            organizations, users, ephemeral, events, topics, statuses);
+            organizations, users, ephemeral, events, topics, statuses,
+            org.mockito.Mockito.mock(ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard.class));
 
     @AfterEach
     void clearTransactionSynchronization() {

@@ -22,11 +22,28 @@ public final class PermissionEvaluator {
     }
 
     public void require(AuthzIdentity identity, String permission, String[] legacyRoles, boolean sensitive) {
+        require(identity, permission, legacyRoles, sensitive, new String[0]);
+    }
+
+    public void require(AuthzIdentity identity, String permission, String[] legacyRoles, boolean sensitive,
+                        String[] serviceScopes) {
         if (!permission.matches("[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*\\.[a-z][a-z0-9-]*")) {
             throw new IllegalArgumentException("Permission must have three lowercase segments");
         }
-        // Service and assessment credentials remain under the host's scope policy.
-        if (identity.excluded()) { return; }
+        if (identity.isAssessment()) { return; }
+        if (identity.isService()) {
+            java.util.Set<String> declared = serviceScopes == null ? java.util.Set.of()
+                    : new java.util.HashSet<>(java.util.Arrays.asList(serviceScopes));
+            declared.removeIf(PreAuthorizeSupport::isServiceRole);
+            boolean allowed = !declared.isEmpty() && identity.serviceScopes().stream()
+                    .filter(scope -> !PreAuthorizeSupport.isServiceRole(scope)).anyMatch(declared::contains);
+            String reason = allowed ? "service_scope_granted"
+                    : declared.isEmpty() ? "service_scope_not_declared" : "service_scope_missing";
+            Decision decision = Decision.withoutSource(allowed, reason);
+            logger.decision(identity, permission, properties.getMode(), decision);
+            if (!allowed) { throw new PermissionDeniedException(); }
+            return;
+        }
         var mode = properties.getMode();
         Decision decision;
         if (!identity.valid()) {

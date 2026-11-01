@@ -33,6 +33,10 @@ public enum UsersErrorCode {
     UNAUTHENTICATED(ErrorTypes.NOT_AUTHENTICATED, HttpStatus.UNAUTHORIZED),
     /** The caller is known but not allowed to do this. */
     FORBIDDEN(ErrorTypes.ACCESS_DENIED, HttpStatus.FORBIDDEN),
+    /** The asserted organization differs from the signed gateway organization. */
+    ORGANIZATION_MISMATCH(ErrorTypes.ORGANIZATION_MISMATCH, HttpStatus.FORBIDDEN),
+    /** A tenant service call has no signed organization context. */
+    ORGANIZATION_REQUIRED(ErrorTypes.ORGANIZATION_REQUIRED, HttpStatus.FORBIDDEN),
     /** A write conflicts with existing data (not e-mail, not legajo). */
     CONFLICT(ErrorTypes.CONFLICT, HttpStatus.CONFLICT),
     /** Unexpected failure; the body carries no internal detail. */
@@ -124,6 +128,10 @@ public enum UsersErrorCode {
     USERS_BANNER_NOT_UPLOADED(ErrorTypes.BANNER_NOT_UPLOADED, HttpStatus.NOT_FOUND),
     /** Another banner change was saved first. */
     USERS_BANNER_CONFLICT(ErrorTypes.BANNER_CONFLICT, HttpStatus.CONFLICT),
+    /** The organization logo has a disallowed type, size or content. */
+    USERS_INVALID_LOGO(ErrorTypes.INVALID_LOGO, HttpStatus.BAD_REQUEST),
+    /** No organization logo was uploaded for that key. */
+    USERS_LOGO_NOT_UPLOADED(ErrorTypes.LOGO_NOT_UPLOADED, HttpStatus.BAD_REQUEST),
     /** The asset has a disallowed type, size or content. */
     USERS_INVALID_ASSET(ErrorTypes.INVALID_ASSET, HttpStatus.BAD_REQUEST),
     /** No asset was uploaded for that key. */

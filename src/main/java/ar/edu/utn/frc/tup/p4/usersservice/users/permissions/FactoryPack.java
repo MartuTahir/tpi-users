@@ -772,8 +772,7 @@ public enum FactoryPack {
                 "platform.pack.write",
                 "platform.support.access",
                 "platform.support.write",
-                "platform.user-stats.read",
-                "users.platform-settings.write");
+                "platform.user-stats.read");
     }
 
     private static Set<String> combine(Set<String> first, Set<String> second) {

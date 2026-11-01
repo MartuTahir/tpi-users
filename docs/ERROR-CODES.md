@@ -167,6 +167,8 @@ Produced by the exception handler and the security chain for anything that is no
 | `ROUTE_NOT_FOUND` | 404 | `route-not-found` | — | The route does not exist, or the resource behind a lookup route is not there (e.g. mini profile). Never a 401. | Show a not-found state; never log the user out. |
 | `UNAUTHENTICATED` | 401 | `not-authenticated` | — | No validated identity: the security chain or an unauthenticated caller. | Close the local session and go to login (same branch as `USERS_SESSION_CLOSED`). |
 | `FORBIDDEN` | 403 | `access-denied` | — | The caller is known but not allowed to do this. | Show the no-permission message; do not log out. |
+| `ORGANIZATION_MISMATCH` | 403 | `organization-mismatch` | — | The `organization_id` query parameter differs from the signed organization forwarded by the gateway. | Do not log out: refresh the organization context and retry with the current one. |
+| `ORGANIZATION_REQUIRED` | 403 | `organization-required` | — | A service call to a tenant route carries no signed organization context. | Do not log out: the caller must use a service token with `org_id`. |
 | `CONFLICT` | 409 | `conflict` | — | A write conflicts with existing data that is not an e-mail or a legajo (a setting changed concurrently, or a uniqueness violation on an unknown index). | Ask the user to reload and retry. |
 | `INTERNAL_ERROR` | 500 | `internal-error` | — | Unexpected failure (any other 5xx). The body carries no internal detail. | Show the generic error; offer to retry; log `request_id`. |
 | `SERVICE_UNAVAILABLE` | 503 | `service-unavailable` | `dependency` (string; only on the variants below) | A dependency did not answer. Variants by `type`: `service-unavailable` (default, no params), `storage-unavailable` (`dependency: storage`), `course-unavailable` (`dependency: courses`), `google-unavailable` (`dependency: google`). Users sends no `Retry-After` here; the gateway adds one when its circuit breaker answers. | Retry once after a short wait (honor `Retry-After` / `retryAfterSeconds` when present), then show the unavailable message. |
@@ -253,9 +255,9 @@ Linking a GitHub or Bitbucket account to the user.
 | `USERS_GITHUB_EMAIL_PERMISSION_REQUIRED` | 502 | `github-email-permission-required` | `provider` (string, always `GITHUB`) | The GitHub e-mail permission was not granted. | Ask the user to grant it and retry. |
 | `USERS_GITHUB_EMAIL_MISMATCH` | 409 | `github-email-mismatch` | `provider` (string), `providerUsername` (string), `providerEmail` (string, masked `r***@domain`), `accountEmail` (string, masked); root copies `provider`, `provider_username`, `provider_email`, `account_email` | The verified provider e-mail differs from the account e-mail. Both addresses arrive masked. Used for Bitbucket too, despite the name. | Show the masked addresses and tell the user to fix the e-mail at the provider. |
 
-### Avatar, banner & assets (11)
+### Avatar, banner, logo & assets (13)
 
-Uploads. The three `INVALID_*` codes carry the same media rejection params (see below the table).
+Uploads. The four `INVALID_*` codes carry the same media rejection params (see below the table).
 
 | `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
 |---|---|---|---|---|---|
@@ -265,13 +267,15 @@ Uploads. The three `INVALID_*` codes carry the same media rejection params (see 
 | `USERS_INVALID_BANNER` | 400 | `invalid-banner` | media rejection params (below) | The banner has a disallowed type, size or content. | Explain next to the banner using `reason`, `allowedTypes`, `max`. |
 | `USERS_BANNER_NOT_UPLOADED` | 404 | `banner-not-uploaded` | — | No banner object was uploaded for that key. | Upload again. |
 | `USERS_BANNER_CONFLICT` | 409 | `banner-conflict` | — | Another banner change was saved first. | Reload the profile and retry. |
+| `USERS_INVALID_LOGO` | 400 | `invalid-logo` | media rejection params (below) | The organization logo has a disallowed type, size (max 2 MiB) or content. | Explain next to the logo using `reason`, `allowedTypes`, `max`. |
+| `USERS_LOGO_NOT_UPLOADED` | 400 | `logo-not-uploaded` | — | No logo object was uploaded for that key. | Upload again. |
 | `USERS_INVALID_ASSET` | 400 | `invalid-asset` | media rejection params (below) | The asset has a disallowed type, size or content. | Explain using `reason`, `allowedTypes`, `max`. |
 | `USERS_ASSET_NOT_UPLOADED` | 400 | `asset-not-uploaded` | — | No asset object was uploaded for that key. | Upload again. |
 | `USERS_ASSET_NOT_FOUND` | 404 | `asset-not-found` | — | No asset exists for that hash. | Show a not-found state. |
 | `USERS_ASSET_BUSY` | 429 | `asset-busy` | `retryAfterSeconds` (number; today always 2); root copy `retry_after_seconds`; header `Retry-After` | Asset processing is saturated; nothing was written. | Retry automatically after `retryAfterSeconds`. |
 | `USERS_STORAGE_QUOTA_EXCEEDED` | 507 | `storage-quota-exceeded` | — | The asset storage is full. | Tell the user to free space or contact an admin. |
 
-**Media rejection params** (`USERS_INVALID_AVATAR`, `USERS_INVALID_BANNER`, `USERS_INVALID_ASSET`),
+**Media rejection params** (`USERS_INVALID_AVATAR`, `USERS_INVALID_BANNER`, `USERS_INVALID_LOGO`, `USERS_INVALID_ASSET`),
 present when the rejection has a reason; limits come from configuration, never from the caller's input:
 
 | `reason` (string) | Other params |

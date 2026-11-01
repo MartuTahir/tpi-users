@@ -163,6 +163,57 @@ class ProfileImageStorageTest {
                 DeleteObjectRequest.builder().bucket("users-avatars").key("pending/deferred.png").build());
     }
 
+    @Test
+    void a_smaller_ceiling_rejects_an_object_the_default_ceiling_accepts() {
+        when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder()
+                .contentLength(3L * 1024 * 1024).contentType("image/png").build());
+
+        assertThat(storage.verifyUploaded("pending/a.png", errors).length()).isEqualTo(3L * 1024 * 1024);
+        assertThatThrownBy(() -> storage.verifyUploaded("pending/a.png", 2L * 1024 * 1024, errors))
+                .isInstanceOfSatisfying(ApiException.class, error -> {
+                    assertThat(error.getType()).isEqualTo(ErrorTypes.INVALID_BANNER);
+                    assertThat(error.getParams()).containsEntry("max", 2L * 1024 * 1024);
+                });
+        verify(s3).deleteObject(DeleteObjectRequest.builder().bucket("users-avatars").key("pending/a.png").build());
+    }
+
+    @Test
+    void stat_returns_the_stored_type_and_size_without_a_body_and_empty_when_missing() {
+        when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder()
+                .contentLength(8L).contentType("image/png").build());
+
+        var stored = storage.stat("organizations/o/logo-x.png").orElseThrow();
+        assertThat(stored.contentType()).isEqualTo("image/png");
+        assertThat(stored.length()).isEqualTo(8);
+        assertThat(stored.body()).isNull();
+
+        when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(
+                software.amazon.awssdk.services.s3.model.NoSuchKeyException.builder().statusCode(404).build());
+        assertThat(storage.stat("organizations/o/logo-x.png")).isEmpty();
+
+        when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(SdkClientException.create("down"));
+        assertUnavailable(() -> storage.stat("organizations/o/logo-x.png"));
+    }
+
+    @Test
+    void open_streams_the_object_and_maps_missing_to_empty_and_failures_to_unavailable() throws Exception {
+        var response = new software.amazon.awssdk.core.ResponseInputStream<>(
+                GetObjectResponse.builder().contentLength(8L).contentType("image/png").build(),
+                new java.io.ByteArrayInputStream(PNG));
+        when(s3.getObject(any(GetObjectRequest.class))).thenReturn(response);
+
+        var stored = storage.open("organizations/o/logo-x.png").orElseThrow();
+        assertThat(stored.contentType()).isEqualTo("image/png");
+        assertThat(stored.body().readAllBytes()).isEqualTo(PNG);
+
+        when(s3.getObject(any(GetObjectRequest.class))).thenThrow(
+                software.amazon.awssdk.services.s3.model.NoSuchKeyException.builder().statusCode(404).build());
+        assertThat(storage.open("organizations/o/logo-x.png")).isEmpty();
+
+        when(s3.getObject(any(GetObjectRequest.class))).thenThrow(SdkClientException.create("down"));
+        assertUnavailable(() -> storage.open("organizations/o/logo-x.png"));
+    }
+
     private static StorageProperties configured() {
         return new StorageProperties("http://garage:3900", "http://public:3900",
                 "garage", "users-avatars", "access", "secret");
