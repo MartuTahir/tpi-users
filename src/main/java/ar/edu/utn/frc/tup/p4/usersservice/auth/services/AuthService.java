@@ -366,7 +366,8 @@ public class AuthService {
     }
 
     /**
-     * Phase two can remember the browser (DEC-56); emergency codes never do.
+     * Phase two can remember the browser (DEC-56); emergency codes never do, and neither does an
+     * account with a forced password change pending (the change would revoke the device).
      * @param challengeId open challenge identifier
      * @param code submitted factor
      * @param organizationId organization scope, or null for platform accounts
@@ -390,7 +391,10 @@ public class AuthService {
             ephemeralTokens.consume(key);
             ephemeralTokens.consume(channelKey(challengeId, organizationId));
             TokenResponse issued = completeLogin(userId, client);
-            return new VerifyResult(issued, remember && trustedDevices.remember(userId, transport, client));
+            // The offer is hidden at login, but the flag in the body is client-controlled: the
+            // eligibility is decided again here, so a forced change never leaves a trusted device.
+            boolean eligible = remember && !credentials.tokenData(userId).mustChangePassword();
+            return new VerifyResult(issued, eligible && trustedDevices.remember(userId, transport, client));
         });
     }
 

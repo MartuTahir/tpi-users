@@ -23,7 +23,8 @@ public record LoginResponse(
         DeliveryChannel channel,
         @JsonProperty("alternate_available") boolean alternateAvailable,
         @JsonProperty("second_factor") SecondFactorMethod secondFactor,
-        @Schema(description = "DEC-56: whether the screen may offer to remember this device (the limit is above 0).")
+        @Schema(description = "DEC-56: whether the screen may offer to remember this device (the limit is above 0 "
+                + "and no forced password change is pending).")
         @JsonProperty("remember_device_allowed") boolean rememberDeviceAllowed) {
 
     /**
