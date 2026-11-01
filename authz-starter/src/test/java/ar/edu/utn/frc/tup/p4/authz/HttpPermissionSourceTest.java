@@ -7,6 +7,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +27,14 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class HttpPermissionSourceTest {
     final RestClient.Builder builder = RestClient.builder().baseUrl("http://users.test");
     final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
-    final HttpPermissionSource source = new HttpPermissionSource(builder.build(), () -> "service-token-fixture", new AuthzProperties.Headers());
+    final AtomicReference<String> requestedAudience = new AtomicReference<>();
+    final AtomicReference<Set<String>> requestedScopes = new AtomicReference<>();
+    final HttpPermissionSource source = new HttpPermissionSource(builder.build(),
+            (audience, scopes, onBehalfOf, organizationId) -> {
+                requestedAudience.set(audience);
+                requestedScopes.set(Set.copyOf(scopes));
+                return "service-token-fixture";
+            }, new AuthzProperties.Headers());
 
     @AfterEach void cleanup() { RequestContextHolder.resetRequestAttributes(); }
 
@@ -41,6 +50,8 @@ class HttpPermissionSourceTest {
                 .andRespond(withSuccess("{\"user_id\":\"" + USER + "\",\"organization_id\":\"" + ORG
                         + "\",\"version\":17,\"permissions\":[\"" + PERMISSION + "\"]}", MediaType.APPLICATION_JSON));
         assertThat(source.load(USER)).isEqualTo(snapshot(USER));
+        assertThat(requestedAudience).hasValue("users-service");
+        assertThat(requestedScopes).hasValue(Set.of("users.authz.read"));
         server.verify();
     }
     @Test void gatewayRequestIdFormatIsPreserved() {

@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.authz;
 import static ar.edu.utn.frc.tup.p4.authz.TestFixtures.*;
 import static org.assertj.core.api.Assertions.*;
 import java.util.Set;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.support.AopUtils;
@@ -42,10 +44,33 @@ class AutoConfigurationTest {
     @Test void activeModeFailsStartupWithoutSource() {
         runner.withPropertyValues("authz.mode=on").run(context -> assertThat(context).hasFailed());
     }
+    @Test void sharedServiceTokenProviderIsCreatedOnlyWhenConfigured() {
+        runner.withPropertyValues("authz.service-token.url=http://gateway.test/api/users/public/auth/token",
+                        "authz.service-token.client-id=course-service", "authz.service-token.client-secret=secret",
+                        "authz.service-token.cache-max-entries=42")
+                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+                .run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(HttpServiceTokenProvider.class)
+                            .hasSingleBean(ServiceTokenProvider.class);
+                    assertThat(context.getBean(AuthzProperties.class).getServiceToken().getCacheMaxEntries()).isEqualTo(42);
+                });
+    }
+    @Test void hostServiceTokenProviderTakesPrecedenceOverTheSharedDefault() {
+        ServiceTokenProvider host = (audience, scopes, onBehalfOf, organizationId) -> "host-token";
+        runner.withPropertyValues("authz.service-token.url=http://gateway.test/api/users/public/auth/token",
+                        "authz.service-token.client-id=course-service", "authz.service-token.client-secret=secret")
+                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
+                .withBean(ServiceTokenProvider.class, () -> host)
+                .run(context -> {
+                    assertThat(context).hasNotFailed().doesNotHaveBean(HttpServiceTokenProvider.class);
+                    assertThat(context.getBean(ServiceTokenProvider.class)).isSameAs(host);
+                });
+    }
     @Test void httpSourceAndPropertiesAreConfigured() {
         runner.withPropertyValues("authz.mode=on", "authz.users-base-url=http://users.test", "authz.cache.ttl=30s",
                         "authz.cache.stale-grace=2m", "authz.headers.user-id=X-Actor")
-                .withBean(ServiceTokenProvider.class, () -> () -> "test-service-token")
+                .withBean(ServiceTokenProvider.class,
+                        () -> (audience, scopes, onBehalfOf, organizationId) -> "test-service-token")
                 .run(context -> {
                     assertThat(context).hasNotFailed().hasSingleBean(HttpPermissionSource.class);
                     var props = context.getBean(AuthzProperties.class);
@@ -87,7 +112,8 @@ class AutoConfigurationTest {
     @Test void configuredHttpSourceRequiresJacksonExplicitly() {
         runner.withClassLoader(new FilteredClassLoader(JacksonSupport.PACKAGE))
                 .withPropertyValues("authz.mode=on", "authz.users-base-url=http://users.test")
-                .withBean(ServiceTokenProvider.class, () -> () -> "test-service-token")
+                .withBean(ServiceTokenProvider.class,
+                        () -> (audience, scopes, onBehalfOf, organizationId) -> "test-service-token")
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context.getStartupFailure()).hasRootCauseMessage(JacksonSupport.REQUIRED_MESSAGE);

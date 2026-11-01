@@ -11,6 +11,7 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 class AnnotationValidatorTest {
     final WebApplicationContextRunner runner = new WebApplicationContextRunner()
@@ -41,6 +42,36 @@ class AnnotationValidatorTest {
         public String missing() { return "no"; }
     }
 
+    static class ValidServiceScopes {
+        @PreAuthorize("hasAuthority('course.cohort.read') and hasRole('MS')")
+        @RequirePermission(value = "course.cohort.read", serviceScopes = "course.cohort.read")
+        public String read() { return "ok"; }
+    }
+
+    static class ServiceOnlyScope {
+        @PreAuthorize("hasRole('MS') and hasAuthority('users.assets.write')")
+        @RequirePermission(value = "users.assets.write", serviceScopes = "users.assets.write")
+        public String write() { return "ok"; }
+    }
+
+    static class MixedPersonAndServiceScope {
+        @PreAuthorize("principal.isPerson() or hasAuthority('users.profile.read')")
+        @RequirePermission(value = "users.profile.read", serviceScopes = "users.profile.read")
+        public String read() { return "ok"; }
+    }
+
+    static class InvalidServiceScopes {
+        @PreAuthorize("hasAuthority('course.cohort.read')")
+        @RequirePermission(value = "course.cohort.read", serviceScopes = "course.cohort.write")
+        public String read() { return "no"; }
+    }
+
+    static class RoleNamedAsServiceScope {
+        @PreAuthorize("hasRole('MS')")
+        @RequirePermission(value = "course.cohort.read", serviceScopes = "MS")
+        public String read() { return "no"; }
+    }
+
     @Configuration(proxyBeanMethods = false)
     static class GoodConfig {
         @Bean Good good() { return new Good(); }
@@ -61,6 +92,31 @@ class AnnotationValidatorTest {
     static class UnlistedConfig {
         @Bean Good good() { return new Good(); }
         @Bean Unlisted unlisted() { return new Unlisted(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ValidServiceScopesConfig {
+        @Bean ValidServiceScopes scoped() { return new ValidServiceScopes(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ServiceOnlyScopeConfig {
+        @Bean ServiceOnlyScope scoped() { return new ServiceOnlyScope(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class MixedPersonAndServiceScopeConfig {
+        @Bean MixedPersonAndServiceScope scoped() { return new MixedPersonAndServiceScope(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class InvalidServiceScopesConfig {
+        @Bean InvalidServiceScopes scoped() { return new InvalidServiceScopes(); }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class RoleNamedAsServiceScopeConfig {
+        @Bean RoleNamedAsServiceScope scoped() { return new RoleNamedAsServiceScope(); }
     }
 
     private Path catalogue(Path dir) throws IOException {
@@ -106,5 +162,42 @@ class AnnotationValidatorTest {
         runner.withUserConfiguration(GoodConfig.class)
                 .withPropertyValues("authz.catalog-path=" + dir.resolve("absent.json"))
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test void serviceScopesContainedInPreAuthorizeStart() {
+        runner.withUserConfiguration(ValidServiceScopesConfig.class)
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test void aServiceOnlyScopeDoesNotNeedToBeInThePersonCatalogue(@TempDir Path dir) throws IOException {
+        runner.withUserConfiguration(ServiceOnlyScopeConfig.class)
+                .withPropertyValues("authz.catalog-path=" + catalogue(dir))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test void aMixedPersonAndServiceEndpointStillNeedsItsPersonPermission(@TempDir Path dir) throws IOException {
+        runner.withUserConfiguration(MixedPersonAndServiceScopeConfig.class)
+                .withPropertyValues("authz.catalog-path=" + catalogue(dir))
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure()).hasStackTraceContaining("users.profile.read");
+                });
+    }
+
+    @Test void serviceScopesOutsidePreAuthorizeScopesFailWithMethodDetails() {
+        runner.withUserConfiguration(InvalidServiceScopesConfig.class).run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasStackTraceContaining("InvalidServiceScopes.read")
+                    .hasStackTraceContaining("course.cohort.write")
+                    .hasStackTraceContaining("outside @PreAuthorize scopes");
+        });
+    }
+
+    @Test void serviceRoleCannotBeDeclaredAsAServiceScope() {
+        runner.withUserConfiguration(RoleNamedAsServiceScopeConfig.class).run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasStackTraceContaining("Invalid serviceScopes")
+                    .hasStackTraceContaining("RoleNamedAsServiceScope.read");
+        });
     }
 }
