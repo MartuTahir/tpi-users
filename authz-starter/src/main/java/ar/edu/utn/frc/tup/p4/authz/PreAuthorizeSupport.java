@@ -46,8 +46,12 @@ final class PreAuthorizeSupport {
             Pattern.compile("!\\s*has(?:Any)?(?:Role|Authority)\\s*\\([^)]*\\)");
     private static final Pattern GENERIC_CALL = Pattern.compile("\\b(?:isAuthenticated|permitAll)\\s*\\(\\s*\\)");
 
+    private static final Pattern ANY_ROLE_OR_AUTHORITY_CALL =
+            Pattern.compile("(!|\\bnot\\b)?\\s*has(?:Any)?(?:Role|Authority)\\s*\\(([^)]*)\\)");
+
     static boolean admitsService(String expression) {
         if (expression == null || expression.isBlank()) { return false; }
+        if (excludesServiceRole(expression)) { return false; }
         // A negated role guard such as !hasRole('MS') excludes services; it never admits them.
         String positive = NEGATED_CALL.matcher(expression).replaceAll("");
         if (!scopes(positive).isEmpty()) { return true; }
@@ -60,6 +64,34 @@ final class PreAuthorizeSupport {
         // A negated guard such as "and !hasRole('ADMIN')" or a second generic call proves nothing.
         if (!GENERIC_CALL.matcher(positive).find()) { return false; }
         return !isProvenPersonOnlyConjunction(positive);
+    }
+
+    /**
+     * True when the expression is a pure conjunction (no "or", no unknown forms) in which one conjunct negates
+     * a service role, such as {@code isAuthenticated() and !hasRole('MS')}: a service principal always carries
+     * that role, so the whole conjunction is false for it.
+     */
+    private static boolean excludesServiceRole(String expression) {
+        Matcher calls = ANY_ROLE_OR_AUTHORITY_CALL.matcher(expression);
+        boolean negatesServiceRole = false;
+        while (calls.find()) {
+            if (calls.group(1) != null && containsServiceLiteral(calls.group(2))) {
+                negatesServiceRole = true;
+            }
+        }
+        if (!negatesServiceRole) { return false; }
+        String residue = ANY_ROLE_OR_AUTHORITY_CALL.matcher(expression).replaceAll("");
+        residue = GENERIC_CALL.matcher(residue).replaceAll("");
+        return residue.replaceAll("\\band\\b|&&|[()\\s]", "").isEmpty();
+    }
+
+    private static boolean containsServiceLiteral(String arguments) {
+        Matcher literals = STRING_LITERAL.matcher(arguments);
+        while (literals.find()) {
+            String value = literals.group(1) == null ? literals.group(2) : literals.group(1);
+            if (isServiceRole(value)) { return true; }
+        }
+        return false;
     }
 
     /**

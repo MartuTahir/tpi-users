@@ -227,7 +227,8 @@ guard (`isAuthenticated() and !hasRole('ADMIN')`), a second generic call
 (`isAuthenticated() and permitAll()`) or any `or` branch keeps the route
 service-reachable. The same goes for any form the helper cannot prove, such as
 textual `not hasRole('ADMIN')` or `hasRole('ADMIN') == false`: it fails closed.
-Routes with no `@PreAuthorize` at all are still skipped by
+A pure conjunction that negates the service role (`isAuthenticated() and !hasRole('MS')`)
+excludes services and stays person-only. Routes with no `@PreAuthorize` at all are still skipped by
 this check because their policy lives elsewhere.
 
 ### Shared service token provider
