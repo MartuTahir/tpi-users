@@ -48,6 +48,24 @@ class ServiceEndpointArchitectureTest {
         @PreAuthorize("isAuthenticated() and permitAll()")
         public void authenticatedAndPermitAll() { }
 
+        @PreAuthorize("isAuthenticated() and !hasRole('MS')")
+        public void authenticatedAndNotService() { }
+
+        @PreAuthorize("isAuthenticated() and not hasRole('ROLE_MS')")
+        public void authenticatedAndTextualNotService() { }
+
+        @PreAuthorize("hasAuthority('course.cohort.read') and !hasRole('MS')")
+        public void scopeAndNotService() { }
+
+        @PreAuthorize("isAuthenticated() or !hasRole('MS')")
+        public void authenticatedOrNotService() { }
+
+        @PreAuthorize("!hasRole('MS') or isAuthenticated()")
+        public void notServiceOrAuthenticated() { }
+
+        @PreAuthorize("isAuthenticated() and !!hasRole('MS')")
+        public void doubleNegationOfService() { }
+
         @PreAuthorize("isAuthenticated() && !hasAuthority('course.admin')")
         public void authenticatedAndNotAuthority() { }
 
@@ -127,6 +145,29 @@ class ServiceEndpointArchitectureTest {
                 .hasMessageContaining("GET /admin-or-any")
                 .hasMessageContaining("GET /textual-not")
                 .hasMessageContaining("GET /equals-false");
+    }
+
+    @Test void aConjunctionThatExcludesTheServiceRoleIsPersonOnly() throws Exception {
+        var context = context();
+        register(context, "/person-a", Controller.class.getMethod("authenticatedAndNotService"));
+        register(context, "/person-b", Controller.class.getMethod("authenticatedAndTextualNotService"));
+        register(context, "/person-c", Controller.class.getMethod("scopeAndNotService"));
+
+        assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test void excludingTheServiceRoleOnlyCountsInAProvenConjunction() throws Exception {
+        var context = context();
+        register(context, "/either", Controller.class.getMethod("authenticatedOrNotService"));
+        register(context, "/reversed", Controller.class.getMethod("notServiceOrAuthenticated"));
+        register(context, "/double-negation", Controller.class.getMethod("doubleNegationOfService"));
+
+        assertThatThrownBy(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("GET /either")
+                .hasMessageContaining("GET /reversed")
+                .hasMessageContaining("GET /double-negation");
     }
 
     @Test void genericAuthenticatedRoutesPassWithServiceScopesOrANamedException() throws Exception {
