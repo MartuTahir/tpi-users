@@ -29,6 +29,22 @@ class ServiceEndpointArchitectureTest {
 
         @PreAuthorize("!hasRole('MS')")
         public void negativeGuard() { }
+
+        @PreAuthorize("isAuthenticated()")
+        public void anyAuthenticated() { }
+
+        @PreAuthorize("permitAll()")
+        public void everyone() { }
+
+        @PreAuthorize("hasRole('ADMIN') or isAuthenticated()")
+        public void adminOrAnyAuthenticated() { }
+
+        @PreAuthorize("isAuthenticated() and hasRole('ADMIN')")
+        public void authenticatedAdminOnly() { }
+
+        @PreAuthorize("isAuthenticated()")
+        @RequirePermission(value = "course.cohort.read", serviceScopes = "course.cohort.read")
+        public void authenticatedWithServiceScopes() { }
     }
 
     @Test void failsForServiceReachableMappingWithoutServiceScopes() throws Exception {
@@ -54,6 +70,37 @@ class ServiceEndpointArchitectureTest {
     @Test void negativeServiceGuardIsPersonOnly() throws Exception {
         var context = context();
         register(context, "/negative", Controller.class.getMethod("negativeGuard"));
+
+        assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test void failsClosedForGenericAuthenticatedExpressionsThatAdmitServices() throws Exception {
+        var context = context();
+        register(context, "/any", Controller.class.getMethod("anyAuthenticated"));
+        register(context, "/open", Controller.class.getMethod("everyone"));
+        register(context, "/either", Controller.class.getMethod("adminOrAnyAuthenticated"));
+
+        assertThatThrownBy(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("GET /any")
+                .hasMessageContaining("GET /open")
+                .hasMessageContaining("GET /either")
+                .hasMessageContaining("serviceScopes");
+    }
+
+    @Test void genericAuthenticatedRoutesPassWithServiceScopesOrANamedException() throws Exception {
+        var context = context();
+        register(context, "/scoped", Controller.class.getMethod("authenticatedWithServiceScopes"));
+        register(context, "/whoami", Controller.class.getMethod("anyAuthenticated"));
+
+        assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context,
+                Map.of("diagnostics-whoami", "GET /whoami"))).doesNotThrowAnyException();
+    }
+
+    @Test void aRolePairedWithAuthenticationByConjunctionRemainsPersonOnly() throws Exception {
+        var context = context();
+        register(context, "/admin", Controller.class.getMethod("authenticatedAdminOnly"));
 
         assertThatCode(() -> ServiceEndpointArchitecture.assertServiceScopesDeclared(context, Map.of()))
                 .doesNotThrowAnyException();

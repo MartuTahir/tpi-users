@@ -44,6 +44,8 @@ final class PreAuthorizeSupport {
 
     private static final Pattern NEGATED_CALL =
             Pattern.compile("!\\s*has(?:Any)?(?:Role|Authority)\\s*\\([^)]*\\)");
+    private static final Pattern GENERIC_CALL = Pattern.compile("\\b(?:isAuthenticated|permitAll)\\s*\\(\\s*\\)");
+    private static final Pattern CONJUNCTION = Pattern.compile("\\band\\b|&&");
 
     static boolean admitsService(String expression) {
         if (expression == null || expression.isBlank()) { return false; }
@@ -53,7 +55,10 @@ final class PreAuthorizeSupport {
         if (containsServiceRole(ROLE_CALL, positive) || containsServiceRole(AUTHORITY_CALL, positive)) {
             return true;
         }
-        return false;
+        // isAuthenticated() and permitAll() are satisfied by a gateway-authenticated service principal too.
+        // Only a conjunction ("... and hasRole('X')") can narrow them down, so without one the route is
+        // service-reachable even though it never names a service role or scope.
+        return GENERIC_CALL.matcher(positive).find() && !CONJUNCTION.matcher(positive).find();
     }
 
     static boolean usesOnlyDeclaredServiceScopes(String expression, Set<String> declaredScopes) {
