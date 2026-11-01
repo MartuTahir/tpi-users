@@ -48,13 +48,42 @@ class UniquePackNamesMigrationIT extends AbstractIntegrationTest {
             runV216();
 
             assertThat(name(oldest)).isEqualTo("Tutors");
-            assertThat(name(middle)).isEqualTo("TUTORS (2)");
-            assertThat(name(newest)).isEqualTo("tutors (3)");
+            assertThat(name(middle)).isEqualTo(renamed("TUTORS", middle));
+            assertThat(name(newest)).isEqualTo(renamed("tutors", newest));
             assertThat(name(alone)).isEqualTo("Tutors");
             assertThat(name(deleted)).isEqualTo("Tutors");
         } finally {
             restoreIndex();
         }
+    }
+
+    @Test
+    void aRenamedPackNeverTakesANameThatAlreadyExists() throws Exception {
+        UUID organization = organization();
+        Instant start = Instant.now().minus(1, ChronoUnit.DAYS);
+        String longest = "x".repeat(120);
+        jdbc.execute(DROP_INDEX);
+        try {
+            UUID first = pack(organization, "Tutor", start);
+            UUID second = pack(organization, "Tutor", start.plusSeconds(1));
+            UUID taken = pack(organization, "Tutor (2)", start.plusSeconds(2));
+            pack(organization, longest, start);
+            UUID longestCopy = pack(organization, longest, start.plusSeconds(1));
+
+            runV216();
+
+            assertThat(name(first)).isEqualTo("Tutor");
+            assertThat(name(second)).isEqualTo(renamed("Tutor", second));
+            assertThat(name(taken)).isEqualTo("Tutor (2)");
+            assertThat(name(longestCopy)).hasSize(120).endsWith(" (" + longestCopy.toString().substring(0, 8) + ")");
+            assertThat(nameIndexColumns()).isPositive();
+        } finally {
+            restoreIndex();
+        }
+    }
+
+    private static String renamed(String name, UUID pack) {
+        return name + " (" + pack.toString().substring(0, 8) + ")";
     }
 
     private UUID organization() {
@@ -88,15 +117,19 @@ class UniquePackNamesMigrationIT extends AbstractIntegrationTest {
 
     // A failed run must not leave the shared database without the index the other tests rely on.
     private void restoreIndex() {
-        Integer indexes = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.statistics "
-                + "WHERE table_schema = DATABASE() AND table_name = 'permission_packs' "
-                + "AND index_name = 'uq_permission_packs_active_name'", Integer.class);
-        if (indexes != null && indexes == 0) {
+        if (nameIndexColumns() == 0) {
             jdbc.update("DELETE FROM permission_packs WHERE pack_key LIKE 'key-%'");
             jdbc.execute("ALTER TABLE permission_packs "
                     + "ADD COLUMN active_name VARCHAR(120) GENERATED ALWAYS AS "
                     + "(IF(deleted_at IS NULL, name, NULL)) STORED, "
                     + "ADD UNIQUE KEY uq_permission_packs_active_name (scope_key, active_name)");
         }
+    }
+
+    private int nameIndexColumns() {
+        Integer columns = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.statistics "
+                + "WHERE table_schema = DATABASE() AND table_name = 'permission_packs' "
+                + "AND index_name = 'uq_permission_packs_active_name'", Integer.class);
+        return columns == null ? 0 : columns;
     }
 }
