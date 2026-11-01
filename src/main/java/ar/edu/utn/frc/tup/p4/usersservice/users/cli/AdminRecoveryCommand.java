@@ -106,6 +106,10 @@ public class AdminRecoveryCommand {
         UUID id = tx.execute(s -> {
             // DEC-T08: the recovered administrator accepts the global terms on first login.
             User admin = User.createAdmin(firstNames, lastNames, normalizedEmail, encoder.encode(password), null);
+            // A platform account has no guided tour: like AdminBootstrap, onboarding is resolved here, so
+            // accepting the terms is the only gate left. The ONBOARDING gate is checked before TERMS and
+            // the platform console has no onboarding screen to clear it.
+            admin.resolveOnboardingNotApplicable();
             emailScopeGuard.assertAvailable(null, normalizedEmail, admin.getId());
             repo.saveAndFlush(admin);
 

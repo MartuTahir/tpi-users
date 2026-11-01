@@ -43,6 +43,9 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
             // into the TERMS gate (scenario 2a) on its first login.
             assertThat(u.getAcceptedTermsVersion()).isNull();
             assertThat(u.getTermsAcceptedAt()).isNull();
+            // Platform accounts have no onboarding: only the terms gate may remain after the password.
+            assertThat(u.isFirstLogin()).isFalse();
+            assertThat(u.isGuidedTourCompleted()).isTrue();
         });
     }
 
