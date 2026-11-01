@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionS
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -22,6 +23,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -40,7 +42,8 @@ class OrganizationLogoCommandServiceTest {
     private final OrganizationLogoUrls logoUrls =
             new OrganizationLogoUrls("/api/users/public", "https://app.example.edu");
     private final OrganizationLogoCommandService commands = new OrganizationLogoCommandService(organizations,
-            audit, logos, new PlatformOrganizationSupport(effective, mock(StaffInvitationTokenService.class), logos));
+            audit, logos, new PlatformOrganizationSupport(effective, mock(StaffInvitationTokenService.class), logos),
+            mock(PlatformTransactionManager.class));
 
     {
         when(logos.url(any())).thenAnswer(call -> logoUrls.url(call.getArgument(0)));
@@ -76,6 +79,7 @@ class OrganizationLogoCommandServiceTest {
         String previous = "organizations/" + org.getId() + "/logo-" + VERSION + ".png";
         org.changeLogo(previous);
         String promoted = "organizations/" + org.getId() + "/logo-" + NEXT_VERSION + ".png";
+        when(organizations.existsById(org.getId())).thenReturn(true);
         when(organizations.findByIdForUpdate(org.getId())).thenReturn(Optional.of(org));
         when(logos.promote(actor, "pending/k.png", org.getId())).thenReturn(promoted);
 
@@ -84,9 +88,10 @@ class OrganizationLogoCommandServiceTest {
         assertThat(org.getLogoRef()).isEqualTo(promoted);
         assertThat(response.logoUrl()).isEqualTo("/api/users/public/organizations/acme/logo/" + NEXT_VERSION);
         verify(logos).deleteAfterCommit(previous);
+        verify(logos).deleteAfterCommit("pending/k.png");
         ArgumentCaptor<OrganizationBranding> next = ArgumentCaptor.forClass(OrganizationBranding.class);
         verify(audit).recordBranding(eq(org.getId()), eq(actor), any(), next.capture());
-        assertThat(next.getValue().logoUrl()).endsWith("/logo/" + NEXT_VERSION);
+        assertThat(next.getValue().logoUrl()).isEqualTo(promoted);
     }
 
     @Test
@@ -95,6 +100,7 @@ class OrganizationLogoCommandServiceTest {
         Organization org = organization("acme");
         org.updateBranding(null, EXTERNAL, null);
         String promoted = "organizations/" + org.getId() + "/logo-" + VERSION + ".png";
+        when(organizations.existsById(org.getId())).thenReturn(true);
         when(organizations.findByIdForUpdate(org.getId())).thenReturn(Optional.of(org));
         when(logos.promote(actor, "pending/k.png", org.getId())).thenReturn(promoted);
 
@@ -102,6 +108,25 @@ class OrganizationLogoCommandServiceTest {
 
         assertThat(org.getLogoUrl()).isNull();
         assertThat(org.getLogoRef()).isEqualTo(promoted);
+        verify(logos).deleteAfterCommit((String) null);
+    }
+
+    @Test
+    void theStorageWorkRunsBeforeTheRowLockAndAFailedSwapDiscardsTheCopy() {
+        UUID actor = writer();
+        Organization org = organization("acme");
+        String promoted = "organizations/" + org.getId() + "/logo-" + VERSION + ".png";
+        when(organizations.existsById(org.getId())).thenReturn(true);
+        when(logos.promote(actor, "pending/k.png", org.getId())).thenReturn(promoted);
+        when(organizations.findByIdForUpdate(org.getId())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> commands.confirm(actor, org.getId(), "pending/k.png"))
+                .isInstanceOf(ApiException.class);
+
+        var order = inOrder(logos, organizations);
+        order.verify(logos).promote(actor, "pending/k.png", org.getId());
+        order.verify(organizations).findByIdForUpdate(org.getId());
+        order.verify(logos).discard(promoted);
         verify(logos, never()).deleteAfterCommit(anyString());
     }
 
@@ -109,7 +134,7 @@ class OrganizationLogoCommandServiceTest {
     void confirmingForAnUnknownOrganizationNeverTouchesTheStorage() {
         UUID actor = writer();
         UUID id = UUID.randomUUID();
-        when(organizations.findByIdForUpdate(id)).thenReturn(Optional.empty());
+        when(organizations.existsById(id)).thenReturn(false);
 
         assertThatThrownBy(() -> commands.confirm(actor, id, "pending/k.png"))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(404));

@@ -100,10 +100,9 @@ public class OrganizationLogoService {
     }
 
     /**
-     * Verifies an upload and copies it to its final key. The caller saves the key
-     * on the organization inside its transaction; a rollback deletes the promoted
-     * object, so a failed save never leaves a stray live logo. Must run inside that
-     * transaction.
+     * Verifies an upload and copies it to its final key. Touches only storage, so it can run outside any
+     * database lock; the caller must {@link #discard} the returned key if it then fails to save it, and
+     * {@link #deleteAfterCommit} the pending key once it commits.
      *
      * @param actorId the platform actor, who must own the pending key
      * @param pendingKey the key returned by {@link #requestUpload}
@@ -119,10 +118,32 @@ public class OrganizationLogoService {
         String key = LogoRules.toFinalKey(pendingKey, organizationId);
         storage.promote(pendingKey, key);
         storage.requireSignature(pendingKey, key, stored.extension(), stored.length(), ERRORS);
-        // Keep pending/ until the transaction commits, so a rollback can retry the confirm.
+        return key;
+    }
+
+    /**
+     * {@link #promote} for a caller already inside the transaction that saves the key: pending/ is kept until
+     * it commits, so a rollback can retry, and a rollback deletes the promoted object.
+     *
+     * @param actorId the platform actor, who must own the pending key
+     * @param pendingKey the key returned by {@link #requestUpload}
+     * @param organizationId the organization the logo will belong to
+     * @return the final object key
+     */
+    public String promoteInTransaction(UUID actorId, String pendingKey, UUID organizationId) {
+        String key = promote(actorId, pendingKey, organizationId);
         storage.deleteAfterCommit(pendingKey);
         OnRollback.run(() -> storage.deleteQuietly(key));
         return key;
+    }
+
+    /**
+     * Deletes a promoted object that was never saved. Best effort.
+     *
+     * @param key the final object key
+     */
+    public void discard(String key) {
+        storage.deleteQuietly(key);
     }
 
     /**
@@ -146,6 +167,16 @@ public class OrganizationLogoService {
     public Logo stat(String slug, String version) {
         String ref = currentRef(slug, version);
         return storage.stat(ref).map(object -> toLogo(version, object)).orElseThrow(ApiException::routeNotFound);
+    }
+
+    /**
+     * Checks, against the database only, that {@code version} is the current logo of an active organization.
+     *
+     * @param slug public organization slug
+     * @param version the version taken from the URL
+     */
+    public void requireCurrent(String slug, String version) {
+        currentRef(slug, version);
     }
 
     /**

@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -148,7 +149,7 @@ class OrganizationLogoIT extends AbstractIntegrationTest {
         assertThat(secondRef).isNotEqualTo(firstRef);
         verify(s3).deleteObject(deleteOf(firstRef));
         assertThat(brandingAudit.findAll().stream().filter(row -> row.getOrganizationId().equals(id))
-                .anyMatch(row -> logoPath.equals(row.getPreviousBranding().logoUrl()))).isTrue();
+                .anyMatch(row -> firstRef.equals(row.getPreviousBranding().logoUrl()))).isTrue();
     }
 
     @Test
@@ -161,6 +162,8 @@ class OrganizationLogoIT extends AbstractIntegrationTest {
         String ref = organizations.findById(id).orElseThrow().getLogoRef();
         String version = ref.substring(ref.indexOf("logo-") + 5, ref.lastIndexOf('.'));
         String path = "/api/users/public/organizations/" + slug + "/logo/" + version;
+        when(s3.headObject(any(HeadObjectRequest.class))).thenReturn(HeadObjectResponse.builder()
+                .contentType("image/png").contentLength((long) PNG.length).build());
         when(s3.getObject(any(GetObjectRequest.class))).thenAnswer(call -> new ResponseInputStream<>(
                 GetObjectResponse.builder().contentType("image/png").contentLength((long) PNG.length).build(),
                 new ByteArrayInputStream(PNG)));
@@ -178,9 +181,12 @@ class OrganizationLogoIT extends AbstractIntegrationTest {
         assertThat(head.body()).isEmpty();
         assertThat(head.headers().firstValue("Content-Type")).contains("image/png");
 
+        Mockito.clearInvocations(s3);
         HttpResponse<byte[]> conditional = raw(null, "GET", path, null, "If-None-Match", "\"" + version + "\"");
         assertThat(conditional.statusCode()).isEqualTo(304);
         assertThat(conditional.body()).isEmpty();
+        // Answered from the database: the storage is not asked anything.
+        Mockito.verifyNoInteractions(s3);
     }
 
     @Test

@@ -180,16 +180,14 @@ public class PlatformOrganizationService {
                 .orElseThrow(ApiException::routeNotFound);
         OrganizationBranding previous = support.brandingOf(organization);
         String previousRef = organization.getLogoRef();
-        boolean sendsLogo = request.logoUrl() != null;
+        // The one place an absent logo_url is resolved: the stored external URL stays as it is.
+        String logoUrl = request.logoUrl() != null ? request.logoUrl() : organization.getLogoUrl();
         OrganizationBranding next = new OrganizationBranding(request.displayName(),
-                sendsLogo ? request.logoUrl() : previous.logoUrl(), request.primaryColor());
+                logoUrl != null ? logoUrl : previousRef, request.primaryColor());
         if (!previous.equals(next)) {
-            organization.updateBranding(next.displayName(), sendsLogo ? request.logoUrl() : organization.getLogoUrl(),
-                    next.primaryColor());
+            organization.updateBranding(request.displayName(), logoUrl, request.primaryColor());
             organizations.save(organization);
-            if (sendsLogo) {
-                logos.deleteAfterCommit(previousRef);
-            }
+            logos.deleteAfterCommit(request.logoUrl() != null ? previousRef : null);
             audit.recordBranding(organizationId, actorId, previous, next);
         }
         return support.view(organization);
@@ -204,13 +202,14 @@ public class PlatformOrganizationService {
     // Promoted inside the creating transaction: a rollback deletes the copy (see OrganizationLogoService).
     private void promoteLogo(UUID actorId, Organization organization, String logoKey) {
         if (logoKey != null) {
-            organization.changeLogo(logos.promote(actorId, logoKey, organization.getId()));
+            organization.changeLogo(logos.promoteInTransaction(actorId, logoKey, organization.getId()));
         }
     }
 
     private static boolean brandingMatches(Organization organization, PlatformOrganizationCreateRequest request) {
         return java.util.Objects.equals(request.displayName(), organization.getStoredDisplayName())
                 && java.util.Objects.equals(request.logoUrl(), organization.getLogoUrl())
+                && (request.logoKey() != null) == (organization.getLogoRef() != null)
                 && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor());
     }
 

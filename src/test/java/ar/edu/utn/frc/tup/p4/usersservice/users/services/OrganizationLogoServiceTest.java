@@ -84,7 +84,7 @@ class OrganizationLogoServiceTest {
     }
 
     @Test
-    void promote_verifies_with_the_logo_ceiling_copies_checks_the_copy_and_defers_the_pending_delete() {
+    void promote_verifies_with_the_logo_ceiling_copies_and_checks_the_copy_without_registering_anything() {
         when(storage.verifyUploaded(eq(PENDING), eq(LogoRules.MAX_BYTES), any()))
                 .thenReturn(new ProfileImageStorage.Verified("png", 99));
 
@@ -96,7 +96,17 @@ class OrganizationLogoServiceTest {
         order.verify(storage).verifyUploaded(eq(PENDING), eq(LogoRules.MAX_BYTES), any());
         order.verify(storage).promote(PENDING, key);
         order.verify(storage).requireSignature(eq(PENDING), eq(key), eq("png"), eq(99L), any());
-        order.verify(storage).deleteAfterCommit(PENDING);
+        verify(storage, never()).deleteAfterCommit(anyString());
+    }
+
+    @Test
+    void promoting_inside_a_transaction_defers_the_pending_delete() {
+        when(storage.verifyUploaded(eq(PENDING), eq(LogoRules.MAX_BYTES), any()))
+                .thenReturn(new ProfileImageStorage.Verified("png", 99));
+
+        service.promoteInTransaction(ACTOR, PENDING, ORG);
+
+        verify(storage).deleteAfterCommit(PENDING);
     }
 
     @Test
@@ -105,7 +115,7 @@ class OrganizationLogoServiceTest {
                 .thenReturn(new ProfileImageStorage.Verified("png", 99));
         TransactionSynchronizationManager.initSynchronization();
 
-        String key = service.promote(ACTOR, PENDING, ORG);
+        String key = service.promoteInTransaction(ACTOR, PENDING, ORG);
 
         verify(storage, never()).deleteQuietly(key);
         TransactionSynchronizationManager.getSynchronizations()

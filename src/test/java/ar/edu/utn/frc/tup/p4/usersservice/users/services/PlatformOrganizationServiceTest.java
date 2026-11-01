@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff.StaffInvitationTokenService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentCaptor;
 
 import java.util.List;
 import java.util.Optional;
@@ -157,6 +158,73 @@ class PlatformOrganizationServiceTest {
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(400));
         verify(lifecycle, never()).create(anyString(), anyString());
         verify(logos, never()).promote(any(), anyString(), any());
+    }
+
+    @Test
+    void brandingIsComparedAndAuditedAgainstTheStoredLogoNotTheResolvedPath() {
+        UUID actor = writer();
+        Organization org = organization("acme");
+        String ref = "organizations/" + org.getId() + "/logo-" + VERSION + ".png";
+        org.changeLogo(ref);
+        when(organizations.findByIdForUpdate(org.getId())).thenReturn(Optional.of(org));
+
+        service.replaceBranding(actor, org.getId(), new OrganizationBrandingRequest(null, null, "#fff"));
+
+        ArgumentCaptor<OrganizationBranding> previous = ArgumentCaptor
+                .forClass(OrganizationBranding.class);
+        ArgumentCaptor<OrganizationBranding> next = ArgumentCaptor
+                .forClass(OrganizationBranding.class);
+        verify(audit).recordBranding(eq(org.getId()), eq(actor), previous.capture(), next.capture());
+        assertThat(previous.getValue().logoUrl()).isEqualTo(ref);
+        assertThat(next.getValue().logoUrl()).isEqualTo(ref);
+        assertThat(org.getLogoRef()).isEqualTo(ref);
+    }
+
+    @Test
+    void anUnchangedBrandingRequestIsANoOp() {
+        UUID actor = writer();
+        Organization org = organization("acme");
+        org.updateBranding("Acme", EXTERNAL, "#fff");
+        when(organizations.findByIdForUpdate(org.getId())).thenReturn(Optional.of(org));
+
+        service.replaceBranding(actor, org.getId(), new OrganizationBrandingRequest("Acme", EXTERNAL, "#fff"));
+        service.replaceBranding(actor, org.getId(), new OrganizationBrandingRequest("Acme", null, "#fff"));
+
+        verify(organizations, never()).save(any());
+        verify(audit, never()).recordBranding(any(), any(), any(), any());
+    }
+
+    @Test
+    void updateBrandKeepsTheLogoExclusive() {
+        Organization org = organization("acme");
+        org.changeLogo("organizations/" + org.getId() + "/logo-" + VERSION + ".png");
+
+        org.updateBrand("Acme", EXTERNAL, null);
+
+        assertThat(org.getLogoUrl()).isEqualTo(EXTERNAL);
+        assertThat(org.getLogoRef()).isNull();
+    }
+
+    @Test
+    void recoveringACreateWhoseLogoSourceDiffersIsAConflictAndPromotesNothing() {
+        UUID actor = writer();
+        Organization existing = organization("acme");
+        existing.updateBranding(null, null, null);
+        when(organizations.findBySlugForUpdate("acme")).thenReturn(Optional.of(existing));
+        PlatformOrganizationCreateRequest withKey = new PlatformOrganizationCreateRequest("acme", "Org acme",
+                "admin@utn.edu.ar", List.of(), null, null, null, "pending/k.png");
+
+        assertThatThrownBy(() -> service.create(actor, withKey))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
+
+        existing.changeLogo("organizations/" + existing.getId() + "/logo-" + VERSION + ".png");
+        PlatformOrganizationCreateRequest withoutLogo = new PlatformOrganizationCreateRequest("acme", "Org acme",
+                "admin@utn.edu.ar", List.of(), null, null, null, null);
+
+        assertThatThrownBy(() -> service.create(actor, withoutLogo))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
+        verify(logos, never()).promote(any(), anyString(), any());
+        verify(logos, never()).promoteInTransaction(any(), anyString(), any());
     }
 
     private UUID writer() {

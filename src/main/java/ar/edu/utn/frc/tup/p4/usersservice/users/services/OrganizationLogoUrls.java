@@ -25,7 +25,7 @@ public class OrganizationLogoUrls {
      * @param frontendUrl public frontend URL
      */
     public OrganizationLogoUrls(@Value("${app.api.public-path}") String publicApiPath,
-                                @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
+                                @Value("${users.front-url}") String frontendUrl) {
         this.publicPath = publicApiPath;
         this.frontUrl = frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
     }

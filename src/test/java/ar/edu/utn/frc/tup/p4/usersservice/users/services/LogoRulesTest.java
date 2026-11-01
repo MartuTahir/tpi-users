@@ -54,6 +54,18 @@ class LogoRulesTest {
     }
 
     @Test
+    void keys_with_a_uuid_shaped_but_not_canonical_name_are_rejected() {
+        String lookalike = "0".repeat(36);
+        assertThat(LogoRules.isPendingKeyFor(ACTOR, LogoRules.PENDING_PREFIX + ACTOR + "/" + lookalike + ".png"))
+                .isFalse();
+        assertThat(LogoRules.isPendingKeyFor(ACTOR, LogoRules.PENDING_PREFIX + ACTOR + "/1-1-1-1-1.png")).isFalse();
+        assertThat(LogoRules.versionOf("organizations/" + ORG + "/logo-" + lookalike + ".png")).isNull();
+        assertThat(LogoRules.versionOf("organizations/not-a-uuid/logo-" + UUID.randomUUID() + ".png")).isNull();
+        assertThat(LogoRules.versionOf("organizations/" + ORG + "/logo-" + UUID.randomUUID() + ".svg")).isNull();
+        assertThat(LogoRules.versionOf("organizations/" + ORG + "/x/logo-" + UUID.randomUUID() + ".png")).isNull();
+    }
+
+    @Test
     void the_final_key_is_unique_per_logo_and_exposes_its_version() {
         String pending = LogoRules.PENDING_PREFIX + ACTOR + "/" + NAME;
 

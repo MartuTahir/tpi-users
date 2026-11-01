@@ -73,16 +73,13 @@ public final class OrganizationPublicController {
     public ResponseEntity<StreamingResponseBody> logo(
             @PathVariable String slug, @PathVariable String version,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
-        if (ifNoneMatch != null) {
-            // Checks organization, logo and version first: a stale URL stays a 404.
-            logos.stat(slug, version);
-            if (matches(ifNoneMatch, version)) {
-                return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(headers(version)).build();
-            }
+        if (notModified(slug, version, ifNoneMatch)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(headers(version)).build();
         }
-        OrganizationLogoService.Logo logo = logos.open(slug, version);
+        // The stream opens only when the body is written, so it cannot leak.
+        OrganizationLogoService.Logo logo = logos.stat(slug, version);
         StreamingResponseBody body = output -> {
-            try (InputStream input = logo.body()) {
+            try (InputStream input = logos.open(slug, version).body()) {
                 input.transferTo(output);
             }
         };
@@ -104,11 +101,20 @@ public final class OrganizationPublicController {
     public ResponseEntity<Void> logoHead(
             @PathVariable String slug, @PathVariable String version,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
-        OrganizationLogoService.Logo logo = logos.stat(slug, version);
-        if (ifNoneMatch != null && matches(ifNoneMatch, version)) {
+        if (notModified(slug, version, ifNoneMatch)) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(headers(version)).build();
         }
+        OrganizationLogoService.Logo logo = logos.stat(slug, version);
         return ResponseEntity.ok().headers(entityHeaders(logo)).build();
+    }
+
+    // Database only: a stale or unknown version is still a 404.
+    private boolean notModified(String slug, String version, String ifNoneMatch) {
+        if (ifNoneMatch == null || !matches(ifNoneMatch, version)) {
+            return false;
+        }
+        logos.requireCurrent(slug, version);
+        return true;
     }
 
     private static HttpHeaders headers(String version) {

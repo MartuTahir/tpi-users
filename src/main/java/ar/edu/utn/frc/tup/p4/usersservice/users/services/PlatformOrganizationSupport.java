@@ -63,10 +63,12 @@ public class PlatformOrganizationSupport {
 
     /**
      * @param organization the organization
-     * @return its branding as audited and compared: the logo is the address clients see
+     * @return its branding as audited and compared: the logo is the stored external URL or, for an upload,
+     *         its object key; never the resolved public path
      */
     public OrganizationBranding brandingOf(Organization organization) {
-        return new OrganizationBranding(organization.getStoredDisplayName(), logos.url(organization),
+        return new OrganizationBranding(organization.getStoredDisplayName(),
+                organization.getLogoUrl() != null ? organization.getLogoUrl() : organization.getLogoRef(),
                 organization.getPrimaryColor());
     }
 

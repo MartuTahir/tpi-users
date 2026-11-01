@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 
 /** Organization identity and brand settings. */
 @Entity
+@SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
 @Table(name = "organizations")
 public class Organization {
 
@@ -126,12 +127,15 @@ public class Organization {
     /** Updates the organization brand fields.
      *
      * @param newName display name shown to users
-     * @param newLogoUrl optional logo URL
+     * @param newLogoUrl optional external logo URL; a non-null one replaces an uploaded logo
      * @param newPrimaryColor optional primary brand color
      */
     public void updateBrand(String newName, String newLogoUrl, String newPrimaryColor) {
         this.name = requireName(newName);
         this.logoUrl = newLogoUrl;
+        if (newLogoUrl != null) {
+            this.logoRef = null;
+        }
         this.primaryColor = newPrimaryColor;
         this.updatedAt = Instant.now();
     }
@@ -142,7 +146,6 @@ public class Organization {
      * @param newLogoUrl external https logo URL, replaces an uploaded one
      * @param newPrimaryColor optional hex brand color
      */
-    @SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
     public void updateBranding(String newDisplayName, String newLogoUrl, String newPrimaryColor) {
         this.displayName = newDisplayName;
         this.logoUrl = newLogoUrl;
@@ -157,7 +160,6 @@ public class Organization {
      *
      * @param newLogoRef object key of the confirmed logo
      */
-    @SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
     public void changeLogo(String newLogoRef) {
         this.logoRef = newLogoRef;
         this.logoUrl = null;
@@ -165,7 +167,6 @@ public class Organization {
     }
 
     /** Removes the logo, uploaded or external. */
-    @SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
     public void clearLogo() {
         this.logoRef = null;
         this.logoUrl = null;
