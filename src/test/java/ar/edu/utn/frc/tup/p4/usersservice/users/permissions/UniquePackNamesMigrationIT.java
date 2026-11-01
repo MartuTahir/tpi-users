@@ -7,16 +7,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.PermissionPackRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -48,8 +45,8 @@ class UniquePackNamesMigrationIT extends AbstractIntegrationTest {
             runV216();
 
             assertThat(name(oldest)).isEqualTo("Tutors");
-            assertThat(name(middle)).isEqualTo(renamed("TUTORS", middle));
-            assertThat(name(newest)).isEqualTo(renamed("tutors", newest));
+            assertThat(name(middle)).isEqualTo("TUTORS (2)");
+            assertThat(name(newest)).isEqualTo("tutors (3)");
             assertThat(name(alone)).isEqualTo("Tutors");
             assertThat(name(deleted)).isEqualTo("Tutors");
         } finally {
@@ -73,17 +70,58 @@ class UniquePackNamesMigrationIT extends AbstractIntegrationTest {
             runV216();
 
             assertThat(name(first)).isEqualTo("Tutor");
-            assertThat(name(second)).isEqualTo(renamed("Tutor", second));
+            assertThat(name(second)).isEqualTo("Tutor (3)");
             assertThat(name(taken)).isEqualTo("Tutor (2)");
-            assertThat(name(longestCopy)).hasSize(120).endsWith(" (" + longestCopy.toString().substring(0, 8) + ")");
+            assertThat(name(longestCopy)).hasSize(120).endsWith(" (2)");
             assertThat(nameIndexColumns()).isPositive();
         } finally {
             restoreIndex();
         }
     }
 
-    private static String renamed(String name, UUID pack) {
-        return name + " (" + pack.toString().substring(0, 8) + ")";
+    @Test
+    void aSuffixKeepsSearchingUntilItFindsAFreeName() throws Exception {
+        UUID organization = organization();
+        Instant start = Instant.now().minus(1, ChronoUnit.DAYS);
+        jdbc.execute(DROP_INDEX);
+        try {
+            UUID first = pack(organization, "Tutor", start);
+            UUID second = pack(organization, "Tutor", start.plusSeconds(1));
+            UUID third = pack(organization, "Tutor", start.plusSeconds(2));
+            UUID takenTwo = pack(organization, "Tutor (2)", start.plusSeconds(3));
+            UUID takenThree = pack(organization, "TUTOR (3)", start.plusSeconds(4));
+
+            runV216();
+
+            assertThat(List.of(name(first), name(second), name(third), name(takenTwo), name(takenThree)))
+                    .containsExactly("Tutor", "Tutor (4)", "Tutor (5)", "Tutor (2)", "TUTOR (3)");
+            assertThat(nameIndexColumns()).isPositive();
+        } finally {
+            restoreIndex();
+        }
+    }
+
+    @Test
+    void aPackThatRepeatsTheNameASystemPackShowsIsRenamed() throws Exception {
+        UUID organization = organization();
+        Instant start = Instant.now().minus(1, ChronoUnit.DAYS);
+        jdbc.execute(DROP_INDEX);
+        try {
+            UUID shownInSpanish = pack(organization, "profesor", start);
+            UUID shownInEnglish = pack(organization, "Student", start.plusSeconds(1));
+            UUID platform = packs.saveAndFlush(PermissionPack.customPlatform("key-" + UUID.randomUUID(),
+                    "Platform read-only", Set.of(), null, start)).getId();
+            UUID notInItsScope = pack(organization, "Platform read-only", start.plusSeconds(2));
+
+            runV216();
+
+            assertThat(name(shownInSpanish)).isEqualTo("profesor (2)");
+            assertThat(name(shownInEnglish)).isEqualTo("Student (2)");
+            assertThat(name(platform)).isEqualTo("Platform read-only (2)");
+            assertThat(name(notInItsScope)).isEqualTo("Platform read-only");
+        } finally {
+            restoreIndex();
+        }
     }
 
     private UUID organization() {
@@ -108,10 +146,8 @@ class UniquePackNamesMigrationIT extends AbstractIntegrationTest {
 
     private void runV216() throws Exception {
         try (Connection connection = DriverManager.getConnection(
-                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
-             InputStream in = getClass().getResourceAsStream(
-                     "/db/migration/V216__unique_permission_pack_names.sql")) {
-            ScriptUtils.executeSqlScript(connection, new ByteArrayResource(in.readAllBytes()));
+                MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())) {
+            new UniquePackNamesMigration().apply(connection);
         }
     }
 
