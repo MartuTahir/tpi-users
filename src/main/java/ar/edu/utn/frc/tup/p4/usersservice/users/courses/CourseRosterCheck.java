@@ -7,6 +7,7 @@ import java.util.UUID;
  * @param membership roster membership result
  * @param organizationId organization Courses reported; present exactly when the email is a member
  */
+@SuppressWarnings("PMD.CommentSize")
 public record CourseRosterCheck(RosterMembership membership, UUID organizationId) {
 
     /**

@@ -24,6 +24,7 @@ import java.util.UUID;
  * and rate limiting.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class RedisTokenStore implements TokenStore {
 
     /** Expiration duration in days for revoked token family tracking. */

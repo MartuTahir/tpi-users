@@ -59,6 +59,8 @@ public final class OrganizationStatusPublisher implements ApplicationRunner {
         });
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private void publishNow(Organization organization) {
         statuses.write(organization.getId(), organization.getStatus().name());
     }

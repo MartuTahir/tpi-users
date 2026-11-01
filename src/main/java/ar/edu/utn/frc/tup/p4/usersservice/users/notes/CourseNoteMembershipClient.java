@@ -17,6 +17,7 @@ import java.util.UUID;
 
 /** Uses the existing sanctioned Users M2M provider, through the gateway. */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class CourseNoteMembershipClient implements NoteMembershipClient {
     /** A single check cannot pin the feed beyond half a second. */
     private static final Duration TIMEOUT = Duration.ofMillis(500);

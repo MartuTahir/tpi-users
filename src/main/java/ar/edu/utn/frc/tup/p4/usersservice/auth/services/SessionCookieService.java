@@ -22,6 +22,7 @@ import java.time.Duration;
  * {@link #clearRefresh(Namespace)} — or the browser treats it as a different cookie.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class SessionCookieService {
 
     /** Name of the cookie carrying the short-lived access token. */
@@ -45,23 +46,23 @@ public class SessionCookieService {
         PLATFORM(PLATFORM_ACCESS_COOKIE, PLATFORM_REFRESH_COOKIE);
 
         /** Access cookie name of this namespace. */
-        private final String accessCookie;
+        private final String accessCookieName;
         /** Refresh cookie name of this namespace. */
-        private final String refreshCookie;
+        private final String refreshCookieName;
 
         Namespace(String access, String refresh) {
-            this.accessCookie = access;
-            this.refreshCookie = refresh;
+            this.accessCookieName = access;
+            this.refreshCookieName = refresh;
         }
 
         /** @return the access cookie name of this namespace */
         public String accessCookie() {
-            return accessCookie;
+            return accessCookieName;
         }
 
         /** @return the refresh cookie name of this namespace */
         public String refreshCookie() {
-            return refreshCookie;
+            return refreshCookieName;
         }
     }
 
