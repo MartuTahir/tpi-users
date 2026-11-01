@@ -53,6 +53,9 @@ public class RequestLogFilter extends OncePerRequestFilter {
     /** Organization claim forwarded by the gateway. */
     private static final String ORGANIZATION_HEADER = "X-Organization-Id";
 
+    /** Query parameter a service asserts its organization with (P9). */
+    private static final String ORGANIZATION_PARAM = "organization_id";
+
 
     /** Only a UUID is logged as the organization: anything else is left out. */
     private static final Pattern UUID_TEXT =
@@ -126,7 +129,7 @@ public class RequestLogFilter extends OncePerRequestFilter {
      */
     private void putOrganizationInMdc(HttpServletRequest req) {
         String header = req.getHeader(ORGANIZATION_HEADER);
-        String organization = header;
+        String organization = header != null ? header.trim() : req.getParameter(ORGANIZATION_PARAM);
         if (organization != null && UUID_TEXT.matcher(organization.trim()).matches()) {
             MDC.put(MDC_ORGANIZATION_ID, organization.trim());
         }

@@ -109,6 +109,8 @@ class ApiExceptionCodeTest {
                 new Case(ApiException.bannerConflict(), "banner-conflict", UsersErrorCode.USERS_BANNER_CONFLICT, 409),
                 new Case(ApiException.storageUnavailable(), "storage-unavailable",
                         UsersErrorCode.SERVICE_UNAVAILABLE, 503),
+                new Case(ApiException.backofficeUnavailable(), "service-unavailable",
+                        UsersErrorCode.SERVICE_UNAVAILABLE, 503),
                 new Case(ApiException.invalidAsset("x"), "invalid-asset", UsersErrorCode.USERS_INVALID_ASSET, 400),
                 new Case(ApiException.assetNotUploaded(), "asset-not-uploaded",
                         UsersErrorCode.USERS_ASSET_NOT_UPLOADED, 400),
