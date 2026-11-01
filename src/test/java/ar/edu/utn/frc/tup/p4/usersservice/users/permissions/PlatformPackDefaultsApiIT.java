@@ -289,12 +289,8 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
         assertThat(item(platformPackList, platformSecondId).path("default_for_role").asText())
                 .isEqualTo("PLATFORM_SUPER_ADMIN");
 
-        String platformRequest = "{\"first_names\":\"New\",\"last_names\":\"Platform\","
-                + "\"email\":\"new-platform-" + UUID.randomUUID() + "@example.edu\"}";
-        HttpResponse<String> platformCreated = call(platformAdmin, "POST", "/api/users/platform/accounts",
-                platformRequest);
-        assertThat(platformCreated.statusCode()).isEqualTo(201);
-        UUID createdPlatformAccount = UUID.fromString(mapper.readTree(platformCreated.body()).path("id").asText());
+        UUID createdPlatformAccount = account(null, Role.ADMIN);
+        initial.forNewAccount(createdPlatformAccount, null, Role.ADMIN);
         assertThat(assignments.findByUserId(createdPlatformAccount).stream().map(UserPackAssignment::getPackId))
                 .contains(UUID.fromString(platformSecondId));
 
