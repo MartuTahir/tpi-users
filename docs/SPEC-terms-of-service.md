@@ -47,9 +47,14 @@ end to end.
 - **DEC-T06 - Real mailing is out of scope.** Only the domain event is
   published; wiring it into `tpi-notifications`' mail channel is a separate,
   deliberately postponed coordination (see DEC-T15).
-- **DEC-T07 - Version management is platform administrator only.** Only a platform
-  account with `PLATFORM_SUPER_ADMIN` may read or change the admin endpoints.
-  Organization administrators and GESTOR have no access, including reads.
+- **DEC-T07 - Version management belongs to the platform.** The terms are
+  platform-wide, so only a platform account holding `users.legal-terms.read` /
+  `users.legal-terms.write` (the `PLATFORM_SUPER_ADMIN` pack) reaches the admin
+  endpoints. No organization account does, its ADMIN included, and GESTOR has
+  no access at all, not even read. The rule does not depend on `authz.mode`:
+  every endpoint also checks the caller's effective permissions and organization
+  (`PlatformPermissionCheck`), because the role fallback used while the mode is
+  `off` or `shadow` cannot tell a platform ADMIN from an organization one.
 - **DEC-T08 - The migration seeds the first version as ACTIVE, assigning no
   acceptance to anyone.** `AdminBootstrap` and `AdminRecoveryCommand` create
   their account with `acceptedTermsVersion = NULL`, with no exception for the
@@ -253,7 +258,7 @@ end to end.
 | `terms_version_sections` | One row per `(terms_version_id, role, locale)`: the legal text itself. |
 | `terms_version_summaries` | One row per `(terms_version_id, locale)`: the short change summary (DEC-T09). |
 | `terms_acceptances` | Append-only `ACCEPTED`/`REVOKED`/`CANCELLED` event log (the person's own), one row per user action (DEC-T27). |
-| `terms_audit_log` | Append-only audit that platform administrators read: what was done with versions and with acceptances, by whom (DEC-T28). |
+| `terms_audit_log` | Append-only audit that admins read: what was done with versions and with acceptances, by whom (DEC-T28). |
 | `legal_settings` | Single configurable row (`min_days_between_versions`, `fallback_locale`). |
 | `legal_settings_audit` | Standard `*_audit` mirror. |
 | `users.terms_version_accepted` / `terms_accepted_at` | The account's current acceptance, unchanged columns from before this feature (widened to `VARCHAR(50)` in V117 to match `version_code`). |

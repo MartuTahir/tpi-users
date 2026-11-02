@@ -107,8 +107,10 @@ class UsersRoleEquivalenceTest {
     private static final Set<String> PLATFORM_ONLY_PERMISSIONS =
             Set.of("users.legal-terms.read", "users.legal-terms.write");
 
+    // An endpoint with no mapped permission is not platform-only: containsAll is true for an empty set,
+    // which would skip it silently instead of comparing it.
     private static boolean isPlatformOnly(Set<String> permissions) {
-        return !permissions.isEmpty() && PLATFORM_ONLY_PERMISSIONS.containsAll(permissions);
+        return permissions != null && !permissions.isEmpty() && PLATFORM_ONLY_PERMISSIONS.containsAll(permissions);
     }
 
     private static final Map<String, Set<String>> GUARDED_PERMISSIONS = new TreeMap<>();

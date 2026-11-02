@@ -53,12 +53,14 @@ JOIN permission_packs AS pack ON pack.id = item.pack_id
 JOIN (SELECT 'users.legal-terms.read' AS permission_code UNION ALL SELECT 'users.legal-terms.write') AS code ON code.permission_code = item.permission_code
 WHERE pack.holder_kind = 'ORGANIZATION';
 
--- Record the new pairs only for a pack already reconciled by the seeder. Otherwise its first
--- startup must still align the entire pack and prune stray codes.
+-- The seeder only adds pairs it has not seen. Recording the platform pairs keeps a later removal
+-- by a platform administrator from being undone at the next startup. Only for a pack the seeder
+-- already reconciled: a pack with no seen pairs still owes its one-time factory alignment, and
+-- seen rows written here would make the seeder extend it instead and never prune its stray codes.
 INSERT IGNORE INTO permission_catalog_seen_codes (pack_key, permission_code, first_seen_at)
 SELECT 'PLATFORM_SUPER_ADMIN', permission_code, UTC_TIMESTAMP(6)
 FROM (SELECT 'users.legal-terms.read' AS permission_code UNION ALL SELECT 'users.legal-terms.write') AS code
-WHERE EXISTS (SELECT 1 FROM permission_catalog_seen_codes WHERE pack_key = 'PLATFORM_SUPER_ADMIN');
+WHERE EXISTS (SELECT 1 FROM permission_catalog_seen_codes AS known WHERE known.pack_key = 'PLATFORM_SUPER_ADMIN');
 
 COMMIT;
 
