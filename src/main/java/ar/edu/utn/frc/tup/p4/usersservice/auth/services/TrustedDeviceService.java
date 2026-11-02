@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceAudit.Remov
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceData;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore.Rotation;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.OnRollback;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
@@ -64,8 +63,8 @@ public class TrustedDeviceService {
     /** Tokens, hashes and cookie shape. */
     private final TrustedDeviceCookieService cookies;
 
-    /** The limit per user, owned by Backoffice. */
-    private final TrustedDeviceLimitProvider limit;
+    /** The limit that applies to each user. */
+    private final TrustedDeviceLimits limits;
 
     /** Audit evidence. */
     private final TrustedDeviceAudit audit;
@@ -82,19 +81,19 @@ public class TrustedDeviceService {
     /**
      * @param deviceStore Redis state
      * @param cookieService tokens, hashes and cookie shape
-     * @param limitProvider the limit per user
+     * @param deviceLimits the limit that applies to each user
      * @param deviceAudit audit evidence
      * @param geoLocator approximate place of an address
      * @param timeSource source of "now"
      * @param transactionManager SQL transactions, for the audit of the login path
      */
     public TrustedDeviceService(TrustedDeviceStore deviceStore, TrustedDeviceCookieService cookieService,
-                                TrustedDeviceLimitProvider limitProvider, TrustedDeviceAudit deviceAudit,
+                                TrustedDeviceLimits deviceLimits, TrustedDeviceAudit deviceAudit,
                                 GeoLocator geoLocator, Clock timeSource,
                                 PlatformTransactionManager transactionManager) {
         this.store = deviceStore;
         this.cookies = cookieService;
-        this.limit = limitProvider;
+        this.limits = deviceLimits;
         this.audit = deviceAudit;
         this.geo = geoLocator;
         this.clock = timeSource;
@@ -103,10 +102,17 @@ public class TrustedDeviceService {
     }
 
     /**
-     * @return whether the screen may offer to remember a device (the limit is above 0)
+     * @param userId the user signing in
+     * @return whether the screen may offer to remember a device (the user's limit is above 0); false
+     *     when the limit cannot be read, so a database failure never breaks the password step
      */
-    public boolean allowed() {
-        return limit.allowed();
+    public boolean allowed(UUID userId) {
+        try {
+            return limits.maxDevices(userId) > 0;
+        } catch (RuntimeException failure) {
+            LOG.warn("TRUSTED_DEVICE_LIMIT_UNREADABLE step=offer cause={}", failure.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /**
@@ -131,7 +137,7 @@ public class TrustedDeviceService {
             return false;
         }
         try {
-            int max = limit.maxDevices();
+            int max = guarded(() -> limits.maxDevices(userId));
             if (max <= 0) {
                 purge(userId);
                 transport.clear(userId);
@@ -159,11 +165,11 @@ public class TrustedDeviceService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean remember(UUID userId, TrustedDeviceTransport transport, ClientContext client) {
-        int max = limit.maxDevices();
-        if (max <= 0) {
-            return false;
-        }
         try {
+            int max = guarded(() -> limits.maxDevices(userId));
+            if (max <= 0) {
+                return false;
+            }
             String presented = transport.read(userId);
             if (TrustedDeviceCookieService.wellFormed(presented)) {
                 Outcome outcome = rotate(userId, presented, transport, client, max);
@@ -190,7 +196,9 @@ public class TrustedDeviceService {
      * @return the devices, the limit and how many this call discarded
      */
     public TrustedDeviceListResponse list(UUID userId, TrustedDeviceTransport transport) {
-        int max = limit.maxDevices();
+        // Not guarded on purpose: a failed read throws before the trim, so nothing is discarded and
+        // the screen shows its error. Falling back to a guess here could discard devices for good.
+        int max = limits.maxDevices(userId);
         List<String> trimmed = store.trim(userId, max);
         trimmed.forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED)));
         String current = currentHash(userId, transport);

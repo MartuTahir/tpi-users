@@ -53,4 +53,13 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
      */
     Optional<Organization> findByInitialAdminInvitationId(UUID invitationId);
 
+    /**
+     * Reads, in one query, the trusted-devices maximum of a user's organization.
+     * @param userId the user signing in
+     * @return the organization's own value, or empty when there is none
+     */
+    @Query("select organization.trustedDevicesMax from Organization organization, User member "
+            + "where member.id = :userId and organization.id = member.organizationId")
+    Optional<Integer> findTrustedDevicesMaxByUserId(@Param("userId") UUID userId);
+
 }
