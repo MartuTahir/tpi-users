@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.queries;
 
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAuditAction;
 import org.springframework.util.MultiValueMap;
 
@@ -14,13 +15,14 @@ import java.util.Set;
  * @param actions only these actions; empty means all
  * @param versionCode only rows about versions whose code contains this text, or {@code null}
  * @param user only rows that concern a person whose name or email contains this text, or {@code null}
+ * @param roles only rows that concern a person who has one of these roles today; empty means all
  * @param from only rows from this instant on (inclusive), or {@code null}
  * @param to only rows before this instant (exclusive), or {@code null}
  * @param page zero-based page index
  * @param size page size, at most {@link #MAX_SIZE}
  */
 @SuppressWarnings("PMD.CommentSize")
-public record TermsAuditQuery(List<TermsAuditAction> actions, String versionCode, String user,
+public record TermsAuditQuery(List<TermsAuditAction> actions, String versionCode, String user, List<Role> roles,
                               Instant from, Instant to, int page, int size) {
 
     /** Rows per page when the caller does not say. */
@@ -36,7 +38,7 @@ public record TermsAuditQuery(List<TermsAuditAction> actions, String versionCode
     private static final int USER_LENGTH = 100;
 
     /** Allowed parameters: anything else is refused. */
-    private static final Set<String> KEYS = Set.of("action", "version", "user", "from", "to", "page", "size");
+    private static final Set<String> KEYS = Set.of("action", "version", "user", "role", "from", "to", "page", "size");
 
     /**
      * @param parameters what the request carried
@@ -55,6 +57,7 @@ public record TermsAuditQuery(List<TermsAuditAction> actions, String versionCode
         }
         return new TermsAuditQuery(input.categories("action", TermsAuditAction.class),
                 input.text("version", VERSION_LENGTH), input.text("user", USER_LENGTH),
+                input.categories("role", Role.class),
                 range.from(), range.to(), page, size);
     }
 }

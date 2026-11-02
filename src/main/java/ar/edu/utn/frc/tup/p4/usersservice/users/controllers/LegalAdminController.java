@@ -98,8 +98,8 @@ public class LegalAdminController {
      * The audit log of the terms: what admins did with versions and what people did with their
      * acceptance. Read-only on purpose: there is no way to change or remove a row.
      *
-     * @param parameters optional filters: {@code action} (comma separated), {@code version}, {@code user},
-     *        {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
+     * @param parameters optional filters: {@code action} and {@code role} (comma separated), {@code version},
+     *        {@code user}, {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
      * @return the requested page, newest first
      */
     @Operation(summary = "Reads the terms audit log (ADMIN)")
