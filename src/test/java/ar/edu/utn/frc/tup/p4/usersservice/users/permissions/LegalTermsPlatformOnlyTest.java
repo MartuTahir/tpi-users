@@ -2,9 +2,13 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.usersservice.users.controllers.LegalAdminController;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,7 +16,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,6 +31,53 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LegalTermsPlatformOnlyTest {
 
     private static final Set<String> LEGAL_TERMS = Set.of("users.legal-terms.read", "users.legal-terms.write");
+
+    @Test
+    void legacyModesAlsoRequireAPlatformAdministrator() {
+        PreAuthorize scope = LegalAdminController.class.getAnnotation(PreAuthorize.class);
+        assertThat(scope.value()).contains("principal.isPerson()", "principal.organizationId() == null",
+                "hasRole('ADMIN')", "@effectivePermissionService.snapshot(principal.id())",
+                "permissions()?.contains('users.legal-terms.read') == true");
+        assertThat(LegalAdminController.class.getAnnotation(RequirePermission.class).legacyRoles())
+                .containsExactly("ADMIN");
+        for (Method method : LegalAdminController.class.getDeclaredMethods()) {
+            RequirePermission own = method.getAnnotation(RequirePermission.class);
+            if (own != null) {
+                assertThat(own.legacyRoles()).containsExactly("ADMIN");
+            }
+        }
+        UUID userId = UUID.randomUUID();
+        GatewayPrincipal organizationAdmin = new GatewayPrincipal("user", userId, null, null, UUID.randomUUID());
+        GatewayPrincipal platformAdmin = new GatewayPrincipal("user", userId, null, null, null);
+        assertThat(scopeAllows(scope, organizationAdmin, Set.of("ADMIN"), LEGAL_TERMS)).isFalse();
+        assertThat(scopeAllows(scope, platformAdmin, Set.of("ADMIN"), LEGAL_TERMS)).isTrue();
+        assertThat(scopeAllows(scope, platformAdmin, Set.of("ADMIN"), Set.of())).isFalse();
+        assertThat(scopeAllows(scope, platformAdmin, Set.of("GESTOR"), LEGAL_TERMS)).isFalse();
+        assertThat(scopeAllows(scope, new GatewayPrincipal("service", userId, null), Set.of("ADMIN"),
+                LEGAL_TERMS)).isFalse();
+    }
+
+    private static boolean scopeAllows(PreAuthorize scope, GatewayPrincipal principal, Set<String> roles,
+                                       Set<String> permissions) {
+        StandardEvaluationContext context = new StandardEvaluationContext(new GuardContext(principal, roles));
+        context.setBeanResolver((evaluationContext, beanName) -> new PermissionSource(permissions));
+        return Boolean.TRUE.equals(new SpelExpressionParser().parseExpression(scope.value()).getValue(
+                context, Boolean.class));
+    }
+
+    /** Permission view used by the guard expression. */
+    public record PermissionSource(Set<String> permissions) {
+        public Optional<EffectivePermissionService.Snapshot> snapshot(UUID userId) {
+            return Optional.of(new EffectivePermissionService.Snapshot(userId, null, 1, permissions));
+        }
+    }
+
+    /** Minimal method-security context for the mode-independent platform guard. */
+    public record GuardContext(GatewayPrincipal principal, Set<String> roles) {
+        public boolean hasRole(String role) {
+            return roles.contains(role);
+        }
+    }
 
     @Test
     void everyPermissionTheLegalAdminEndpointsRequireIsHeldOnlyByThePlatformSuperAdministrator() {
@@ -114,6 +167,8 @@ class LegalTermsPlatformOnlyTest {
         assertThat(end).isGreaterThan(seen);
         assertThat(sql.substring(start, end)).doesNotContain("TEMPORARY TABLE");
         assertThat(sql).contains("pack_key", "COLLATE=utf8mb4_0900_ai_ci", "user_id CHAR(36)");
+        assertThat(sql).contains("WHERE EXISTS (SELECT 1 FROM permission_catalog_seen_codes "
+                + "WHERE pack_key = 'PLATFORM_SUPER_ADMIN')");
         // MySQL cannot reopen a TEMPORARY table twice in one query (error 1137), and the first
         // statement reads the codes on both sides of a UNION: they stay an inline derived table.
         assertThat(sql).doesNotContain("users_legal_terms_codes");

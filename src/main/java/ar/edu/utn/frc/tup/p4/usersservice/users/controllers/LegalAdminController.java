@@ -21,6 +21,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -44,13 +45,16 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Administers terms-of-service versions and legal settings. ADMIN only
- * (DEC-T07): GESTOR has no access to this slice at all, not even read.
+ * Administers platform-wide terms-of-service versions and legal settings.
+ * Only platform administrators may access this slice (DEC-T07).
  */
-@Tag(name = "Legal Admin", description = "Terms-of-service version management, ADMIN only.")
+@Tag(name = "Legal Admin", description = "Terms-of-service version management for platform administrators only.")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}/admin/legal")
+@PreAuthorize("principal.isPerson() and principal.organizationId() == null and hasRole('ADMIN') "
+        + "and @effectivePermissionService.snapshot(principal.id()).orElse(null)"
+        + "?.permissions()?.contains('users.legal-terms.read') == true")
 @RequirePermission(value = "users.legal-terms.read", legacyRoles = {"ADMIN"})
 @SuppressWarnings("PMD.CommentSize")
 public class LegalAdminController {
@@ -102,7 +106,7 @@ public class LegalAdminController {
      *        {@code user}, {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
      * @return the requested page, newest first
      */
-    @Operation(summary = "Reads the terms audit log (ADMIN)")
+    @Operation(summary = "Reads the terms audit log (platform administrator)")
     @ApiResponse(responseCode = OK, description = "A page of the audit log, newest first.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. An unknown filter or a bad value.")
     @GetMapping("/terms-audit")
@@ -113,7 +117,7 @@ public class LegalAdminController {
     /**
      * @return every live version, any status, newest first
      */
-    @Operation(summary = "Lists every terms version (ADMIN)")
+    @Operation(summary = "Lists every terms version (platform administrator)")
     @ApiResponse(responseCode = OK, description = "Every live version, including every locale's content.")
     @GetMapping("/terms-versions")
     public List<TermsVersionAdminResponse> list() {
@@ -126,7 +130,7 @@ public class LegalAdminController {
      * @param r the version code and its content, every locale at once
      * @return the id of the new draft
      */
-    @Operation(summary = "Creates a terms-version draft (ADMIN)")
+    @Operation(summary = "Creates a terms-version draft (platform administrator)")
     @ApiResponse(responseCode = "201", description = "Draft created; body has `id`.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Duplicate code or missing fallback locale.")
     @ApiResponse(responseCode = PAYLOAD_TOO_LARGE, description = BODY_TOO_LARGE)
@@ -144,7 +148,7 @@ public class LegalAdminController {
      * @param id the draft to edit
      * @param r the new content, every locale at once
      */
-    @Operation(summary = "Edits a terms-version draft (ADMIN)")
+    @Operation(summary = "Edits a terms-version draft (platform administrator)")
     @ApiResponse(responseCode = "204", description = "Edited.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-draft`.")
@@ -163,7 +167,7 @@ public class LegalAdminController {
      * @param r the version code (when the draft has none), the effective-from date and the
      *          optional enforcement date
      */
-    @Operation(summary = "Schedules a terms-version draft (ADMIN)")
+    @Operation(summary = "Schedules a terms-version draft (platform administrator)")
     @ApiResponse(responseCode = OK, description = "Scheduled.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = """
@@ -180,7 +184,7 @@ public class LegalAdminController {
      *
      * @param id the scheduled version to cancel
      */
-    @Operation(summary = "Cancels a scheduled terms version (ADMIN)")
+    @Operation(summary = "Cancels a scheduled terms version (platform administrator)")
     @ApiResponse(responseCode = OK, description = "Cancelled; back to DRAFT.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-scheduled`.")
@@ -195,7 +199,7 @@ public class LegalAdminController {
      *
      * @param id the draft to withdraw
      */
-    @Operation(summary = "Deletes a terms-version draft (ADMIN)")
+    @Operation(summary = "Deletes a terms-version draft (platform administrator)")
     @ApiResponse(responseCode = "204", description = "Deleted (never scheduled).")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-deletable`.")
@@ -209,7 +213,7 @@ public class LegalAdminController {
     /**
      * @return the current cooldown and fallback-locale settings
      */
-    @Operation(summary = "Reads the legal settings (ADMIN)")
+    @Operation(summary = "Reads the legal settings (platform administrator)")
     @ApiResponse(responseCode = OK, description = "The current settings.")
     @GetMapping("/settings")
     public LegalSettingsResponse getSettings() {
@@ -222,7 +226,7 @@ public class LegalAdminController {
      *
      * @param r the new settings
      */
-    @Operation(summary = "Updates the legal settings (ADMIN)")
+    @Operation(summary = "Updates the legal settings (platform administrator)")
     @ApiResponse(responseCode = "204", description = "Updated.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/settings")

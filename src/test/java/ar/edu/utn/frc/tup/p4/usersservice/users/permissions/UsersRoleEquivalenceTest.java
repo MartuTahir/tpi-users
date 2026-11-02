@@ -108,7 +108,7 @@ class UsersRoleEquivalenceTest {
             Set.of("users.legal-terms.read", "users.legal-terms.write");
 
     private static boolean isPlatformOnly(Set<String> permissions) {
-        return PLATFORM_ONLY_PERMISSIONS.containsAll(permissions);
+        return !permissions.isEmpty() && PLATFORM_ONLY_PERMISSIONS.containsAll(permissions);
     }
 
     private static final Map<String, Set<String>> GUARDED_PERMISSIONS = new TreeMap<>();
