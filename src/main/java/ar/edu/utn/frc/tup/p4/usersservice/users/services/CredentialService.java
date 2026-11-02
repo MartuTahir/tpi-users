@@ -165,8 +165,12 @@ public interface CredentialService {
  *
  * @param userId the account id
  * @param accountStatus its lifecycle state, so the caller decides if it may sign in
+ * @param email the account's institutional email, where the second-factor code goes
+ * @param firstNames the account's first names, for that mail
+ * @param mustChangePassword whether a forced password change is pending
  */
-    record GoogleAccount(UUID userId, AccountStatus accountStatus) { }
+    record GoogleAccount(UUID userId, AccountStatus accountStatus, String email, String firstNames,
+                         boolean mustChangePassword) { }
 
     /**
  * Finds the active account that has this Google account linked. It looks

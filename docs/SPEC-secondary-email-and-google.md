@@ -237,11 +237,11 @@ Si el `sub` o el correo los tomó otra cuenta: no guardar, 409 `google-subject-t
 
 1. Sin client id: `google-unavailable`.
 2. Credential inválido: `invalid-google-credential`. No hay `sub`, así que no entra al cupo `google-login`. Lo limita el gateway por IP.
-3. Token válido: el cupo `google-login` es por `sub`, misma ventana y mismo máximo que los fallos de `login`. `TokenStore.checkRateLimit` solo suma, así que se cuenta **una vez por intento con token válido, antes de buscar la cuenta**. Todo resultado que no emite sesión (`google-not-linked`, `pending-account`, `google-email-unusable`) queda contado. Solo cuando se emite la sesión se llama a `clearRateLimit`. No se descuenta nada.
+3. Token válido: el cupo `google-login` es por `sub`, misma ventana y mismo máximo que los fallos de `login`. `TokenStore.checkRateLimit` solo suma, así que se cuenta **una vez por intento con token válido, antes de buscar la cuenta**. Todo resultado que no pasa las comprobaciones de la cuenta (`google-not-linked`, `pending-account`, `google-email-unusable`) queda contado. `clearRateLimit` se llama cuando la cuenta las pasa, antes de pedir el segundo factor: ese desafío tiene su propio cupo (`2fa`). No se descuenta nada.
 4. Buscar por `active_google_sub`. No buscar por correo. No crear usuario. No vincular.
 5. Si no hay: 401 `google-not-linked`. Una cuenta dada de baja no aparece, porque `deleted_at` suelta el `sub`. La respuesta es la misma.
 6. Si hay y el estado es `PENDING_EMAIL`: `pending-account`, antes de escribir la sesión. No emitir tokens.
-7. Si puede entrar, el mismo criterio que el login con contraseña después de una clave correcta: `PENDING_COURSE` y `ACTIVE` entran. `recordLogin`, `recordLoginHistory` con el `ClientContext`, e `issueTokenPair`. Las mismas cookies que `/2fa/verify`. No publicar `EMAIL_2FA`.
+7. Si puede entrar, el mismo criterio que el login con contraseña después de una clave correcta: `PENDING_COURSE` y `ACTIVE` entran, y rige la misma regla de segundo factor. Con la cookie de dispositivo de confianza de ESA cuenta (DEC-56): `recordLogin`, `recordLoginHistory` con el `ClientContext`, e `issueTokenPair`, las mismas cookies que `/2fa/verify`, y la respuesta lleva `trusted_device: true`. Sin ella: el mismo desafío que `/login` (`challenge_id`, `second_factor` `EMAIL` o `TOTP`), que se completa en `/2fa/verify`; con `EMAIL` se publica `EMAIL_2FA` solo al correo institucional.
 
 Si el mismo `sub` trae otro correo, y el secundario actual es el `google_email` anterior, se usa `moveGoogleEmail(email)`, que mueve las dos columnas juntas y deja el secundario verificado. Si el correo nuevo es institucional, o ya es el secundario de otra cuenta activa, no entrar, no cambiar nada y no publicar: 409 `google-email-unusable`.
 
@@ -334,6 +334,9 @@ Google:
 - código incorrecto no guarda el vínculo ni publica el evento de dominio
 - `sub` ajeno, correo institucional y secundario ajeno, verificado o no, se rechazan
 - credential inválido responde `invalid-google-credential` y no suma al cupo por `sub`
+- con un navegador que no es de confianza, entrar con Google responde el desafío (`EMAIL` o `TOTP`) y no abre sesión
+- con el dispositivo de confianza de la cuenta, entra sin código y sin mail, y la respuesta lleva `trusted_device: true`
+- el código del desafío de Google abre la sesión; sin pedir recordar el navegador, la siguiente vez vuelve a pedirlo
 - `PENDING_EMAIL` no recibe el código de vínculo
 - desvincular publica `GOOGLE_ACCOUNT_UNLINKED` con el Gmail que se va, y conserva el secundario
 - DELETE sin vínculo responde 404 `google-not-linked`

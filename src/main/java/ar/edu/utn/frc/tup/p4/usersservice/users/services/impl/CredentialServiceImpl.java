@@ -190,7 +190,8 @@ public class CredentialServiceImpl implements CredentialService {
     @Transactional(readOnly = true)
     public Optional<GoogleAccount> findByGoogleSub(String googleSub, UUID organizationId) {
         return repo.findByOrganizationIdAndGoogleSubAndDeletedAtIsNull(organizationId, googleSub)
-                .map(u -> new GoogleAccount(u.getId(), u.getAccountStatus()));
+                .map(u -> new GoogleAccount(u.getId(), u.getAccountStatus(), u.getEmail(), u.getFirstNames(),
+                        u.mustChangePassword()));
     }
 
     /**

@@ -230,29 +230,34 @@ public class AuthController {
     }
 
     /**
- * Signs in with a Google account that is already linked. No code is sent.
+ * Signs in with a Google account that is already linked. The second factor is asked unless
+ * the browser is a trusted device of the account.
  *
  * @param req the Google ID token.
  * @param request the HTTP request, for the client address and user agent.
  * @param response the HTTP response used to set the session cookies.
- * @return the session metadata; the tokens travel in cookies.
+ * @return the second-factor challenge, or the session metadata; the tokens travel in cookies.
  */
     @Operation(summary = "Signs in with a linked Google account",
             description = """
                     Finds the account by Google's account id, never by email. It does not create an
                     account and does not link one: an unlinked Google answers `google-not-linked`
-                    and says nothing about whose address it is. No code is sent to any mailbox.
-                    The session, the cookies and the access history are the same as after a
-                    correct `/2fa/verify`.
+                    and says nothing about whose address it is. Google replaces the password, not the
+                    second factor: it is asked like after a correct `/login`.
 
-                    No second factor is asked here, not even when the account has TOTP active:
-                    signing in with Google is its own factor (product decision, see
-                    `docs/SPEC-totp-second-factor.md`).
+                    **Second factor.** The answer is the one of `/login`. By default it is a challenge
+                    (`challenge_id`, `second_factor` `EMAIL` or `TOTP`, ...) that is completed with
+                    `/2fa/verify`; the session, the cookies and the access history are those of that call.
+                    If the browser presents the `fu_td_<id>` cookie of THAT account (trusted device,
+                    DEC-56) the second factor is skipped and the answer is a session (`expires_in`,
+                    `trusted_device: true`, tokens as cookies).
 
                     If Google reports another address for the same account, the stored address
                     follows it. If that address cannot be used, the answer is `google-email-unusable`,
                     there is no session and the link is kept.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Session issued. The tokens are set as cookies.")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+             The second-factor challenge, or the session when a trusted device skipped it (the tokens
+             are then set as cookies).""")
     @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-google-credential`.")
     @ApiResponse(responseCode = "401", description = "`type`: `google-not-linked`.")
     @ApiResponse(responseCode = "403", description = "`type`: `pending-account`. No session is issued.")
@@ -260,14 +265,20 @@ public class AuthController {
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`, counted per Google account.")
     @ApiResponse(responseCode = "503", description = "`type`: `google-unavailable`. No client id is configured.")
     @PostMapping("/google")
-    public SessionResponse google(@Valid @RequestBody OrganizationAuthRequests.GoogleLogin req, HttpServletRequest request,
-                                  HttpServletResponse response) {
+    public Object google(@Valid @RequestBody OrganizationAuthRequests.GoogleLogin req, HttpServletRequest request,
+                         HttpServletResponse response) {
         ClientContext client = clientContext.resolve(request);
         CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), client, organization.id());
-        cookies.writeTo(response, tokens);
-        deviceCookies.write(response, client);
-        return SessionResponse.from(tokens);
+        LoginResult result = auth.loginWithGoogle(req.credential(), client, organization.id(),
+                trustedCookies.transport(request, response));
+        return switch (result) {
+            case LoginResult.Challenge challenge -> challenge.response();
+            case LoginResult.Session session -> {
+                cookies.writeTo(response, session.tokens());
+                deviceCookies.write(response, client);
+                yield SessionResponse.from(session.tokens(), true);
+            }
+        };
     }
 
     /**

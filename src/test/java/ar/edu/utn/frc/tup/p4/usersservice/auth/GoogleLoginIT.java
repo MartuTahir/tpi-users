@@ -1,11 +1,17 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.TokenResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.VerifyResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.entities.UserTotp;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.UserTotpRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceCookieService;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TrustedDeviceTransport;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.DeviceHistoryStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
@@ -14,6 +20,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.SecretCipher;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.twofactor.TotpGenerator;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -25,6 +33,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GoogleLinkService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.SecondaryEmailService;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -36,7 +45,9 @@ import org.springframework.web.context.WebApplicationContext;
 import java.net.URI;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,10 +60,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Signing in with Google: it finds the account by Google's id only, never
- * creates one, never sends a code, and issues the same session as a correct
- * second-factor code.
+ * creates one, and asks the second factor like after a password: a challenge,
+ * unless the browser is a trusted device of the account.
  */
-@Import(FakeGoogleVerifier.Config.class)
+@Import({FakeGoogleVerifier.Config.class, TestOtpSpy.Config.class})
 class GoogleLoginIT extends AbstractIntegrationTest {
 
     private static final String SUF = UUID.randomUUID().toString();
@@ -72,30 +83,114 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     @Autowired DeviceHistoryStore devices;
     @Autowired TokenStore sessions;
     @Autowired CookieProperties cookieProperties;
+    @Autowired TestOtpSpy otpSpy;
+    @Autowired TrustedDeviceLimitProvider trustedLimit;
+
+    private static final String BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            + "Chrome/126.0 Safari/537.36";
+    private static final ClientContext CLIENT = new ClientContext("10.0.0.1", BROWSER);
+    private static int limitVersion = 2000;
+
+    @BeforeEach
+    void trustedDevicesAreOn() {
+        trustedLimit.reconcile(new IntegerParameterValue(5, ++limitVersion));
+    }
 
     @Test
-    void aLinkedAccountSignsInWithTheSameSessionAndNoMailIsSent() {
+    void aLinkedAccountOnAnUntrustedBrowserIsAskedForTheEmailCode() {
         String sub = sub();
         User user = linked("gl-ok-" + SUF + "@utn.edu.ar", sub, gmail());
         long mailsBefore = count(user.getId(), TWO_FA);
 
-        TokenResponse tokens = auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmailOf(user)),
-                ClientContext.NONE);
+        LoginResponse challenge = challengeOf(signIn(FakeGoogleVerifier.credential(sub, gmailOf(user))));
 
+        assertThat(challenge.secondFactor()).isEqualTo(SecondFactorMethod.EMAIL);
+        assertThat(challenge.challengeId()).isNotBlank();
+        assertThat(challenge.maskedEmail()).isNotBlank();
+        assertThat(challenge.rememberDeviceAllowed()).isTrue();
+        assertThat(count(user.getId(), TWO_FA)).isEqualTo(mailsBefore + 1);
+        assertThat(sessions.findSessions(user.getId())).as("no session before the code").isEmpty();
+    }
+
+    @Test
+    void theEmailedCodeOfTheGoogleChallengeOpensTheSession() {
+        String sub = sub();
+        User user = linked("gl-code-" + SUF + "@utn.edu.ar", sub, gmail());
+        LoginResponse challenge = challengeOf(signIn(FakeGoogleVerifier.credential(sub, gmailOf(user))));
+
+        VerifyResult verified = auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode(), null, CLIENT,
+                false, new Jar());
+
+        assertThat(verified.tokens().accessToken()).isNotBlank();
+        assertThat(verified.tokens().refreshToken()).isNotBlank();
+        assertThat(verified.trustedDevice()).isFalse();
+    }
+
+    @Test
+    void aTrustedBrowserSkipsTheCodeWithGoogleAndNoMailIsSent() {
+        String sub = sub();
+        User user = linked("gl-trusted-" + SUF + "@utn.edu.ar", sub, gmail());
+        Jar browser = trustedBrowser(user, sub);
+        long mailsBefore = count(user.getId(), TWO_FA);
+
+        LoginResult result = signIn(FakeGoogleVerifier.credential(sub, gmailOf(user)), browser);
+
+        assertThat(result).isInstanceOf(LoginResult.Session.class);
+        TokenResponse tokens = ((LoginResult.Session) result).tokens();
         assertThat(tokens.accessToken()).isNotBlank();
         assertThat(tokens.refreshToken()).isNotBlank();
         assertThat(count(user.getId(), TWO_FA)).isEqualTo(mailsBefore);
     }
 
     @Test
-    void theHttpRouteSetsTheSameCookiesAsTheSecondFactor() throws Exception {
+    void aBrowserThatDidNotAskToBeRememberedIsAskedForTheCodeAgain() {
+        String sub = sub();
+        User user = linked("gl-forget-" + SUF + "@utn.edu.ar", sub, gmail());
+        String credential = FakeGoogleVerifier.credential(sub, gmailOf(user));
+        Jar browser = new Jar();
+        LoginResponse first = challengeOf(signIn(credential, browser));
+        auth.verifyTwoFactor(first.challengeId(), otpSpy.lastCode(), null, CLIENT, false, browser);
+
+        LoginResponse second = challengeOf(signIn(credential, browser));
+
+        assertThat(second.secondFactor()).isEqualTo(SecondFactorMethod.EMAIL);
+        assertThat(browser.token(user.getId())).as("nothing was remembered").isNull();
+    }
+
+    @Test
+    void theHttpRouteAnswersTheChallengeAndOpensNoSessionOnAnUntrustedBrowser() throws Exception {
+        String sub = sub();
+        User user = linked("gl-http-c-" + SUF + "@utn.edu.ar", sub, gmail());
+        MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        var response = http.perform(post("/api/users/public/platform/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.challenge_id").isNotEmpty())
+                .andExpect(jsonPath("$.second_factor").value("EMAIL"))
+                .andExpect(jsonPath("$.remember_device_allowed").value(true))
+                .andReturn().getResponse();
+
+        assertThat(response.getHeaders("Set-Cookie"))
+                .noneMatch(cookie -> cookie.startsWith("fu_pat=") || cookie.startsWith("fu_prt="));
+        assertThat(response.getContentAsString()).doesNotContain("access_token", "refresh_token", "expires_in");
+        assertThat(sessions.findSessions(user.getId())).isEmpty();
+    }
+
+    @Test
+    void theHttpRouteSetsTheSessionCookiesWhenATrustedBrowserSkipsTheCode() throws Exception {
         String sub = sub();
         User user = linked("gl-http-" + SUF + "@utn.edu.ar", sub, gmail());
+        Jar browser = trustedBrowser(user, sub);
+        int sessionsBefore = sessions.findSessions(user.getId()).size();
         String device = UUID.randomUUID().toString();
         MockMvc http = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
         var response = http.perform(post("/api/users/public/platform/google")
                         .cookie(new Cookie("fu_did", device))
+                        .cookie(new Cookie(TrustedDeviceCookieService.nameFor(user.getId()), browser.token(user.getId())))
+                        .header("User-Agent", BROWSER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"credential\":\"" + FakeGoogleVerifier.credential(sub, gmailOf(user)) + "\"}"))
                 .andExpect(status().isOk())
@@ -111,9 +206,10 @@ class GoogleLoginIT extends AbstractIntegrationTest {
             assertThat(cookie.getPath()).isEqualTo("/api/");
             assertThat(cookie.getAttribute("SameSite")).isEqualTo("Strict");
         });
-        assertThat(response.getContentAsString()).contains("expires_in").doesNotContain("access_token", "refresh_token");
-        assertThat(devices.devicesOf(user.getId(), Instant.now())).containsOnlyKeys(device);
-        assertThat(sessions.findSessions(user.getId())).hasSize(1);
+        assertThat(response.getContentAsString()).contains("expires_in", "trusted_device")
+                .doesNotContain("access_token", "refresh_token");
+        assertThat(devices.devicesOf(user.getId(), Instant.now())).containsKey(device);
+        assertThat(sessions.findSessions(user.getId())).hasSize(sessionsBefore + 1);
     }
 
     @Test
@@ -137,7 +233,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         long before = users.count();
         String gmail = gmail();
 
-        assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub(), gmail), ClientContext.NONE),
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub(), gmail)),
                 ErrorTypes.GOOGLE_NOT_LINKED);
 
         assertThat(users.count()).isEqualTo(before);
@@ -152,7 +248,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         owner.markSecondaryEmailVerified();
         users.saveAndFlush(owner);
 
-        assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub(), gmail), ClientContext.NONE),
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub(), gmail)),
                 ErrorTypes.GOOGLE_NOT_LINKED);
 
         assertThat(users.findById(owner.getId()).orElseThrow().isGoogleLinked()).isFalse();
@@ -165,8 +261,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
         users.saveAndFlush(user);
 
-        assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmailOf(user)),
-                ClientContext.NONE), ErrorTypes.PENDING_ACCOUNT);
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, gmailOf(user))), ErrorTypes.PENDING_ACCOUNT);
     }
 
     @Test
@@ -178,7 +273,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         toDeactivate.deactivate();
         users.saveAndFlush(toDeactivate);
 
-        assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail), ClientContext.NONE),
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, gmail)),
                 ErrorTypes.GOOGLE_NOT_LINKED);
 
         User other = active("gl-gone-b-" + SUF + "@utn.edu.ar");
@@ -194,9 +289,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         User user = linked("gl-move-" + SUF + "@utn.edu.ar", sub, oldGmail);
         String newGmail = gmail();
 
-        TokenResponse tokens = auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, newGmail), ClientContext.NONE);
-
-        assertThat(tokens.accessToken()).isNotBlank();
+        assertThat(signIn(FakeGoogleVerifier.credential(sub, newGmail))).isInstanceOf(LoginResult.Challenge.class);
         User stored = users.findById(user.getId()).orElseThrow();
         assertThat(stored.getGoogleEmail()).isEqualTo(newGmail);
         assertThat(stored.getSecondaryEmail()).isEqualTo(newGmail);
@@ -213,7 +306,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         String gmail = gmail();
         User user = linked("gl-same-" + SUF + "@utn.edu.ar", sub, gmail);
 
-        auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail), ClientContext.NONE);
+        signIn(FakeGoogleVerifier.credential(sub, gmail));
 
         assertThat(count(user.getId(), UPDATED)).isZero();
     }
@@ -225,7 +318,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         secondary.remove(user.getId());
         String newGmail = gmail();
 
-        auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, newGmail), ClientContext.NONE);
+        signIn(FakeGoogleVerifier.credential(sub, newGmail));
 
         User stored = users.findById(user.getId()).orElseThrow();
         assertThat(stored.getGoogleEmail()).isEqualTo(newGmail);
@@ -244,10 +337,10 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         owner.markSecondaryEmailVerified();
         users.saveAndFlush(owner);
 
-        assertType(() -> auth.loginWithGoogle(
-                FakeGoogleVerifier.credential(sub, "me-" + SUF + "@utn.edu.ar"), ClientContext.NONE),
+        assertType(() -> signIn(
+                FakeGoogleVerifier.credential(sub, "me-" + SUF + "@utn.edu.ar")),
                 ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
-        assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, taken), ClientContext.NONE),
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, taken)),
                 ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
 
         User stored = users.findById(user.getId()).orElseThrow();
@@ -264,8 +357,8 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         secondary.remove(user.getId());
         String before = users.findById(user.getId()).orElseThrow().getGoogleEmail();
 
-        assertType(() -> auth.loginWithGoogle(
-                FakeGoogleVerifier.credential(sub, "me-" + SUF + "@utn.edu.ar"), ClientContext.NONE),
+        assertType(() -> signIn(
+                FakeGoogleVerifier.credential(sub, "me-" + SUF + "@utn.edu.ar")),
                 ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
 
         User stored = users.findById(user.getId()).orElseThrow();
@@ -277,7 +370,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     @Test
     void anInvalidCredentialIsRejectedWithoutCountingAgainstAnyone() {
         for (int attempt = 0; attempt < 8; attempt++) {
-            assertType(() -> auth.loginWithGoogle("garbage", ClientContext.NONE),
+            assertType(() -> signIn("garbage"),
                     ErrorTypes.INVALID_GOOGLE_CREDENTIAL);
         }
     }
@@ -286,11 +379,11 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     void attemptsThatDoNotSignInKeepCountingPerGoogleAccount() {
         String sub = sub();
         for (int attempt = 0; attempt < 5; attempt++) {
-            assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail()), ClientContext.NONE),
+            assertType(() -> signIn(FakeGoogleVerifier.credential(sub, gmail())),
                     ErrorTypes.GOOGLE_NOT_LINKED);
         }
 
-        assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail()), ClientContext.NONE),
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, gmail())),
                 ErrorTypes.TOO_MANY_ATTEMPTS);
     }
 
@@ -302,24 +395,71 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.PENDING_EMAIL);
         users.saveAndFlush(user);
         for (int attempt = 0; attempt < 4; attempt++) {
-            assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail), ClientContext.NONE),
+            assertType(() -> signIn(FakeGoogleVerifier.credential(sub, gmail)),
                     ErrorTypes.PENDING_ACCOUNT);
         }
         User ready = users.findById(user.getId()).orElseThrow();
         ready.forceStatusForTest(AccountStatus.ACTIVE);
         users.saveAndFlush(ready);
-        auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail), ClientContext.NONE);
+        signIn(FakeGoogleVerifier.credential(sub, gmail));
 
         ready = users.findById(user.getId()).orElseThrow();
         ready.forceStatusForTest(AccountStatus.PENDING_EMAIL);
         users.saveAndFlush(ready);
         for (int attempt = 0; attempt < 4; attempt++) {
-            assertType(() -> auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmail), ClientContext.NONE),
+            assertType(() -> signIn(FakeGoogleVerifier.credential(sub, gmail)),
                     ErrorTypes.PENDING_ACCOUNT);
         }
     }
 
     // ---- helpers ---------------------------------------------------------------------------
+
+    /** The trusted-device cookie jar of one browser: what a response wrote, the next request reads. */
+    private static final class Jar implements TrustedDeviceTransport {
+        private final Map<UUID, String> tokens = new HashMap<>();
+
+        @Override
+        public String read(UUID userId) {
+            return tokens.get(userId);
+        }
+
+        @Override
+        public void write(UUID userId, String token) {
+            tokens.put(userId, token);
+        }
+
+        @Override
+        public void clear(UUID userId) {
+            tokens.remove(userId);
+        }
+
+        String token(UUID userId) {
+            return tokens.get(userId);
+        }
+    }
+
+    private LoginResult signIn(String credential) {
+        return signIn(credential, new Jar());
+    }
+
+    private LoginResult signIn(String credential, TrustedDeviceTransport browser) {
+        return auth.loginWithGoogle(credential, CLIENT, null, browser);
+    }
+
+    private static LoginResponse challengeOf(LoginResult result) {
+        assertThat(result).isInstanceOf(LoginResult.Challenge.class);
+        return ((LoginResult.Challenge) result).response();
+    }
+
+    /** A browser that passed the code once and asked to be remembered, as a person does. */
+    private Jar trustedBrowser(User user, String sub) {
+        Jar browser = new Jar();
+        LoginResponse challenge = challengeOf(signIn(FakeGoogleVerifier.credential(sub, gmailOf(user)), browser));
+        VerifyResult verified = auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode(), null, CLIENT,
+                true, browser);
+        assertThat(verified.trustedDevice()).as("the browser was remembered").isTrue();
+        return browser;
+    }
 
     private User linked(String email, String sub, String gmail) {
         User user = active(email);
@@ -380,12 +520,11 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     }
 
     /**
-     * A product decision, pinned here on purpose: signing in with Google is its own factor, so
-     * an account with TOTP active still gets its session. If the product wants TOTP enforced on
-     * this route, this test is the one to change, deliberately (see SPEC-totp-second-factor.md).
+     * Google replaces the password, not the second factor: an account with TOTP active is asked
+     * for the code of its authenticator app, and no email is sent.
      */
     @Test
-    void anAccountWithTotpActiveStillSignsInWithGoogleByDecision() {
+    void anAccountWithTotpActiveIsAskedForTheAppCodeWithGoogle() {
         String sub = sub();
         User user = linked("gl-totp-" + SUF + "@utn.edu.ar", sub, gmail());
         UserTotp enrolment = UserTotp.pending(user.getId(),
@@ -393,11 +532,13 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         enrolment.activate(Instant.now());
         totps.saveAndFlush(enrolment);
         assertThat(totp.isActive(user.getId())).as("the account really has TOTP on").isTrue();
+        long mailsBefore = count(user.getId(), TWO_FA);
 
-        TokenResponse tokens = auth.loginWithGoogle(FakeGoogleVerifier.credential(sub, gmailOf(user)),
-                ClientContext.NONE);
+        LoginResponse challenge = challengeOf(signIn(FakeGoogleVerifier.credential(sub, gmailOf(user))));
 
-        assertThat(tokens.accessToken()).isNotBlank();
-        assertThat(tokens.refreshToken()).isNotBlank();
+        assertThat(challenge.secondFactor()).isEqualTo(SecondFactorMethod.TOTP);
+        assertThat(challenge.maskedEmail()).isNull();
+        assertThat(count(user.getId(), TWO_FA)).isEqualTo(mailsBefore);
+        assertThat(sessions.findSessions(user.getId())).isEmpty();
     }
 }
