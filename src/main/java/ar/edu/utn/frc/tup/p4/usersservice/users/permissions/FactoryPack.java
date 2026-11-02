@@ -732,8 +732,6 @@ public enum FactoryPack {
                 "users.audit.read",
                 "users.directory.read",
                 "users.invitations.write",
-                "users.legal-terms.read",
-                "users.legal-terms.write",
                 "users.organization.read",
                 "users.organization.write",
                 "users.pack.read",
@@ -777,7 +775,9 @@ public enum FactoryPack {
                 "platform.pack.write",
                 "platform.support.access",
                 "platform.support.write",
-                "platform.user-stats.read");
+                "platform.user-stats.read",
+                "users.legal-terms.read",
+                "users.legal-terms.write");
     }
 
     private static Set<String> combine(Set<String> first, Set<String> second) {

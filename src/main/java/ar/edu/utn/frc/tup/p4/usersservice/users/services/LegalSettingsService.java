@@ -6,7 +6,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Reads and updates the single {@link LegalSettings} row. ADMIN only (DEC-T07).
+ * Reads and updates the single {@link LegalSettings} row. Platform only
+ * (DEC-T07).
  */
 @Service
 public class LegalSettingsService {
