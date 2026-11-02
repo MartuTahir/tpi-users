@@ -48,7 +48,7 @@ public class CredentialServiceImpl implements CredentialService {
     private final UserProfileDetailsService profileDetails;
     /** Appends to the user's access history (HU #4068). */
     private final LoginHistoryService loginHistory;
-    /** Rejects institutional addresses as the Google backup address. */
+    /** Rejects a missing address or the account's own main address as the Google backup address. */
     private final SecondaryEmailDomainPolicy domainPolicy;
     /** Writes the Google link events to the outbox. */
     private final GoogleAccountEvents googleEvents;
@@ -60,7 +60,7 @@ public class CredentialServiceImpl implements CredentialService {
      * @param passwordVerifier verifies passwords in constant time
      * @param userProfileDetailsService records the first/last successful login
      * @param loginHistoryService appends to the access history
-     * @param secondaryDomainPolicy rejects institutional addresses as the Google backup address
+     * @param secondaryDomainPolicy rejects a missing address or the account's own main address
      * @param googleAccountEvents writes the Google link events to the outbox
      */
     public CredentialServiceImpl(CredentialRepositories repositories, PasswordEncoder passwordEncoder,
@@ -261,12 +261,11 @@ public class CredentialServiceImpl implements CredentialService {
     private boolean unusableAsBackup(User u, String email) {
         try {
             domainPolicy.reject(email, u.getEmail());
-        } catch (ApiException institutional) {
+        } catch (ApiException rejected) {
             return true;
         }
-        return repo.findByOrganizationIdAndSecondaryEmailAndDeletedAtIsNull(u.getOrganizationId(), email)
-                .filter(other -> !other.getId().equals(u.getId()))
-                .isPresent();
+        // The main or the backup address of another account: neither can become this account's backup.
+        return repo.takenBySomeoneElse(u.getOrganizationId(), email, u.getId());
     }
 
     /**

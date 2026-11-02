@@ -61,7 +61,7 @@ public class SecondaryEmailService {
     private final NotificationEventPublisher mails;
     /** Outbox writer for the Google link events. */
     private final GoogleAccountEvents accountEvents;
-    /** Rejects institutional addresses. */
+    /** Rejects a missing address (and, for the backup, the account's main address). */
     private final SecondaryEmailDomainPolicy policy;
     /** Activation-sized quota. */
     private final RateLimitProperties rate;
@@ -78,7 +78,7 @@ public class SecondaryEmailService {
      * @param tokenService short-lived codes, intents and links
      * @param mailPublisher outbox mail publisher
      * @param googleEvents outbox writer for the Google link events
-     * @param domainPolicy rejects institutional addresses
+     * @param domainPolicy rejects a missing address or the account's main address
      * @param rateLimits activation-sized quota
      * @param otpProperties code lifetime
      * @param objectMapper reads and writes the pending intent

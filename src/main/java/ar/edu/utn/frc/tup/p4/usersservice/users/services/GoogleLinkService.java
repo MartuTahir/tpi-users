@@ -51,7 +51,7 @@ public class GoogleLinkService {
     private final GoogleAccountEvents accountEvents;
     /** Checks the Google token. */
     private final GoogleIdentityVerifier verifier;
-    /** Rejects institutional addresses. */
+    /** Rejects a missing address (and, for the backup, the account's main address). */
     private final SecondaryEmailDomainPolicy policy;
     /** The backup-address flow, for the proof link a Google link makes obsolete. */
     private final SecondaryEmailService secondaryEmail;
@@ -68,7 +68,7 @@ public class GoogleLinkService {
      * @param mailPublisher outbox mail publisher
      * @param googleEvents outbox writer for the Google link events
      * @param googleVerifier checks the Google token
-     * @param domainPolicy rejects institutional addresses
+     * @param domainPolicy rejects a missing address or the account's main address
      * @param secondaryEmailService the backup-address flow
      * @param rateLimits activation-sized quota
      * @param otpProperties code lifetime
