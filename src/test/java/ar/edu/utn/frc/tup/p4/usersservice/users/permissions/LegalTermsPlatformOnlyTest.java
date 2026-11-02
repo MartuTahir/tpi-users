@@ -112,8 +112,10 @@ class LegalTermsPlatformOnlyTest {
         assertThat(seen).isGreaterThan(delete);
         assertThat(end).isGreaterThan(seen);
         assertThat(sql.substring(start, end)).doesNotContain("TEMPORARY TABLE");
-        assertThat(sql).contains("pack_key", "COLLATE=utf8mb4_0900_ai_ci", "user_id CHAR(36)",
-                "permission_code VARCHAR(120)");
+        assertThat(sql).contains("pack_key", "COLLATE=utf8mb4_0900_ai_ci", "user_id CHAR(36)");
+        // MySQL cannot reopen a TEMPORARY table twice in one query (error 1137), and the first
+        // statement reads the codes on both sides of a UNION: they stay an inline derived table.
+        assertThat(sql).doesNotContain("users_legal_terms_codes");
     }
 
     private static Set<String> textSet(JsonNode values) {
