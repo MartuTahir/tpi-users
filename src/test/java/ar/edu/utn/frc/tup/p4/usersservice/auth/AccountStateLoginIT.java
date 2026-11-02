@@ -453,6 +453,23 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void anOpenChallengeOfADeletedAccountAnswersLikeAnUnknownChallenge() {
+        // The suspension check must not change what a deleted account gets here:
+        // invalid-code, the same 400 as an unknown challenge, never a 401.
+        User user = userIn(AccountStatus.PENDING_COURSE, "deletedalt" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        User deleted = repo.findById(user.getId()).orElseThrow();
+        deleted.deactivate();
+        repo.saveAndFlush(deleted);
+
+        ApiException error = capture(() -> auth.sendAlternateCode(challenge.challengeId(),
+                DeliveryChannel.INSTITUTIONAL));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.INVALID_CODE);
+    }
+
+    @Test
     void aSuspensionBetweenPasswordAndCodeRecordsNoAccess() {
         // recordAccess commits in its own transaction: the state has to be refused before it.
         User user = userIn(AccountStatus.PENDING_COURSE, "suspaccess" + SUF);

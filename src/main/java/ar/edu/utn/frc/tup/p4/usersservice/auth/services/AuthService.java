@@ -322,8 +322,11 @@ public class AuthService {
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
         // A challenge opened before a suspension can no longer issue tokens: it must not
-        // keep mailing codes or renewing its TTL either.
-        refuseUnusableAccount(credentials.tokenData(userId).accountStatus());
+        // keep mailing codes or renewing its TTL either. Read without an exception, so a
+        // deleted account still falls through to invalid-code below, like an unknown challenge.
+        if (credentials.isSuspended(userId)) {
+            throw ApiException.forAccountStatus(AccountStatus.SUSPENDED);
+        }
         // No code is mailed to an app user, so there is nothing to send elsewhere.
         // It answers like an unknown challenge and spends none of the 2fa budget.
         if (totp.isActive(userId)) {
