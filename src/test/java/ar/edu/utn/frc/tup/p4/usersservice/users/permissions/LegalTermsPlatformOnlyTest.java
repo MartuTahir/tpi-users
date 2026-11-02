@@ -130,7 +130,7 @@ class LegalTermsPlatformOnlyTest {
 
     private static String readMigration() throws IOException {
         try (InputStream in = LegalTermsPlatformOnlyTest.class.getResourceAsStream(
-                "/db/migration/V216__legal_terms_platform_only.sql")) {
+                "/db/migration/V217__legal_terms_platform_only.sql")) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
