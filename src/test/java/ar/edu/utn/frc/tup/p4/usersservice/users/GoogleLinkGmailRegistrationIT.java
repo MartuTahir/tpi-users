@@ -24,7 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
-/** The social-login domain check uses the same organization-scoped PAR-26 policy as other flows. */
+/** The social-login domain check accepts any domain, even one the organization lets register. */
 @Import(FakeGoogleVerifier.Config.class)
 class GoogleLinkGmailRegistrationIT extends AbstractIntegrationTest {
 
@@ -39,6 +39,24 @@ class GoogleLinkGmailRegistrationIT extends AbstractIntegrationTest {
                 Organization.create("google-" + UUID.randomUUID().toString().substring(0, 8), "Google policy"));
         when(backoffice.fetchDomainParameter(organization.getId()))
                 .thenReturn(Optional.of(new ParameterValue(List.of("utn.edu.ar"), 1)));
+        User user = User.createForOrganization(organization.getId(), "Ana", "Perez",
+                "gr-" + UUID.randomUUID() + "@utn.edu.ar", "hash", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user = users.saveAndFlush(user);
+
+        var response = google.request(user.getId(),
+                FakeGoogleVerifier.credential("sub-" + UUID.randomUUID(), "box-" + UUID.randomUUID() + "@gmail.com"),
+                false);
+
+        assertThat(response.result()).isEqualTo(GoogleLinkResult.CODE_REQUIRED);
+    }
+
+    @Test
+    void aGmailAddressIsAcceptedWhenTheOrganizationAlsoLetsGmailRegister() {
+        Organization organization = organizations.saveAndFlush(
+                Organization.create("google-" + UUID.randomUUID().toString().substring(0, 8), "Google policy"));
+        when(backoffice.fetchDomainParameter(organization.getId()))
+                .thenReturn(Optional.of(new ParameterValue(List.of("utn.edu.ar", "gmail.com"), 1)));
         User user = User.createForOrganization(organization.getId(), "Ana", "Perez",
                 "gr-" + UUID.randomUUID() + "@utn.edu.ar", "hash", Role.STUDENT, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
