@@ -76,9 +76,9 @@ public class Organization {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID initialAdminInvitationId;
 
-    /** Whether students must link a Git provider during onboarding. */
+    /** Whether students must link a Git provider during onboarding; false until an admin requires it. */
     @Column(name = "git_link_required", nullable = false)
-    private boolean gitLinkRequired = true;
+    private boolean gitLinkRequired;
 
     /** Creation time of this organization. */
     @Column(name = "created_at", nullable = false, updatable = false)
