@@ -87,8 +87,9 @@ class LegalTermsPlatformOnlyTest {
     void migrationDeletesFromEveryOrganizationPackAndInsertsOnlyIntoThePlatformSystemPack() throws IOException {
         String sql = readMigration();
 
-        assertThat(sql).contains("('users.legal-terms.read')", "('users.legal-terms.write')");
-        assertThat(sql).contains("WHERE pack.holder_kind = 'ORGANIZATION';");
+        assertThat(sql).contains(
+                "SELECT 'users.legal-terms.read' AS permission_code UNION ALL SELECT 'users.legal-terms.write'");
+        assertThat(sql).contains("WHERE pack.holder_kind = 'ORGANIZATION'");
         assertThat(sql).contains("pack.pack_key = 'PLATFORM_SUPER_ADMIN' AND pack.holder_kind = 'PLATFORM'",
                 "pack.kind = 'SYSTEM'", "pack.deleted_at IS NULL", "INSERT IGNORE INTO permission_pack_items",
                 "INSERT IGNORE INTO permission_catalog_seen_codes");
