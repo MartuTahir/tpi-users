@@ -17,7 +17,8 @@ class PermissionCatalogTest {
 
     private static String resource(String name) throws IOException {
         try (InputStream in = PermissionCatalogTest.class.getResourceAsStream("/permission-catalog/" + name)) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            // A checkout with CRLF endings (Windows) would break the text replacements the tests make.
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
         }
     }
 

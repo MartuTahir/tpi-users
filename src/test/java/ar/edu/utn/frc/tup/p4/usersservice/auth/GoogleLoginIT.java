@@ -25,10 +25,13 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitPr
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.support.FakeGoogleVerifier;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.GoogleLinkService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.SecondaryEmailService;
@@ -63,7 +66,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * creates one, and asks the second factor like after a password: a challenge,
  * unless the browser is a trusted device of the account.
  */
-@Import({FakeGoogleVerifier.Config.class, TestOtpSpy.Config.class})
+@Import({FakeGoogleVerifier.Config.class, TestOtpSpy.Config.class, FakeBackoffice.Config.class})
 class GoogleLoginIT extends AbstractIntegrationTest {
 
     private static final String SUF = UUID.randomUUID().toString();
@@ -75,6 +78,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     @Autowired GoogleLinkService google;
     @Autowired SecondaryEmailService secondary;
     @Autowired UserRepository users;
+    @Autowired OrganizationRepository organizations;
     @Autowired OutboxRepository outbox;
     @Autowired WebApplicationContext context;
     @Autowired TotpService totp;
@@ -326,21 +330,24 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         assertThat(count(user.getId(), UPDATED)).isEqualTo(1);
     }
 
+    // The institutional domains are the policy of an organization, so the two tests below that depend on
+    // them live inside one (FakeBackoffice gives every organization its domain).
     @Test
     void anAddressThatCannotBeUsedRefusesTheSignInKeepsTheLinkAndPublishesNothing() {
+        Organization organization = organization();
+        UUID organizationId = organization.getId();
         String sub = sub();
         String gmail = gmail();
-        User user = linked("gl-unusable-" + SUF + "@utn.edu.ar", sub, gmail);
+        User user = linkedIn(organization, "gl-unusable-" + SUF + "@" + FakeBackoffice.DOMAIN, sub, gmail);
         String taken = gmail();
-        User owner = active("gl-unusable-b-" + SUF + "@utn.edu.ar");
+        User owner = activeIn(organization, "gl-unusable-b-" + SUF + "@" + FakeBackoffice.DOMAIN);
         owner.replaceSecondaryEmail(taken);
         owner.markSecondaryEmailVerified();
         users.saveAndFlush(owner);
 
-        assertType(() -> signIn(
-                FakeGoogleVerifier.credential(sub, "me-" + SUF + "@utn.edu.ar")),
-                ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
-        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, taken)),
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, "me-" + SUF + "@" + FakeBackoffice.DOMAIN),
+                organizationId), ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, taken), organizationId),
                 ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
 
         User stored = users.findById(user.getId()).orElseThrow();
@@ -352,14 +359,14 @@ class GoogleLoginIT extends AbstractIntegrationTest {
 
     @Test
     void withoutABackupAnUnusableAddressKeepsTheLinkAndCreatesNoBackup() {
+        Organization organization = organization();
         String sub = sub();
-        User user = linked("gl-unusable-e-" + SUF + "@utn.edu.ar", sub, gmail());
+        User user = linkedIn(organization, "gl-unusable-e-" + SUF + "@" + FakeBackoffice.DOMAIN, sub, gmail());
         secondary.remove(user.getId());
         String before = users.findById(user.getId()).orElseThrow().getGoogleEmail();
 
-        assertType(() -> signIn(
-                FakeGoogleVerifier.credential(sub, "me-" + SUF + "@utn.edu.ar")),
-                ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, "me-" + SUF + "@" + FakeBackoffice.DOMAIN),
+                organization.getId()), ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
 
         User stored = users.findById(user.getId()).orElseThrow();
         assertThat(stored.getGoogleSub()).isEqualTo(sub);
@@ -444,6 +451,28 @@ class GoogleLoginIT extends AbstractIntegrationTest {
 
     private LoginResult signIn(String credential, TrustedDeviceTransport browser) {
         return auth.loginWithGoogle(credential, CLIENT, null, browser);
+    }
+
+    private LoginResult signIn(String credential, UUID organizationId) {
+        return auth.loginWithGoogle(credential, CLIENT, organizationId, new Jar());
+    }
+
+    private Organization organization() {
+        return organizations.saveAndFlush(
+                Organization.create("gl-" + UUID.randomUUID().toString().substring(0, 8), "Google IT"));
+    }
+
+    private User activeIn(Organization organization, String email) {
+        User user = User.createForOrganization(organization.getId(), "Ana", "Perez", email, "hash", Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        return users.saveAndFlush(user);
+    }
+
+    private User linkedIn(Organization organization, String email, String sub, String gmail) {
+        User user = activeIn(organization, email);
+        google.request(user.getId(), FakeGoogleVerifier.credential(sub, gmail), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+        return users.findById(user.getId()).orElseThrow();
     }
 
     private static LoginResponse challengeOf(LoginResult result) {
