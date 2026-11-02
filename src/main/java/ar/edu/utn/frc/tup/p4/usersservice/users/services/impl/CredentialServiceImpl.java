@@ -6,7 +6,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.users.PasswordPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
@@ -89,8 +91,7 @@ public class CredentialServiceImpl implements CredentialService {
         if (slug == null || slug.isBlank()) {
             throw ApiException.routeNotFound();
         }
-        return organizations.findBySlugAndStatus(slug,
-                        ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization.Status.ACTIVE)
+        return organizations.findBySlugAndStatus(slug, Organization.Status.ACTIVE)
                 .map(organization -> new OrganizationContext(organization.getId(), organization.getSlug()))
                 .orElseThrow(ApiException::routeNotFound);
     }
@@ -164,6 +165,24 @@ public class CredentialServiceImpl implements CredentialService {
                 .orElseThrow(ApiException::invalidCredentials);
         return new TokenData(List.of(u.getRole()), u.getAccountStatus(),
                 u.mustChangePassword(), u.isFirstLogin(), u.getOrganizationId());
+    }
+
+    /** The account a delegated service token names, only when it is ACTIVE. */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ActiveActor> findActiveActor(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
+                .map(account -> new ActiveActor(account.getId(), account.getOrganizationId()));
+    }
+
+    /** True only for an existing organization that is ACTIVE. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isOrganizationActive(UUID organizationId) {
+        return organizations.findById(organizationId)
+                .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE)
+                .isPresent();
     }
 
     /** Data to start a password reset, or null if the email is unknown. */

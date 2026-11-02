@@ -123,6 +123,30 @@ public interface CredentialService {
     TokenData tokenData(UUID userId);
 
     /**
+ * The account a delegated service token is issued for.
+ *
+ * @param userId the account id
+ * @param organizationId the organization the account belongs to, or null for platform accounts
+ */
+    record ActiveActor(UUID userId, UUID organizationId) { }
+
+    /**
+ * Finds the account a delegated service token names, only when it exists and is ACTIVE.
+ *
+ * @param userId the account id
+ * @return the account, or empty when it does not exist or is not active
+ */
+    Optional<ActiveActor> findActiveActor(UUID userId);
+
+    /**
+ * Tells whether the organization a service token asserts exists and is ACTIVE.
+ *
+ * @param organizationId the organization id
+ * @return true only for an existing, active organization
+ */
+    boolean isOrganizationActive(UUID organizationId);
+
+    /**
  * Data needed to send a password reset email.
  *
  * @param userId the user id

@@ -6,11 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -57,16 +53,12 @@ public class ServiceClientService {
     /** Closed catalogue of scopes that can be issued over HTTP. */
     private final ScopeCatalog scopeCatalog;
 
-    /** Active account lookup for delegated actors. */
-    private final UserRepository users;
+    /** Active account and organization lookup, through the Users door. */
+    private final CredentialService credentials;
 
     /** Registry metadata that allows a service client to assert an organization. */
     @Autowired
     private OrganizationAssertionRegistry organizationAssertions;
-
-    /** Organization rows used to validate the asserted organization. */
-    @Autowired
-    private OrganizationRepository organizations;
 
     /**
      * Creates the service with its collaborators.
@@ -75,7 +67,7 @@ public class ServiceClientService {
      * @param secretVerifier constant-time verifier for client secrets
      * @param tokenService issues signed JWTs for authenticated clients
      * @param catalog closed catalogue of issuable scopes
-     * @param userRepository active account lookup for delegated actors
+     * @param credentialService active account and organization lookup for delegated actors
      */
     @Autowired
     public ServiceClientService(
@@ -83,12 +75,12 @@ public class ServiceClientService {
             UniformCostPasswordVerifier secretVerifier,
             TokenService tokenService,
             ScopeCatalog catalog,
-            UserRepository userRepository) {
+            CredentialService credentialService) {
         this.repository = clientRepository;
         this.secrets = secretVerifier;
         this.tokens = tokenService;
         this.scopeCatalog = catalog;
-        this.users = userRepository;
+        this.credentials = credentialService;
     }
 
     /**
@@ -206,20 +198,19 @@ public class ServiceClientService {
                             + derivedAudience + "'.", FIELD_AUDIENCE, List.of(derivedAudience));
         }
 
-        User actor = resolveActiveActor(client, onBehalfOf);
-        UUID actorId = actor == null ? null : actor.getId();
+        CredentialService.ActiveActor actor = resolveActiveActor(client, onBehalfOf);
+        UUID actorId = actor == null ? null : actor.userId();
         UUID effectiveOrganization = requestedOrganization != null ? requestedOrganization
-                : actor == null ? null : actor.getOrganizationId();
+                : actor == null ? null : actor.organizationId();
         if (requestedOrganization != null && actor != null
-                && !requestedOrganization.equals(actor.getOrganizationId())) {
+                && !requestedOrganization.equals(actor.organizationId())) {
             throw invalidOrganizationContext();
         }
         if (effectiveOrganization != null
                 && (organizationAssertions == null
                 || !organizationAssertions.permits(clientId, audience, requestedScopes)
-                || organizations == null
-                || organizations.findById(effectiveOrganization)
-                    .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE).isEmpty())) {
+                || credentials == null
+                || !credentials.isOrganizationActive(effectiveOrganization))) {
             throw invalidOrganizationContext();
         }
         MDC.put("serviceTokenOrganizationId", effectiveOrganization == null ? "" : effectiveOrganization.toString());
@@ -231,7 +222,7 @@ public class ServiceClientService {
         return tokens.signServiceToken(claims.build());
     }
 
-    private User resolveActiveActor(ServiceClient client, String requestedActor) {
+    private CredentialService.ActiveActor resolveActiveActor(ServiceClient client, String requestedActor) {
         if (requestedActor == null) {
             return null;
         }
@@ -253,9 +244,7 @@ public class ServiceClientService {
             throw invalidActor();
         }
 
-        return users.findByIdAndDeletedAtIsNull(actorId)
-                .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
-                .orElseThrow(ServiceClientService::invalidActor);
+        return credentials.findActiveActor(actorId).orElseThrow(ServiceClientService::invalidActor);
     }
 
     private static ApiException invalidOrganizationContext() {
