@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSection;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersionSummary;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PlatformPermissionCheck;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.LegalSettingsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -44,10 +45,16 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Administers terms-of-service versions and legal settings. ADMIN only
- * (DEC-T07): GESTOR has no access to this slice at all, not even read.
+ * Administers terms-of-service versions and legal settings. The terms are platform-wide (DEC-T07):
+ * only a platform account holding {@code users.legal-terms.*} reaches this slice. No organization
+ * account does, its ADMIN included, and GESTOR has no access at all, not even read.
+ *
+ * <p>{@code @RequirePermission} answers by role while {@code authz.mode} is {@code off} or
+ * {@code shadow}, and the platform administrator and an organization ADMIN share the ADMIN role.
+ * Each endpoint therefore also runs {@link PlatformPermissionCheck}, which reads the caller's
+ * effective permissions and organization whatever the mode.
  */
-@Tag(name = "Legal Admin", description = "Terms-of-service version management, ADMIN only.")
+@Tag(name = "Legal Admin", description = "Terms-of-service version management, platform administrators only.")
 @SecurityRequirement(name = OpenApiConfig.COOKIE_SCHEME)
 @RestController
 @RequestMapping("${app.api.private-path}/admin/legal")
@@ -55,8 +62,10 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 public class LegalAdminController {
 
-    /** Role allowed through the legacy role check. */
+    /** Role allowed through the legacy role check; {@link PlatformPermissionCheck} narrows it to the platform. */
     private static final String ADMIN = "ADMIN";
+    /** Permission that guards every read of the terms slice. */
+    private static final String LEGAL_READ = "users.legal-terms.read";
     /** Permission that guards every write of the terms slice. */
     private static final String LEGAL_WRITE = "users.legal-terms.write";
 
@@ -82,16 +91,22 @@ public class LegalAdminController {
     /** Reads the audit log. */
     private final TermsAuditQueryService audit;
 
+    /** Keeps every endpoint to platform accounts, whatever the authorization mode. */
+    private final PlatformPermissionCheck platformOnly;
+
     /**
      * @param termsVersionService manages the version lifecycle
      * @param legalSettingsService manages the single settings row
      * @param auditQueryService reads the audit log
+     * @param platformPermissionCheck keeps every endpoint to platform accounts
      */
     public LegalAdminController(TermsVersionService termsVersionService, LegalSettingsService legalSettingsService,
-                                TermsAuditQueryService auditQueryService) {
+                                TermsAuditQueryService auditQueryService,
+                                PlatformPermissionCheck platformPermissionCheck) {
         this.termsVersions = termsVersionService;
         this.settings = legalSettingsService;
         this.audit = auditQueryService;
+        this.platformOnly = platformPermissionCheck;
     }
 
     /**
@@ -102,21 +117,23 @@ public class LegalAdminController {
      *        {@code user}, {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
      * @return the requested page, newest first
      */
-    @Operation(summary = "Reads the terms audit log (ADMIN)")
+    @Operation(summary = "Reads the terms audit log (platform)")
     @ApiResponse(responseCode = OK, description = "A page of the audit log, newest first.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. An unknown filter or a bad value.")
     @GetMapping("/terms-audit")
     public TermsAuditPageResponse termsAudit(@RequestParam MultiValueMap<String, String> parameters) {
+        platformOnly.require(LEGAL_READ);
         return audit.search(TermsAuditQuery.from(parameters));
     }
 
     /**
      * @return every live version, any status, newest first
      */
-    @Operation(summary = "Lists every terms version (ADMIN)")
+    @Operation(summary = "Lists every terms version (platform)")
     @ApiResponse(responseCode = OK, description = "Every live version, including every locale's content.")
     @GetMapping("/terms-versions")
     public List<TermsVersionAdminResponse> list() {
+        platformOnly.require(LEGAL_READ);
         return termsVersions.listAll().stream().map(this::toAdminResponse).toList();
     }
 
@@ -126,7 +143,7 @@ public class LegalAdminController {
      * @param r the version code and its content, every locale at once
      * @return the id of the new draft
      */
-    @Operation(summary = "Creates a terms-version draft (ADMIN)")
+    @Operation(summary = "Creates a terms-version draft (platform)")
     @ApiResponse(responseCode = "201", description = "Draft created; body has `id`.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Duplicate code or missing fallback locale.")
     @ApiResponse(responseCode = PAYLOAD_TOO_LARGE, description = BODY_TOO_LARGE)
@@ -134,6 +151,7 @@ public class LegalAdminController {
     @PostMapping("/terms-versions")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public Map<String, String> create(@Valid @RequestBody CreateTermsVersionRequest r) {
+        platformOnly.require(LEGAL_WRITE);
         UUID id = termsVersions.createDraft(r.versionCode(), r.sections(), r.changeSummary());
         return Map.of("id", id.toString());
     }
@@ -144,7 +162,7 @@ public class LegalAdminController {
      * @param id the draft to edit
      * @param r the new content, every locale at once
      */
-    @Operation(summary = "Edits a terms-version draft (ADMIN)")
+    @Operation(summary = "Edits a terms-version draft (platform)")
     @ApiResponse(responseCode = "204", description = "Edited.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-draft`.")
@@ -153,6 +171,7 @@ public class LegalAdminController {
     @PatchMapping("/terms-versions/{id}")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void edit(@PathVariable UUID id, @Valid @RequestBody TermsVersionContentRequest r) {
+        platformOnly.require(LEGAL_WRITE);
         termsVersions.editDraft(id, r.sections(), r.changeSummary());
     }
 
@@ -163,7 +182,7 @@ public class LegalAdminController {
      * @param r the version code (when the draft has none), the effective-from date and the
      *          optional enforcement date
      */
-    @Operation(summary = "Schedules a terms-version draft (ADMIN)")
+    @Operation(summary = "Schedules a terms-version draft (platform)")
     @ApiResponse(responseCode = OK, description = "Scheduled.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = """
@@ -172,6 +191,7 @@ public class LegalAdminController {
     @PostMapping("/terms-versions/{id}/schedule")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void schedule(@PathVariable UUID id, @Valid @RequestBody ScheduleTermsVersionRequest r) {
+        platformOnly.require(LEGAL_WRITE);
         termsVersions.schedule(id, r.versionCode(), r.effectiveFrom(), r.enforcementDate());
     }
 
@@ -180,13 +200,14 @@ public class LegalAdminController {
      *
      * @param id the scheduled version to cancel
      */
-    @Operation(summary = "Cancels a scheduled terms version (ADMIN)")
+    @Operation(summary = "Cancels a scheduled terms version (platform)")
     @ApiResponse(responseCode = OK, description = "Cancelled; back to DRAFT.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-scheduled`.")
     @PostMapping("/terms-versions/{id}/cancel")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void cancel(@PathVariable UUID id) {
+        platformOnly.require(LEGAL_WRITE);
         termsVersions.cancelSchedule(id);
     }
 
@@ -195,7 +216,7 @@ public class LegalAdminController {
      *
      * @param id the draft to withdraw
      */
-    @Operation(summary = "Deletes a terms-version draft (ADMIN)")
+    @Operation(summary = "Deletes a terms-version draft (platform)")
     @ApiResponse(responseCode = "204", description = "Deleted (never scheduled).")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-deletable`.")
@@ -203,16 +224,18 @@ public class LegalAdminController {
     @DeleteMapping("/terms-versions/{id}")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void delete(@PathVariable UUID id) {
+        platformOnly.require(LEGAL_WRITE);
         termsVersions.deleteDraft(id);
     }
 
     /**
      * @return the current cooldown and fallback-locale settings
      */
-    @Operation(summary = "Reads the legal settings (ADMIN)")
+    @Operation(summary = "Reads the legal settings (platform)")
     @ApiResponse(responseCode = OK, description = "The current settings.")
     @GetMapping("/settings")
     public LegalSettingsResponse getSettings() {
+        platformOnly.require(LEGAL_READ);
         LegalSettings current = settings.current();
         return new LegalSettingsResponse(current.getMinDaysBetweenVersions(), current.getFallbackLocale());
     }
@@ -222,12 +245,13 @@ public class LegalAdminController {
      *
      * @param r the new settings
      */
-    @Operation(summary = "Updates the legal settings (ADMIN)")
+    @Operation(summary = "Updates the legal settings (platform)")
     @ApiResponse(responseCode = "204", description = "Updated.")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/settings")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
     public void updateSettings(@Valid @RequestBody UpdateLegalSettingsRequest r) {
+        platformOnly.require(LEGAL_WRITE);
         settings.update(r.minDaysBetweenVersions(), r.fallbackLocale());
     }
 

@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -97,6 +99,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     @Autowired TermsAuditRecorder auditRecorder;
     @Autowired KafkaTopicsProperties topics;
     @Autowired TestRosterStub roster;
+    @Autowired InitialPackAssignment initialPacks;
 
     private MockMvc mvc;
 
@@ -179,7 +182,11 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     private User staffUser(String email, Role role) {
         String current = termsRepo.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE)
                 .map(TermsVersion::getVersionCode).orElse(null);
-        return activeUser(email, role, current);
+        User user = activeUser(email, role, current);
+        if (role == Role.ADMIN) {
+            initialPacks.give(user.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
+        }
+        return user;
     }
 
     private static String email(String prefix) {
