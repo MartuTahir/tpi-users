@@ -43,6 +43,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_PENDING_ACCOUNT, 403),
                 new Case(ApiException.accountSuspended(), "account-suspended",
                         UsersErrorCode.USERS_ACCOUNT_SUSPENDED, 403),
+                new Case(ApiException.forAccountStatus(AccountStatus.SUSPENDED), "account-suspended",
+                        UsersErrorCode.USERS_ACCOUNT_SUSPENDED, 403),
                 new Case(ApiException.passwordChangeRequired(), "password-change-required",
                         UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED, 403),
                 new Case(ApiException.onboardingPending(), "onboarding-pending",

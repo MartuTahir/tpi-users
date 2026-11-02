@@ -804,7 +804,7 @@ Son **tres gates independientes**, se evalúan en orden y cada uno tiene su prop
 
 | Orden | Gate | Condición de bloqueo | Respuesta | Rutas exentas |
 |---|---|---|---|---|
-| 1 | **Estado** | `estado_cuenta != ACTIVE` | `403` · `type: pending-account`, con `account_status` en el cuerpo | `GET /api/users/me` |
+| 1 | **Estado** | `estado_cuenta != ACTIVE` | `403` · `type: pending-account`, con `account_status` en el cuerpo; `type: account-suspended` si la cuenta está `SUSPENDED` | `GET /api/users/me` |
 | 2 | **Password** | `debe_cambiar_password == true` | `403` · `type: password-change-required` | `POST /api/users/auth/password/change`, `GET /api/users/me` |
 | 3 | **Onboarding** | `primer_login == true` | `403` · `type: onboarding-pending` | `PATCH /api/users/me/onboarding`, `GET /api/users/me` |
 

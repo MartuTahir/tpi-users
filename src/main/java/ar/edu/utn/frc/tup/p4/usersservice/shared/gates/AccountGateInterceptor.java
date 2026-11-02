@@ -94,9 +94,7 @@ public class AccountGateInterceptor implements HandlerInterceptor {
         if (!exemptions.contains(ACCOUNT_STATUS) && u.getAccountStatus() != AccountStatus.ACTIVE) {
             // A suspension is not a pending validation: its own type lets the
             // frontend end the session instead of opening the pending screen.
-            throw u.getAccountStatus() == AccountStatus.SUSPENDED
-                    ? ApiException.accountSuspended()
-                    : ApiException.pendingAccount(u.getAccountStatus());
+            throw ApiException.forAccountStatus(u.getAccountStatus());
         }
         if (!exemptions.contains(PASSWORD) && u.mustChangePassword()) {
             throw ApiException.passwordChangeRequired();

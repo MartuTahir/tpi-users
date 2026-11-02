@@ -521,6 +521,17 @@ public final class ApiException extends RuntimeException {
                 "Account suspended", "The account is suspended.");
     }
 
+    /**
+     * The one place that maps a blocking account state to its type. Callers still
+     * decide which states they refuse.
+     *
+     * @param status an account status that may not continue
+     * @return account-suspended for a suspension, pending-account for any other state
+     */
+    public static ApiException forAccountStatus(AccountStatus status) {
+        return status == AccountStatus.SUSPENDED ? accountSuspended() : pendingAccount(status);
+    }
+
     /** @return a 403 requiring a password change before continuing */
     public static ApiException passwordChangeRequired() {
         return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,

@@ -57,7 +57,7 @@ computes the slug and switches on it:
 |---|---|
 | `session-closed`, `session-superseded`, `not-authenticated` | Unless the request has `SILENT_AUTH_CHECK`: `authService.clearLocalSession()` (not `tokenStore.clear()`, so the silent-refresh timer stops) and navigate to `/login?reason=<slug>` when not already there. |
 | `pending-account` | Navigate to `/account-pending`. |
-| `account-suspended` | Same as `session-closed`: `authService.clearLocalSession()` and navigate to `/login?reason=account-suspended`. A suspension is never a pending validation. |
+| `account-suspended` | Same as `session-closed`: `authService.clearLocalSession()` and navigate to `/login?reason=account-suspended`. A suspension is never a pending validation. `GET /me` skips the gate and answers 200 with `account_status: SUSPENDED`: treat that the same way. Deploy the frontend that knows this slug before the users-service that emits it; an older frontend only toasts it. |
 | `password-change-required` | Navigate to `/change-password`. |
 | `onboarding-pending` | Navigate to `/onboarding`, except under `/onboarding` or `/vinculacion/callback`. |
 | `terms-pending` | `tokenStore.patchClaims({ termsReacceptanceRequired: true })`, navigate to `/accept-terms`. |
