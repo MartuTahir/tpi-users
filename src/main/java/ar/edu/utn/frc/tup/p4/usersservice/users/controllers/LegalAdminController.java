@@ -68,6 +68,10 @@ public class LegalAdminController {
     private static final String CONFLICT = "409";
     /** Error-type description shared by every "no such version" response. */
     private static final String TYPE_VERSION_NOT_FOUND = "`type`: `terms-version-not-found`.";
+    /** Response code for a body past the terms-version limit. */
+    private static final String PAYLOAD_TOO_LARGE = "413";
+    /** Description shared by the responses to a body past the terms-version limit. */
+    private static final String BODY_TOO_LARGE = "`code`: `PAYLOAD_TOO_LARGE`. The body exceeds the limit in `params.max`.";
 
     /** Manages the version lifecycle. */
     private final TermsVersionService termsVersions;
@@ -94,8 +98,8 @@ public class LegalAdminController {
      * The audit log of the terms: what admins did with versions and what people did with their
      * acceptance. Read-only on purpose: there is no way to change or remove a row.
      *
-     * @param parameters optional filters: {@code action} (comma separated), {@code version}, {@code user},
-     *        {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
+     * @param parameters optional filters: {@code action} and {@code role} (comma separated), {@code version},
+     *        {@code user}, {@code from}/{@code to} (UTC instants), {@code page} and {@code size}
      * @return the requested page, newest first
      */
     @Operation(summary = "Reads the terms audit log (ADMIN)")
@@ -125,6 +129,7 @@ public class LegalAdminController {
     @Operation(summary = "Creates a terms-version draft (ADMIN)")
     @ApiResponse(responseCode = "201", description = "Draft created; body has `id`.")
     @ApiResponse(responseCode = "400", description = "`type`: `validation`. Duplicate code or missing fallback locale.")
+    @ApiResponse(responseCode = PAYLOAD_TOO_LARGE, description = BODY_TOO_LARGE)
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/terms-versions")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})
@@ -143,6 +148,7 @@ public class LegalAdminController {
     @ApiResponse(responseCode = "204", description = "Edited.")
     @ApiResponse(responseCode = NOT_FOUND, description = TYPE_VERSION_NOT_FOUND)
     @ApiResponse(responseCode = CONFLICT, description = "`type`: `terms-version-not-draft`.")
+    @ApiResponse(responseCode = PAYLOAD_TOO_LARGE, description = BODY_TOO_LARGE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PatchMapping("/terms-versions/{id}")
     @RequirePermission(value = LEGAL_WRITE, legacyRoles = {ADMIN})

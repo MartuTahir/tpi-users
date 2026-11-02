@@ -1524,6 +1524,29 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void the_audit_can_be_filtered_by_the_role_of_the_people_it_concerns() throws Exception {
+        publishNow(uniqueCode("v-role-act"), null);
+        User student = activeUser(email("srole"), null);
+        User admin = staffUser(email("admin-role"), Role.ADMIN);
+        mvc.perform(post("/api/users/me/terms/reject")
+                        .header("X-Principal-Type", "user").header("X-User-Id", student.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+        draftWithoutCode(admin.getId().toString());
+
+        auditAs(admin, "?role=STUDENT&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].action").value("REJECTED"));
+        auditAs(admin, "?role=ADMIN&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(0));
+        auditAs(admin, "?role=ADMIN&user=" + admin.getEmail())
+                .andExpect(jsonPath("$.content[0].action").value("VERSION_DRAFT_CREATED"));
+        auditAs(admin, "?role=GESTOR,STUDENT&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1));
+        auditAs(admin, "?role=NOT_A_ROLE").andExpect(status().isBadRequest());
+    }
+
+    @Test
     void the_audit_can_be_filtered_and_is_read_only_and_only_for_admins() throws Exception {
         User admin = staffUser(email("admin-filter"), Role.ADMIN);
         User student = activeUser(email("sfilter"), null);
