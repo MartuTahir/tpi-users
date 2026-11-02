@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.courses;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.RecordingServiceTokenProvider;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -39,7 +40,7 @@ class CourseRosterClientTest {
     private final AtomicReference<String> authorization = new AtomicReference<>();
     private final AtomicReference<String> requestId = new AtomicReference<>();
     private final AtomicReference<String> traceparent = new AtomicReference<>();
-    private final AtomicReference<String> tokenRequest = new AtomicReference<>();
+    private final RecordingServiceTokenProvider tokens = new RecordingServiceTokenProvider();
     private final AtomicReference<String> responseBody = new AtomicReference<>(
             "{\"courseCohortId\":\"0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60\","
                     + "\"email\":\"ana@frc.utn.edu.ar\",\"member\":true,"
@@ -70,10 +71,7 @@ class CourseRosterClientTest {
     private CourseRosterClient clientAgainst(String baseUrl, Duration timeout) {
         CourseClientProperties props = new CourseClientProperties(
                 baseUrl, PATH, "course-service", "course.enrollment.read", timeout);
-        return new CourseRosterClient((audience, scopes) -> {
-            tokenRequest.set(audience + " " + String.join(",", scopes));
-            return "svc-token";
-        }, props);
+        return new CourseRosterClient(tokens, props);
     }
 
     @Test
@@ -153,9 +151,9 @@ class CourseRosterClientTest {
         CourseClientProperties props = new CourseClientProperties(
                 "http://localhost:" + server.getAddress().getPort(), PATH, "course-service",
                 "course.enrollment.read", Duration.ofMillis(500));
-        CourseRosterClient failing = new CourseRosterClient((audience, scopes) -> {
-            throw new IllegalStateException("signing key unavailable");
-        }, props);
+        RecordingServiceTokenProvider broken = new RecordingServiceTokenProvider();
+        broken.failure = new IllegalStateException("signing key unavailable");
+        CourseRosterClient failing = new CourseRosterClient(broken, props);
 
         assertThat(check(failing, "K7M2P9QX4R", "ana@frc.utn.edu.ar")).isEqualTo(RosterMembership.UNAVAILABLE);
     }
@@ -164,7 +162,7 @@ class CourseRosterClientTest {
     void the_call_carries_the_service_token_for_Courses() {
         check(client, "K7M2P9QX4R", "ana@frc.utn.edu.ar");
 
-        assertThat(tokenRequest.get()).isEqualTo("course-service course.enrollment.read");
+        assertThat(tokens.request.get()).isEqualTo("course-service course.enrollment.read");
         assertThat(authorization.get()).isEqualTo("Bearer svc-token");
     }
 
@@ -184,6 +182,32 @@ class CourseRosterClientTest {
         client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID);
 
         assertThat(requestUri.get().getRawQuery()).contains("organization_id=" + TUP_ID);
+    }
+
+    @Test
+    void the_service_token_carries_the_organization_sent_in_the_query() {
+        client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", TUP_ID);
+
+        assertThat(tokens.organization.get()).isEqualTo(TUP_ID);
+        assertThat(requestUri.get().getRawQuery()).contains("organization_id=" + tokens.organization.get());
+    }
+
+    @Test
+    void the_token_organization_follows_each_lookup_organization() {
+        java.util.UUID other = java.util.UUID.fromString("00000000-0000-4000-8000-000000000002");
+
+        client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", other);
+
+        assertThat(tokens.organization.get()).isEqualTo(other);
+        assertThat(requestUri.get().getRawQuery()).contains("organization_id=" + other);
+    }
+
+    @Test
+    void a_lookup_without_an_organization_fails_explicitly_and_asks_for_no_token() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> client.checkScoped("K7M2P9QX4R", "ana@frc.utn.edu.ar", null))
+                .isInstanceOf(NullPointerException.class);
+        assertThat(tokens.request.get()).isNull();
     }
 
     @Test

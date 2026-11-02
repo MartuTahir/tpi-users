@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.notes;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.CourseClientProperties;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.security.RecordingServiceTokenProvider;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +29,7 @@ class CourseNoteMembershipClientTest {
     private long delay;
     private final AtomicReference<URI> uri = new AtomicReference<>();
     private final AtomicReference<String> authorization = new AtomicReference<>();
-    private final AtomicReference<String> tokenRequest = new AtomicReference<>();
+    private final RecordingServiceTokenProvider tokens = new RecordingServiceTokenProvider();
 
     @BeforeEach
     void gatewayStub() throws Exception {
@@ -52,10 +53,7 @@ class CourseNoteMembershipClientTest {
         server.start();
         var properties = new CourseClientProperties("http://127.0.0.1:" + server.getAddress().getPort(),
                 "/unused", "course-service", "course.enrollment.read", Duration.ofSeconds(3));
-        client = new CourseNoteMembershipClient((audience, scopes) -> {
-            tokenRequest.set(audience + " " + String.join(",", scopes));
-            return "test-service-token";
-        }, properties);
+        client = new CourseNoteMembershipClient(tokens, properties);
     }
 
     @AfterEach
@@ -68,8 +66,16 @@ class CourseNoteMembershipClientTest {
         assertThat(client.check(organization, cohort, person)).isEqualTo(NoteMembershipClient.Access.ALLOWED);
         assertThat(uri.get().getPath()).isEqualTo("/api/course/course-cohorts/" + cohort + "/membership");
         assertThat(uri.get().getQuery()).isEqualTo("user_id=" + person + "&organization_id=" + organization);
-        assertThat(authorization.get()).isEqualTo("Bearer test-service-token");
-        assertThat(tokenRequest.get()).isEqualTo("course-service course.enrollment.read");
+        assertThat(authorization.get()).isEqualTo("Bearer svc-token");
+        assertThat(tokens.request.get()).isEqualTo("course-service course.enrollment.read");
+    }
+
+    @Test
+    void theServiceTokenCarriesTheOrganizationSentInTheQuery() {
+        client.check(organization, cohort, person);
+
+        assertThat(tokens.organization.get()).isEqualTo(organization);
+        assertThat(uri.get().getQuery()).contains("organization_id=" + tokens.organization.get());
     }
 
     @Test
