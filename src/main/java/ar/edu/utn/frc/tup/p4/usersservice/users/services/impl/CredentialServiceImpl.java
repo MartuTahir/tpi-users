@@ -260,7 +260,7 @@ public class CredentialServiceImpl implements CredentialService {
 
     private boolean unusableAsBackup(User u, String email) {
         try {
-            domainPolicy.reject(email, u.getEmail(), u.getOrganizationId());
+            domainPolicy.reject(email, u.getEmail());
         } catch (ApiException institutional) {
             return true;
         }

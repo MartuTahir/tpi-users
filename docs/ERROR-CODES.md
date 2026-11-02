@@ -304,7 +304,8 @@ The backup address and its verification.
 | `code` | HTTP | `type` | `params` | When it happens | What the frontend should do |
 |---|---|---|---|---|---|
 | `USERS_SECONDARY_EMAIL_TAKEN` | 409 | `secondary-email-taken` | — | The backup address belongs to another account. | Show the inline message on the field. |
-| `USERS_INSTITUTIONAL_EMAIL` | 400 | `institutional-email` | — | The backup address must be a personal e-mail, not an institutional one. | Show the inline message on the field. |
+| `USERS_INSTITUTIONAL_EMAIL` | 400 | `institutional-email` | — | The backup or Google address is missing. Any domain is otherwise accepted. | Show the inline message on the field. |
+| `USERS_SAME_AS_MAIN_EMAIL` | 400 | `same-as-main-email` | — | The backup address equals the account's main e-mail (case-insensitive). | Show the inline message on the field. |
 | `USERS_SECONDARY_ALREADY_VERIFIED` | 409 | `secondary-already-verified` | — | The backup address is already verified. | Refresh the profile state. |
 | `USERS_SECONDARY_NOT_FOUND` | 404 | `secondary-not-found` | — | The account has no backup address. | Refresh the profile state. |
 | `USERS_PENDING_MISMATCH` | 400 | `pending-mismatch` | — | The e-mail is not the one waiting for the verification code. | Ask the user to use the pending address or start again. |

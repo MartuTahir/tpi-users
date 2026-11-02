@@ -130,7 +130,7 @@ public class SecondaryEmailService {
     public SecondaryEmailRequestResponse request(UUID userId, String rawEmail, boolean acceptGoogleUnlink) {
         String email = normalize(rawEmail);
         User user = load(userId);
-        policy.reject(email, user.getEmail(), user.getOrganizationId());
+        policy.reject(email, user.getEmail());
         if (users.takenBySomeoneElse(user.getOrganizationId(), email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }
@@ -177,7 +177,7 @@ public class SecondaryEmailService {
             throw ApiException.pendingMismatch();
         }
         User user = load(userId);
-        policy.reject(email, user.getEmail(), user.getOrganizationId());
+        policy.reject(email, user.getEmail());
         if (users.takenBySomeoneElse(user.getOrganizationId(), email, userId)) {
             throw ApiException.secondaryEmailTaken();
         }

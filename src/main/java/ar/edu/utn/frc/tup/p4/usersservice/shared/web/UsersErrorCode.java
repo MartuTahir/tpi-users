@@ -156,6 +156,8 @@ public enum UsersErrorCode {
     USERS_SECONDARY_EMAIL_TAKEN(ErrorTypes.SECONDARY_EMAIL_TAKEN, HttpStatus.CONFLICT),
     /** The backup address must be a personal e-mail. */
     USERS_INSTITUTIONAL_EMAIL(ErrorTypes.INSTITUTIONAL_EMAIL, HttpStatus.BAD_REQUEST),
+    /** The backup address equals the account main e-mail. */
+    USERS_SAME_AS_MAIN_EMAIL(ErrorTypes.SAME_AS_MAIN_EMAIL, HttpStatus.BAD_REQUEST),
     /** The backup address is already verified. */
     USERS_SECONDARY_ALREADY_VERIFIED(ErrorTypes.SECONDARY_ALREADY_VERIFIED, HttpStatus.CONFLICT),
     /** The account has no backup address. */

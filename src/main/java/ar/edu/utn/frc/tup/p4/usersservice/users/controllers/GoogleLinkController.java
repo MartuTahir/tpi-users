@@ -48,12 +48,12 @@ public class GoogleLinkController {
             description = """
                     The Google token is verified first. Then, in order: the account can sign in, it has no
                     Google linked, that Google account is not on another account, and the Google address is
-                    not institutional nor another account's backup address. If a different backup address
+                    not another account's backup address. Any domain is accepted. If a different backup address
                     is stored and `accept_replacement` is not true, the answer is `replacement-required`.
                     The first failure stops the request: no code is sent and nothing is stored.
                     Otherwise a six-digit code is sent to the institutional mailbox only.""")
     @ApiResponse(responseCode = "200", description = "`result`: `code_required`. The code went to the institutional mailbox.")
-    @ApiResponse(responseCode = "400", description = "`type`: `invalid-google-credential` or `institutional-email`.")
+    @ApiResponse(responseCode = "400", description = "`type`: `invalid-google-credential` or `institutional-email` (no address).")
     @ApiResponse(responseCode = "403", description = "`type`: `pending-account`.")
     @ApiResponse(responseCode = "409", description = """
             `type`: `replacement-required`, `google-already-linked`, `google-subject-taken`
@@ -79,7 +79,7 @@ public class GoogleLinkController {
                     No proof link is sent to that address: Google already proved the mailbox.
                     A wrong, expired or exhausted code answers `invalid-code` and saves nothing.""")
     @ApiResponse(responseCode = "204", description = "The Google account is linked.")
-    @ApiResponse(responseCode = "400", description = "`type`: `invalid-code` or `institutional-email`.")
+    @ApiResponse(responseCode = "400", description = "`type`: `invalid-code` or `institutional-email` (no address).")
     @ApiResponse(responseCode = "409", description = """
             `type`: `google-subject-taken` or `secondary-email-taken` when another account took it
             since the request, `google-already-linked`, or `replacement-required`.

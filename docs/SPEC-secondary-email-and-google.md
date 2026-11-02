@@ -82,7 +82,7 @@ Seguir `origin/develop`: records, `ApiException` + `ErrorTypes`, mail por `Notif
 
 | Clase | Rol |
 |---|---|
-| `SecondaryEmailDomainPolicy` | Reads the organization effective PAR-26 from Backoffice through the same cached provider used by registration and invitations; an empty list imposes no domain restriction. |
+| `SecondaryEmailDomainPolicy` | Accepts any domain; rejects only a missing address and a backup equal to the main e-mail (`same-as-main-email`). |
 | `EmailMask` | `m****@gmail.com`: primera letra, asteriscos, dominio. |
 | `GoogleIdentity` | record `subject`, `email`, `emailVerified` |
 | `GoogleIdentityVerifier` | `verify(String credential)` |
@@ -131,7 +131,8 @@ Un `DataIntegrityViolationException` del unique responde 409 con `secondary-emai
 | `google-already-linked` | La cuenta ya tiene Google | 409 |
 | `google-subject-taken` | Ese `sub` está en otra cuenta con `deleted_at` null, al pedir o al confirmar | 409 |
 | `secondary-email-taken` | Ese correo es el secundario, verificado o no, de otra cuenta con `deleted_at` null | 409 |
-| `institutional-email` | Dominio institucional o subdominio | 400 |
+| `institutional-email` | Falta el correo | 400 |
+| `same-as-main-email` | El secundario es igual al correo principal | 400 |
 | `invalid-google-credential` | El token de Google no verifica. En el vínculo y en el ingreso | 400 |
 | `google-not-linked` | Ingreso con un Google sin vínculo. No buscar por correo | 401 |
 | `google-not-linked` | DELETE cuando no hay vínculo. No es un fallo de login | 404 |
@@ -216,7 +217,7 @@ Guardar en el desafío el canal del último envío.
 3. Cuenta `PENDING_EMAIL`: `pending-account`. No mandar código. Una cuenta dada de baja no tiene sesión. No usar `pending-account` para la baja.
 4. Si ya tiene Google: `google-already-linked`.
 5. Si el `sub` está en otra cuenta con `deleted_at` null: `google-subject-taken`.
-6. Si el correo es institucional: `institutional-email`. Si es el secundario, verificado o no, de otra cuenta activa: `secondary-email-taken`. No mandar código.
+6. Si el correo es igual al principal: `same-as-main-email`. Si es el secundario, verificado o no, de otra cuenta activa: `secondary-email-taken`. No mandar código.
 7. Si hay un secundario distinto y `accept_replacement` no es true: `replacement-required`. No mandar código.
 8. Si no hay secundario, si es el mismo Gmail, o si aceptó el reemplazo: publicar `EMAIL_GOOGLE_LINK_CODE` solo al institucional. `correo` es el email del token de Google, no el institucional. `result: code_required`.
 

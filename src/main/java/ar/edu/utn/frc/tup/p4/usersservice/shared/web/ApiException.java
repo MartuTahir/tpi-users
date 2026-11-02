@@ -1024,10 +1024,16 @@ public final class ApiException extends RuntimeException {
                 "Secondary email taken", "That email is already a secondary address of another account.");
     }
 
-    /** @return a 400 when the address is institutional or is the account email */
+    /** @return a 400 when the address is missing */
     public static ApiException institutionalEmail() {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INSTITUTIONAL_EMAIL,
                 "Institutional email", "The address must be a personal email.");
+    }
+
+    /** @return a 400 when the backup address is the account main email */
+    public static ApiException sameAsMainEmail() {
+        return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_SAME_AS_MAIN_EMAIL,
+                "Same as main email", "The address must be different from the account's main email.");
     }
 
     /** @return a 409 when resend is asked and the backup is already verified */
