@@ -190,7 +190,7 @@ One affected row → accepted. Zero rows → treat exactly as a wrong code (`inv
 
 `VerifyTwoFactorRequest.code`: the `@Pattern` becomes `\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}`. The DTO cannot know the user, so `SecondFactorRouter.verify` refuses, with `invalid-code` and **without touching the e-mail code**, anything that is not six digits for a user without TOTP: a recovery-code shaped typo must not spend one of the attempts of the real code. The router also exposes `begin(...)`, which starts the challenge and returns the factor it chose, so `AuthService.login` asks once and what it reports is what was started. Everything else about `/auth/2fa/verify` (cookies, `recordLogin`, history, `SessionResponse`) is untouched, and the failure for a wrong, replayed, expired or unknown code stays the same `invalid-code` (non-negotiable 5).
 
-`loginWithGoogle` is **not** changed. See open question 1.
+`loginWithGoogle` asks the second factor after the Google account is verified, like the password login does. See open question 1.
 
 ## Stage 6. Endpoints
 
@@ -229,7 +229,7 @@ Never log the secret, the `otpauth` URI, a TOTP code, a recovery code, or the en
 
 ## Open questions (do not decide silently)
 
-1. **DECIDED, kept as is: Google sign-in does not ask for a second factor.** It was an earlier product decision (`/auth/google`: "no code is sent") and this feature does not change it. A TOTP user can therefore still enter with Google and never see TOTP. It is pinned by `GoogleLoginIT` so that nobody changes it without meaning to. Enforcing TOTP there would be a separate change to `loginWithGoogle` and to the response of the route (a challenge instead of a session), and to the frontend. Original note: **Google sign-in skips the second factor by product decision** (`/auth/google`: "no code is sent"). A TOTP user can therefore still enter with Google and never see TOTP. This spec leaves Google login unchanged. If the product wants TOTP enforced there too, it is a separate change to `loginWithGoogle`. Raise it in the PR description.
+1. **DECIDED, changed: Google sign-in asks the second factor like the password does.** It used to skip it by an earlier product decision (`/auth/google`: "no code is sent"), so a TOTP user could enter with Google and never see TOTP. Now `loginWithGoogle` answers the same as `login`: a browser that presents the trusted-device cookie (DEC-56) of that account gets its session, any other one gets a challenge (`second_factor` `EMAIL` or `TOTP`) that `/2fa/verify` completes. The route answers a challenge instead of a session, and the frontend opens the code screen for it. `GoogleLoginIT` pins it. Decided on 2026-11-02; the approval of this change and of 2026-P4-FE/2026-PIV-TPI-FE#2037 is the team's confirmation. Considered and discarded: keeping Google without the factor (it stays easier than the password, and the platform cannot know whether the Google account has its own verification) and asking a code on every Google sign-in (extra friction on a trusted device, where the password login does not ask either). Rollout: the frontend goes out first, because it understands both answers (session or challenge); the backend goes out after it, because the previous frontend cannot read a challenge and would take it for a session.
 2. **Issuer name** shown inside the authenticator app. Property `users.totp.issuer`, default `UTN FRC TUP`. Confirm the product name.
 3. **Window size.** `users.totp.window-steps`, default `1` (current step ± 1). Keep unless a clock-drift test says otherwise.
 
@@ -267,7 +267,7 @@ Integration (`*IT`, Testcontainers like the rest). Obtain the secret from the se
 - `TotpDisableIT`: wrong password → `invalid-password` (400), TOTP still ACTIVE, code **not** consumed; good password + wrong code → 400; good both → 204, `disabled_at` set, the row still exists, unused recovery codes retired, next login is back to email; a fresh setup afterwards works and produces a different secret; sessions stay open.
 - `TotpStepUpIT`: with TOTP active, `DELETE /api/users/{id}` (admin deactivation) and the Git unlink succeed with the app code instead of the email code, with no change to those controllers.
 - `TotpLoggingTest`: a request that carries a secret or code leaves none of them in the log output.
-- Existing suites: `LoginIT`, `AccountStateLoginIT`, `GoogleLoginIT`, `AdminRulesIT` and `SessionManagementIT` pass unmodified. `ArchitectureTest`, `SnakeCaseContractTest` and `OpenApiIT` pass.
+- Existing suites: `LoginIT`, `AccountStateLoginIT`, `AdminRulesIT` and `SessionManagementIT` pass unmodified. `GoogleLoginIT` was updated for the second factor of Google sign-in (open question 1). `ArchitectureTest`, `SnakeCaseContractTest` and `OpenApiIT` pass.
 
 ## Definition of done
 

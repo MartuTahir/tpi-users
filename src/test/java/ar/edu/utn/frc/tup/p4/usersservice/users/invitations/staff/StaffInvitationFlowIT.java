@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -27,6 +29,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@Import(FakeBackoffice.Config.class)
 class StaffInvitationFlowIT extends AbstractIntegrationTest {
     @Autowired StaffInvitationTokenService tokens;
     @Autowired EphemeralTokenService ephemeral;

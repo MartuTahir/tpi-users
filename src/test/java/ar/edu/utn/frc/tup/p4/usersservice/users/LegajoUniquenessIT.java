@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -36,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * legajo and blocks a new registration. The service check gives the friendly
  * 409; the platform-scoped legajo index is the real guard for these accounts.
  */
-@Import(TestRosterStub.Config.class)
+@Import({TestRosterStub.Config.class, FakeBackoffice.Config.class})
 class LegajoUniquenessIT extends AbstractIntegrationTest {
 
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");

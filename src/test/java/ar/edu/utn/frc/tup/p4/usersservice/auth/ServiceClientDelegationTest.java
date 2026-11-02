@@ -12,11 +12,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.JwtProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
@@ -54,8 +50,7 @@ class ServiceClientDelegationTest {
     private static final String AUDIENCE = "users-service";
 
     private final ServiceClientRepository clients = mock(ServiceClientRepository.class);
-    private final UserRepository users = mock(UserRepository.class);
-    private final OrganizationRepository organizations = mock(OrganizationRepository.class);
+    private final CredentialService credentials = mock(CredentialService.class);
     private final UniformCostPasswordVerifier secrets = mock(UniformCostPasswordVerifier.class);
     private final RSAKey signingKey = generateKey();
     private final JwtProperties jwtProperties = new JwtProperties("users-service",
@@ -64,7 +59,7 @@ class ServiceClientDelegationTest {
             Duration.ofSeconds(30));
     private final ServiceClientService service = new ServiceClientService(
             clients, secrets, new TokenService(keyProvider(), jwtProperties),
-            new ScopeCatalog(SCOPE + ":" + AUDIENCE), users);
+            new ScopeCatalog(SCOPE + ":" + AUDIENCE), credentials);
     private final TokenController controller = new TokenController(service, jwtProperties);
 
     @BeforeEach
@@ -119,9 +114,7 @@ class ServiceClientDelegationTest {
     void a_permitted_organization_is_signed_without_changing_the_single_audience_or_scopes() throws Exception {
         registerClient(false);
         UUID organizationId = UUID.randomUUID();
-        Organization organization = Organization.create("org-token", "Organization Token");
-        ReflectionTestUtils.setField(organization, "id", organizationId);
-        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
+        when(credentials.isOrganizationActive(organizationId)).thenReturn(true);
         organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
 
         SignedJWT jwt = SignedJWT.parse(accessToken(controller.token(request(null, organizationId))));
@@ -139,14 +132,9 @@ class ServiceClientDelegationTest {
         allowClientToDelegate();
         UUID organizationId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
-        Organization organization = Organization.create("org-derived", "Organization Derived");
-        ReflectionTestUtils.setField(organization, "id", organizationId);
-        when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
-        User actor = mock(User.class);
-        when(actor.getId()).thenReturn(actorId);
-        when(actor.getOrganizationId()).thenReturn(organizationId);
-        when(actor.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
-        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.of(actor));
+        when(credentials.isOrganizationActive(organizationId)).thenReturn(true);
+        when(credentials.findActiveActor(actorId))
+                .thenReturn(Optional.of(new CredentialService.ActiveActor(actorId, organizationId)));
         organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
 
         SignedJWT jwt = SignedJWT.parse(accessToken(controller.token(request(actorId.toString(), null))));
@@ -160,13 +148,10 @@ class ServiceClientDelegationTest {
         registerClient(false);
         UUID organizationId = UUID.randomUUID();
         organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
-        when(organizations.findById(organizationId)).thenReturn(Optional.empty());
+        when(credentials.isOrganizationActive(organizationId)).thenReturn(false);
         ApiException missingOrganization = rejection(() -> controller.token(request(null, organizationId)));
 
-        Organization suspended = Organization.create("org-suspended", "Suspended Organization");
-        ReflectionTestUtils.setField(suspended, "id", organizationId);
-        suspended.suspend();
-        when(organizations.findById(organizationId)).thenReturn(Optional.of(suspended));
+        // An organization that exists but is suspended answers the same as one that does not exist.
         organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
         ApiException suspendedOrganization = rejection(() -> controller.token(request(null, organizationId)));
 
@@ -187,14 +172,9 @@ class ServiceClientDelegationTest {
         UUID requestedOrganization = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
         UUID actorOrganization = UUID.randomUUID();
-        Organization organization = Organization.create("org-target", "Target Organization");
-        ReflectionTestUtils.setField(organization, "id", requestedOrganization);
-        when(organizations.findById(requestedOrganization)).thenReturn(Optional.of(organization));
-        User actor = mock(User.class);
-        when(actor.getId()).thenReturn(actorId);
-        when(actor.getOrganizationId()).thenReturn(actorOrganization);
-        when(actor.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
-        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.of(actor));
+        when(credentials.isOrganizationActive(requestedOrganization)).thenReturn(true);
+        when(credentials.findActiveActor(actorId))
+                .thenReturn(Optional.of(new CredentialService.ActiveActor(actorId, actorOrganization)));
         organizationAssertions(CLIENT_ID, AUDIENCE, SCOPE);
 
         ApiException rejection = rejection(() -> controller.token(request(actorId.toString(), requestedOrganization)));
@@ -225,14 +205,14 @@ class ServiceClientDelegationTest {
         assertThatThrownBy(() -> controller.token(request(UUID.randomUUID().toString())))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(400));
-        verifyNoInteractions(users);
+        verifyNoInteractions(credentials);
     }
 
     @Test
     void an_unknown_actor_is_rejected() {
         UUID actorId = UUID.randomUUID();
         allowClientToDelegate();
-        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.empty());
+        when(credentials.findActiveActor(actorId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> controller.token(request(actorId.toString())))
                 .isInstanceOf(ApiException.class)
@@ -243,9 +223,8 @@ class ServiceClientDelegationTest {
     void an_inactive_actor_is_rejected() {
         UUID actorId = UUID.randomUUID();
         allowClientToDelegate();
-        User actor = mock(User.class);
-        when(actor.getAccountStatus()).thenReturn(AccountStatus.SUSPENDED);
-        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.of(actor));
+        // CredentialService answers empty for an account that is not ACTIVE (see CredentialServiceTest).
+        when(credentials.findActiveActor(actorId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> controller.token(request(actorId.toString())))
                 .isInstanceOf(ApiException.class)
@@ -264,10 +243,8 @@ class ServiceClientDelegationTest {
     }
 
     private void activeActor(UUID actorId) {
-        User actor = mock(User.class);
-        when(actor.getId()).thenReturn(actorId);
-        when(actor.getAccountStatus()).thenReturn(AccountStatus.ACTIVE);
-        when(users.findByIdAndDeletedAtIsNull(actorId)).thenReturn(Optional.of(actor));
+        when(credentials.findActiveActor(actorId))
+                .thenReturn(Optional.of(new CredentialService.ActiveActor(actorId, null)));
     }
 
     private ClientCredentialsRequest request(String actorId) {
@@ -285,7 +262,6 @@ class ServiceClientDelegationTest {
         String json = "{\"audiences\":{\"" + audience + "\":[\"" + scope + "\"]}}";
         Files.writeString(registry, clientId + " test " + scope + " organization_assert=" + json + "\n");
         ReflectionTestUtils.setField(service, "organizationAssertions", new OrganizationAssertionRegistry(registry.toString()));
-        ReflectionTestUtils.setField(service, "organizations", organizations);
     }
 
     private static ApiException rejection(Runnable action) {

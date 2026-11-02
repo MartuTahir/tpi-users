@@ -153,16 +153,22 @@ public final class PlatformAuthController {
      * @param request Google identity credential
      * @param incoming HTTP request used to read client details
      * @param outgoing HTTP response used to set session cookies
-     * @return session metadata
+     * @return the second-factor challenge, or the session of a trusted device
      */
     @PostMapping("/google")
-    public SessionResponse google(@Valid @RequestBody GoogleLoginRequest request,
-                                 HttpServletRequest incoming, HttpServletResponse outgoing) {
+    public Object google(@Valid @RequestBody GoogleLoginRequest request,
+                         HttpServletRequest incoming, HttpServletResponse outgoing) {
         ClientContext client = clientContext.resolve(incoming);
-        TokenResponse tokens = auth.loginWithGoogle(request.credential(), client);
-        cookies.writeTo(outgoing, tokens, SessionCookieService.Namespace.PLATFORM);
-        deviceCookies.write(outgoing, client);
-        return SessionResponse.from(tokens);
+        LoginResult result = auth.loginWithGoogle(request.credential(), client,
+                trustedCookies.transport(incoming, outgoing));
+        return switch (result) {
+            case LoginResult.Challenge challenge -> challenge.response();
+            case LoginResult.Session session -> {
+                cookies.writeTo(outgoing, session.tokens(), SessionCookieService.Namespace.PLATFORM);
+                deviceCookies.write(outgoing, client);
+                yield SessionResponse.from(session.tokens(), true);
+            }
+        };
     }
 
     /** Requests a platform password reset link with a constant response.
