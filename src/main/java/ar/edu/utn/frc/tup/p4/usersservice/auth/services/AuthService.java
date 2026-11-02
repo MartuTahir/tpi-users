@@ -265,7 +265,7 @@ public class AuthService {
 
         // A forced password change ends every trusted device (DEC-56) a moment later, so offering to
         // remember this browser now would only promise something that is revoked right away.
-        boolean offerRemember = trustedDevices.allowed() && !mustChangePassword;
+        boolean offerRemember = trustedDevices.allowed(userId) && !mustChangePassword;
         String challengeId = UUID.randomUUID().toString();
         // The challenge and code must have the SAME lifetime. With a hardcoded
         // five-minute value, raising users.otp.two-factor-ttl to PT10M broke every

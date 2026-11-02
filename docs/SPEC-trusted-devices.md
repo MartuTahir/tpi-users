@@ -69,6 +69,8 @@ El token son 32 bytes aleatorios en Base64url (43 caracteres); en Redis solo viv
 
 El parámetro vive en Backoffice (G06); Users lo lee con token de servicio (`GET /api/backoffice/parameters/{key}`, scope `backoffice.parameters.read`) y usa el hint de Kafka `GLOBAL_CONFIGURATION_CHANGED` (`payload.param_key`) solo para disparar la lectura. La clave llega por `BACKOFFICE_TRUSTED_DEVICE_KEY` (`users.trusted-device.backoffice-key`); vacía, no se lee y rige el default. **Válido** = entero en `[0, 10]`; cualquier otro valor se descarta y se conserva el último bueno. Misma regla de versión que `InstitutionalDomainsProvider`. Mientras Backoffice no responda rige **5** (valor de arranque, ver el contrato de parámetros globales §6.1).
 
+Cada organización puede fijar su propio tope, de 0 a 10, en `organizations.trusted_devices_max`: lo cambian su administrador (`PUT /api/users/me/organization/settings/trusted-devices`, permiso `users.organization.write`) y el operador de plataforma (`PUT /api/users/platform/organizations/{id}/settings/trusted-devices`, permiso `platform.organization.write`). Con `NULL` rige PAR-27, igual que para las cuentas de plataforma, que no tienen organización. `TrustedDeviceLimits` resuelve el tope de cada usuario. Se lee de la base de Users, sin llamar a Backoffice; si esa lectura falla en el login se pide el segundo factor y no se descarta ningún dispositivo.
+
 Los cambios se aplican de forma perezosa y determinista (login con cookie, `GET` de la lista y alta), sin barrido global:
 
 - **Bajar** (5→2): se conservan los `tope` de uso más reciente; el dispositivo con el que se entra nunca se descarta por esto.

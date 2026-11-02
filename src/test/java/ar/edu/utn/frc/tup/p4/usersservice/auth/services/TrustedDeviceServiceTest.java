@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.config.CookieProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.TrustedDeviceProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.IntegerParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitProvider;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ClientContext;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,6 +59,7 @@ class TrustedDeviceServiceTest {
 
     private TrustedDeviceStore store;
     private TrustedDeviceAudit audit;
+    private CredentialService credentials;
     private PlatformTransactionManager transactions;
     private TrustedDeviceService service;
     private FakeTransport transport;
@@ -65,10 +68,12 @@ class TrustedDeviceServiceTest {
     void setUp() {
         store = mock(TrustedDeviceStore.class);
         audit = mock(TrustedDeviceAudit.class);
+        credentials = mock(CredentialService.class);
+        when(credentials.organizationTrustedDevicesLimit(user)).thenReturn(OptionalInt.empty());
         transactions = mock(PlatformTransactionManager.class);
         GeoLocator geo = mock(GeoLocator.class);
         when(geo.locate(anyString())).thenReturn(new GeoLocation("AR", "Cordoba"));
-        service = new TrustedDeviceService(store, cookies, limit, audit, geo,
+        service = new TrustedDeviceService(store, cookies, new TrustedDeviceLimits(credentials, limit), audit, geo,
                 Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC), transactions);
         transport = new FakeTransport();
     }
@@ -115,6 +120,48 @@ class TrustedDeviceServiceTest {
         assertThat(transport.written).isNotNull().isNotEqualTo(token);
         assertThat(TrustedDeviceCookieService.wellFormed(transport.written)).isTrue();
         assertThat(transport.cleared).isFalse();
+    }
+
+    @Test
+    void an_organization_at_zero_turns_the_feature_off_for_its_users_even_if_the_platform_allows_it() {
+        when(credentials.organizationTrustedDevicesLimit(user)).thenReturn(OptionalInt.of(0));
+        presentValidCookie();
+        when(store.trim(user, 0)).thenReturn(List.of("d1"));
+
+        assertThat(service.allowed(user)).isFalse();
+        assertThat(service.tryConsume(user, transport, client)).isFalse();
+        assertThat(service.remember(user, transport, client)).isFalse();
+
+        verify(audit).removed(user, "d1", RemovalReason.LIMIT_REDUCED);
+        verify(store, never()).rotate(any(), anyString(), anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void an_organization_value_wins_over_the_platform_one_in_both_directions() {
+        when(credentials.organizationTrustedDevicesLimit(user)).thenReturn(OptionalInt.of(7));
+        limit.reconcile(new IntegerParameterValue(0, 1));
+
+        assertThat(service.allowed(user)).isTrue();
+        assertThat(service.list(user, transport).maxDevices()).isEqualTo(7);
+
+        limit.reconcile(new IntegerParameterValue(5, 2));
+    }
+
+    @Test
+    void an_organization_without_a_value_follows_the_platform_one() {
+        assertThat(service.allowed(user)).isTrue();
+        assertThat(service.list(user, transport).maxDevices()).isEqualTo(5);
+    }
+
+    @Test
+    void a_failed_read_of_the_limit_asks_for_the_code_and_discards_no_device() {
+        when(credentials.organizationTrustedDevicesLimit(user)).thenThrow(new IllegalStateException("db down"));
+        presentValidCookie();
+
+        assertThat(service.tryConsume(user, transport, client)).isFalse();
+
+        verify(store, never()).trim(any(), anyInt());
+        assertThat(transport.read(user)).isNotNull();
     }
 
     @Test

@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -14,8 +15,12 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Organization identity and brand settings. */
+/**
+ * Organization identity and brand settings. {@link DynamicUpdate} because the settings screen saves
+ * several of them in parallel requests: writing every column would let one undo the other.
+ */
 @Entity
+@DynamicUpdate
 @SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
 @Table(name = "organizations")
 public class Organization {
@@ -79,6 +84,10 @@ public class Organization {
     /** Whether students must link a Git provider during onboarding. */
     @Column(name = "git_link_required", nullable = false)
     private boolean gitLinkRequired = true;
+
+    /** Own maximum of trusted devices per user; {@code null} follows the platform value. */
+    @Column(name = "trusted_devices_max")
+    private Integer trustedDevicesMax;
 
     /** Creation time of this organization. */
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -280,6 +289,19 @@ public class Organization {
      */
     public void setGitLinkRequired(boolean required) {
         this.gitLinkRequired = required;
+        this.updatedAt = Instant.now();
+    }
+
+    /** @return the own maximum of trusted devices, or {@code null} to follow the platform value */
+    public Integer getTrustedDevicesMax() {
+        return trustedDevicesMax;
+    }
+
+    /** Changes the organization-specific maximum of trusted devices.
+     * @param max maximum per user; 0 turns the feature off
+     */
+    public void setTrustedDevicesMax(int max) {
+        this.trustedDevicesMax = max;
         this.updatedAt = Instant.now();
     }
 

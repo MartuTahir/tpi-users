@@ -427,6 +427,34 @@ class TrustedDeviceIT extends AbstractIntegrationTest {
         assertThat(forcedBrowser.token(forced)).isNull();
     }
 
+    @Test
+    void each_organization_decides_on_its_own_and_one_turning_it_off_does_not_touch_another() throws Exception {
+        Organization off = organizations.saveAndFlush(Organization.create(
+                "td-" + UUID.randomUUID().toString().substring(0, 8), "Turns it off"));
+        Organization on = organizations.saveAndFlush(Organization.create(
+                "td-" + UUID.randomUUID().toString().substring(0, 8), "Keeps it on"));
+        User offUser = orgUser(off, "off");
+        User onUser = orgUser(on, "on");
+
+        Browser offBrowser = windows();
+        HttpResponse<String> first = offBrowser.send("POST", ORG_LOGIN, orgLogin(offUser, off));
+        offBrowser.send("POST", ORG_VERIFY, orgVerify(first, off, true));
+        assertThat(offBrowser.token(offUser)).isNotNull();
+        Browser onBrowser = windows();
+        HttpResponse<String> other = onBrowser.send("POST", ORG_LOGIN, orgLogin(onUser, on));
+        onBrowser.send("POST", ORG_VERIFY, orgVerify(other, on, true));
+
+        off.setTrustedDevicesMax(0);
+        organizations.saveAndFlush(off);
+
+        HttpResponse<String> offAgain = offBrowser.send("POST", ORG_LOGIN, orgLogin(offUser, off));
+        assertThat(body(offAgain).has("challenge_id")).isTrue();
+        assertThat(body(offAgain).get("remember_device_allowed").asBoolean()).isFalse();
+        assertThat(offBrowser.token(offUser)).isNull();
+        HttpResponse<String> onAgain = onBrowser.send("POST", ORG_LOGIN, orgLogin(onUser, on));
+        assertThat(body(onAgain).has("challenge_id")).isFalse();
+    }
+
     private User orgUser(Organization org, String tag) {
         User user = User.createForOrganization(org.getId(), "Org", "User", tag + SUF, encoder.encode(PASSWORD),
                 Role.STUDENT, terms.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE).orElseThrow()

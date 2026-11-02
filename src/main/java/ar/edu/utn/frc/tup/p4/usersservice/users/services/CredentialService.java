@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
@@ -152,6 +153,14 @@ public interface CredentialService {
  * @return true only for an existing, active organization
  */
     boolean isOrganizationActive(UUID organizationId);
+
+    /**
+     * The maximum of trusted devices set by the user's organization (DEC-56).
+     *
+     * @param userId the user
+     * @return the organization's value; empty for a platform account or an organization without one
+     */
+    OptionalInt organizationTrustedDevicesLimit(UUID userId);
 
     /**
  * Tells whether the verified backup address of the account is the address Google is linked with. It

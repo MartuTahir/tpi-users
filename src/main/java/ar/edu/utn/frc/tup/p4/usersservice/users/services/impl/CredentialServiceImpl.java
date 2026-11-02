@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Propagation;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /** {@link CredentialService} implementation: password storage and checks. */
@@ -202,6 +203,18 @@ public class CredentialServiceImpl implements CredentialService {
         return organizations.findById(organizationId)
                 .filter(organization -> organization.getStatus() == Organization.Status.ACTIVE)
                 .isPresent();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public OptionalInt organizationTrustedDevicesLimit(UUID userId) {
+        return repo.findById(userId)
+                .map(User::getOrganizationId)
+                .flatMap(organizations::findById)
+                .map(Organization::getTrustedDevicesMax)
+                .map(OptionalInt::of)
+                .orElseGet(OptionalInt::empty);
     }
 
     /** Data to start a password reset, or null if the email is unknown. */
