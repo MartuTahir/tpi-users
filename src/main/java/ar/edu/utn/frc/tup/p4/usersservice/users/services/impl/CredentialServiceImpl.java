@@ -209,10 +209,7 @@ public class CredentialServiceImpl implements CredentialService {
     @Override
     @Transactional(readOnly = true)
     public OptionalInt organizationTrustedDevicesLimit(UUID userId) {
-        return repo.findById(userId)
-                .map(User::getOrganizationId)
-                .flatMap(organizations::findById)
-                .map(Organization::getTrustedDevicesMax)
+        return organizations.findTrustedDevicesMaxByUserId(userId)
                 .map(OptionalInt::of)
                 .orElseGet(OptionalInt::empty);
     }

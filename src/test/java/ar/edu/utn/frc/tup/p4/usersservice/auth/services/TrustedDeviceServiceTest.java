@@ -165,6 +165,23 @@ class TrustedDeviceServiceTest {
     }
 
     @Test
+    void a_failed_read_of_the_limit_at_the_password_step_does_not_offer_to_remember_and_does_not_throw() {
+        when(credentials.organizationTrustedDevicesLimit(user)).thenThrow(new IllegalStateException("db down"));
+
+        assertThat(service.allowed(user)).isFalse();
+    }
+
+    @Test
+    void a_failed_read_of_the_limit_while_listing_fails_the_list_and_discards_no_device() {
+        when(credentials.organizationTrustedDevicesLimit(user)).thenThrow(new IllegalStateException("db down"));
+
+        assertThatThrownBy(() -> service.list(user, transport)).isInstanceOf(IllegalStateException.class);
+
+        verify(store, never()).trim(any(), anyInt());
+        verify(store, never()).revokeAll(any());
+    }
+
+    @Test
     void lowering_the_limit_discards_the_rest_when_the_device_in_use_comes_back() {
         presentValidCookie();
         limit.reconcile(new IntegerParameterValue(2, 1));

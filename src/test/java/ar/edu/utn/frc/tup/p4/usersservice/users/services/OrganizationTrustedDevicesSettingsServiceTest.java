@@ -4,13 +4,19 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.TrustedDeviceLimitPr
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.TrustedDevicesSetting;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.OrganizationTrustedDevicesAuditEntry;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationTrustedDevicesAuditRepository;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -24,11 +30,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OrganizationTrustedDevicesSettingsServiceTest {
+    private static final Instant NOW = Instant.parse("2026-11-02T12:00:00Z");
     private final EffectivePermissionService permissions = mock(EffectivePermissionService.class);
     private final OrganizationRepository organizations = mock(OrganizationRepository.class);
     private final TrustedDeviceLimitProvider platformLimit = mock(TrustedDeviceLimitProvider.class);
+    private final OrganizationTrustedDevicesAuditRepository audit =
+            mock(OrganizationTrustedDevicesAuditRepository.class);
     private final OrganizationTrustedDevicesSettingsService service =
-            new OrganizationTrustedDevicesSettingsService(permissions, organizations, platformLimit);
+            new OrganizationTrustedDevicesSettingsService(permissions, organizations, platformLimit, audit,
+                    Clock.fixed(NOW, ZoneOffset.UTC));
     private final UUID actorId = UUID.randomUUID();
 
     @BeforeEach
@@ -57,11 +67,52 @@ class OrganizationTrustedDevicesSettingsServiceTest {
     }
 
     @Test
+    void both_routes_change_the_value_under_the_row_lock() {
+        Organization organization = organizationOfActor(UsersPermissions.ORGANIZATION_WRITE);
+
+        service.updateMine(actorId, new TrustedDevicesSetting(2));
+
+        verify(organizations).findByIdForUpdate(organization.getId());
+        verify(organizations, never()).findById(organization.getId());
+    }
+
+    @Test
+    void a_change_records_who_made_it_and_the_value_before_and_after() {
+        Organization organization = organizationOfActor(UsersPermissions.ORGANIZATION_WRITE);
+
+        service.updateMine(actorId, new TrustedDevicesSetting(0));
+        service.updateMine(actorId, new TrustedDevicesSetting(3));
+
+        ArgumentCaptor<OrganizationTrustedDevicesAuditEntry> rows =
+                ArgumentCaptor.forClass(OrganizationTrustedDevicesAuditEntry.class);
+        verify(audit, org.mockito.Mockito.times(2)).save(rows.capture());
+        OrganizationTrustedDevicesAuditEntry first = rows.getAllValues().get(0);
+        assertThat(first.getOrganizationId()).isEqualTo(organization.getId());
+        assertThat(first.getActorUserId()).isEqualTo(actorId);
+        assertThat(first.getPreviousMax()).isNull();
+        assertThat(first.getNextMax()).isZero();
+        assertThat(rows.getAllValues().get(1).getPreviousMax()).isZero();
+        assertThat(rows.getAllValues().get(1).getNextMax()).isEqualTo(3);
+    }
+
+    @Test
+    void saving_the_value_already_stored_writes_and_records_nothing() {
+        Organization organization = organizationOfActor(UsersPermissions.ORGANIZATION_WRITE);
+        organization.setTrustedDevicesMax(4);
+
+        assertThat(service.updateMine(actorId, new TrustedDevicesSetting(4)).trustedDevicesMax()).isEqualTo(4);
+
+        verify(organizations, never()).save(any(Organization.class));
+        verify(audit, never()).save(any());
+    }
+
+    @Test
     void reading_the_setting_does_not_allow_changing_it() {
         organizationOfActor(UsersPermissions.ORGANIZATION_READ);
 
         assertForbidden(() -> service.updateMine(actorId, new TrustedDevicesSetting(1)));
         verify(organizations, never()).save(any(Organization.class));
+        verify(audit, never()).save(any());
     }
 
     @Test
@@ -74,6 +125,7 @@ class OrganizationTrustedDevicesSettingsServiceTest {
         assertThat(service.updatePlatform(actorId, organization.getId(), new TrustedDevicesSetting(3))
                 .trustedDevicesMax()).isEqualTo(3);
         verify(organizations).save(organization);
+        verify(audit).save(any(OrganizationTrustedDevicesAuditEntry.class));
     }
 
     @Test
@@ -93,6 +145,7 @@ class OrganizationTrustedDevicesSettingsServiceTest {
         when(permissions.snapshot(actorId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
                 actorId, organization.getId(), 1, Set.of(permission))));
         when(organizations.findById(organization.getId())).thenReturn(Optional.of(organization));
+        when(organizations.findByIdForUpdate(organization.getId())).thenReturn(Optional.of(organization));
         return organization;
     }
 

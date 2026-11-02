@@ -103,10 +103,16 @@ public class TrustedDeviceService {
 
     /**
      * @param userId the user signing in
-     * @return whether the screen may offer to remember a device (the user's limit is above 0)
+     * @return whether the screen may offer to remember a device (the user's limit is above 0); false
+     *     when the limit cannot be read, so a database failure never breaks the password step
      */
     public boolean allowed(UUID userId) {
-        return limits.maxDevices(userId) > 0;
+        try {
+            return limits.maxDevices(userId) > 0;
+        } catch (RuntimeException failure) {
+            LOG.warn("TRUSTED_DEVICE_LIMIT_UNREADABLE step=offer cause={}", failure.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /**
@@ -190,6 +196,8 @@ public class TrustedDeviceService {
      * @return the devices, the limit and how many this call discarded
      */
     public TrustedDeviceListResponse list(UUID userId, TrustedDeviceTransport transport) {
+        // Not guarded on purpose: a failed read throws before the trim, so nothing is discarded and
+        // the screen shows its error. Falling back to a guess here could discard devices for good.
         int max = limits.maxDevices(userId);
         List<String> trimmed = store.trim(userId, max);
         trimmed.forEach(id -> record(() -> audit.removed(userId, id, RemovalReason.LIMIT_REDUCED)));
