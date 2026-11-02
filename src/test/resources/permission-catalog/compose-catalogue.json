@@ -3538,20 +3538,20 @@
       "code": "users.legal-terms.read",
       "label": "T\u00e9rminos legales: consultar",
       "description": "Consultar el historial de aceptaci\u00f3n y las versiones de t\u00e9rminos legales.",
-      "scope": "organization",
+      "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "ADMIN"
+        "PLATFORM_SUPER_ADMIN"
       ]
     },
     {
       "code": "users.legal-terms.write",
       "label": "T\u00e9rminos legales: administrar",
       "description": "Crear, editar, programar y cancelar versiones de t\u00e9rminos legales.",
-      "scope": "organization",
+      "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "ADMIN"
+        "PLATFORM_SUPER_ADMIN"
       ]
     },
     {

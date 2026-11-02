@@ -111,4 +111,19 @@ class FactoryPackCatalogueTest {
             }
         }
     }
+
+    @Test
+    void legalTermsPermissionsBelongOnlyToThePlatformSuperAdministrator() {
+        var legalTerms = java.util.Set.of("users.legal-terms.read", "users.legal-terms.write");
+
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).containsAll(legalTerms);
+        for (FactoryPack pack : FactoryPack.values()) {
+            if (pack != FactoryPack.PLATFORM_SUPER_ADMIN) {
+                assertThat(pack.permissions()).as(pack.name()).doesNotContainAnyElementsOf(legalTerms);
+            }
+        }
+        assertThat(FactoryPack.ADMIN.permissions()).doesNotContainAnyElementsOf(legalTerms);
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).doesNotContainAnyElementsOf(legalTerms);
+        assertThat(FactoryPack.PLATFORM_VIEWER.permissions()).doesNotContainAnyElementsOf(legalTerms);
+    }
 }
