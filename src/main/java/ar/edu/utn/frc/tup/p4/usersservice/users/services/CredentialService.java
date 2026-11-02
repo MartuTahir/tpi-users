@@ -52,6 +52,13 @@ public interface CredentialService {
     boolean hasAdministratorRole(UUID userId);
 
     /**
+     * Tells whether a live account is suspended, without locking it.
+     * @param userId target account
+     * @return whether the account exists, is not deleted and is SUSPENDED
+     */
+    boolean isSuspended(UUID userId);
+
+    /**
      * Snapshots other ACTIVE, non-deleted administrators for a security alert.
      * @param userId recovered account to exclude
      * @param organizationId organization scope, or null for platform accounts

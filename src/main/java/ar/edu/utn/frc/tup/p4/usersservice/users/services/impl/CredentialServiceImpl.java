@@ -110,6 +110,15 @@ public class CredentialServiceImpl implements CredentialService {
         return repo.hasAdministratorRole(userId);
     }
 
+    /** Reads the state of a live account; a deleted or unknown one is not suspended. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isSuspended(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .map(user -> user.getAccountStatus() == AccountStatus.SUSPENDED)
+                .orElse(false);
+    }
+
     /** Snapshots eligible recipients in the caller's transaction. */
     @Override
     @Transactional(readOnly = true)

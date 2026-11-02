@@ -215,16 +215,17 @@ public class AuthService {
         // Placed AFTER the null check on purpose. Before it, a wrong password against
         // a PENDING_EMAIL address would answer 403 while an unregistered address
         // answers 401, which is an oracle for who is registered.
+        // SUSPENDED is refused here too, before any second-factor code is sent.
         // DEACTIVATED needs no guard here: deactivate() sets deleted_at, so the row
         // is unfindable and the check above already refused it. PENDING_COURSE must
         // keep completing the login, so this cannot become an "anything but ACTIVE".
-        if (verifiedCredentials.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(verifiedCredentials.accountStatus());
-        }
-
-        // A successful attempt does not consume the budget, and forgives past
-        // offenses: strikes and any running lock are cleared too.
+        //
+        // A correct password does not consume the budget, and forgives past
+        // offenses: strikes and any running lock are cleared too. Cleared BEFORE the
+        // state check, so a refused account retrying with its right password never
+        // walks into too-many-attempts, nor carries a lock past its reactivation.
         store.clearRateLimit("login", key);
+        refuseUnusableAccount(verifiedCredentials.accountStatus());
 
         // DEC-56: the password is right and the account may log in; only now may the cookie
         // of THIS user decide whether a code is asked. force_challenge never reads it.
@@ -320,6 +321,12 @@ public class AuthService {
         UUID userId = ephemeralTokens.find(challengeKey(challengeId, organizationId))
                 .map(UUID::fromString)
                 .orElseThrow(ApiException::invalidCode);
+        // A challenge opened before a suspension can no longer issue tokens: it must not
+        // keep mailing codes or renewing its TTL either. Read without an exception, so a
+        // deleted account still falls through to invalid-code below, like an unknown challenge.
+        if (credentials.isSuspended(userId)) {
+            throw ApiException.forAccountStatus(AccountStatus.SUSPENDED);
+        }
         // No code is mailed to an app user, so there is nothing to send elsewhere.
         // It answers like an unknown challenge and spends none of the 2fa budget.
         if (totp.isActive(userId)) {
@@ -451,6 +458,10 @@ public class AuthService {
     }
 
     private TokenResponse completeLogin(UUID userId, ClientContext client) {
+        // The state may have changed since the password step (a suspension in between).
+        // Checked before recording: recordAccess runs in its own transaction, so a
+        // refusal after it would leave an access that never happened.
+        refuseUnusableAccount(credentials.tokenData(userId).accountStatus());
         // HU #4075 - this IS the login: `login()` above only checked the
         // password, before the second factor. Never throws: a failure to record
         // the timestamps must not fail a login whose challenge is already consumed.
@@ -471,9 +482,9 @@ public class AuthService {
  * it does after a password.
  *
  * <p>The attempts are counted per Google id, once for every valid token and
- * before the account is looked up. Only a sign-in that gets past the account
- * checks clears the count, so a token that matches no account (or one whose
- * account cannot sign in) keeps counting.
+ * before the account is looked up. A token that matches no account keeps
+ * counting; one that matches an account clears the count, even when the
+ * account's state then refuses it (pending e-mail or suspended).
  *
  * <p>If Google now reports another address for the same account, the stored
  * address follows it, unless it cannot be used; in that case there is no
@@ -511,12 +522,11 @@ public class AuthService {
 
         var account = credentials.findByGoogleSub(identity.subject(), organizationId)
                 .orElseThrow(ApiException::googleNotLinked);
-        if (account.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(account.accountStatus());
-        }
-        credentials.followGoogleEmail(account.userId(), identity.subject(), identity.email());
-
+        // The Google identity is proven and belongs to this account: as with a right
+        // password, the count is cleared before the state check refuses it.
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, namespace(organizationId) + ":" + identity.subject());
+        refuseUnusableAccount(account.accountStatus());
+        credentials.followGoogleEmail(account.userId(), identity.subject(), identity.email());
         // DEC-56: the Google account is right and the account may log in; only now may the cookie
         // of THIS user decide whether a code is asked.
         if (trustedDevices.tryConsume(account.userId(), transport, client)) {
@@ -530,7 +540,8 @@ public class AuthService {
     /**
  * Creates a new independently revocable session after the second factor.
  *
- * <p>The {@code PENDING_EMAIL} check has to fire BEFORE the Redis write.
+ * <p>The account-state check ({@code PENDING_EMAIL} and {@code SUSPENDED}
+ * answer 403, see {@code refuseUnusableAccount}) has to fire BEFORE the Redis write.
  * {@link #issueWithSessionId} is the chokepoint that every path (phase two
  * of the login, a direct {@code issueTokenPair} call, a refresh) crosses
  * before signing a token, but the guard there throws AFTER the state has
@@ -559,9 +570,7 @@ public class AuthService {
     private TokenResponse issueTokenPair(UUID userId, ClientContext client) {
         // Order matters: this read has to happen BEFORE saveSession.
         var tokenData = credentials.tokenData(userId);
-        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(tokenData.accountStatus());
-        }
+        refuseUnusableAccount(tokenData.accountStatus());
         String sid = UUID.randomUUID().toString();
         String familyId = UUID.randomUUID().toString();
         Instant now = Instant.now();
@@ -629,16 +638,14 @@ public class AuthService {
         // the other two open. A refresh token lives 7 DAYS, so one minted while
         // the account could still get one went on producing `est=PENDING_EMAIL`
         // access tokens for that whole window, and every refresh slid the window
-        // forward again.
+        // forward again. A SUSPENDED account is refused for the same reason.
         //
         // DEACTIVATED needs no check here: tokenData() reads through
         // findByIdAndDeletedAtIsNull and deactivate() sets deleted_at, so a
         // deleted account already failed the line above. PENDING_COURSE must keep
         // receiving tokens, hence the exact-state test and never "anything that
         // is not ACTIVE".
-        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(tokenData.accountStatus());
-        }
+        refuseUnusableAccount(tokenData.accountStatus());
 
         TokenClaims claims = TokenClaims.forPerson(userId, tokenData.roles(), sid,
                 tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin(),
@@ -680,14 +687,14 @@ public class AuthService {
                 throw ApiException.sessionClosed();
             }
 
-            // Family and session checks first (no account-state oracle).
+            // Family and session checks first (no account-state oracle). A suspension
+            // deletes the account's sessions, so a suspended account normally exits here
+            // with session-closed; account-suspended below only answers a race.
             checkFamilyAndSession(data);
 
             // Check account state before consuming the refresh identifier.
             var tokenData = credentials.tokenData(data.userId());
-            if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
-                throw ApiException.pendingAccount(tokenData.accountStatus());
-            }
+            refuseUnusableAccount(tokenData.accountStatus());
         }
 
         // Rotation consumes the identifier atomically and preserves the reuse signal.
@@ -742,6 +749,19 @@ public class AuthService {
         if (store.findSession(data.userId(), data.sid()).isEmpty()) {
             store.revokeFamily(data.familyId());
             throw ApiException.sessionClosed();
+        }
+    }
+
+    /**
+     * Refuses the states that may not hold tokens. Callers run it only after the
+     * credential checked out, so neither answer works as an enumeration oracle.
+     * Exact states on purpose: PENDING_COURSE must keep receiving tokens.
+     *
+     * @param status the account status read for the caller
+     */
+    private static void refuseUnusableAccount(AccountStatus status) {
+        if (status == AccountStatus.PENDING_EMAIL || status == AccountStatus.SUSPENDED) {
+            throw ApiException.forAccountStatus(status);
         }
     }
 

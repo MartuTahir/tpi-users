@@ -38,6 +38,8 @@ public final class ErrorTypes {
     public static final URI ROUTE_NOT_FOUND         = URI.create(BASE + "route-not-found");
     /** The account is not active. */
     public static final URI PENDING_ACCOUNT         = URI.create(BASE + "pending-account");
+    /** A platform operator suspended the account; it may not sign in until reactivated. */
+    public static final URI ACCOUNT_SUSPENDED       = URI.create(BASE + "account-suspended");
     /** The account must change its password before continuing. */
     public static final URI PASSWORD_CHANGE_REQUIRED = URI.create(BASE + "password-change-required");
     /** The account must finish first-login onboarding. */

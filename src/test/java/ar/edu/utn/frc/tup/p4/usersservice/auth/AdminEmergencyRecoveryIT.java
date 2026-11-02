@@ -671,6 +671,24 @@ class AdminEmergencyRecoveryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aSuspensionAfterThePasswordChallengeIsNamedAndLeavesTheCodeUnused() throws Exception {
+        User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
+        var issued = recovery.issue(admin.getId(), SECRET);
+        String challenge = challenge(admin);
+        jdbc.update("UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?", admin.getId().toString());
+
+        var response = verify(challenge, issued.code());
+        assertThat(response.statusCode()).isEqualTo(403);
+        assertThat(JSON.readTree(response.body()).get("type").asText()).endsWith("account-suspended");
+        assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
+        assertThat(countOutboxEvents(admin.getId(), "ADMIN_MFA_EMERGENCY_USED")).isZero();
+
+        // Refused before the durable consumption: once reactivated, the same code still works.
+        jdbc.update("UPDATE users SET account_status = 'ACTIVE' WHERE id = ?", admin.getId().toString());
+        assertThat(verify(challenge(admin), issued.code()).statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void noEligibleRecipientsDoesNotPreventRecoveryAndIsExplicitInTheAudit() throws Exception {
         User admin = account(Role.ADMIN, AccountStatus.ACTIVE);
         doReturn(List.of()).when(AopTestUtils.<CredentialService>getUltimateTargetObject(credentials))

@@ -1,14 +1,17 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AuthService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.UserProfileDetails;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserProfileDetailsRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,6 +80,7 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
     @Autowired TokenStore store;
     @Autowired OutboxRepository outbox;
     @Autowired TestOtpSpy otpSpy;
+    @Autowired UserProfileDetailsRepository profileDetails;
 
     /**
      * Builds the account through the real transitions instead of
@@ -344,6 +348,156 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         // A retry within the reuse grace would answer the same way, so the
         // token itself must still be there, unconsumed.
         assertThat(store.refresh(refreshJti(tokens.refreshToken()))).isPresent();
+    }
+
+    @Test
+    void aSuspendedAccountIsRefusedBeforeTheSecondFactor() {
+        // A suspension blocks at the password step: no challenge, no code sent,
+        // and its own type so the login screen does not open the pending screen.
+        User user = userIn(AccountStatus.PENDING_COURSE, "susp" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.login(user.getEmail(), PASSWORD));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+
+        assertThat(store.findSessionId(user.getId())).isEmpty();
+        assertThat(outbox.findAll())
+                .filteredOn(event -> event.getPayload().contains("EMAIL_2FA"))
+                .noneMatch(event -> event.getPayload().contains(user.getEmail()));
+    }
+
+    @Test
+    void aWrongPasswordOnASuspendedAccountLooksLikeAnUnknownAddress() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "suspenum" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException onSuspended = capture(() -> auth.login(user.getEmail(), WRONG_PASSWORD));
+        ApiException onUnknownEmail = capture(() -> auth.login("nobody" + SUF, WRONG_PASSWORD));
+
+        assertThat(onSuspended.getStatus()).isEqualTo(onUnknownEmail.getStatus());
+        assertThat(onSuspended.getType()).isEqualTo(onUnknownEmail.getType());
+        assertThat(onSuspended.getMessage()).isEqualTo(onUnknownEmail.getMessage());
+    }
+
+    @Test
+    void aSecondFactorVerifyCannotMintTokensOnceTheAccountIsSuspended() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "susp2fa" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode()));
+        assertThat(error.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+    }
+
+    @Test
+    void retriesWithTheRightPasswordNeverTurnASuspensionIntoALock() {
+        // The right password clears the failure budget before the state is refused, so a
+        // suspended person retrying never reaches too-many-attempts, and nothing is left
+        // to block the account once it is reactivated.
+        User user = userIn(AccountStatus.PENDING_COURSE, "susplock" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        for (int attempt = 0; attempt <= 5; attempt++) {
+            assertThat(capture(() -> auth.login(user.getEmail(), PASSWORD)).getType())
+                    .isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+        }
+
+        User suspended = repo.findById(user.getId()).orElseThrow();
+        suspended.reactivate();
+        repo.saveAndFlush(suspended);
+        assertThat(auth.login(user.getEmail(), PASSWORD).challengeId()).isNotNull();
+    }
+
+    @Test
+    void aRefreshRacingTheSuspensionIsRefusedAndLeavesTheTokenAlive() {
+        // A suspension deletes the sessions, so the usual answer is session-closed. This pins
+        // the race where the session is still there: the type is the suspension and the
+        // refresh token is not consumed.
+        User user = userIn(AccountStatus.PENDING_COURSE, "susprefresh" + SUF);
+        var tokens = auth.issueTokenPair(user.getId());
+
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.refresh(tokens.refreshToken()));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+        assertThat(store.refresh(refreshJti(tokens.refreshToken()))).isPresent();
+    }
+
+    @Test
+    void anOpenChallengeSendsNoAlternateCodeOnceTheAccountIsSuspended() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "suspalt" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+        long codesBefore = outbox.findAll().stream()
+                .filter(event -> event.getPayload().contains("EMAIL_2FA"))
+                .filter(event -> event.getPayload().contains(user.getEmail()))
+                .count();
+
+        ApiException error = capture(() -> auth.sendAlternateCode(challenge.challengeId(),
+                DeliveryChannel.INSTITUTIONAL));
+        assertThat(error.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+        assertThat(outbox.findAll().stream()
+                .filter(event -> event.getPayload().contains("EMAIL_2FA"))
+                .filter(event -> event.getPayload().contains(user.getEmail()))
+                .count()).isEqualTo(codesBefore);
+    }
+
+    @Test
+    void anOpenChallengeOfADeletedAccountAnswersLikeAnUnknownChallenge() {
+        // The suspension check must not change what a deleted account gets here:
+        // invalid-code, the same 400 as an unknown challenge, never a 401.
+        User user = userIn(AccountStatus.PENDING_COURSE, "deletedalt" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        User deleted = repo.findById(user.getId()).orElseThrow();
+        deleted.deactivate();
+        repo.saveAndFlush(deleted);
+
+        ApiException error = capture(() -> auth.sendAlternateCode(challenge.challengeId(),
+                DeliveryChannel.INSTITUTIONAL));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.INVALID_CODE);
+    }
+
+    @Test
+    void aSuspensionBetweenPasswordAndCodeRecordsNoAccess() {
+        // recordAccess commits in its own transaction: the state has to be refused before it.
+        User user = userIn(AccountStatus.PENDING_COURSE, "suspaccess" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        assertThat(capture(() -> auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode())).getType())
+                .isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+        assertThat(profileDetails.findByUserIdAndDeletedAtIsNull(user.getId())
+                .map(UserProfileDetails::getLastAccessAt)).isEmpty();
+    }
+
+    @Test
+    void aReactivatedAccountSignsInAgain() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "reactivated" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+        assertThat(capture(() -> auth.login(user.getEmail(), PASSWORD)).getType())
+                .isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+
+        // Reloaded: the refused login above already bumped the row's version.
+        User suspended = repo.findById(user.getId()).orElseThrow();
+        suspended.reactivate();
+        repo.saveAndFlush(suspended);
+
+        assertThat(auth.login(user.getEmail(), PASSWORD).challengeId()).isNotNull();
     }
 
     /**

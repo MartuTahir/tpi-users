@@ -304,6 +304,21 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aSuspendedAccountIsNamedAndItsRetriesNeverHitTheAttemptLimit() {
+        String sub = sub();
+        User user = linked("gl-susp-" + SUF + "@utn.edu.ar", sub, gmail());
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        users.saveAndFlush(user);
+        String credential = FakeGoogleVerifier.credential(sub, gmailOf(user));
+
+        // One more than the failure budget: the proven Google identity clears the count
+        // every time, so the answer stays the suspension and never turns into a lock.
+        for (int attempt = 0; attempt <= 5; attempt++) {
+            assertType(() -> signIn(credential), ErrorTypes.ACCOUNT_SUSPENDED);
+        }
+    }
+
+    @Test
     void aDeactivatedAccountGetsNoSessionAndAnotherAccountCanTakeTheSub() {
         String sub = sub();
         User user = linked("gl-gone-" + SUF + "@utn.edu.ar", sub, gmail());
