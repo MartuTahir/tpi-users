@@ -56,6 +56,9 @@ public class AuthService {
     /** Rate-limit bucket for Google sign-ins, keyed on Google's account id. */
     private static final String GOOGLE_LOGIN_BUCKET = "google-login";
 
+    /** Marks a challenge that was opened by a Google sign-in. */
+    private static final String CHALLENGE_SOURCE_GOOGLE = "GOOGLE";
+
     /** The gateway to users/: credential checks and token data. */
     private final CredentialService credentials;
 
@@ -228,6 +231,26 @@ public class AuthService {
             return new LoginResult.Session(completeLogin(verifiedCredentials.userId(), client));
         }
 
+        return startSecondFactor(key, verifiedCredentials.userId(), verifiedCredentials.email(),
+                verifiedCredentials.firstNames(), verifiedCredentials.mustChangePassword(), organizationId, false);
+    }
+
+    /**
+     * Opens the second-factor challenge of an account whose first factor was already checked: the
+     * password at {@code login}, the Google account at {@code loginWithGoogle}.
+     *
+     * @param key rate-limit key of the account inside its namespace
+     * @param userId the account that must answer the challenge
+     * @param email the account's institutional email
+     * @param firstNames the account's first names, for the mail
+     * @param mustChangePassword whether a forced password change is pending
+     * @param organizationId organization scope, or null for platform accounts
+     * @param fromGoogle whether a Google sign-in opens the challenge: then the Gmail that signed in is not
+     *     offered as the other mailbox
+     * @return the challenge, as the client receives it
+     */
+    private LoginResult startSecondFactor(String key, UUID userId, String email, String firstNames,
+                                          boolean mustChangePassword, UUID organizationId, boolean fromGoogle) {
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
@@ -240,28 +263,34 @@ public class AuthService {
 
         // A forced password change ends every trusted device (DEC-56) a moment later, so offering to
         // remember this browser now would only promise something that is revoked right away.
-        boolean offerRemember = trustedDevices.allowed() && !verifiedCredentials.mustChangePassword();
+        boolean offerRemember = trustedDevices.allowed() && !mustChangePassword;
         String challengeId = UUID.randomUUID().toString();
         // The challenge and code must have the SAME lifetime. With a hardcoded
         // five-minute value, raising users.otp.two-factor-ttl to PT10M broke every
         // login between minutes 5 and 10: live code, expired challenge, invalid-code.
         // It was a configuration-only change with no compiler or test warning.
-        ephemeralTokens.save(challengeKey(challengeId, organizationId), verifiedCredentials.userId().toString(),
+        ephemeralTokens.save(challengeKey(challengeId, organizationId), userId.toString(),
                 otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId, organizationId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
+        if (fromGoogle) {
+            ephemeralTokens.save(sourceKey(challengeId, organizationId), CHALLENGE_SOURCE_GOOGLE,
+                    otpProps.twoFactorTtl());
+        }
         // The router decides once and says which factor it started. With TOTP it
         // sent nothing: the code is already on the phone.
-        SecondFactorMethod method = secondFactor.begin(verifiedCredentials.userId(),
-                verifiedCredentials.email(), verifiedCredentials.firstNames());
+        SecondFactorMethod method = secondFactor.begin(userId,
+                email, firstNames);
         if (method == SecondFactorMethod.TOTP) {
             return new LoginResult.Challenge(new LoginResponse(challengeId,
                     "Ingresá el código de tu app de autenticación.", null, null, false,
                     SecondFactorMethod.TOTP, offerRemember));
         }
-        boolean alternate = credentials.backupMailbox(verifiedCredentials.userId()).verified();
+        // The Gmail that signed in is the first factor: it cannot also be where the second one arrives.
+        boolean alternate = credentials.backupMailbox(userId).verified()
+                && !(fromGoogle && credentials.isGoogleBackup(userId));
         return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
-                EmailMask.of(verifiedCredentials.email()), DeliveryChannel.INSTITUTIONAL, alternate,
+                EmailMask.of(email), DeliveryChannel.INSTITUTIONAL, alternate,
                 SecondFactorMethod.EMAIL, offerRemember));
     }
 
@@ -295,6 +324,13 @@ public class AuthService {
         if (totp.isActive(userId)) {
             throw ApiException.invalidCode();
         }
+        // A Google challenge cannot send its code to the Gmail that signed the person in: whoever holds that
+        // Google account would read the second factor in the same account that was the first one. It
+        // answers like an unknown challenge and spends none of the 2fa budget.
+        boolean fromGoogle = cameFromGoogle(challengeId, organizationId);
+        if (channel == DeliveryChannel.SECONDARY && fromGoogle && credentials.isGoogleBackup(userId)) {
+            throw ApiException.invalidCode();
+        }
         var backup = credentials.backupMailbox(userId);
         if (backup.accountEmail() == null) {
             throw ApiException.invalidCode();
@@ -310,6 +346,12 @@ public class AuthService {
         String destination = channel == DeliveryChannel.SECONDARY ? backup.email() : backup.accountEmail();
         ephemeralTokens.save(challengeKey(challengeId, organizationId), userId.toString(), otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId, organizationId), channel.name(), otpProps.twoFactorTtl());
+        if (fromGoogle) {
+            // Renewed with the other two, and last: the mark must never expire before the challenge does,
+            // or the Gmail rule above would stop applying to a challenge that is still alive.
+            ephemeralTokens.save(sourceKey(challengeId, organizationId), CHALLENGE_SOURCE_GOOGLE,
+                    otpProps.twoFactorTtl());
+        }
         secondFactor.generateChallenge(userId, destination, backup.firstNames());
         return new AlternateCodeResponse(EmailMask.of(destination), channel, backup.verified());
     }
@@ -324,6 +366,15 @@ public class AuthService {
 
     private static String channelKey(String challengeId, UUID organizationId) {
         return "desafio-canal:" + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private static String sourceKey(String challengeId, UUID organizationId) {
+        return "desafio-origen:" + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private boolean cameFromGoogle(String challengeId, UUID organizationId) {
+        return ephemeralTokens.find(sourceKey(challengeId, organizationId))
+                .filter(CHALLENGE_SOURCE_GOOGLE::equals).isPresent();
     }
 
     /**
@@ -389,6 +440,7 @@ public class AuthService {
             secondFactor.verify(userId, code);
             ephemeralTokens.consume(key);
             ephemeralTokens.consume(channelKey(challengeId, organizationId));
+            ephemeralTokens.consume(sourceKey(challengeId, organizationId));
             TokenResponse issued = completeLogin(userId, client);
             // The offer is hidden at login, but the flag in the body is client-controlled: the
             // eligibility is decided again here, so a forced change never leaves a trusted device.
@@ -411,18 +463,16 @@ public class AuthService {
     /**
  * Signs in with a Google account that is already linked to an account. It
  * looks the account up by Google's id and never by address, never creates
- * an account and never links one. No code is sent to any mailbox: whoever
- * holds that Google account signs in without a password and without a code.
- *
- * <p>A second factor is not asked here either, not even when the account has
- * TOTP active: signing in with Google is its own factor, by a product
- * decision (see {@code docs/SPEC-totp-second-factor.md}). Enforcing TOTP
- * here is a separate change to this method and to the contract of the route.
+ * an account and never links one. Google replaces the password, not the
+ * second factor: it is asked like after a password, with the account's email
+ * code or, when it has TOTP active, the code of its authenticator app. A browser
+ * that is already a trusted device of the account (DEC-56) skips it, exactly as
+ * it does after a password.
  *
  * <p>The attempts are counted per Google id, once for every valid token and
- * before the account is looked up. Only a sign-in that issues a session
- * clears the count, so a token that matches no account (or one whose account
- * cannot sign in) keeps counting.
+ * before the account is looked up. Only a sign-in that gets past the account
+ * checks clears the count, so a token that matches no account (or one whose
+ * account cannot sign in) keeps counting.
  *
  * <p>If Google now reports another address for the same account, the stored
  * address follows it, unless it cannot be used; in that case there is no
@@ -430,11 +480,12 @@ public class AuthService {
  *
  * @param credential the ID token Google returned to the client
  * @param client the caller's address and user agent
- * @return the same session a correct second-factor code issues
+ * @param transport trusted-device cookie input and output
+ * @return a second-factor challenge, or a session when the browser is a trusted device
  */
     @Transactional
-    public TokenResponse loginWithGoogle(String credential, ClientContext client) {
-        return loginWithGoogle(credential, client, null);
+    public LoginResult loginWithGoogle(String credential, ClientContext client, TrustedDeviceTransport transport) {
+        return loginWithGoogle(credential, client, null, transport);
     }
 
     /**
@@ -442,10 +493,12 @@ public class AuthService {
      * @param client the client address and user agent.
      * @param credential the identity credential supplied by the user.
      * @param organizationId the organization identifier that scopes the operation.
-     * @return the issued tokens and access-token lifetime.
+     * @param transport trusted-device cookie input and output.
+     * @return a second-factor challenge, or a session when the browser is a trusted device.
  */
     @Transactional
-    public TokenResponse loginWithGoogle(String credential, ClientContext client, UUID organizationId) {
+    public LoginResult loginWithGoogle(String credential, ClientContext client, UUID organizationId,
+                                       TrustedDeviceTransport transport) {
         GoogleIdentity identity = googleVerifier.verify(credential);
         // The token carries the id, so the budget can be keyed on it. A token that does
         // not verify has none, and the gateway limits that case by IP.
@@ -461,9 +514,14 @@ public class AuthService {
         credentials.followGoogleEmail(account.userId(), identity.subject(), identity.email());
 
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, namespace(organizationId) + ":" + identity.subject());
-        credentials.recordLogin(account.userId());
-        credentials.recordLoginHistory(account.userId(), client, LoginAlertPolicy.NOTIFY_IF_NEW);
-        return issueTokenPair(account.userId(), client);
+        // DEC-56: the Google account is right and the account may log in; only now may the cookie
+        // of THIS user decide whether a code is asked.
+        if (trustedDevices.tryConsume(account.userId(), transport, client)) {
+            return new LoginResult.Session(completeLogin(account.userId(), client));
+        }
+        String key = namespace(organizationId) + ":" + account.email().toLowerCase(Locale.ROOT);
+        return startSecondFactor(key, account.userId(), account.email(), account.firstNames(),
+                account.mustChangePassword(), organizationId, true);
     }
 
     /**

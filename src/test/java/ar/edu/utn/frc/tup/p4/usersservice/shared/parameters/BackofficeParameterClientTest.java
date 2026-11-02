@@ -70,7 +70,7 @@ class BackofficeParameterClientTest {
             tokenRequest.set(audience + " " + String.join(",", scopes) + " " + onBehalfOf + " " + organizationId);
             return "org-svc-token";
         });
-        return new BackofficeParameterClient((audience, scopes) -> "legacy-svc-token",
+        return new BackofficeParameterClient(new ar.edu.utn.frc.tup.p4.usersservice.shared.security.RecordingServiceTokenProvider(),
                 factory.getBeanProvider(ServiceTokenProvider.class), props);
     }
 

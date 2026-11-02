@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * Registration of an invited student. The e-mail never travels here: it is
@@ -20,9 +21,9 @@ import jakarta.validation.constraints.NotBlank;
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record InvitationRegisterRequest(
         @NotBlank @JsonProperty("token") String token,
-        @NotBlank @JsonProperty("first_names") String firstNames,
-        @NotBlank @JsonProperty("last_names") String lastNames,
-        @NotBlank String legajo,
+        @NotBlank @Size(max = AccountFieldLimits.MAX_NAMES) @JsonProperty("first_names") String firstNames,
+        @NotBlank @Size(max = AccountFieldLimits.MAX_NAMES) @JsonProperty("last_names") String lastNames,
+        @NotBlank @Size(max = AccountFieldLimits.MAX_LEGAJO) String legajo,
         @NotBlank String password,
         @NotBlank @JsonProperty("terms_version") String termsVersion,
         @JsonProperty("avatar_key") String avatarKey,

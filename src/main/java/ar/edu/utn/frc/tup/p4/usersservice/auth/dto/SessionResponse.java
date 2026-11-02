@@ -11,7 +11,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
  *
  * @param expiresIn access token lifetime in seconds, used by the frontend timer
  * @param trustedDevice DEC-56: on a login, whether this browser is now (or already was) a
- *                      trusted device; absent on refresh and Google sign-in
+ *                      trusted device; absent on refresh
  */
 @SuppressWarnings("PMD.CommentSize")
 public record SessionResponse(@JsonProperty("expires_in") long expiresIn,

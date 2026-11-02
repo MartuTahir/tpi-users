@@ -68,7 +68,7 @@ public class CourseNoteMembershipClient implements NoteMembershipClient {
                             + "/api/course/course-cohorts/{cohort}/membership?user_id={person}&organization_id={organization}",
                             cohort, person, organization)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer "
-                            + tokens.tokenFor(properties.audience(), Set.of("course.enrollment.read")))
+                            + tokens.tokenFor(properties.audience(), Set.of("course.enrollment.read"), organization))
                     .exchange((request, response) -> {
                         if (response.getStatusCode().is2xxSuccessful()) {
                             return eligible(cohort, response.bodyTo(JsonNode.class));

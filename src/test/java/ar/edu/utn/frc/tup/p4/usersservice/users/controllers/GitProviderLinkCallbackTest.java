@@ -15,12 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 
 import java.time.Duration;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -29,10 +30,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * The provider callback redeems a single-use state before anything else: the state has to name
- * this very person and this very provider, and whatever fails afterwards has already burned it.
+ * The provider callback redeems a single-use state before anything else, and whatever fails
+ * afterwards has already burned it. What the state has to say (this person, this organization, this
+ * provider, signed, used once) is decided by {@link EphemeralTokenService#consumeProviderState}, which
+ * {@code GitProviderLinkIT} exercises against Redis; here the controller is checked to ask it, in
+ * order, and to stop at what it refuses.
  */
 class GitProviderLinkCallbackTest {
+
+    private static final String STATE = "the-state";
 
     private final GitProviderLinkService links = mock(GitProviderLinkService.class);
     private final GitProviderClientRegistry registry = mock(GitProviderClientRegistry.class);
@@ -41,27 +47,28 @@ class GitProviderLinkCallbackTest {
     private final GitProviderLinkController controller =
             new GitProviderLinkController(links, registry, ephemeral, Duration.ofMinutes(5));
     private final UUID caller = UUID.randomUUID();
+    private final UUID organization = UUID.randomUUID();
     private final GatewayPrincipal person = new GatewayPrincipal("user", caller, null);
     private final GitProviderIdentity identity = new GitProviderIdentity("42", "ana-dev", "ana@example.test");
 
     @BeforeEach
     void theProviderIsConfigured() {
         when(registry.require(GitProvider.GITHUB)).thenReturn(client);
+        when(links.organizationId(caller)).thenReturn(organization);
     }
 
     private static GitLinkCallbackRequest body() {
-        return new GitLinkCallbackRequest("auth-code", "the-state");
+        return new GitLinkCallbackRequest("auth-code", STATE);
     }
 
-    private void stateIs(String stored) {
-        when(ephemeral.consume("gitlink:the-state")).thenReturn(Optional.ofNullable(stored));
+    private void stateIsRefusedWith(ApiException refusal) {
+        doThrow(refusal).when(ephemeral).consumeProviderState(STATE, caller, organization, "GITHUB");
     }
 
-    private void assertInvalidState(String stored) {
-        stateIs(stored);
+    private void assertRefusedBeforeTheProvider(ApiException refusal) {
+        stateIsRefusedWith(refusal);
 
-        assertThatThrownBy(() -> controller.callback(person, "github", body())).isInstanceOfSatisfying(
-                ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidLinkState().getCode()));
+        assertThatThrownBy(() -> controller.callback(person, "github", body())).isSameAs(refusal);
 
         verify(client, never()).exchange(any());
         verify(links, never()).link(any(), any(), any());
@@ -69,40 +76,53 @@ class GitProviderLinkCallbackTest {
 
     @Test
     void onlyAPersonCanCompleteALink() {
-        stateIs(caller + ":github");
-
         for (GatewayPrincipal other : new GatewayPrincipal[] {null, new GatewayPrincipal("service", caller, "x"),
             new GatewayPrincipal("user", null, null)}) {
             assertThatThrownBy(() -> controller.callback(other, "github", body())).isInstanceOfSatisfying(
                     ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ApiException.accessDenied().getCode()));
         }
 
-        verify(ephemeral, never()).consume(any());
+        verify(ephemeral, never()).consumeProviderState(any(), any(), any(), any());
     }
 
     @Test
     void aProviderThatIsNotSupportedIsRefused() {
         assertThatThrownBy(() -> controller.callback(person, "svn", body())).isInstanceOfSatisfying(
                 ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ApiException.providerNotSupported().getCode()));
+
+        verify(ephemeral, never()).consumeProviderState(any(), any(), any(), any());
     }
 
     @Test
-    void anUnknownStateIsInvalid() {
-        assertInvalidState(null);
+    void theStateIsRedeemedForThisPersonThisOrganizationAndThisProvider() {
+        when(client.exchange("auth-code")).thenReturn(identity);
+
+        controller.callback(person, "GitHub", body());
+
+        verify(ephemeral).consumeProviderState(STATE, caller, organization, "GITHUB");
+    }
+
+    @Test
+    void aStateTheStoreRefusesAsInvalidNeverReachesTheProvider() {
+        assertRefusedBeforeTheProvider(ApiException.invalidLinkState());
+    }
+
+    @Test
+    void aStateStartedByAnotherPersonIsAMismatchNotAnAuthenticationFailure() {
+        assertRefusedBeforeTheProvider(ApiException.linkUserMismatch());
     }
 
     @Test
     void aStateCanBeRedeemedOnlyOnceAndIsConsumedBeforeTheProviderIsAsked() {
-        when(ephemeral.consume("gitlink:the-state"))
-                .thenReturn(Optional.of(caller + ":github"), Optional.empty());
+        ApiException used = ApiException.invalidLinkState();
+        doNothing().doThrow(used).when(ephemeral).consumeProviderState(STATE, caller, organization, "GITHUB");
         when(client.exchange("auth-code")).thenReturn(identity);
 
         controller.callback(person, "github", body());
-        assertThatThrownBy(() -> controller.callback(person, "github", body())).isInstanceOfSatisfying(
-                ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidLinkState().getCode()));
+        assertThatThrownBy(() -> controller.callback(person, "github", body())).isSameAs(used);
 
         InOrder order = inOrder(ephemeral, client, links);
-        order.verify(ephemeral).consume("gitlink:the-state");
+        order.verify(ephemeral).consumeProviderState(STATE, caller, organization, "GITHUB");
         order.verify(client).exchange("auth-code");
         order.verify(links).link(caller, GitProvider.GITHUB, identity);
         verify(client, times(1)).exchange(any());
@@ -110,38 +130,7 @@ class GitProviderLinkCallbackTest {
     }
 
     @Test
-    void aStoredStateWithoutAProviderPartIsInvalid() {
-        assertInvalidState(caller.toString());
-    }
-
-    @Test
-    void aStoredStateWhoseUserIsNotAnIdIsInvalid() {
-        assertInvalidState("not-a-uuid:github");
-    }
-
-    @Test
-    void aStoredStateWhoseProviderIsUnknownIsInvalidAndNotAnUnsupportedProvider() {
-        assertInvalidState(caller + ":svn");
-    }
-
-    @Test
-    void aStateStartedForAnotherProviderIsInvalid() {
-        assertInvalidState(caller + ":bitbucket");
-    }
-
-    @Test
-    void aStateStartedByAnotherPersonIsAMismatchNotAnAuthenticationFailure() {
-        stateIs(UUID.randomUUID() + ":github");
-
-        assertThatThrownBy(() -> controller.callback(person, "github", body())).isInstanceOfSatisfying(
-                ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ApiException.linkUserMismatch().getCode()));
-
-        verify(client, never()).exchange(any());
-    }
-
-    @Test
     void aDomainErrorFromTheProviderKeepsItsOwnAnswer() {
-        stateIs(caller + ":github");
         ApiException refused = ApiException.providerUnavailable(GitProvider.GITHUB);
         when(client.exchange("auth-code")).thenThrow(refused);
 
@@ -150,7 +139,6 @@ class GitProviderLinkCallbackTest {
 
     @Test
     void anyOtherFailureOfTheProviderIsReportedAsUnavailableWithoutItsDetails() {
-        stateIs(caller + ":github");
         when(client.exchange("auth-code")).thenThrow(new IllegalStateException("token=secret-value"));
 
         assertThatThrownBy(() -> controller.callback(person, "github", body())).isInstanceOfSatisfying(
@@ -165,7 +153,6 @@ class GitProviderLinkCallbackTest {
 
     @Test
     void aValidStateLinksTheIdentityTheProviderGave() {
-        stateIs(caller + ":github");
         when(client.exchange("auth-code")).thenReturn(identity);
 
         GitLinkResponse response = controller.callback(person, "GitHub", body());

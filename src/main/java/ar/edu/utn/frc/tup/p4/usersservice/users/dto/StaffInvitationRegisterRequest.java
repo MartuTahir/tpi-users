@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /** Staff account details plus the organization selected by the invitation URL.
  *
@@ -16,8 +17,8 @@ import jakarta.validation.constraints.NotBlank;
  */
 @SuppressWarnings("PMD.CommentSize") // One @param line per component exceeds the cap.
 public record StaffInvitationRegisterRequest(@NotBlank String token,
-        @NotBlank @JsonProperty("first_names") String firstNames,
-        @NotBlank @JsonProperty("last_names") String lastNames,
+        @NotBlank @Size(max = AccountFieldLimits.MAX_NAMES) @JsonProperty("first_names") String firstNames,
+        @NotBlank @Size(max = AccountFieldLimits.MAX_NAMES) @JsonProperty("last_names") String lastNames,
         @NotBlank String password,
         @NotBlank @JsonProperty("password_confirmation") String passwordConfirmation,
         @NotBlank @JsonProperty("terms_version") String termsVersion,

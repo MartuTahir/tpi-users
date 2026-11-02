@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.GoogleAccountEvents;
 import ar.edu.utn.frc.tup.p4.usersservice.users.SecondaryEmailDomainPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -42,8 +44,9 @@ class CredentialServiceTest {
     LoginHistoryService loginHistory = mock(LoginHistoryService.class);
     SecondaryEmailDomainPolicy domainPolicy = mock(SecondaryEmailDomainPolicy.class);
     GoogleAccountEvents googleEvents = mock(GoogleAccountEvents.class);
+    OrganizationRepository organizations = mock(OrganizationRepository.class);
     CredentialService service = new CredentialServiceImpl(
-            new CredentialRepositories(repo, mock(OrganizationRepository.class)), encoder, passwords, profileDetails, loginHistory,
+            new CredentialRepositories(repo, organizations), encoder, passwords, profileDetails, loginHistory,
             domainPolicy, googleEvents);
 
     private User active(String password) {
@@ -113,6 +116,86 @@ class CredentialServiceTest {
         assertThatCode(() -> service.recordLogin(userId)).doesNotThrowAnyException();
 
         verify(profileDetails, times(1)).recordAccess(userId);
+    }
+
+    @Test
+    void an_active_account_is_a_delegation_actor_with_its_organization() {
+        UUID id = UUID.randomUUID();
+        User user = active("validpassword1");
+        ReflectionTestUtils.setField(user, "id", id);
+        when(repo.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(user));
+
+        assertThat(service.findActiveActor(id))
+                .contains(new CredentialService.ActiveActor(id, user.getOrganizationId()));
+    }
+
+    @Test
+    void an_account_that_is_not_active_or_does_not_exist_is_not_a_delegation_actor() {
+        UUID suspendedId = UUID.randomUUID();
+        UUID missingId = UUID.randomUUID();
+        User suspended = active("validpassword1");
+        suspended.forceStatusForTest(AccountStatus.SUSPENDED);
+        ReflectionTestUtils.setField(suspended, "id", suspendedId);
+        when(repo.findByIdAndDeletedAtIsNull(suspendedId)).thenReturn(Optional.of(suspended));
+        when(repo.findByIdAndDeletedAtIsNull(missingId)).thenReturn(Optional.empty());
+
+        assertThat(service.findActiveActor(suspendedId)).isEmpty();
+        assertThat(service.findActiveActor(missingId)).isEmpty();
+    }
+
+    @Test
+    void the_backup_is_the_google_address_only_when_google_is_linked_with_an_address_that_is_not_the_main_one() {
+        UUID withGmail = UUID.randomUUID();
+        UUID withMainAddress = UUID.randomUUID();
+        UUID withoutGoogle = UUID.randomUUID();
+        UUID unverified = UUID.randomUUID();
+
+        User gmail = active("validpassword1");
+        gmail.linkGoogle("sub-1", "box@gmail.com");
+        ReflectionTestUtils.setField(gmail, "id", withGmail);
+        when(repo.findByIdAndDeletedAtIsNull(withGmail)).thenReturn(Optional.of(gmail));
+
+        // Google linked with the main address: the backup, if any, is another mailbox.
+        User main = active("validpassword1");
+        main.replaceSecondaryEmail("other@gmail.com");
+        main.markSecondaryEmailVerified();
+        main.linkGoogle("sub-2", main.getEmail());
+        ReflectionTestUtils.setField(main, "id", withMainAddress);
+        when(repo.findByIdAndDeletedAtIsNull(withMainAddress)).thenReturn(Optional.of(main));
+
+        User plain = active("validpassword1");
+        plain.replaceSecondaryEmail("other@gmail.com");
+        plain.markSecondaryEmailVerified();
+        ReflectionTestUtils.setField(plain, "id", withoutGoogle);
+        when(repo.findByIdAndDeletedAtIsNull(withoutGoogle)).thenReturn(Optional.of(plain));
+
+        User pending = active("validpassword1");
+        pending.linkGoogle("sub-3", "pending@gmail.com");
+        pending.replaceSecondaryEmail("pending@gmail.com");
+        ReflectionTestUtils.setField(pending, "id", unverified);
+        when(repo.findByIdAndDeletedAtIsNull(unverified)).thenReturn(Optional.of(pending));
+
+        assertThat(service.isGoogleBackup(withGmail)).isTrue();
+        assertThat(service.isGoogleBackup(withMainAddress)).isFalse();
+        assertThat(service.isGoogleBackup(withoutGoogle)).isFalse();
+        assertThat(service.isGoogleBackup(unverified)).isFalse();
+        assertThat(service.isGoogleBackup(UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    void only_an_existing_active_organization_is_active() {
+        UUID activeId = UUID.randomUUID();
+        UUID suspendedId = UUID.randomUUID();
+        UUID missingId = UUID.randomUUID();
+        Organization suspended = Organization.create("org-suspended", "Suspended");
+        suspended.suspend();
+        when(organizations.findById(activeId)).thenReturn(Optional.of(Organization.create("org-active", "Active")));
+        when(organizations.findById(suspendedId)).thenReturn(Optional.of(suspended));
+        when(organizations.findById(missingId)).thenReturn(Optional.empty());
+
+        assertThat(service.isOrganizationActive(activeId)).isTrue();
+        assertThat(service.isOrganizationActive(suspendedId)).isFalse();
+        assertThat(service.isOrganizationActive(missingId)).isFalse();
     }
 
     @Test
