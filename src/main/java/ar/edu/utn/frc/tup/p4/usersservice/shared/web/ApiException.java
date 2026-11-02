@@ -1027,7 +1027,7 @@ public final class ApiException extends RuntimeException {
     /** @return a 400 when the address is missing */
     public static ApiException institutionalEmail() {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_INSTITUTIONAL_EMAIL,
-                "Institutional email", "The address must be a personal email.");
+                "Missing email", "An email address is required.");
     }
 
     /** @return a 400 when the backup address is the account main email */

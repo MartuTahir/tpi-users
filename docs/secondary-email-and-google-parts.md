@@ -331,7 +331,7 @@ Al confirmar, si el flag es true: `unlinkGoogle()` y publicar `GOOGLE_ACCOUNT_UN
 3. Cuenta `PENDING_EMAIL`: `pending-account`. No mandar código. Una baja no usa ese `type`.
 4. Si ya tiene Google: `google-already-linked`.
 5. Si el `sub` está en otra cuenta activa: `google-subject-taken`.
-6. Correo igual al principal: `same-as-main-email`. Si es el secundario de otra cuenta activa, verificado o no: `secondary-email-taken`. No mandar código.
+6. Si es el principal o el secundario de otra cuenta activa, verificado o no: `secondary-email-taken`. No mandar código. El correo principal de la propia cuenta se acepta.
 7. Si hay un secundario distinto y `accept_replacement` no es true: `replacement-required`. No mandar código.
 8. Si no hay secundario, si es el mismo Gmail, o si aceptó el reemplazo: publicar `EMAIL_GOOGLE_LINK_CODE` solo al institucional. `correo` es el email de Google. El mail dice que alguien intenta vincular esa cuenta y que, si es la persona, use el código. `result: code_required`.
 

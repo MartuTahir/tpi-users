@@ -154,7 +154,7 @@ public enum UsersErrorCode {
     USERS_INVITATION_NO_LONGER_VALID(ErrorTypes.INVITATION_NO_LONGER_VALID, HttpStatus.CONFLICT),
     /** The backup address belongs to another account. */
     USERS_SECONDARY_EMAIL_TAKEN(ErrorTypes.SECONDARY_EMAIL_TAKEN, HttpStatus.CONFLICT),
-    /** The backup address must be a personal e-mail. */
+    /** The backup or Google address is missing. The type name is kept for compatibility. */
     USERS_INSTITUTIONAL_EMAIL(ErrorTypes.INSTITUTIONAL_EMAIL, HttpStatus.BAD_REQUEST),
     /** The backup address equals the account main e-mail. */
     USERS_SAME_AS_MAIN_EMAIL(ErrorTypes.SAME_AS_MAIN_EMAIL, HttpStatus.BAD_REQUEST),
