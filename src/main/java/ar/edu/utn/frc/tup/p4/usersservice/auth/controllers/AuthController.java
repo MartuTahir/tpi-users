@@ -160,11 +160,15 @@ public class AuthController {
                     answers `secondary-not-verified` and does not spend the `2fa` quota.
                     An unknown challenge answers `invalid-code`. So does a challenge of a user
                     with an authenticator app (`second_factor` `TOTP`): no code is mailed to them,
-                    so there is nothing to send elsewhere.""")
+                    so there is nothing to send elsewhere. So does `SECONDARY` on a challenge opened by a
+                    Google sign-in when the backup address is the Google address: the Gmail that signed in
+                    cannot also receive the second factor, and the challenge says `alternate_available:
+                    false`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The new code was sent to the requested mailbox.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
-             `type`: `invalid-code`, for an unknown or expired challenge and for one that is answered
-             with an authenticator app.""")
+             `type`: `invalid-code`, for an unknown or expired challenge, for one that is answered
+             with an authenticator app and for `SECONDARY` on a Google challenge whose backup address is
+             the Google address.""")
     @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/alternate")

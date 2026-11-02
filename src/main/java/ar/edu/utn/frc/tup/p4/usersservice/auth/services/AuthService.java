@@ -328,8 +328,8 @@ public class AuthService {
         // A Google challenge cannot send its code to the Gmail that signed the person in: whoever holds that
         // Google account would read the second factor in the same account that was the first one. It
         // answers like an unknown challenge and spends none of the 2fa budget.
-        if (channel == DeliveryChannel.SECONDARY && cameFromGoogle(challengeId, organizationId)
-                && credentials.isGoogleBackup(userId)) {
+        boolean fromGoogle = cameFromGoogle(challengeId, organizationId);
+        if (channel == DeliveryChannel.SECONDARY && fromGoogle && credentials.isGoogleBackup(userId)) {
             throw ApiException.invalidCode();
         }
         var backup = credentials.backupMailbox(userId);
@@ -347,6 +347,12 @@ public class AuthService {
         String destination = channel == DeliveryChannel.SECONDARY ? backup.email() : backup.accountEmail();
         ephemeralTokens.save(challengeKey(challengeId, organizationId), userId.toString(), otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId, organizationId), channel.name(), otpProps.twoFactorTtl());
+        if (fromGoogle) {
+            // Renewed with the other two, and last: the mark must never expire before the challenge does,
+            // or the Gmail rule above would stop applying to a challenge that is still alive.
+            ephemeralTokens.save(sourceKey(challengeId, organizationId), CHALLENGE_SOURCE_GOOGLE,
+                    otpProps.twoFactorTtl());
+        }
         secondFactor.generateChallenge(userId, destination, backup.firstNames());
         return new AlternateCodeResponse(EmailMask.of(destination), channel, backup.verified());
     }
