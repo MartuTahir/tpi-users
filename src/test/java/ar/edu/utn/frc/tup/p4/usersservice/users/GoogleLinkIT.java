@@ -285,16 +285,59 @@ class GoogleLinkIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void anInstitutionalMainEmailStillCannotBeLinkedAsGoogle() {
-        String main = "inst-" + SUF + "@utn.edu.ar";
-        User user = active(main);
+    void whenGoogleReportsTheMainAddressOfAnotherAccountNothingMoves() {
+        String gmail = gmail();
+        String sub = sub();
+        User user = linked("follow-main-" + SUF + "@utn.edu.ar", sub, gmail);
+        String colleague = active("follow-colleague-" + SUF + "@utn.edu.ar").getEmail();
 
-        assertType(() -> google.request(user.getId(), credential(sub(), main), false),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
+        assertType(() -> credentials.followGoogleEmail(user.getId(), sub, colleague),
+                ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
+
+        User stored = fresh(user.getId());
+        assertThat(stored.getGoogleEmail()).isEqualTo(gmail);
+        assertThat(stored.getSecondaryEmail()).isEqualTo(gmail);
     }
 
     @Test
-    void institutionalAddressesAndAnotherAccountsBackupAreRejectedBeforeAnyMail() {
+    void whenGoogleReportsAnotherAccountsBackupNothingMoves() {
+        String gmail = gmail();
+        String sub = sub();
+        User user = linked("follow-backup-" + SUF + "@utn.edu.ar", sub, gmail);
+        String foreign = gmail();
+        verifiedBackup("follow-backup-owner-" + SUF + "@utn.edu.ar", foreign);
+
+        assertType(() -> credentials.followGoogleEmail(user.getId(), sub, foreign),
+                ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
+
+        assertThat(fresh(user.getId()).getGoogleEmail()).isEqualTo(gmail);
+    }
+
+    @Test
+    void whenGoogleReportsAFreeInstitutionalAddressTheGoogleAndBackupAddressesFollowIt() {
+        String sub = sub();
+        User user = linked("follow-free-" + SUF + "@utn.edu.ar", sub, gmail());
+        String next = "follow-free-next-" + SUF + "@frc.utn.edu.ar";
+
+        credentials.followGoogleEmail(user.getId(), sub, next);
+
+        User stored = fresh(user.getId());
+        assertThat(stored.getGoogleEmail()).isEqualTo(next);
+        assertThat(stored.getSecondaryEmail()).isEqualTo(next);
+    }
+
+    @Test
+    void anInstitutionalAddressCanBeLinkedAsGoogle() {
+        String main = "inst-" + SUF + "@utn.edu.ar";
+        User user = active(main);
+
+        var response = google.request(user.getId(), credential(sub(), main), false);
+
+        assertThat(response.result()).isEqualTo(GoogleLinkResult.CODE_REQUIRED);
+    }
+
+    @Test
+    void anotherAccountsBackupIsRejectedBeforeAnyMail() {
         User user = active("g-policy-" + SUF + "@utn.edu.ar");
         String foreign = gmail();
         verifiedBackup("g-policy-owner-" + SUF + "@utn.edu.ar", foreign);
@@ -304,10 +347,6 @@ class GoogleLinkIT extends AbstractIntegrationTest {
         secondary.confirm(pendingOwner.getId(), pending, codeOf(latest(pendingOwner.getId(), CHANGE)));
         long before = totalOutboxEvents();
 
-        assertType(() -> google.request(user.getId(), credential(sub(), "me-" + SUF + "@utn.edu.ar"), false),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
-        assertType(() -> google.request(user.getId(), credential(sub(), "me@dept.utn.edu.ar"), false),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
         assertType(() -> google.request(user.getId(), credential(sub(), foreign), false),
                 ErrorTypes.SECONDARY_EMAIL_TAKEN);
         assertType(() -> google.request(user.getId(), credential(sub(), pending), false),

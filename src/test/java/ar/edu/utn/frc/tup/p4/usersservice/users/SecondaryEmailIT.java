@@ -268,25 +268,23 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void institutionalSubdomainAccountAndForeignAddressesAreRejectedBeforeMail() {
+    void accountEmailAndForeignAddressesAreRejectedBeforeMail() {
         User user = active("policy-" + SUF + "@utn.edu.ar");
         User other = storedUnverified("foreign-" + SUF + "@utn.edu.ar");
         User professor = active("manuel-" + SUF + "@gmail.com");
         String foreign = fresh(other.getId()).getSecondaryEmail();
         long before = totalOutboxEvents();
 
-        assertType(() -> secondary.request(user.getId(), "other-" + SUF + "@utn.edu.ar"),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
-        assertType(() -> secondary.request(user.getId(), "student." + SUF + "@dept.utn.edu.ar"),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
-        assertType(() -> secondary.request(user.getId(), user.getEmail()), ErrorTypes.INSTITUTIONAL_EMAIL);
+        assertType(() -> secondary.request(user.getId(), user.getEmail()), ErrorTypes.SAME_AS_MAIN_EMAIL);
+        assertType(() -> secondary.request(user.getId(), user.getEmail().toUpperCase()),
+                ErrorTypes.SAME_AS_MAIN_EMAIL);
         assertType(() -> secondary.request(user.getId(), foreign), ErrorTypes.SECONDARY_EMAIL_TAKEN);
         assertType(() -> secondary.request(user.getId(), professor.getEmail()), ErrorTypes.SECONDARY_EMAIL_TAKEN);
         assertThat(totalOutboxEvents()).isEqualTo(before);
     }
 
     @Test
-    void secondary_email_keeps_personal_address_rules_with_organization_domains() {
+    void secondary_email_accepts_any_domain_even_when_the_organization_lists_it() {
         Organization organization = Organization.create("org-" + UUID.randomUUID().toString().substring(0, 8),
                 "Test organization");
         organizations.saveAndFlush(organization);
@@ -298,8 +296,8 @@ class SecondaryEmailIT extends AbstractIntegrationTest {
         user.forceStatusForTest(AccountStatus.ACTIVE);
         users.saveAndFlush(user);
 
-        assertType(() -> secondary.request(user.getId(), "another-" + SUF + "@uba.edu.ar"),
-                ErrorTypes.INSTITUTIONAL_EMAIL);
+        var institutional = secondary.request(user.getId(), "another-" + SUF + "@uba.edu.ar");
+        assertThat(institutional.result()).isEqualTo(SecondaryEmailRequestResult.CODE_REQUIRED);
         var response = secondary.request(user.getId(), "personal-" + SUF + "@gmail.com");
         assertThat(response.result()).isEqualTo(SecondaryEmailRequestResult.CODE_REQUIRED);
     }

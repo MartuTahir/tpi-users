@@ -139,6 +139,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_SECONDARY_EMAIL_TAKEN, 409),
                 new Case(ApiException.institutionalEmail(), "institutional-email",
                         UsersErrorCode.USERS_INSTITUTIONAL_EMAIL, 400),
+                new Case(ApiException.sameAsMainEmail(), "same-as-main-email",
+                        UsersErrorCode.USERS_SAME_AS_MAIN_EMAIL, 400),
                 new Case(ApiException.secondaryAlreadyVerified(), "secondary-already-verified",
                         UsersErrorCode.USERS_SECONDARY_ALREADY_VERIFIED, 409),
                 new Case(ApiException.secondaryNotFound(), "secondary-not-found",
