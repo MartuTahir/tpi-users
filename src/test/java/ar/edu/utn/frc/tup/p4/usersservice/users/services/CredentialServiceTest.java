@@ -144,6 +144,45 @@ class CredentialServiceTest {
     }
 
     @Test
+    void the_backup_is_the_google_address_only_when_google_is_linked_with_an_address_that_is_not_the_main_one() {
+        UUID withGmail = UUID.randomUUID();
+        UUID withMainAddress = UUID.randomUUID();
+        UUID withoutGoogle = UUID.randomUUID();
+        UUID unverified = UUID.randomUUID();
+
+        User gmail = active("validpassword1");
+        gmail.linkGoogle("sub-1", "box@gmail.com");
+        ReflectionTestUtils.setField(gmail, "id", withGmail);
+        when(repo.findByIdAndDeletedAtIsNull(withGmail)).thenReturn(Optional.of(gmail));
+
+        // Google linked with the main address: the backup, if any, is another mailbox.
+        User main = active("validpassword1");
+        main.replaceSecondaryEmail("other@gmail.com");
+        main.markSecondaryEmailVerified();
+        main.linkGoogle("sub-2", main.getEmail());
+        ReflectionTestUtils.setField(main, "id", withMainAddress);
+        when(repo.findByIdAndDeletedAtIsNull(withMainAddress)).thenReturn(Optional.of(main));
+
+        User plain = active("validpassword1");
+        plain.replaceSecondaryEmail("other@gmail.com");
+        plain.markSecondaryEmailVerified();
+        ReflectionTestUtils.setField(plain, "id", withoutGoogle);
+        when(repo.findByIdAndDeletedAtIsNull(withoutGoogle)).thenReturn(Optional.of(plain));
+
+        User pending = active("validpassword1");
+        pending.linkGoogle("sub-3", "pending@gmail.com");
+        pending.replaceSecondaryEmail("pending@gmail.com");
+        ReflectionTestUtils.setField(pending, "id", unverified);
+        when(repo.findByIdAndDeletedAtIsNull(unverified)).thenReturn(Optional.of(pending));
+
+        assertThat(service.isGoogleBackup(withGmail)).isTrue();
+        assertThat(service.isGoogleBackup(withMainAddress)).isFalse();
+        assertThat(service.isGoogleBackup(withoutGoogle)).isFalse();
+        assertThat(service.isGoogleBackup(unverified)).isFalse();
+        assertThat(service.isGoogleBackup(UUID.randomUUID())).isFalse();
+    }
+
+    @Test
     void only_an_existing_active_organization_is_active() {
         UUID activeId = UUID.randomUUID();
         UUID suspendedId = UUID.randomUUID();

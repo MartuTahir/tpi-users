@@ -56,6 +56,9 @@ public class AuthService {
     /** Rate-limit bucket for Google sign-ins, keyed on Google's account id. */
     private static final String GOOGLE_LOGIN_BUCKET = "google-login";
 
+    /** Marks a challenge that was opened by a Google sign-in. */
+    private static final String CHALLENGE_SOURCE_GOOGLE = "GOOGLE";
+
     /** The gateway to users/: credential checks and token data. */
     private final CredentialService credentials;
 
@@ -230,7 +233,7 @@ public class AuthService {
         }
 
         return startSecondFactor(key, verifiedCredentials.userId(), verifiedCredentials.email(),
-                verifiedCredentials.firstNames(), verifiedCredentials.mustChangePassword(), organizationId);
+                verifiedCredentials.firstNames(), verifiedCredentials.mustChangePassword(), organizationId, false);
     }
 
     /**
@@ -243,10 +246,12 @@ public class AuthService {
      * @param firstNames the account's first names, for the mail
      * @param mustChangePassword whether a forced password change is pending
      * @param organizationId organization scope, or null for platform accounts
+     * @param fromGoogle whether a Google sign-in opens the challenge: then the Gmail that signed in is not
+     *     offered as the other mailbox
      * @return the challenge, as the client receives it
      */
     private LoginResult startSecondFactor(String key, UUID userId, String email, String firstNames,
-                                          boolean mustChangePassword, UUID organizationId) {
+                                          boolean mustChangePassword, UUID organizationId, boolean fromGoogle) {
         // Limit ISSUED challenges. A correct password is no longer enough to send
         // unlimited emails: someone who stole it could flood the account owner's
         // inbox, even though that owner is precisely who 2FA must protect.
@@ -269,6 +274,10 @@ public class AuthService {
                 otpProps.twoFactorTtl());
         ephemeralTokens.save(channelKey(challengeId, organizationId), DeliveryChannel.INSTITUTIONAL.name(),
                 otpProps.twoFactorTtl());
+        if (fromGoogle) {
+            ephemeralTokens.save(sourceKey(challengeId, organizationId), CHALLENGE_SOURCE_GOOGLE,
+                    otpProps.twoFactorTtl());
+        }
         // The router decides once and says which factor it started. With TOTP it
         // sent nothing: the code is already on the phone.
         SecondFactorMethod method = secondFactor.begin(userId,
@@ -278,7 +287,9 @@ public class AuthService {
                     "Ingresá el código de tu app de autenticación.", null, null, false,
                     SecondFactorMethod.TOTP, offerRemember));
         }
-        boolean alternate = credentials.backupMailbox(userId).verified();
+        // The Gmail that signed in is the first factor: it cannot also be where the second one arrives.
+        boolean alternate = credentials.backupMailbox(userId).verified()
+                && !(fromGoogle && credentials.isGoogleBackup(userId));
         return new LoginResult.Challenge(new LoginResponse(challengeId, "Te enviamos un code por email.",
                 EmailMask.of(email), DeliveryChannel.INSTITUTIONAL, alternate,
                 SecondFactorMethod.EMAIL, offerRemember));
@@ -314,6 +325,13 @@ public class AuthService {
         if (totp.isActive(userId)) {
             throw ApiException.invalidCode();
         }
+        // A Google challenge cannot send its code to the Gmail that signed the person in: whoever holds that
+        // Google account would read the second factor in the same account that was the first one. It
+        // answers like an unknown challenge and spends none of the 2fa budget.
+        if (channel == DeliveryChannel.SECONDARY && cameFromGoogle(challengeId, organizationId)
+                && credentials.isGoogleBackup(userId)) {
+            throw ApiException.invalidCode();
+        }
         var backup = credentials.backupMailbox(userId);
         if (backup.accountEmail() == null) {
             throw ApiException.invalidCode();
@@ -343,6 +361,15 @@ public class AuthService {
 
     private static String channelKey(String challengeId, UUID organizationId) {
         return "desafio-canal:" + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private static String sourceKey(String challengeId, UUID organizationId) {
+        return "desafio-origen:" + namespace(organizationId) + ":" + challengeId;
+    }
+
+    private boolean cameFromGoogle(String challengeId, UUID organizationId) {
+        return ephemeralTokens.find(sourceKey(challengeId, organizationId))
+                .filter(CHALLENGE_SOURCE_GOOGLE::equals).isPresent();
     }
 
     /**
@@ -408,6 +435,7 @@ public class AuthService {
             secondFactor.verify(userId, code);
             ephemeralTokens.consume(key);
             ephemeralTokens.consume(channelKey(challengeId, organizationId));
+            ephemeralTokens.consume(sourceKey(challengeId, organizationId));
             TokenResponse issued = completeLogin(userId, client);
             // The offer is hidden at login, but the flag in the body is client-controlled: the
             // eligibility is decided again here, so a forced change never leaves a trusted device.
@@ -490,7 +518,7 @@ public class AuthService {
         }
         String key = namespace(organizationId) + ":" + account.email().toLowerCase(Locale.ROOT);
         return startSecondFactor(key, account.userId(), account.email(), account.firstNames(),
-                account.mustChangePassword(), organizationId);
+                account.mustChangePassword(), organizationId, true);
     }
 
     /**

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.DeliveryChannel;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.LoginResult;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.dto.SecondFactorMethod;
@@ -41,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -75,6 +77,7 @@ class GoogleLoginIT extends AbstractIntegrationTest {
     private static final String UPDATED = "GOOGLE_ACCOUNT_EMAIL_UPDATED";
 
     @Autowired AuthService auth;
+    @Autowired PasswordEncoder encoder;
     @Autowired GoogleLinkService google;
     @Autowired SecondaryEmailService secondary;
     @Autowired UserRepository users;
@@ -114,6 +117,38 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         assertThat(challenge.rememberDeviceAllowed()).isTrue();
         assertThat(count(user.getId(), TWO_FA)).isEqualTo(mailsBefore + 1);
         assertThat(sessions.findSessions(user.getId())).as("no session before the code").isEmpty();
+    }
+
+    @Test
+    void aGoogleChallengeNeitherOffersNorSendsTheCodeToTheGmailThatSignedIn() {
+        String sub = sub();
+        User user = linked("gl-alt-" + SUF + "@utn.edu.ar", sub, gmail());
+        long mailsBefore = count(user.getId(), TWO_FA);
+        LoginResponse challenge = challengeOf(signIn(FakeGoogleVerifier.credential(sub, gmailOf(user))));
+
+        assertThat(challenge.alternateAvailable()).as("the Gmail is not offered").isFalse();
+        assertThatThrownBy(() -> auth.sendAlternateCode(challenge.challengeId(), DeliveryChannel.SECONDARY, null))
+                .isInstanceOfSatisfying(ApiException.class,
+                        e -> assertThat(e.getCode()).isEqualTo(ApiException.invalidCode().getCode()));
+        assertThat(count(user.getId(), TWO_FA)).as("only the first code was mailed").isEqualTo(mailsBefore + 1);
+
+        // The institutional mailbox is still where a new code can be asked for.
+        var again = auth.sendAlternateCode(challenge.challengeId(), DeliveryChannel.INSTITUTIONAL, null);
+
+        assertThat(again.channel()).isEqualTo(DeliveryChannel.INSTITUTIONAL);
+        assertThat(count(user.getId(), TWO_FA)).isEqualTo(mailsBefore + 2);
+    }
+
+    @Test
+    void thePasswordChallengeStillOffersTheGmailAsTheOtherMailbox() {
+        User user = User.create("Ana", "Perez", "gl-pw-" + SUF + "@utn.edu.ar", encoder.encode("validpassword1"),
+                Role.STUDENT, "v1");
+        user.forceStatusForTest(AccountStatus.ACTIVE);
+        user = users.saveAndFlush(user);
+        google.request(user.getId(), FakeGoogleVerifier.credential(sub(), gmail()), false);
+        google.confirm(user.getId(), codeOf(latest(user.getId(), LINK)));
+
+        assertThat(auth.login(user.getEmail(), "validpassword1").alternateAvailable()).isTrue();
     }
 
     @Test

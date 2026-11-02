@@ -147,6 +147,15 @@ public interface CredentialService {
     boolean isOrganizationActive(UUID organizationId);
 
     /**
+ * Tells whether the verified backup address of the account is the address Google is linked with. It
+ * happens when Google is linked with an address other than the main one, which then becomes the backup.
+ *
+ * @param userId the account id
+ * @return true when the verified backup address is the linked Google address
+ */
+    boolean isGoogleBackup(UUID userId);
+
+    /**
  * Data needed to send a password reset email.
  *
  * @param userId the user id

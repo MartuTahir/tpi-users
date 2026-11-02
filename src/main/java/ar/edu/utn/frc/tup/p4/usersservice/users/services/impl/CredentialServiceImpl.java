@@ -176,6 +176,16 @@ public class CredentialServiceImpl implements CredentialService {
                 .map(account -> new ActiveActor(account.getId(), account.getOrganizationId()));
     }
 
+    /** True when the verified backup address is the linked Google address. */
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isGoogleBackup(UUID userId) {
+        return repo.findByIdAndDeletedAtIsNull(userId)
+                .filter(account -> account.isSecondaryEmailVerified() && account.getSecondaryEmail() != null
+                        && account.getSecondaryEmail().equalsIgnoreCase(account.getGoogleEmail()))
+                .isPresent();
+    }
+
     /** True only for an existing organization that is ACTIVE. */
     @Override
     @Transactional(readOnly = true)
