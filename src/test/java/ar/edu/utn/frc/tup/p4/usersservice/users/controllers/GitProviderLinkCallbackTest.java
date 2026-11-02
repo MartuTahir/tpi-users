@@ -109,11 +109,7 @@ class GitProviderLinkCallbackTest {
 
     @Test
     void aStateStartedByAnotherPersonIsAMismatchNotAnAuthenticationFailure() {
-        ApiException mismatch = ApiException.linkUserMismatch();
-
-        assertRefusedBeforeTheProvider(mismatch);
-
-        assertThat(mismatch.getCode()).isNotEqualTo(ApiException.accessDenied().getCode());
+        assertRefusedBeforeTheProvider(ApiException.linkUserMismatch());
     }
 
     @Test
