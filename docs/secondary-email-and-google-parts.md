@@ -72,14 +72,15 @@ Migración sobre `users` y `users_audit`. El listener de auditoría copia las co
 
 `users_audit` lleva las dos columnas reales, no la generada. El unique cubre verificado y sin verificar. La baja pone `deleted_at` y suelta el correo.
 
-`SecondaryEmailDomainPolicy` uses the organization effective PAR-26 from Backoffice through the same cached provider used by registration and invitations. It rejects the account email, an institutional domain, or its subdomains. An empty PAR-26 list imposes no domain restriction; malformed or missing addresses remain invalid. `EmailMask` formats a masked address such as `m****@gmail.com`.
+`SecondaryEmailDomainPolicy` no longer looks at domains: PAR-26 decides who may register, not which mailbox may be a backup or a Google account, so Gmail, institutional or any other domain is accepted. It rejects only a missing address and, for the backup, the account's own address (case-insensitive, `same-as-main-email`). `EmailMask` formats a masked address such as `m****@gmail.com`.
 
 Errores nuevos:
 
 | `type` | Cuándo | HTTP |
 |---|---|---|
 | `secondary-email-taken` | Ese correo es el secundario, verificado o no, de otra cuenta con `deleted_at` null | 409 |
-| `institutional-email` | Dominio institucional o subdominio, o el correo de la cuenta. Para Google solo el dominio institucional: el correo de la cuenta se acepta y Google queda en el principal, sin ser el secundario | 400 |
+| `institutional-email` | Falta el correo (cualquier dominio se acepta) | 400 |
+| `same-as-main-email` | El secundario es igual al correo principal de la cuenta (sin distinguir mayúsculas). Para Google se acepta | 400 |
 | `secondary-already-verified` | Reenviar cuando ya está verificado | 409 |
 | `secondary-not-found` | Reenviar o confirmar y no hay secundario guardado | 404 |
 | `pending-mismatch` | El `email` del confirm no es el del intent. No se consume el código | 400 |
@@ -237,7 +238,7 @@ Eso no es un toast. Un fallo HTTP sí.
 | `type` | Título en `es.json` |
 |---|---|
 | `secondary-email-taken` | Ese correo ya está usado |
-| `institutional-email` | Tiene que ser un correo personal |
+| `same-as-main-email` | Tiene que ser distinto del correo principal |
 | `secondary-not-verified` | No hay un correo secundario verificado |
 | `secondary-already-verified` | Ese correo ya está verificado |
 | `secondary-not-found` | No hay un correo secundario |
@@ -330,7 +331,7 @@ Al confirmar, si el flag es true: `unlinkGoogle()` y publicar `GOOGLE_ACCOUNT_UN
 3. Cuenta `PENDING_EMAIL`: `pending-account`. No mandar código. Una baja no usa ese `type`.
 4. Si ya tiene Google: `google-already-linked`.
 5. Si el `sub` está en otra cuenta activa: `google-subject-taken`.
-6. Correo institucional: `institutional-email`. Si es el secundario de otra cuenta activa, verificado o no: `secondary-email-taken`. No mandar código.
+6. Si es el principal o el secundario de otra cuenta activa, verificado o no: `secondary-email-taken`. No mandar código. El correo principal de la propia cuenta se acepta.
 7. Si hay un secundario distinto y `accept_replacement` no es true: `replacement-required`. No mandar código.
 8. Si no hay secundario, si es el mismo Gmail, o si aceptó el reemplazo: publicar `EMAIL_GOOGLE_LINK_CODE` solo al institucional. `correo` es el email de Google. El mail dice que alguien intenta vincular esa cuenta y que, si es la persona, use el código. `result: code_required`.
 

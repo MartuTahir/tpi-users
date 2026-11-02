@@ -162,8 +162,10 @@ public final class ErrorTypes {
     public static final URI COURSE_UNAVAILABLE       = URI.create(BASE + "course-unavailable");
     /** That backup address belongs to another active account. */
     public static final URI SECONDARY_EMAIL_TAKEN    = URI.create(BASE + "secondary-email-taken");
-    /** The address is institutional, a subdomain of one, or the account email. */
+    /** The address is missing. */
     public static final URI INSTITUTIONAL_EMAIL      = URI.create(BASE + "institutional-email");
+    /** The backup address is the same as the account main e-mail. */
+    public static final URI SAME_AS_MAIN_EMAIL       = URI.create(BASE + "same-as-main-email");
     /** A resend was asked for a backup address that is already verified. */
     public static final URI SECONDARY_ALREADY_VERIFIED = URI.create(BASE + "secondary-already-verified");
     /** A resend or confirm was asked and no backup address is stored. */

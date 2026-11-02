@@ -111,7 +111,7 @@ class SecondaryEmailServiceTest {
 
     @Test
     void theDomainPolicyHasTheFirstWord() {
-        doThrow(ApiException.secondaryEmailTaken()).when(policy).reject(anyString(), anyString(), eq(organizationId));
+        doThrow(ApiException.secondaryEmailTaken()).when(policy).reject(anyString(), anyString());
 
         assertThatThrownBy(() -> service.request(user.getId(), BACKUP)).isInstanceOf(ApiException.class);
 

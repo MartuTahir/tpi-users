@@ -380,8 +380,8 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         assertThat(count(user.getId(), UPDATED)).isEqualTo(1);
     }
 
-    // The institutional domains are the policy of an organization, so the two tests below that depend on
-    // them live inside one (FakeBackoffice gives every organization its domain).
+    // Any domain can follow Google now; what cannot is an address another account of the organization
+    // already uses, as its main or its backup e-mail.
     @Test
     void anAddressThatCannotBeUsedRefusesTheSignInKeepsTheLinkAndPublishesNothing() {
         Organization organization = organization();
@@ -395,8 +395,8 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         owner.markSecondaryEmailVerified();
         users.saveAndFlush(owner);
 
-        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, "me-" + SUF + "@" + FakeBackoffice.DOMAIN),
-                organizationId), ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, owner.getEmail()), organizationId),
+                ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
         assertType(() -> signIn(FakeGoogleVerifier.credential(sub, taken), organizationId),
                 ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
 
@@ -414,9 +414,10 @@ class GoogleLoginIT extends AbstractIntegrationTest {
         User user = linkedIn(organization, "gl-unusable-e-" + SUF + "@" + FakeBackoffice.DOMAIN, sub, gmail());
         secondary.remove(user.getId());
         String before = users.findById(user.getId()).orElseThrow().getGoogleEmail();
+        String colleague = activeIn(organization, "gl-unusable-f-" + SUF + "@" + FakeBackoffice.DOMAIN).getEmail();
 
-        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, "me-" + SUF + "@" + FakeBackoffice.DOMAIN),
-                organization.getId()), ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
+        assertType(() -> signIn(FakeGoogleVerifier.credential(sub, colleague), organization.getId()),
+                ErrorTypes.GOOGLE_EMAIL_UNUSABLE);
 
         User stored = users.findById(user.getId()).orElseThrow();
         assertThat(stored.getGoogleSub()).isEqualTo(sub);
