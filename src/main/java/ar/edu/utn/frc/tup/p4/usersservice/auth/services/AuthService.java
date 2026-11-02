@@ -212,12 +212,11 @@ public class AuthService {
         // Placed AFTER the null check on purpose. Before it, a wrong password against
         // a PENDING_EMAIL address would answer 403 while an unregistered address
         // answers 401, which is an oracle for who is registered.
+        // SUSPENDED is refused here too, before any second-factor code is sent.
         // DEACTIVATED needs no guard here: deactivate() sets deleted_at, so the row
         // is unfindable and the check above already refused it. PENDING_COURSE must
         // keep completing the login, so this cannot become an "anything but ACTIVE".
-        if (verifiedCredentials.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(verifiedCredentials.accountStatus());
-        }
+        refuseUnusableAccount(verifiedCredentials.accountStatus());
 
         // A successful attempt does not consume the budget, and forgives past
         // offenses: strikes and any running lock are cleared too.
@@ -458,9 +457,7 @@ public class AuthService {
 
         var account = credentials.findByGoogleSub(identity.subject(), organizationId)
                 .orElseThrow(ApiException::googleNotLinked);
-        if (account.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(account.accountStatus());
-        }
+        refuseUnusableAccount(account.accountStatus());
         credentials.followGoogleEmail(account.userId(), identity.subject(), identity.email());
 
         store.clearRateLimit(GOOGLE_LOGIN_BUCKET, namespace(organizationId) + ":" + identity.subject());
@@ -501,9 +498,7 @@ public class AuthService {
     private TokenResponse issueTokenPair(UUID userId, ClientContext client) {
         // Order matters: this read has to happen BEFORE saveSession.
         var tokenData = credentials.tokenData(userId);
-        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(tokenData.accountStatus());
-        }
+        refuseUnusableAccount(tokenData.accountStatus());
         String sid = UUID.randomUUID().toString();
         String familyId = UUID.randomUUID().toString();
         Instant now = Instant.now();
@@ -571,16 +566,14 @@ public class AuthService {
         // the other two open. A refresh token lives 7 DAYS, so one minted while
         // the account could still get one went on producing `est=PENDING_EMAIL`
         // access tokens for that whole window, and every refresh slid the window
-        // forward again.
+        // forward again. A SUSPENDED account is refused for the same reason.
         //
         // DEACTIVATED needs no check here: tokenData() reads through
         // findByIdAndDeletedAtIsNull and deactivate() sets deleted_at, so a
         // deleted account already failed the line above. PENDING_COURSE must keep
         // receiving tokens, hence the exact-state test and never "anything that
         // is not ACTIVE".
-        if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
-            throw ApiException.pendingAccount(tokenData.accountStatus());
-        }
+        refuseUnusableAccount(tokenData.accountStatus());
 
         TokenClaims claims = TokenClaims.forPerson(userId, tokenData.roles(), sid,
                 tokenData.accountStatus(), tokenData.mustChangePassword(), tokenData.firstLogin(),
@@ -627,9 +620,7 @@ public class AuthService {
 
             // Check account state before consuming the refresh identifier.
             var tokenData = credentials.tokenData(data.userId());
-            if (tokenData.accountStatus() == AccountStatus.PENDING_EMAIL) {
-                throw ApiException.pendingAccount(tokenData.accountStatus());
-            }
+            refuseUnusableAccount(tokenData.accountStatus());
         }
 
         // Rotation consumes the identifier atomically and preserves the reuse signal.
@@ -684,6 +675,22 @@ public class AuthService {
         if (store.findSession(data.userId(), data.sid()).isEmpty()) {
             store.revokeFamily(data.familyId());
             throw ApiException.sessionClosed();
+        }
+    }
+
+    /**
+     * Refuses the states that may not hold tokens. Callers run it only after the
+     * credential checked out, so neither answer works as an enumeration oracle.
+     * Exact states on purpose: PENDING_COURSE must keep receiving tokens.
+     *
+     * @param status the account status read for the caller
+     */
+    private static void refuseUnusableAccount(AccountStatus status) {
+        if (status == AccountStatus.PENDING_EMAIL) {
+            throw ApiException.pendingAccount(status);
+        }
+        if (status == AccountStatus.SUSPENDED) {
+            throw ApiException.accountSuspended();
         }
     }
 

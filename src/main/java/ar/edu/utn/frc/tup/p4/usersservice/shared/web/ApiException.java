@@ -515,6 +515,12 @@ public final class ApiException extends RuntimeException {
                 .with("account_status", status.name());
     }
 
+    /** @return a 403 for an account suspended by a platform operator */
+    public static ApiException accountSuspended() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_ACCOUNT_SUSPENDED,
+                "Account suspended", "The account is suspended.");
+    }
+
     /** @return a 403 requiring a password change before continuing */
     public static ApiException passwordChangeRequired() {
         return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.USERS_PASSWORD_CHANGE_REQUIRED,

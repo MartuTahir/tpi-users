@@ -58,6 +58,8 @@ public enum UsersErrorCode {
     USERS_SESSION_SUPERSEDED(ErrorTypes.SESSION_SUPERSEDED, HttpStatus.UNAUTHORIZED),
     /** The account is not active; {@code params.accountStatus}. */
     USERS_PENDING_ACCOUNT(ErrorTypes.PENDING_ACCOUNT, HttpStatus.FORBIDDEN),
+    /** The account is suspended by a platform operator. */
+    USERS_ACCOUNT_SUSPENDED(ErrorTypes.ACCOUNT_SUSPENDED, HttpStatus.FORBIDDEN),
     /** The password must be changed before continuing. */
     USERS_PASSWORD_CHANGE_REQUIRED(ErrorTypes.PASSWORD_CHANGE_REQUIRED, HttpStatus.FORBIDDEN),
     /** The onboarding is not complete. */

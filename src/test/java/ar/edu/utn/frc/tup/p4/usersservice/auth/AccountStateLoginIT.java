@@ -346,6 +346,66 @@ class AccountStateLoginIT extends AbstractIntegrationTest {
         assertThat(store.refresh(refreshJti(tokens.refreshToken()))).isPresent();
     }
 
+    @Test
+    void aSuspendedAccountIsRefusedBeforeTheSecondFactor() {
+        // A suspension blocks at the password step: no challenge, no code sent,
+        // and its own type so the login screen does not open the pending screen.
+        User user = userIn(AccountStatus.PENDING_COURSE, "susp" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.login(user.getEmail(), PASSWORD));
+        assertThat(error.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(error.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+
+        assertThat(store.findSessionId(user.getId())).isEmpty();
+        assertThat(outbox.findAll())
+                .filteredOn(event -> event.getPayload().contains("EMAIL_2FA"))
+                .noneMatch(event -> event.getPayload().contains(user.getEmail()));
+    }
+
+    @Test
+    void aWrongPasswordOnASuspendedAccountLooksLikeAnUnknownAddress() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "suspenum" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException onSuspended = capture(() -> auth.login(user.getEmail(), WRONG_PASSWORD));
+        ApiException onUnknownEmail = capture(() -> auth.login("nobody" + SUF, WRONG_PASSWORD));
+
+        assertThat(onSuspended.getStatus()).isEqualTo(onUnknownEmail.getStatus());
+        assertThat(onSuspended.getType()).isEqualTo(onUnknownEmail.getType());
+        assertThat(onSuspended.getMessage()).isEqualTo(onUnknownEmail.getMessage());
+    }
+
+    @Test
+    void aSecondFactorVerifyCannotMintTokensOnceTheAccountIsSuspended() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "susp2fa" + SUF);
+        var challenge = auth.login(user.getEmail(), PASSWORD);
+
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+
+        ApiException error = capture(() -> auth.verifyTwoFactor(challenge.challengeId(), otpSpy.lastCode()));
+        assertThat(error.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+    }
+
+    @Test
+    void aReactivatedAccountSignsInAgain() {
+        User user = userIn(AccountStatus.PENDING_COURSE, "reactivated" + SUF);
+        user.forceStatusForTest(AccountStatus.SUSPENDED);
+        repo.saveAndFlush(user);
+        assertThat(capture(() -> auth.login(user.getEmail(), PASSWORD)).getType())
+                .isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+
+        // Reloaded: the refused login above already bumped the row's version.
+        User suspended = repo.findById(user.getId()).orElseThrow();
+        suspended.reactivate();
+        repo.saveAndFlush(suspended);
+
+        assertThat(auth.login(user.getEmail(), PASSWORD).challengeId()).isNotNull();
+    }
+
     /**
      * @param action the call expected to be refused
      * @return the {@link ApiException} it refused with

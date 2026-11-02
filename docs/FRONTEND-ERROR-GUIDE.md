@@ -57,6 +57,7 @@ computes the slug and switches on it:
 |---|---|
 | `session-closed`, `session-superseded`, `not-authenticated` | Unless the request has `SILENT_AUTH_CHECK`: `authService.clearLocalSession()` (not `tokenStore.clear()`, so the silent-refresh timer stops) and navigate to `/login?reason=<slug>` when not already there. |
 | `pending-account` | Navigate to `/account-pending`. |
+| `account-suspended` | Same as `session-closed`: `authService.clearLocalSession()` and navigate to `/login?reason=account-suspended`. A suspension is never a pending validation. |
 | `password-change-required` | Navigate to `/change-password`. |
 | `onboarding-pending` | Navigate to `/onboarding`, except under `/onboarding` or `/vinculacion/callback`. |
 | `terms-pending` | `tokenStore.patchClaims({ termsReacceptanceRequired: true })`, navigate to `/accept-terms`. |
@@ -108,6 +109,7 @@ Each pair was checked against `ErrorTypes`/`UsersErrorCode` (users) and
 | `session-superseded` | `USERS_SESSION_SUPERSEDED` | nobody today (deprecated) |
 | `not-authenticated` | `UNAUTHENTICATED` | users and gateway |
 | `pending-account` | `USERS_PENDING_ACCOUNT` | users and gateway |
+| `account-suspended` | `USERS_ACCOUNT_SUSPENDED` | users |
 | `password-change-required` | `USERS_PASSWORD_CHANGE_REQUIRED` | users and gateway |
 | `onboarding-pending` | `USERS_ONBOARDING_PENDING` | users and gateway |
 | `terms-pending` | `USERS_TERMS_PENDING` | users |

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -110,6 +111,23 @@ class AccountGateInterceptorTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(e -> assertThat(((ApiException) e).getExtras())
                         .containsEntry("account_status", "PENDING_COURSE"));
+    }
+
+    @Test
+    void a_suspended_account_gets_its_own_type_and_not_pending_account() throws Exception {
+        // The frontend opens the pending screen on pending-account; a suspension
+        // has to end the session instead, so it cannot share that type.
+        when(repo.findByIdAndDeletedAtIsNull(any()))
+                .thenReturn(Optional.of(user(AccountStatus.SUSPENDED, false, false)));
+
+        assertThatThrownBy(() -> interceptor.preHandle(
+                new MockHttpServletRequest(), new MockHttpServletResponse(), handler("protectedEndpoint")))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException api = (ApiException) e;
+                    assertThat(api.getType()).isEqualTo(ErrorTypes.ACCOUNT_SUSPENDED);
+                    assertThat(api.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+                });
     }
 
     @Test
