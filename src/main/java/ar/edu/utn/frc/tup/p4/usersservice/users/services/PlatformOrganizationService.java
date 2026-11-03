@@ -93,12 +93,13 @@ public class PlatformOrganizationService {
         if (created) {
             organization = lifecycle.create(slug, request.name());
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
+            applyGitLinkRequirement(organization, request);
             organizations.saveAndFlush(organization);
             promoteLogo(actorId, organization, request.logoKey());
         } else if (!organization.getName().equals(request.name())) {
             throw ApiException.conflict("The organization slug is already assigned to another name.");
         } else if (!brandingMatches(organization, request)) {
-            throw ApiException.conflict("The requested branding differs from the existing organization.");
+            throw ApiException.conflict("The requested branding or Git link requirement differs from the existing organization.");
         }
         if (TUP_ORGANIZATION_ID.equals(organization.getId())) {
             throw ApiException.conflict("The seeded TUP organization cannot use platform first-administrator provisioning.");
@@ -210,7 +211,14 @@ public class PlatformOrganizationService {
         return java.util.Objects.equals(request.displayName(), organization.getStoredDisplayName())
                 && java.util.Objects.equals(request.logoUrl(), organization.getLogoUrl())
                 && (request.logoKey() != null) == (organization.getLogoRef() != null)
-                && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor());
+                && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor())
+                && (request.gitLinkRequired() == null || request.gitLinkRequired() == organization.isGitLinkRequired());
+    }
+
+    private static void applyGitLinkRequirement(Organization organization, PlatformOrganizationCreateRequest request) {
+        if (request.gitLinkRequired() != null) {
+            organization.setGitLinkRequired(request.gitLinkRequired());
+        }
     }
 
     /** Suspends one organization when the actor has the dedicated lifecycle permission.

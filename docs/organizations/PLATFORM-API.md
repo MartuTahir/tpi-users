@@ -17,6 +17,12 @@ each request and requires a platform account (`organization_id` is null).
 }
 ```
 
+Optional fields: `allowed_email_domains`, `display_name`, `logo_url`, `logo_key`,
+`primary_color` and `git_link_required`. `git_link_required` (boolean) tells
+whether students must link a Git provider to finish onboarding; it defaults to
+`true` and can be changed later with the organization Git link setting.
+Retrying a creation with a different `git_link_required` (or branding) returns `409 Conflict`.
+
 A newly created organization returns `201 Created`; an exact retry or recovery
 of an organization row without its first invitation returns `200 OK`. Reusing a
 slug with a different name or first administrator returns `409 Conflict`.
