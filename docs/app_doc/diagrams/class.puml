@@ -1,7 +1,89 @@
 @startuml
+hide empty members
+skinparam linetype ortho
 
-class PingController {
-  + ping(): String
+package "users (owns the data)" {
+  class Organization {
+    id: UUID
+    status
+  }
+  class User {
+    id: UUID
+    organizationId: UUID
+    email
+    role: Role
+    status: AccountStatus
+    deletedAt
+  }
+  class UserProfileDetails
+  class GitProviderLink
+  class NotificationPreference
+  class LoginHistory
+  class TermsVersion
+  class TermsAcceptance
+  class EmailWhitelist
+  class WhitelistRequest
+  class StaffInvitation
+  class PermissionPack
+  class UserPackAssignment
+  class UserPermissionGrant
+  class SupportGrant
+  enum Role {
+    ADMIN
+    GESTOR
+    PROFESSOR
+    STUDENT
+  }
+  enum AccountStatus {
+    PENDING_EMAIL
+    PENDING_COURSE
+    ACTIVE
+    SUSPENDED
+    DEACTIVATED
+  }
 }
+
+package "auth (issues and validates)" {
+  class UserTotp
+  class UserRecoveryCode
+  class ServiceClient
+}
+
+package "shared" {
+  class OutboxEvent {
+    status: OutboxStatus
+    payload
+  }
+  class ProcessedEvent
+}
+
+Organization "1" o-- "*" User
+Organization "1" o-- "*" EmailWhitelist
+Organization "1" o-- "*" WhitelistRequest
+Organization "1" o-- "*" PermissionPack
+Organization "1" o-- "*" StaffInvitation
+Organization "1" o-- "*" SupportGrant
+User "1" o-- "0..1" UserProfileDetails
+User "1" o-- "*" GitProviderLink
+User "1" o-- "*" NotificationPreference
+User "1" o-- "*" LoginHistory
+User "1" o-- "*" TermsAcceptance
+User "1" o-- "*" UserPackAssignment
+User "1" o-- "*" UserPermissionGrant
+User "1" o-- "0..1" UserTotp
+User "1" o-- "*" UserRecoveryCode
+TermsVersion "1" o-- "*" TermsAcceptance
+PermissionPack "1" o-- "*" UserPackAssignment
+User ..> Role
+User ..> AccountStatus
+
+note bottom of OutboxEvent
+  Written in the same transaction as the
+  data change; a poller sends it to Kafka.
+end note
+note bottom of User
+  Nothing is deleted: logical deletion
+  through deleted_at.
+end note
 
 @enduml

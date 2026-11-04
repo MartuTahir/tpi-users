@@ -1,0 +1,28 @@
+@startuml
+participant "Service method" as S
+database MySQL
+participant "OutboxPoller" as P
+database Redis
+queue Kafka
+
+S -> MySQL : BEGIN
+S -> MySQL : write the data change
+S -> MySQL : insert outbox_events (PENDING)
+S -> MySQL : COMMIT
+note right of S
+  Nothing talks to the broker inside the
+  transaction: a broker outage cannot take writes down.
+end note
+
+loop every polling-delay (3 s)
+  P -> Redis : take the poller lock
+  P -> MySQL : claim PENDING events
+  P -> Kafka : publish
+  alt published
+    P -> MySQL : mark SENT
+  else failure
+    P -> MySQL : keep it for retry until retry-window (24 h)
+    P -> MySQL : then park it (see runbooks/outbox-parked-events.md)
+  end
+end
+@enduml
