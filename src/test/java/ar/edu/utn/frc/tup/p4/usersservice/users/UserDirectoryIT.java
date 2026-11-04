@@ -105,7 +105,7 @@ class UserDirectoryIT extends AbstractIntegrationTest {
         JsonNode body = json.readTree(response.body());
         List<String> ids = new ArrayList<>();
         List<String> roles = new ArrayList<>();
-        body.forEach(row -> {
+        body.path("items").forEach(row -> {
             ids.add(row.get("id").asText());
             roles.add(row.get("role").asText());
         });
@@ -116,7 +116,7 @@ class UserDirectoryIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void an_admin_can_search_and_page_the_directory_without_changing_the_legacy_array() throws Exception {
+    void an_admin_can_search_and_page_the_directory_and_a_bare_call_is_paged_by_default() throws Exception {
         String email = "m53-directory-" + UUID.randomUUID() + "@utn.edu.ar";
         User searchable = User.createForOrganization(organizationId, "Searchable", "Account", email,
                 "$2a$12$h", Role.PROFESSOR, "v1");
@@ -125,8 +125,11 @@ class UserDirectoryIT extends AbstractIntegrationTest {
         searchable.clearFirstLogin();
         UUID searchableId = repo.saveAndFlush(searchable).getId();
 
-        HttpResponse<String> legacy = as(admin, "ADMIN");
-        assertThat(json.readTree(legacy.body()).isArray()).isTrue();
+        JsonNode bare = json.readTree(as(admin, "ADMIN").body());
+        assertThat(bare.isArray()).isFalse();
+        assertThat(bare.path("page").asInt()).isZero();
+        assertThat(bare.path("size").asInt()).isEqualTo(20);
+        assertThat(bare.path("items").size()).isLessThanOrEqualTo(20);
 
         String query = email.substring(0, email.indexOf('@'));
         HttpResponse<String> response = as(admin, "ADMIN", "/api/users?q=" + query + "&page=0&size=1");
@@ -143,6 +146,13 @@ class UserDirectoryIT extends AbstractIntegrationTest {
         assertThat(item.path("email").asText()).isEqualTo(email);
         assertThat(item.path("role").asText()).isEqualTo("PROFESSOR");
         assertThat(item.path("account_status").asText()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void a_page_size_over_the_maximum_is_rejected() throws Exception {
+        HttpResponse<String> response = as(admin, "ADMIN", "/api/users?size=101");
+
+        assertThat(response.statusCode()).isEqualTo(400);
     }
 
     @Test

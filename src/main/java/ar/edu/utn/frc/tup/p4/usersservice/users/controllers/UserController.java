@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OnboardingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.ProfileResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.GitAuthorResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.RoleChangeRequest;
-import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListItemResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserListPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserService;
@@ -240,23 +239,23 @@ public class UserController {
     }
 
     /**
-     * Staff directory, optionally searched and paginated.
+     * Staff directory, always paginated and optionally searched.
      * @param p the authenticated caller, used to scope a GESTOR or PROFESSOR view
      * @param q an optional search term for names, e-mail, or legajo
-     * @param page zero-based page index when paging is requested
-     * @param size page size when paging is requested
-     * @return the legacy list or one page of accounts visible to the caller's role
+     * @param page zero-based page index, defaults to 0
+     * @param size page size, defaults to 20, at most 100
+     * @return one page of accounts visible to the caller's role
      */
     @Operation(summary = "Lists accounts visible to the caller",
                description = """
-                        With no `q`, `page`, or `size`, preserves the legacy JSON array. Supplying
-                        any of them returns a page object with `items`, `page`, `size`,
-                        `total_elements`, and `total_pages`. `q` matches first/last name, e-mail,
+                        Always paginated: returns a page object with `items`, `page`, `size`,
+                        `total_elements`, and `total_pages`. `page` defaults to 0 and `size` to 20.
+                        There is no unpaginated array form. `q` matches first/last name, e-mail,
                         or legajo, case-insensitively; each item includes name, e-mail, role, and
                         account status. `page` is zero-based and `size` is 1..100.
                         `users.users.read` or `users.directory.read` is required; a holder of only
                         the directory permission sees PROFESSOR and GESTOR rows. The role scope
-                        applies in either form.
+                        applies to every page.
 
                         ACTIVE accounts only, newest first.
 
@@ -265,19 +264,15 @@ public class UserController {
 
                         Each row carries avatar_url, a presigned read URL valid for one hour
                         (null without a photo): do not store or cache it.""")
-    @ApiResponse(responseCode = OK, description = "Legacy array or a page when search/paging is requested.",
-            content = @Content(schema = @Schema(oneOf = {UserListPageResponse.class,
-                    UserListItemResponse[].class})))
+    @ApiResponse(responseCode = OK, description = "One page of visible accounts.",
+            content = @Content(schema = @Schema(implementation = UserListPageResponse.class)))
     @GetMapping
     @RequirePermission(value = "users.directory.read", legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, "PROFESSOR"})
-    public Object list(@AuthenticationPrincipal GatewayPrincipal p,
+    public UserListPageResponse list(@AuthenticationPrincipal GatewayPrincipal p,
                        @RequestParam(required = false) String q,
                        @RequestParam(required = false) Integer page,
                        @RequestParam(required = false) Integer size) {
         UUID organizationId = organizationGuard.requireReadableOrganization(p);
-        if (q == null && page == null && size == null) {
-            return users.list(p.id(), organizationId);
-        }
         return users.searchDirectory(p.id(), organizationId, q,
                 page == null ? 0 : page, size == null ? DEFAULT_DIRECTORY_PAGE_SIZE : size);
     }
