@@ -576,6 +576,12 @@ public final class ApiException extends RuntimeException {
                 "Access denied", "You do not have permission for this operation.");
     }
 
+    /** @return a 403 for a service call that carries no verified organization */
+    public static ApiException organizationRequired() {
+        return new ApiException(HttpStatus.FORBIDDEN, UsersErrorCode.ORGANIZATION_REQUIRED,
+                "Organization required", "A signed X-Organization-Id header is required for this route.");
+    }
+
     /** @param detail why the requested state conflicts with persisted data
      * @return a 409 for a write that conflicts with current data
      */

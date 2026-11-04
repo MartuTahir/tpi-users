@@ -96,7 +96,8 @@ public class AssessmentTokenController {
     @ApiResponse(responseCode = "400", description = "application/problem+json with type validation.",
             content = @Content(mediaType = PROBLEM_MEDIA_TYPE,
                     schema = @Schema(ref = PROBLEM_SCHEMA_REF)))
-    @ApiResponse(responseCode = "403", description = "application/problem+json with type access-denied.",
+    @ApiResponse(responseCode = "403",
+            description = "application/problem+json with type access-denied or organization-required.",
             content = @Content(mediaType = PROBLEM_MEDIA_TYPE,
                     schema = @Schema(ref = PROBLEM_SCHEMA_REF)))
     @ApiResponse(responseCode = "503", description = "application/problem+json with type storage-unavailable.",
@@ -108,7 +109,7 @@ public class AssessmentTokenController {
     public ResponseEntity<Void> revoke(Authentication authentication,
                                         @PathVariable("attempt_id") UUID attemptId) {
         GatewayPrincipal principal = requireIssuer(authentication);
-        assessments.revoke(principal.serviceId(), attemptId);
+        assessments.revoke(principal.serviceId(), attemptId, principal.organizationId());
         return ResponseEntity.noContent().build();
     }
 
