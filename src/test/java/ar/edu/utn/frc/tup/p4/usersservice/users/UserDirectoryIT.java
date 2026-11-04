@@ -149,6 +149,29 @@ class UserDirectoryIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void a_bare_call_returns_exactly_the_default_page_and_page_one_returns_the_rest() throws Exception {
+        for (int i = 0; i < 26; i++) {
+            persistActive(Role.PROFESSOR);
+        }
+        // 4 seeded accounts + 26 professors: 30 visible to the admin, so 2 pages of 20.
+        JsonNode first = json.readTree(as(admin, "ADMIN").body());
+        assertThat(first.path("items")).hasSize(20);
+        assertThat(first.path("page").asInt()).isZero();
+        assertThat(first.path("size").asInt()).isEqualTo(20);
+        assertThat(first.path("total_elements").asLong()).isEqualTo(30);
+        assertThat(first.path("total_pages").asInt()).isEqualTo(2);
+
+        JsonNode second = json.readTree(as(admin, "ADMIN", "/api/users?page=1").body());
+        assertThat(second.path("items")).hasSize(10);
+        assertThat(second.path("page").asInt()).isEqualTo(1);
+        assertThat(second.path("total_elements").asLong()).isEqualTo(30);
+        List<String> ids = new ArrayList<>();
+        first.path("items").forEach(r -> ids.add(r.path("id").asText()));
+        second.path("items").forEach(r -> ids.add(r.path("id").asText()));
+        assertThat(ids).doesNotHaveDuplicates().hasSize(30);
+    }
+
+    @Test
     void a_page_size_over_the_maximum_is_rejected() throws Exception {
         HttpResponse<String> response = as(admin, "ADMIN", "/api/users?size=101");
 

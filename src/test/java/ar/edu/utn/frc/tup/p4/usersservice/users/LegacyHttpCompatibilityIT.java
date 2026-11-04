@@ -98,6 +98,18 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString());
     }
 
+    /** Walks every page (size 100) of the directory and returns all rows in order. */
+    private JsonNode readAllPages(User actor) throws Exception {
+        var all = mapper.createArrayNode();
+        int pages = 1;
+        for (int page = 0; page < pages; page++) {
+            JsonNode response = read("", "size=100&page=" + page, actor);
+            pages = response.get("total_pages").intValue();
+            response.get("items").forEach(all::add);
+        }
+        return all;
+    }
+
     private static List<String> values(JsonNode rows, String field) {
         return StreamSupport.stream(rows.spliterator(), false).map(row -> row.get(field).asText()).toList();
     }
@@ -123,7 +135,7 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"ADMIN", "GESTOR", "PROFESSOR"})
-    void legacy_directory_is_complete_with_original_visibility_order_and_fields(String role) throws Exception {
+    void directory_pages_are_complete_with_original_visibility_order_and_fields(String role) throws Exception {
         List<String> expected = new ArrayList<>();
         for (int index = 0; index < 105; index++) {
             expected.add(user(Role.PROFESSOR, index % 2 == 0 ? AccountStatus.ACTIVE : AccountStatus.PENDING_EMAIL, index)
@@ -137,8 +149,8 @@ class LegacyHttpCompatibilityIT extends AbstractIntegrationTest {
         if (role.equals("ADMIN")) {
             expected.add(student.getId().toString());
         }
-        JsonNode rows = read("", "", actor);
-        assertThat(rows.isArray()).isTrue();
+        JsonNode rows = readAllPages(actor);
+        assertThat(rows.size()).isGreaterThan(100);
         assertThat(values(rows, "id")).containsExactlyInAnyOrderElementsOf(expected);
         assertThat(values(rows, "created_at").stream().map(Instant::parse).toList())
                 .isSortedAccordingTo(java.util.Comparator.reverseOrder());

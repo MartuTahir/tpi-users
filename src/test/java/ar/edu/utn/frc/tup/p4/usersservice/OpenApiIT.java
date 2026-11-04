@@ -158,7 +158,7 @@ class OpenApiIT extends AbstractIntegrationTest {
 
         assertThat(organization.path("parameters").toString()).contains("\"name\":\"q\"")
                 .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
-        assertThat(organization.path("description").asText()).contains("legacy JSON array")
+        assertThat(organization.path("description").asText()).contains("Always paginated")
                 .contains("total_elements").contains("role").contains("account status");
         assertThat(platform.path("parameters").toString()).contains("\"name\":\"q\"")
                 .contains("\"name\":\"page\"").contains("\"name\":\"size\"");
