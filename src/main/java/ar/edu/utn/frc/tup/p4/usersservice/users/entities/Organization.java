@@ -206,6 +206,11 @@ public class Organization {
         this.updatedAt = Instant.now();
     }
 
+    /** @return a monotonic revision that lets Redis discard stale writes */
+    public long statusRevision() {
+        return updatedAt.toEpochMilli();
+    }
+
     /** Refreshes the persisted update timestamp before a write.
      *
      * @implSpec Overrides update the timestamp for every persisted mutation.
