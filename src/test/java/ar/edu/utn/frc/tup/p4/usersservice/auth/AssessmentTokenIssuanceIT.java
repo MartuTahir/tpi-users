@@ -208,6 +208,18 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aRevocationWithoutOrganizationIsRefusedAndLeavesTheAttemptAlive() throws Exception {
+        UUID attempt = UUID.randomUUID();
+        redis.opsForValue().set(AssessmentRevocationStore.key(attempt), "1");
+
+        assertProblem(revoke(AUTHORIZED_CLIENT, "users.assessment.issue", attempt.toString(), null),
+                403, "organization-required");
+
+        assertThat(redis.hasKey(AssessmentRevocationStore.key(attempt))).isTrue();
+        assertThat(countOutboxEvents(attempt, "ASSESSMENT_TOKEN_REVOKED")).isZero();
+    }
+
+    @Test
     void revokeIsIdempotentAndUsesTheIssuanceAuthorization() throws Exception {
         Instant expiresAt = Instant.now().plusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         assertThat(request(AUTHORIZED_CLIENT, "users.assessment.issue", body(expiresAt)).statusCode())
@@ -355,6 +367,11 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> revoke(String serviceId, String scopes, String attemptId) throws Exception {
+        return revoke(serviceId, scopes, attemptId, "00000000-0000-4000-8000-000000000001");
+    }
+
+    private HttpResponse<String> revoke(String serviceId, String scopes, String attemptId, String organizationId)
+            throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/api/users/auth/assessment-tokens/" + attemptId))
                 .header("Authorization", "Bearer " + AUTHORIZATION_MARKER)
@@ -368,6 +385,9 @@ class AssessmentTokenIssuanceIT extends AbstractIntegrationTest {
                 request.header("X-Principal-Type", "service").header("X-Service-Id", serviceId);
                 if (!scopes.isBlank()) {
                     request.header("X-Service-Scopes", scopes);
+                }
+                if (organizationId != null) {
+                    request.header("X-Organization-Id", organizationId);
                 }
             }
         }

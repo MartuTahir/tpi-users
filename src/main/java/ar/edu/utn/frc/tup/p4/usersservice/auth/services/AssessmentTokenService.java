@@ -160,19 +160,26 @@ public class AssessmentTokenService {
      *
      * @param clientId authenticated service identity
      * @param attemptId attempt identifier
+     * @param organizationId organization of the calling service, as verified by the gateway; required
+     *                       so the audit event is scoped, with no default organization
      */
     @SuppressWarnings("PMD.PreserveStackTrace")
     @Transactional
-    public void revoke(String clientId, UUID attemptId) {
+    public void revoke(String clientId, UUID attemptId, UUID organizationId) {
         requireAssessmentGrant(clientId);
-        // The event goes first: Redis cannot be rolled back, so when the revocation fails
-        // the event goes with it and nothing is reported that did not happen.
-        audit.revoked(clientId, attemptId, clock.instant());
+        if (organizationId == null) {
+            throw ApiException.organizationRequired();
+        }
+        // The marker goes first: deleting it is idempotent and Redis cannot be rolled back, so a
+        // failing audit write must never be able to leave the attempt alive. When the delete
+        // fails nothing is audited. When the audit fails the request errors, the outbox row
+        // rolls back and a retry revokes again (a no-op) and writes the evidence.
         try {
             revocations.revoke(attemptId);
         } catch (RuntimeException exception) {
             throw ApiException.storageUnavailable();
         }
+        audit.revoked(clientId, attemptId, organizationId, clock.instant());
     }
 
     private ServiceClient requireAssessmentGrant(String clientId) {

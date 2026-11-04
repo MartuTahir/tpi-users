@@ -43,11 +43,14 @@ public class AssessmentTokenAudit {
      *
      * @param clientId the service client that asked for it
      * @param attemptId the attempt whose tokens were revoked
+     * @param organizationId organization the gateway verified for the calling service; an attempt is not a
+     *                       user row, so its scope cannot be read from the aggregate
      * @param at when it was revoked
      */
-    public void revoked(String clientId, UUID attemptId, Instant at) {
+    public void revoked(String clientId, UUID attemptId, UUID organizationId, Instant at) {
         events.publish(topics.identityAuditEvents(), attemptId.toString(), "ASSESSMENT_TOKEN_REVOKED", 1,
-                AGGREGATE, attemptId, new Revoked(clientId, attemptId.toString(), at));
+                new AccountEventPublisher.EventSource(AGGREGATE, attemptId, organizationId),
+                new Revoked(clientId, attemptId.toString(), at));
     }
 
     private record Revoked(String clientId, String attemptId, Instant occurredAt) {
