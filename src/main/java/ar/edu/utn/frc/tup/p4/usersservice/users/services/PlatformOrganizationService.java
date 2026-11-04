@@ -93,12 +93,13 @@ public class PlatformOrganizationService {
         if (created) {
             organization = lifecycle.create(slug, request.name());
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
+            organization.setGitLinkRequired(requestedGitLinkRequired(request));
             organizations.saveAndFlush(organization);
             promoteLogo(actorId, organization, request.logoKey());
         } else if (!organization.getName().equals(request.name())) {
             throw ApiException.conflict("The organization slug is already assigned to another name.");
         } else if (!brandingMatches(organization, request)) {
-            throw ApiException.conflict("The requested branding differs from the existing organization.");
+            throw ApiException.conflict("The requested branding or Git link requirement differs from the existing organization.");
         }
         if (TUP_ORGANIZATION_ID.equals(organization.getId())) {
             throw ApiException.conflict("The seeded TUP organization cannot use platform first-administrator provisioning.");
@@ -210,9 +211,14 @@ public class PlatformOrganizationService {
         return java.util.Objects.equals(request.displayName(), organization.getStoredDisplayName())
                 && java.util.Objects.equals(request.logoUrl(), organization.getLogoUrl())
                 && (request.logoKey() != null) == (organization.getLogoRef() != null)
-                && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor());
+                && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor())
+                && requestedGitLinkRequired(request) == organization.isGitLinkRequired();
     }
 
+    // An omitted git_link_required means the documented default (true), on creation and when recovering.
+    private static boolean requestedGitLinkRequired(PlatformOrganizationCreateRequest request) {
+        return !Boolean.FALSE.equals(request.gitLinkRequired());
+    }
     /** Suspends one organization when the actor has the dedicated lifecycle permission.
      * @param actorId authenticated platform actor
      * @param organizationId requested organization
