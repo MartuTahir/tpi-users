@@ -240,6 +240,24 @@ class PlatformOrganizationServiceTest {
     }
 
     @Test
+    void recoveringACreateWhoseGitLinkRequirementDiffersIsAConflictEvenWhenTheFieldIsOmitted() {
+        UUID actor = writer();
+        Organization existing = organization("acme");
+        existing.updateBranding(null, null, null);
+        existing.setGitLinkRequired(false);
+        when(organizations.findBySlugForUpdate("acme")).thenReturn(Optional.of(existing));
+        PlatformOrganizationCreateRequest omitted = new PlatformOrganizationCreateRequest("acme", "Org acme",
+                "admin@utn.edu.ar", List.of(), null, null, null, null, null);
+        PlatformOrganizationCreateRequest explicitTrue = new PlatformOrganizationCreateRequest("acme", "Org acme",
+                "admin@utn.edu.ar", List.of(), null, null, null, null, true);
+
+        assertThatThrownBy(() -> service.create(actor, omitted))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
+        assertThatThrownBy(() -> service.create(actor, explicitTrue))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
+    }
+
+    @Test
     void recoveringACreateWhoseLogoSourceDiffersIsAConflictAndPromotesNothing() {
         UUID actor = writer();
         Organization existing = organization("acme");

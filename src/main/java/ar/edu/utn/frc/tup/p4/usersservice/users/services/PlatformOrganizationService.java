@@ -93,7 +93,7 @@ public class PlatformOrganizationService {
         if (created) {
             organization = lifecycle.create(slug, request.name());
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
-            applyGitLinkRequirement(organization, request);
+            organization.setGitLinkRequired(requestedGitLinkRequired(request));
             organizations.saveAndFlush(organization);
             promoteLogo(actorId, organization, request.logoKey());
         } else if (!organization.getName().equals(request.name())) {
@@ -212,15 +212,13 @@ public class PlatformOrganizationService {
                 && java.util.Objects.equals(request.logoUrl(), organization.getLogoUrl())
                 && (request.logoKey() != null) == (organization.getLogoRef() != null)
                 && java.util.Objects.equals(request.primaryColor(), organization.getPrimaryColor())
-                && (request.gitLinkRequired() == null || request.gitLinkRequired() == organization.isGitLinkRequired());
+                && requestedGitLinkRequired(request) == organization.isGitLinkRequired();
     }
 
-    private static void applyGitLinkRequirement(Organization organization, PlatformOrganizationCreateRequest request) {
-        if (request.gitLinkRequired() != null) {
-            organization.setGitLinkRequired(request.gitLinkRequired());
-        }
+    // An omitted git_link_required means the documented default (true), on creation and when recovering.
+    private static boolean requestedGitLinkRequired(PlatformOrganizationCreateRequest request) {
+        return !Boolean.FALSE.equals(request.gitLinkRequired());
     }
-
     /** Suspends one organization when the actor has the dedicated lifecycle permission.
      * @param actorId authenticated platform actor
      * @param organizationId requested organization
