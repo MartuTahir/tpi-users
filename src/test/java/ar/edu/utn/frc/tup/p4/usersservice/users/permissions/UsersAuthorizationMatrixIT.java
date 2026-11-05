@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.net.URI;
@@ -45,6 +46,7 @@ import static org.mockito.Mockito.when;
 
 /** HTTP authorization matrix for every endpoint moved from role checks to permissions. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = "authz.mode=on")   // permission-only decisions, never the role header
 class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
 
     private static final List<String> ROLES = List.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");
@@ -62,6 +64,8 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
     @MockitoBean private InvitationRevocationService invitationRevocations;
     @MockitoBean private LoginHistoryService loginHistory;
     @MockitoBean private AuditQueryService audit;
+    @MockitoBean private ar.edu.utn.frc.tup.p4.usersservice.users.services.AdminStatsService stats;
+    @MockitoBean private ar.edu.utn.frc.tup.p4.usersservice.users.services.RequestCollectionService requestCollection;
 
     private UUID organizationId;
     private UUID targetId;
@@ -118,7 +122,9 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
         for (String role : ROLES) {
             for (String endpoint : UsersRoleEquivalenceTest.PERMISSION_OF.keySet()) {
                 int status = call(endpoint, actors.get(role), role);
-                boolean allowedBefore = UsersRoleEquivalenceTest.ROLES_OF.get(endpoint).contains(role);
+                // Platform-only routes are closed to every organization role, whatever its previous role rule.
+                boolean allowedBefore = UsersRoleEquivalenceTest.ROLES_OF.get(endpoint).contains(role)
+                        && !UsersRoleEquivalenceTest.isPlatformOnly(endpoint);
                 if (allowedBefore) {
                     assertThat(status).as("%s as %s", endpoint, role).isBetween(200, 299);
                 } else {
@@ -197,6 +203,28 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
             case "AccessHistoryController#userHistory" -> new RequestData("GET",
                     "/api/users/" + id + "/access-history", null);
             case "AuditController#list" -> new RequestData("GET", "/api/users/admin/audit", null);
+            case "AdminStatsController#stats" -> new RequestData("GET", "/api/users/admin/stats", null);
+            case "PlatformStatsController#stats" -> new RequestData("GET", "/api/users/platform/stats", null);
+            case "RequestCollectionController#list" -> new RequestData("GET",
+                    "/api/users/whitelist/requests/paged", null);
+            case "RequestCollectionController#summary" -> new RequestData("GET",
+                    "/api/users/whitelist/requests/summary", null);
+            case "LegalAdminController#termsAudit" -> new RequestData("GET",
+                    "/api/users/admin/legal/terms-audit", null);
+            case "LegalAdminController#list" -> new RequestData("GET", "/api/users/admin/legal/terms-versions", null);
+            case "LegalAdminController#getSettings" -> new RequestData("GET", "/api/users/admin/legal/settings", null);
+            case "LegalAdminController#create" -> new RequestData("POST", "/api/users/admin/legal/terms-versions",
+                    "{}");
+            case "LegalAdminController#edit" -> new RequestData("PATCH",
+                    "/api/users/admin/legal/terms-versions/" + id, "{}");
+            case "LegalAdminController#schedule" -> new RequestData("POST",
+                    "/api/users/admin/legal/terms-versions/" + id + "/schedule", "{}");
+            case "LegalAdminController#cancel" -> new RequestData("POST",
+                    "/api/users/admin/legal/terms-versions/" + id + "/cancel", null);
+            case "LegalAdminController#delete" -> new RequestData("DELETE",
+                    "/api/users/admin/legal/terms-versions/" + id, null);
+            case "LegalAdminController#updateSettings" -> new RequestData("PATCH",
+                    "/api/users/admin/legal/settings", "{}");
             default -> throw new IllegalArgumentException("No HTTP request defined for " + endpoint);
         };
     }

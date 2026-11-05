@@ -109,6 +109,17 @@ class UsersRoleEquivalenceTest {
 
     // An endpoint with no mapped permission is not platform-only: containsAll is true for an empty set,
     // which would skip it silently instead of comparing it.
+    /**
+     * Tells whether a guarded endpoint is closed to every organization role: its permission is held only by
+     * platform accounts.
+     *
+     * @param endpoint the {@code Controller#method} key
+     * @return {@code true} for the legal terms routes and the platform statistics
+     */
+    static boolean isPlatformOnly(String endpoint) {
+        return isPlatformOnly(PERMISSION_OF.get(endpoint)) || PLATFORM_ROLE_EXCEPTIONS.containsKey(endpoint);
+    }
+
     private static boolean isPlatformOnly(Set<String> permissions) {
         return permissions != null && !permissions.isEmpty() && PLATFORM_ONLY_PERMISSIONS.containsAll(permissions);
     }

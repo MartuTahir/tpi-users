@@ -38,12 +38,14 @@ class OnboardingWithGitLinkIT extends AbstractIntegrationTest {
         registry.add("users.git-providers.github.redirect-uri", () -> "http://front/vinculacion/callback");
     }
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired UserService users;
     @Autowired UserRepository repo;
     @Autowired GitProviderLinkService gitLinks;
 
     private User activeUser() {
-        User u = User.create("Ana", "P", "onb-link-" + UUID.randomUUID() + "@utn.edu.ar",
+        User u = User.createForOrganization(TUP_ID, "Ana", "P", "onb-link-" + UUID.randomUUID() + "@utn.edu.ar",
                 "$2a$12$h", Role.STUDENT, "v1");
         u.forceStatusForTest(AccountStatus.ACTIVE);
         return repo.saveAndFlush(u);

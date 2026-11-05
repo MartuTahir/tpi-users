@@ -27,6 +27,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Role filter of the whitelist listing: it narrows, never widens, and rejects unknown values. */
 @Transactional
 class WhitelistRoleFilterIT extends AbstractIntegrationTest {
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
     @Autowired EmailWhitelistRepository whitelist;
     @Autowired UserRepository users;
     @Autowired WebApplicationContext context;
@@ -47,20 +51,26 @@ class WhitelistRoleFilterIT extends AbstractIntegrationTest {
     }
 
     private User user(Role role) {
-        User row = User.create("Whitelist", role.name(), UUID.randomUUID() + "@example.com", "hash", role, "v1");
+        User row = User.createForOrganization(TUP_ID, "Whitelist", role.name(), UUID.randomUUID() + "@example.com",
+                "hash", role, "v1");
         row.forceStatusForTest(AccountStatus.ACTIVE);
         row.completeOnboarding(true);
         row.clearFirstLogin();
-        return users.saveAndFlush(row);
+        User saved = users.saveAndFlush(row);
+        packSeeder.seed();
+        initialPacks.forRole(saved.getId(), role);
+        return saved;
     }
 
     private void entry(String name, Role role) {
-        whitelist.saveAndFlush(EmailWhitelist.create(name + "." + marker + "@example.com", role, admin.getId()));
+        whitelist.saveAndFlush(EmailWhitelist.createForOrganization(TUP_ID, name + "." + marker + "@example.com", role,
+                admin.getId()));
     }
 
     private MockHttpServletRequestBuilder query(User actor, String parameters) {
         return get("/api/users/whitelist?email=" + marker + "&" + parameters).header("X-Principal-Type", "user")
-                .header("X-User-Id", actor.getId().toString()).header("X-User-Roles", actor.getRole().name());
+                .header("X-User-Id", actor.getId().toString())
+                .header("X-Organization-Id", TUP_ID.toString()).header("X-User-Roles", actor.getRole().name());
     }
 
     @Test

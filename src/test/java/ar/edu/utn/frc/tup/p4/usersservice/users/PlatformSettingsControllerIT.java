@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import org.springframework.boot.test.context.SpringBootTest;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +17,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** The retired platform-wide git-link route must not remain exposed. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PlatformSettingsControllerIT extends AbstractIntegrationTest {
     private static final String RETIRED_PATH = "/api/users/admin/settings/git-link";
 
@@ -27,6 +29,7 @@ class PlatformSettingsControllerIT extends AbstractIntegrationTest {
         HttpRequest request = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, UUID.randomUUID().toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, "00000000-0000-4000-8000-000000000001")
                 .header(IdentityHeaders.USER_ROLES, "ADMIN")
                 .uri(URI.create("http://localhost:" + port + RETIRED_PATH))
                 .GET().build();

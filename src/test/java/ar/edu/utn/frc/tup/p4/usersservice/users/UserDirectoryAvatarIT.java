@@ -23,6 +23,10 @@ import static org.mockito.Mockito.doReturn;
 /** Both directory endpoints carry the presigned avatar URL, and only for accounts that have a photo. */
 class UserDirectoryAvatarIT extends AbstractIntegrationTest {
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
     @Autowired UserService users;
     @Autowired UserCollectionService collections;
     @Autowired UserRepository repo;
@@ -31,8 +35,11 @@ class UserDirectoryAvatarIT extends AbstractIntegrationTest {
 
     @Test
     void the_legacy_and_the_paged_directory_return_the_avatar_url_of_accounts_with_a_photo() {
-        User admin = repo.saveAndFlush(User.createAdmin("Ad", "Min", mail("avatar-admin"),
+        User admin = repo.saveAndFlush(User.createAdminForOrganization(TUP_ID, "Ad", "Min", mail("avatar-admin"),
                 encoder.encode("validpassword1"), "v1"));
+        // The directory is decided by the effective permissions, which come from the pack of the role.
+        packSeeder.seed();
+        initialPacks.forRole(admin.getId(), Role.ADMIN);
         User withPhoto = student(mail("avatar-with"));
         String ref = "avatars/" + withPhoto.getId() + "/a.png";
         withPhoto.changeAvatar(ref);
@@ -55,8 +62,8 @@ class UserDirectoryAvatarIT extends AbstractIntegrationTest {
     }
 
     private User student(String email) {
-        return repo.saveAndFlush(User.create("First", "Last", email, encoder.encode("validpassword1"),
-                Role.STUDENT, "v1"));
+        return repo.saveAndFlush(User.createForOrganization(TUP_ID, "First", "Last", email,
+                encoder.encode("validpassword1"), Role.STUDENT, "v1"));
     }
 
     private static String mail(String prefix) {

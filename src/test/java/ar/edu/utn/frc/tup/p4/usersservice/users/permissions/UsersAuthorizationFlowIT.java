@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import org.springframework.test.context.TestPropertySource;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -23,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** End-to-end permission changes through real HTTP, services and repositories. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = "authz.mode=on")   // permission-only decisions, never the role header
 class UsersAuthorizationFlowIT extends AbstractIntegrationTest {
 
     @LocalServerPort private int port;

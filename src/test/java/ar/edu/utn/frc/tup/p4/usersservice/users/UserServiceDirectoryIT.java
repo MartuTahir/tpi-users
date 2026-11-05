@@ -192,7 +192,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
                 "MS," + LOOKUP, organizationB.getId()), 200);
 
         assertProblem(post("/api/users/by-ids?organization_id=not-a-uuid", body, "MS," + BY_IDS),
-                401, "https://tpi.utn.frc/errors/not-authenticated");
+                400, VALIDATION);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -81,7 +82,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code legal_settings}, so relaxing it here is safe for the whole JVM.
  * Nothing here ever compares against a hardcoded version string.
  */
-@Import(TestRosterStub.Config.class)
+@Import({TestRosterStub.Config.class, FakeBackoffice.Config.class})
 class TermsOfServiceIT extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "validpassword1";
