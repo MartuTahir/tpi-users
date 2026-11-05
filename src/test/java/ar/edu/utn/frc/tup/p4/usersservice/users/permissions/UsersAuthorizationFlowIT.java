@@ -24,7 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** End-to-end permission changes through real HTTP, services and repositories. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource(properties = "authz.mode=on")   // permission-only decisions, never the role header
+// Permission-only decisions, never the role header; a 1 ms cache so a grant or a revocation shows at once.
+@TestPropertySource(properties = {"authz.mode=on", "authz.cache.ttl=1ms"})
 class UsersAuthorizationFlowIT extends AbstractIntegrationTest {
 
     @LocalServerPort private int port;
@@ -54,9 +55,9 @@ class UsersAuthorizationFlowIT extends AbstractIntegrationTest {
         assertThat(get(history, professor, Role.PROFESSOR, organizationId)).isEqualTo(403);
 
         assertThat(get("/api/users", manager, Role.GESTOR, organizationId)).isEqualTo(200);
-        administration.denyPermission(administrator, manager, UsersPermissions.USERS_READ);
+        administration.denyPermission(administrator, manager, UsersPermissions.DIRECTORY_READ);
         assertThat(get("/api/users", manager, Role.GESTOR, organizationId)).isEqualTo(403);
-        administration.clearPermission(administrator, manager, UsersPermissions.USERS_READ);
+        administration.clearPermission(administrator, manager, UsersPermissions.DIRECTORY_READ);
         assertThat(get("/api/users", manager, Role.GESTOR, organizationId)).isEqualTo(200);
     }
 
