@@ -81,9 +81,9 @@ public class Organization {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID initialAdminInvitationId;
 
-    /** Whether students must link a Git provider during onboarding. */
+    /** Whether students must link a Git provider during onboarding; false until an admin requires it. */
     @Column(name = "git_link_required", nullable = false)
-    private boolean gitLinkRequired = true;
+    private boolean gitLinkRequired;
 
     /** Own maximum of trusted devices per user; {@code null} follows the platform value. */
     @Column(name = "trusted_devices_max")
@@ -204,6 +204,11 @@ public class Organization {
         }
         this.initialAdminInvitationId = invitationId;
         this.updatedAt = Instant.now();
+    }
+
+    /** @return a monotonic revision that lets Redis discard stale writes */
+    public long statusRevision() {
+        return updatedAt.toEpochMilli();
     }
 
     /** Refreshes the persisted update timestamp before a write.

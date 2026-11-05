@@ -38,6 +38,7 @@ class AssessmentTokenServiceTest {
     private static final Instant NOW = Instant.parse("2026-10-06T12:00:00Z");
     private static final UUID STUDENT_ID = UUID.randomUUID();
     private static final UUID ATTEMPT_ID = UUID.randomUUID();
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private ServiceClientRepository repository;
     private TokenService tokens;
@@ -131,18 +132,39 @@ class AssessmentTokenServiceTest {
 
     @Test
     void revokeDelegatesToTheRevocationStore() {
-        service.revoke(CLIENT_ID, ATTEMPT_ID);
+        service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID);
 
         verify(revocations).revoke(ATTEMPT_ID);
     }
 
     @Test
-    void revokeReportsTheServiceAndTheAttemptBeforeItRevokes() {
-        service.revoke(CLIENT_ID, ATTEMPT_ID);
+    void revokeDropsTheLivenessMarkerBeforeItReportsTheRevocation() {
+        service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID);
 
-        var order = inOrder(audit, revocations);
-        order.verify(audit).revoked(CLIENT_ID, ATTEMPT_ID, NOW);
+        var order = inOrder(revocations, audit);
         order.verify(revocations).revoke(ATTEMPT_ID);
+        order.verify(audit).revoked(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID, NOW);
+    }
+
+    @Test
+    void aFailedAuditNeverLeavesTheAttemptAlive() {
+        doThrow(new IllegalStateException("outbox unavailable")).when(audit)
+                .revoked(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID, NOW);
+
+        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(revocations).revoke(ATTEMPT_ID);
+    }
+
+    @Test
+    void revokeWithoutOrganizationIsRefusedBeforeAnythingChanges() {
+        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
+
+        verify(revocations, never()).revoke(any());
+        verify(audit, never()).revoked(any(), any(), any(), any());
     }
 
     @Test
@@ -151,18 +173,18 @@ class AssessmentTokenServiceTest {
                 .thenReturn(java.util.Optional.of(ServiceClient.create("other-service", "hash", "test",
                         Set.of("assessment.ingest"))));
 
-        assertThatThrownBy(() -> service.revoke("other-service", ATTEMPT_ID))
+        assertThatThrownBy(() -> service.revoke("other-service", ATTEMPT_ID, ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
         verify(revocations, never()).revoke(any());
-        verify(audit, never()).revoked(any(), any(), any());
+        verify(audit, never()).revoked(any(), any(), any(), any());
     }
 
     @Test
     void failedRevocationDeleteMapsToStorageUnavailable() {
         doThrow(new IllegalStateException("redis unavailable")).when(revocations).revoke(ATTEMPT_ID);
 
-        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID))
+        assertThatThrownBy(() -> service.revoke(CLIENT_ID, ATTEMPT_ID, ORGANIZATION_ID))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(503));
     }

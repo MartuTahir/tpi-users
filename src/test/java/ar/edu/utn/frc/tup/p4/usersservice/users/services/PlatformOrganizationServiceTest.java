@@ -98,13 +98,47 @@ class PlatformOrganizationServiceTest {
                 List.of("example.edu")))
                 .thenReturn(invitation);
         PlatformOrganizationCreateRequest request = new PlatformOrganizationCreateRequest("new-school", "New School",
-                "admin@example.edu", List.of("Example.EDU"), null, null, null, null);
+                "admin@example.edu", List.of("Example.EDU"), null, null, null, null, null);
 
         service.create(actor, request);
 
         verify(audit).publishCreated(organization, List.of("example.edu"));
         assertThat(java.util.Arrays.stream(Organization.class.getDeclaredFields())
                 .noneMatch(field -> field.getName().toLowerCase(java.util.Locale.ROOT).contains("emaildomain"))).isTrue();
+    }
+
+    @Test
+    void creation_stores_the_requested_git_link_requirement() {
+        assertThat(createSchool(false).isGitLinkRequired()).isFalse();
+        assertThat(createSchool(true).isGitLinkRequired()).isTrue();
+    }
+
+    @Test
+    void creation_requires_the_git_link_when_the_request_omits_it() {
+        assertThat(createSchool(null).isGitLinkRequired()).isTrue();
+    }
+
+    private Organization createSchool(Boolean gitLinkRequired) {
+        UUID actor = UUID.randomUUID();
+        when(effective.snapshot(actor)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(actor,
+                null, 1, Set.of("platform.organization.write"))));
+        when(organizations.findBySlugForUpdate("new-school")).thenReturn(Optional.empty());
+        Organization organization = Organization.create("new-school", "New School");
+        when(lifecycle.create("new-school", "New School")).thenReturn(organization);
+        when(organizations.saveAndFlush(organization)).thenReturn(organization);
+        when(organizations.save(organization)).thenReturn(organization);
+        when(lifecycle.hasQualifyingAdministrator(organization.getId())).thenReturn(false);
+        StaffInvitation invitation = mock(StaffInvitation.class);
+        when(invitation.getId()).thenReturn(UUID.randomUUID());
+        when(invitation.getEmail()).thenReturn("admin@example.edu");
+        when(invitation.getRole()).thenReturn(Role.ADMIN);
+        when(invitation.getState()).thenReturn(StaffInvitationState.ISSUED);
+        when(whitelist.issueInitialOrganizationAdminInvitation(organization.getId(), actor, "admin@example.edu",
+                List.of())).thenReturn(invitation);
+
+        service.create(actor, new PlatformOrganizationCreateRequest("new-school", "New School",
+                "admin@example.edu", List.of(), null, null, null, null, gitLinkRequired));
+        return organization;
     }
 
     @Test
@@ -152,7 +186,7 @@ class PlatformOrganizationServiceTest {
     void creatingWithBothAnExternalUrlAndAnUploadedKeyIsRejectedBeforeAnythingIsCreated() {
         UUID actor = writer();
         PlatformOrganizationCreateRequest request = new PlatformOrganizationCreateRequest("acme", "Acme",
-                "admin@utn.edu.ar", List.of(), null, EXTERNAL, null, "pending/k.png");
+                "admin@utn.edu.ar", List.of(), null, EXTERNAL, null, "pending/k.png", null);
 
         assertThatThrownBy(() -> service.create(actor, request))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(400));
@@ -206,20 +240,38 @@ class PlatformOrganizationServiceTest {
     }
 
     @Test
+    void recoveringACreateWhoseGitLinkRequirementDiffersIsAConflictEvenWhenTheFieldIsOmitted() {
+        UUID actor = writer();
+        Organization existing = organization("acme");
+        existing.updateBranding(null, null, null);
+        existing.setGitLinkRequired(false);
+        when(organizations.findBySlugForUpdate("acme")).thenReturn(Optional.of(existing));
+        PlatformOrganizationCreateRequest omitted = new PlatformOrganizationCreateRequest("acme", "Org acme",
+                "admin@utn.edu.ar", List.of(), null, null, null, null, null);
+        PlatformOrganizationCreateRequest explicitTrue = new PlatformOrganizationCreateRequest("acme", "Org acme",
+                "admin@utn.edu.ar", List.of(), null, null, null, null, true);
+
+        assertThatThrownBy(() -> service.create(actor, omitted))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
+        assertThatThrownBy(() -> service.create(actor, explicitTrue))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
+    }
+
+    @Test
     void recoveringACreateWhoseLogoSourceDiffersIsAConflictAndPromotesNothing() {
         UUID actor = writer();
         Organization existing = organization("acme");
         existing.updateBranding(null, null, null);
         when(organizations.findBySlugForUpdate("acme")).thenReturn(Optional.of(existing));
         PlatformOrganizationCreateRequest withKey = new PlatformOrganizationCreateRequest("acme", "Org acme",
-                "admin@utn.edu.ar", List.of(), null, null, null, "pending/k.png");
+                "admin@utn.edu.ar", List.of(), null, null, null, "pending/k.png", null);
 
         assertThatThrownBy(() -> service.create(actor, withKey))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));
 
         existing.changeLogo("organizations/" + existing.getId() + "/logo-" + VERSION + ".png");
         PlatformOrganizationCreateRequest withoutLogo = new PlatformOrganizationCreateRequest("acme", "Org acme",
-                "admin@utn.edu.ar", List.of(), null, null, null, null);
+                "admin@utn.edu.ar", List.of(), null, null, null, null, null);
 
         assertThatThrownBy(() -> service.create(actor, withoutLogo))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(409));

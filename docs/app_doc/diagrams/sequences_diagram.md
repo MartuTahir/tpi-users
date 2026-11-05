@@ -1,10 +1,25 @@
 # Sequences Diagrams
 
-## Ping
+## Login with a second factor
+
+A wrong password and an unknown account answer the same way, on purpose. The
+session is carried by the `fu_at` / `fu_rt` cookies, never in the response body.
 
 ```plantuml
 @startuml
 [[!include ./diagrams/sequences.puml]]
+@enduml
+```
+
+## Outbox: how an event reaches Kafka
+
+Events are written to `outbox_events` in the same transaction as the data
+change and sent by a poller. See `docs/runbooks/outbox-parked-events.md` for
+what to do with events that exhaust their retries.
+
+```plantuml
+@startuml
+[[!include ./diagrams/outbox.puml]]
 @enduml
 ```
 
