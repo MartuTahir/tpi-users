@@ -27,6 +27,9 @@ class UserDirectoryAvatarIT extends AbstractIntegrationTest {
 
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment initialPacks;
+    /** Shared by the three e-mails so the paged listing, which the whole suite fills, can be narrowed to them. */
+    private final String tag = UUID.randomUUID().toString();
+
     @Autowired UserService users;
     @Autowired UserCollectionService collections;
     @Autowired UserRepository repo;
@@ -48,7 +51,7 @@ class UserDirectoryAvatarIT extends AbstractIntegrationTest {
         doReturn("https://storage/avatar").when(images).readUrl(ref);
 
         List<UserListItemResponse> legacy = users.list(admin.getId());
-        List<UserListItemResponse> paged = collections.list(admin.getId(), new LinkedMultiValueMap<>()).content();
+        List<UserListItemResponse> paged = collections.list(admin.getId(), new LinkedMultiValueMap<>(java.util.Map.of("q", List.of(tag)))).content();
 
         for (List<UserListItemResponse> rows : List.of(legacy, paged)) {
             assertThat(urlOf(rows, withPhoto)).isEqualTo("https://storage/avatar");
@@ -66,7 +69,7 @@ class UserDirectoryAvatarIT extends AbstractIntegrationTest {
                 encoder.encode("validpassword1"), Role.STUDENT, "v1"));
     }
 
-    private static String mail(String prefix) {
-        return prefix + "-" + UUID.randomUUID() + "@utn.edu.ar";
+    private String mail(String prefix) {
+        return prefix + "-" + tag + "-" + UUID.randomUUID() + "@utn.edu.ar";
     }
 }
