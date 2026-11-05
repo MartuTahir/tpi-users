@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * waiting for STUDENT_ENROLLED. STUDENT_REGISTERED goes out either way,
  * because it is what makes Courses create the enrollment.
  */
-@Import({TestActivationSpy.Config.class, TestRosterStub.Config.class})
+@Import({TestActivationSpy.Config.class, TestRosterStub.Config.class, FakeBackoffice.Config.class})
 class RosterActivationIT extends AbstractIntegrationTest {
 
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");

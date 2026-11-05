@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
+import org.springframework.context.annotation.Import;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
@@ -16,6 +18,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@Import(FakeBackoffice.Config.class)
 class StaffInvitationAdminIT extends AbstractIntegrationTest {
 
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
