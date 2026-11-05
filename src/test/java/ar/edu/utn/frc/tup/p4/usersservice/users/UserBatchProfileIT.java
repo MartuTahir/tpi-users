@@ -95,6 +95,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
         HttpResponse<String> person = sendJson("{\"emails\":[]}",
                 IdentityHeaders.PRINCIPAL_TYPE, "user",
                 IdentityHeaders.USER_ID, personCallerId.toString(),
+                IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.USER_ROLES, "PROFESSOR");
         assertProblem(person, 403, "https://tpi.utn.frc/errors/access-denied");
 
@@ -116,6 +117,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
                 .header("Content-Type", "text/plain")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "course-service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.roster.read")
                 .POST(HttpRequest.BodyPublishers.ofString("emails=a@utn.edu.ar"))
                 .build();
@@ -307,7 +309,7 @@ class UserBatchProfileIT extends AbstractIntegrationTest {
                 IdentityHeaders.SERVICE_ID, "course-service",
                 IdentityHeaders.SERVICE_SCOPES, "MS,users.roster.read");
 
-        assertProblem(response, 403, "https://tpi.utn.frc/errors/access-denied");
+        assertProblem(response, 403, "https://tpi.utn.frc/errors/organization-required");
     }
 
     @Test

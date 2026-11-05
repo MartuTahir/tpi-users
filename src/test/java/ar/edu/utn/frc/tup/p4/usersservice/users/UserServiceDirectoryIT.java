@@ -36,6 +36,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     private static final String BY_IDS = "users.directory.by-ids";
     private static final String ACTIVE_IDS = "users.directory.active-ids";
     private static final String ACCESS_DENIED = "https://tpi.utn.frc/errors/access-denied";
+    private static final String ORGANIZATION_REQUIRED = "https://tpi.utn.frc/errors/organization-required";
     private static final String VALIDATION = "https://tpi.utn.frc/errors/validation";
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
@@ -185,10 +186,10 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         assertThat(legacy.get(0).get("found").asBoolean()).isFalse();
 
         JsonNode asserted = json(post("/api/users/by-ids?organization_id=" + organizationB.getId(), body,
-                "MS," + BY_IDS), 200);
+                "MS," + BY_IDS, organizationB.getId()), 200);
         assertThat(asserted.get(0).get("found").asBoolean()).isTrue();
         json(get("/api/users/lookup/" + organizationBUser.getId() + "?organization_id=" + organizationB.getId(),
-                "MS," + LOOKUP), 200);
+                "MS," + LOOKUP, organizationB.getId()), 200);
 
         assertProblem(post("/api/users/by-ids?organization_id=not-a-uuid", body, "MS," + BY_IDS),
                 401, "https://tpi.utn.frc/errors/not-authenticated");
@@ -199,10 +200,10 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         User tupUser = seed("NoOrg" + UUID.randomUUID().toString().substring(0, 8), "Person", Role.STUDENT,
                 AccountStatus.ACTIVE);
 
-        assertProblem(get("/api/users/search?q=NoOrg", "MS," + SEARCH), 403, ACCESS_DENIED);
-        assertProblem(get("/api/users/lookup/" + tupUser.getId(), "MS," + LOOKUP), 403, ACCESS_DENIED);
-        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + tupUser.getId() + "\"]}", "MS," + BY_IDS),
-                403, ACCESS_DENIED);
+        assertProblem(get("/api/users/search?q=NoOrg", "MS," + SEARCH, null), 403, ORGANIZATION_REQUIRED);
+        assertProblem(get("/api/users/lookup/" + tupUser.getId(), "MS," + LOOKUP, null), 403, ORGANIZATION_REQUIRED);
+        assertProblem(post("/api/users/by-ids", "{\"user_ids\":[\"" + tupUser.getId() + "\"]}", "MS," + BY_IDS, null),
+                403, ORGANIZATION_REQUIRED);
     }
 
     @Test
@@ -214,7 +215,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
         User tup = seed("Ai" + UUID.randomUUID().toString().substring(0, 8), "Tup", Role.STUDENT, AccountStatus.ACTIVE);
 
         JsonNode scoped = json(get("/api/users/active-ids?size=500&organization_id=" + organizationB.getId(),
-                "MS," + ACTIVE_IDS), 200);
+                "MS," + ACTIVE_IDS, organizationB.getId()), 200);
         assertThat(scoped.get("total_elements").asInt()).isEqualTo(1);
         assertThat(scoped.get("content").get(0).asText()).isEqualTo(other.getId().toString());
         assertThat(scoped.get("items").get(0).get("user_id").asText()).isEqualTo(other.getId().toString());
@@ -232,8 +233,9 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
             }
             page++;
         }
-        assertThat(organizationOf).containsEntry(other.getId().toString(), organizationB.getId().toString())
-                .containsEntry(tup.getId().toString(), TUP_ID.toString());
+        // The page is limited to the signed organization of the caller, never the whole platform.
+        assertThat(organizationOf).containsEntry(tup.getId().toString(), TUP_ID.toString())
+                .doesNotContainKey(other.getId().toString());
     }
 
     @Test
@@ -419,7 +421,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
     }
 
     private HttpResponse<String> get(String path, String scopes) throws IOException, InterruptedException {
-        return get(path, scopes, null);
+        return get(path, scopes, scopes == null ? null : TUP_ID);
     }
 
     private HttpResponse<String> get(String path, String scopes, UUID organizationId)
@@ -429,7 +431,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> post(String path, String body, String scopes)
             throws IOException, InterruptedException {
-        return post(path, body, scopes, null);
+        return post(path, body, scopes, scopes == null ? null : TUP_ID);
     }
 
     private HttpResponse<String> post(String path, String body, String scopes, UUID organizationId)
@@ -440,7 +442,7 @@ class UserServiceDirectoryIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> send(HttpRequest.Builder builder, String scopes)
             throws IOException, InterruptedException {
-        return send(builder, scopes, null);
+        return send(builder, scopes, scopes == null ? null : TUP_ID);
     }
 
     private HttpResponse<String> send(HttpRequest.Builder builder, String scopes, UUID organizationId)

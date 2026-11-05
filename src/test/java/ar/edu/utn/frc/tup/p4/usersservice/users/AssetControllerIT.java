@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestPropertySource(properties = {"users.assets.enabled=true", "users.assets.sweep-enabled=false",
         "users.storage.access-key=", "users.storage.secret-key="})
 class AssetControllerIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final String UPLOAD = "/api/users/assets/upload-url";
     private static final String CONFIRM = "/api/users/assets/confirm";
@@ -34,19 +35,19 @@ class AssetControllerIT extends AbstractIntegrationTest {
 
     @Test
     void authorizedServiceReachesStorageAndMissingScopeIsDenied() throws Exception {
-        HttpResponse<String> ok = post(UPLOAD, BODY, IdentityHeaders.PRINCIPAL_TYPE, "service",
+        HttpResponse<String> ok = post(UPLOAD, BODY, IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
                 "MS,users.assets.write");
         assertThat(ok.statusCode()).isEqualTo(503);
         assertThat(ok.body()).contains("storage-unavailable");
 
-        HttpResponse<String> denied = post(UPLOAD, BODY, IdentityHeaders.PRINCIPAL_TYPE, "service",
+        HttpResponse<String> denied = post(UPLOAD, BODY, IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
                 "MS,users.profile.read");
         assertThat(denied.statusCode()).isEqualTo(403);
         assertProblem(denied, 403, "access-denied");
         assertProblem(post(CONFIRM, "{\"key\":\"pending/roadmap-service/"
-                + UUID.randomUUID() + "\"}", IdentityHeaders.PRINCIPAL_TYPE, "service",
+                + UUID.randomUUID() + "\"}", IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
                 "MS,users.profile.read"), 403, "access-denied");
     }
@@ -61,7 +62,7 @@ class AssetControllerIT extends AbstractIntegrationTest {
                 IdentityHeaders.USER_ID, UUID.randomUUID().toString(), IdentityHeaders.USER_ROLES, "ADMIN");
         assertThat(person.statusCode()).isIn(401, 403);
 
-        HttpResponse<String> unsafe = post(UPLOAD, BODY, IdentityHeaders.PRINCIPAL_TYPE, "service",
+        HttpResponse<String> unsafe = post(UPLOAD, BODY, IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.SERVICE_ID, "../evil", IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write");
         assertThat(unsafe.statusCode()).isEqualTo(403);
     }
@@ -88,7 +89,7 @@ class AssetControllerIT extends AbstractIntegrationTest {
     @Test
     void invalidBodiesAndMalformedHashesReturnTypedProblems() throws Exception {
         for (String body : new String[] {"{", "{}", "{\"content_type\":\"image/png\",\"size\":0}"}) {
-            assertProblem(post(UPLOAD, body, IdentityHeaders.PRINCIPAL_TYPE, "service",
+            assertProblem(post(UPLOAD, body, IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                     IdentityHeaders.SERVICE_ID, "roadmap-service", IdentityHeaders.SERVICE_SCOPES,
                     "MS,users.assets.write"), 400, "validation");
         }

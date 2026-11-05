@@ -90,6 +90,7 @@ class NotificationPreferenceControllerIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
         mvc.perform(get(BASE + "/internal/notification-preferences/" + userId)
                         .header("X-Principal-Type", "service").header("X-Service-Id", "notifier")
+                        .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                         .header("X-Service-Scopes", "MS"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()));
