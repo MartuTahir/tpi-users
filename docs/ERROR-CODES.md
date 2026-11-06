@@ -227,7 +227,7 @@ Sign-up, the e-mail whitelist and duplicates.
 | `USERS_EMAIL_WHITELISTED_UNDER_OTHER_ROLE` | 400 | `validation` | — | The e-mail of the request is already whitelisted under another role. | Show the inline message; handle it from the whitelist. |
 | `USERS_WHITELIST_REQUEST_ALREADY_RESOLVED` | 400 | `validation` | — | The whitelist request was already approved or rejected. | Refresh the request list. |
 
-### Permissions & organization access (5)
+### Permissions & organization access (7)
 
 Permission assignment and organization-administration rules.
 
@@ -239,6 +239,8 @@ Permission assignment and organization-administration rules.
 | `USERS_LAST_ORG_ADMIN` | 409 | `last-org-admin` | — | An operation would leave an organization without an active administrator. | Keep the action disabled until another administrator is assigned. |
 | `USERS_PERMISSION_CONFLICT` | 409 | `permission-conflict` | — | A permission change conflicts with the current pack or grant state. | Reload effective access and retry if the conflict is resolved. |
 | `USERS_PERMISSION_PACK_NAME_TAKEN` | 409 | `permission-pack-name-taken` | — | Another live pack of the same scope, or a system pack it can see, already has that name. Case and accents do not count. | Ask for a different name. |
+| `USERS_ORGANIZATION_NAME_TAKEN` | 409 | `organization-name-taken` | `name` | Another organization already has that name when one is created. Case and accents do not count. | Ask for a different name. |
+| `USERS_ORGANIZATION_SLUG_TAKEN` | 409 | `organization-slug-taken` | `slug` | The slug already belongs to another organization when one is created. | Ask for a different slug. |
 
 ### Git provider linking (10)
 
