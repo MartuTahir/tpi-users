@@ -637,6 +637,20 @@ public final class ApiException extends RuntimeException {
                 "Pack name taken", "Another pack already has that name.");
     }
 
+    /** @return a 409 for an organization name already used, flagged on the {@code name} field */
+    public static ApiException organizationNameTaken() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_ORGANIZATION_NAME_TAKEN,
+                "Organization name taken", "Another organization already has that name.")
+                .withError("name", UsersErrorCode.USERS_ORGANIZATION_NAME_TAKEN, Map.of());
+    }
+
+    /** @return a 409 for an organization slug already used, flagged on the {@code slug} field */
+    public static ApiException organizationSlugTaken() {
+        return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_ORGANIZATION_SLUG_TAKEN,
+                "Organization slug taken", "Another organization already has that slug.")
+                .withError("slug", UsersErrorCode.USERS_ORGANIZATION_SLUG_TAKEN, Map.of());
+    }
+
     /** @return a 409 for an e-mail already used by an active account */
     public static ApiException duplicateEmail() {
         return new ApiException(HttpStatus.CONFLICT, UsersErrorCode.USERS_DUPLICATE_EMAIL,

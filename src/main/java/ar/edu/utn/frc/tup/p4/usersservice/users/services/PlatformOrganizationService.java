@@ -91,13 +91,16 @@ public class PlatformOrganizationService {
         Organization organization = organizations.findBySlugForUpdate(slug).orElse(null);
         boolean created = organization == null;
         if (created) {
+            if (organizations.existsByName(request.name().trim())) {
+                throw ApiException.organizationNameTaken();
+            }
             organization = lifecycle.create(slug, request.name());
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
             organization.setGitLinkRequired(requestedGitLinkRequired(request));
             organizations.saveAndFlush(organization);
             promoteLogo(actorId, organization, request.logoKey());
         } else if (!organization.getName().equals(request.name())) {
-            throw ApiException.conflict("The organization slug is already assigned to another name.");
+            throw ApiException.organizationSlugTaken();
         } else if (!brandingMatches(organization, request)) {
             throw ApiException.conflict("The requested branding or Git link requirement differs from the existing organization.");
         }

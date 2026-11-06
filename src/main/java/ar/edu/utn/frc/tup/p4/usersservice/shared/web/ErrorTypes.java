@@ -68,6 +68,10 @@ public final class ErrorTypes {
     public static final URI PERMISSION_CONFLICT     = URI.create(BASE + "permission-conflict");
     /** Another live pack of the same scope already has that name. */
     public static final URI PERMISSION_PACK_NAME_TAKEN = URI.create(BASE + "permission-pack-name-taken");
+    /** Another organization already has that name. */
+    public static final URI ORGANIZATION_NAME_TAKEN = URI.create(BASE + "organization-name-taken");
+    /** Another organization already has that slug. */
+    public static final URI ORGANIZATION_SLUG_TAKEN = URI.create(BASE + "organization-slug-taken");
     /** The requested account-state transition is not permitted. */
     public static final URI INVALID_TRANSITION      = URI.create(BASE + "invalid-transition");
     /** The email address is already assigned to an active record. */

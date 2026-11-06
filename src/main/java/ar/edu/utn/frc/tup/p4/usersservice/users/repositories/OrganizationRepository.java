@@ -30,6 +30,13 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
     Optional<Organization> findBySlugForUpdate(@Param("slug") String slug);
 
     /**
+     * Tells whether a name is taken, ignoring case and accents.
+     * @param name the trimmed organization name
+     * @return true when some organization has it
+     */
+    boolean existsByName(String name);
+
+    /**
      * Looks up an active organization by its public slug.
      * @param slug the organization slug.
      * @param status the status used to filter requests.

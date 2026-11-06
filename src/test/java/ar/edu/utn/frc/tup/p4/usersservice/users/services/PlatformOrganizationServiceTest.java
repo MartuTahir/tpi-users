@@ -108,6 +108,36 @@ class PlatformOrganizationServiceTest {
     }
 
     @Test
+    void creation_rejects_a_name_another_organization_already_has() {
+        UUID actor = writer();
+        when(organizations.findBySlugForUpdate("new-school")).thenReturn(Optional.empty());
+        when(organizations.existsByName("New School")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.create(actor, new PlatformOrganizationCreateRequest("new-school",
+                " New School ", "admin@example.edu", List.of(), null, null, null, null, null)))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getStatus().value()).isEqualTo(409);
+                    assertThat(exception.getErrors()).extracting(item -> item.get("field")).containsExactly("name");
+                });
+        verify(lifecycle, never()).create(anyString(), anyString());
+    }
+
+    @Test
+    void creation_rejects_a_slug_that_belongs_to_an_organization_with_another_name() {
+        UUID actor = writer();
+        Organization existing = Organization.create("new-school", "Old School");
+        when(organizations.findBySlugForUpdate("new-school")).thenReturn(Optional.of(existing));
+
+        assertThatThrownBy(() -> service.create(actor, new PlatformOrganizationCreateRequest("new-school",
+                "New School", "admin@example.edu", List.of(), null, null, null, null, null)))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getStatus().value()).isEqualTo(409);
+                    assertThat(exception.getErrors()).extracting(item -> item.get("field")).containsExactly("slug");
+                });
+        verify(lifecycle, never()).create(anyString(), anyString());
+    }
+
+    @Test
     void creation_stores_the_requested_git_link_requirement() {
         assertThat(createSchool(false).isGitLinkRequired()).isFalse();
         assertThat(createSchool(true).isGitLinkRequired()).isTrue();

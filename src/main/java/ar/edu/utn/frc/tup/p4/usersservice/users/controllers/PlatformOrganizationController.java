@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRe
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationPageResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.OrganizationLogoCommandService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformOrganizationDomainsService;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.PlatformOrganizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -45,16 +46,21 @@ public class PlatformOrganizationController {
     private final PlatformOrganizationService organizations;
     /** Logo upload, confirmation and removal. */
     private final OrganizationLogoCommandService logos;
+    /** Accepted signup domains, kept in Backoffice (read only here). */
+    private final PlatformOrganizationDomainsService domains;
 
     /**
      * Creates the controller.
      * @param organizationService platform organization use cases
      * @param logoCommandService logo upload, confirmation and removal
+     * @param domainsService read of the accepted signup domains
      */
     public PlatformOrganizationController(PlatformOrganizationService organizationService,
-                                          OrganizationLogoCommandService logoCommandService) {
+                                          OrganizationLogoCommandService logoCommandService,
+                                          PlatformOrganizationDomainsService domainsService) {
         this.organizations = organizationService;
         this.logos = logoCommandService;
+        this.domains = domainsService;
     }
 
     /** Creates an organization and queues its first administrator invitation, or recovers a partial create.
@@ -94,7 +100,9 @@ public class PlatformOrganizationController {
     @Operation(summary = "Reads one platform organization")
     public PlatformOrganizationResponse get(@AuthenticationPrincipal GatewayPrincipal principal,
                                             @PathVariable UUID id) {
-        return organizations.get(requirePerson(principal), id);
+        UUID actorId = requirePerson(principal);
+        PlatformOrganizationResponse organization = organizations.get(actorId, id);
+        return organization.withAllowedEmailDomains(domains.read(actorId, id));
     }
 
     /** Replaces the branding shown on the organization's login, sidebar and topbar.
