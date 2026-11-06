@@ -102,7 +102,7 @@ public class PlatformOrganizationController {
                                             @PathVariable UUID id) {
         UUID actorId = requirePerson(principal);
         PlatformOrganizationResponse organization = organizations.get(actorId, id);
-        return organization.withAllowedEmailDomains(domains.read(actorId, id));
+        return domains.readIfAvailable(actorId, id).map(organization::withAllowedEmailDomains).orElse(organization);
     }
 
     /** Replaces the branding shown on the organization's login, sidebar and topbar.

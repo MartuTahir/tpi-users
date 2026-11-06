@@ -86,20 +86,22 @@ public class PlatformOrganizationService {
         support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_WRITE);
         requireOneLogoSource(request);
         String slug = request.slug();
+        // One trimmed name for the repeated-name check, the creation and the recovery of a retry.
+        String name = request.name().trim();
         List<String> requestedDomains = ar.edu.utn.frc.tup.p4.usersservice.users.EmailDomains
                 .normalize(request.allowedEmailDomains());
         Organization organization = organizations.findBySlugForUpdate(slug).orElse(null);
         boolean created = organization == null;
         if (created) {
-            if (organizations.existsByName(request.name().trim())) {
+            if (organizations.existsByName(name)) {
                 throw ApiException.organizationNameTaken();
             }
-            organization = lifecycle.create(slug, request.name());
+            organization = lifecycle.create(slug, name);
             organization.updateBranding(request.displayName(), request.logoUrl(), request.primaryColor());
             organization.setGitLinkRequired(requestedGitLinkRequired(request));
             organizations.saveAndFlush(organization);
             promoteLogo(actorId, organization, request.logoKey());
-        } else if (!organization.getName().equals(request.name())) {
+        } else if (!organization.getName().trim().equals(name)) {
             throw ApiException.organizationSlugTaken();
         } else if (!brandingMatches(organization, request)) {
             throw ApiException.conflict("The requested branding or Git link requirement differs from the existing organization.");

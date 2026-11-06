@@ -73,6 +73,37 @@ class PlatformOrganizationDomainsServiceTest {
     }
 
     @Test
+    void the_optional_read_still_answers_the_domains() {
+        UUID actor = reader();
+        Organization organization = Organization.create("acme", "Acme");
+        when(organizations.findById(organization.getId())).thenReturn(Optional.of(organization));
+        when(provider.domains(organization.getId())).thenReturn(List.of("acme.edu"));
+
+        assertThat(service.readIfAvailable(actor, organization.getId())).contains(List.of("acme.edu"));
+    }
+
+    @Test
+    void the_optional_read_is_empty_when_backoffice_cannot_be_reached() {
+        UUID actor = reader();
+        Organization organization = Organization.create("acme", "Acme");
+        when(organizations.findById(organization.getId())).thenReturn(Optional.of(organization));
+        when(provider.domains(organization.getId())).thenThrow(ApiException.backofficeUnavailable());
+
+        assertThat(service.readIfAvailable(actor, organization.getId())).isEmpty();
+    }
+
+    @Test
+    void the_optional_read_keeps_failing_for_an_unknown_organization() {
+        UUID actor = reader();
+        UUID unknown = UUID.randomUUID();
+        when(organizations.findById(unknown)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.readIfAvailable(actor, unknown))
+                .isInstanceOfSatisfying(ApiException.class,
+                        exception -> assertThat(exception.getStatus().value()).isEqualTo(404));
+    }
+
+    @Test
     void the_response_carries_the_domains_only_after_they_are_added() {
         Organization organization = Organization.create("acme", "Acme");
         PlatformOrganizationResponse bare = PlatformOrganizationResponse.from(organization, null, null);

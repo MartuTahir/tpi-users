@@ -138,6 +138,50 @@ class PlatformOrganizationServiceTest {
     }
 
     @Test
+    void creation_uses_the_trimmed_name_for_the_check_and_for_the_stored_organization() {
+        UUID actor = writer();
+        when(organizations.findBySlugForUpdate("new-school")).thenReturn(Optional.empty());
+        Organization organization = Organization.create("new-school", "New School");
+        when(lifecycle.create("new-school", "New School")).thenReturn(organization);
+        when(organizations.saveAndFlush(organization)).thenReturn(organization);
+        when(organizations.save(organization)).thenReturn(organization);
+        StaffInvitation invitation = mock(StaffInvitation.class);
+        when(invitation.getId()).thenReturn(UUID.randomUUID());
+        when(invitation.getEmail()).thenReturn("admin@example.edu");
+        when(invitation.getRole()).thenReturn(Role.ADMIN);
+        when(invitation.getState()).thenReturn(StaffInvitationState.ISSUED);
+        when(whitelist.issueInitialOrganizationAdminInvitation(organization.getId(), actor, "admin@example.edu",
+                List.of())).thenReturn(invitation);
+
+        service.create(actor, new PlatformOrganizationCreateRequest("new-school", "  New School ",
+                "admin@example.edu", List.of(), null, null, null, null, null));
+
+        verify(organizations).existsByName("New School");
+        verify(lifecycle).create("new-school", "New School");
+    }
+
+    @Test
+    void a_retry_with_a_padded_name_recovers_the_organization_instead_of_reporting_a_taken_slug() {
+        UUID actor = writer();
+        Organization existing = Organization.create("new-school", "New School");
+        existing.setGitLinkRequired(true);
+        when(organizations.findBySlugForUpdate("new-school")).thenReturn(Optional.of(existing));
+        when(organizations.save(existing)).thenReturn(existing);
+        StaffInvitation invitation = mock(StaffInvitation.class);
+        when(invitation.getId()).thenReturn(UUID.randomUUID());
+        when(invitation.getEmail()).thenReturn("admin@example.edu");
+        when(invitation.getRole()).thenReturn(Role.ADMIN);
+        when(invitation.getState()).thenReturn(StaffInvitationState.ISSUED);
+        when(whitelist.issueInitialOrganizationAdminInvitation(existing.getId(), actor, "admin@example.edu",
+                List.of())).thenReturn(invitation);
+
+        service.create(actor, new PlatformOrganizationCreateRequest("new-school", " New School ",
+                "admin@example.edu", List.of(), null, null, null, null, null));
+
+        verify(lifecycle, never()).create(anyString(), anyString());
+    }
+
+    @Test
     void creation_stores_the_requested_git_link_requirement() {
         assertThat(createSchool(false).isGitLinkRequired()).isFalse();
         assertThat(createSchool(true).isGitLinkRequired()).isTrue();
