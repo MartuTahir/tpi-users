@@ -84,7 +84,9 @@ public abstract class AbstractIntegrationTest {
                         "--default-time-zone=+00:00",
                         // Spring caches one context per distinct test setup and each keeps
                         // its own Hikari pool: the default 151 runs out past ~14 contexts.
-                        "--max-connections=500");
+                        "--max-connections=500",
+                        // privacy hash-chain triggers are created by a non-SUPER user
+                        "--log-bin-trust-function-creators=1");
 
         REDIS = new RedisContainer(DockerImageName.parse("redis:7-alpine"));
 

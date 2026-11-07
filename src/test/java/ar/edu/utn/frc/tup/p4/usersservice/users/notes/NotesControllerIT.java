@@ -45,7 +45,7 @@ class NotesControllerIT extends AbstractIntegrationTest {
             .withTmpFs(java.util.Map.of("/var/lib/mysql", "rw"))
             .withStartupTimeout(java.time.Duration.ofMinutes(3))
             .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci",
-                    "--default-time-zone=+00:00");
+                    "--default-time-zone=+00:00", "--log-bin-trust-function-creators=1");
 
     static {
         NOTES_MYSQL.start();

@@ -67,7 +67,7 @@ class OutboxDeliveryIT {
 
     private static final MySQLContainer<?> MYSQL = new MySQLContainer<>(DockerImageName.parse("mysql:8.4"))
             .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--default-time-zone=+00:00");
+            .withCommand("--default-time-zone=+00:00", "--log-bin-trust-function-creators=1");
     static {
         MYSQL.start();
     }

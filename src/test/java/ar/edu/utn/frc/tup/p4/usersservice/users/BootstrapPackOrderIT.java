@@ -35,7 +35,8 @@ class BootstrapPackOrderIT {
             .withTmpFs(Map.of("/var/lib/mysql", "rw"))
             .withStartupTimeout(Duration.ofMinutes(3))
             .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci",
-                    "--default-time-zone=+00:00", "--max-connections=500");
+                    "--default-time-zone=+00:00", "--max-connections=500",
+                    "--log-bin-trust-function-creators=1");
     private static final RedisContainer REDIS = new RedisContainer(DockerImageName.parse("redis:7-alpine"));
     private static final Path KEYS;
 
