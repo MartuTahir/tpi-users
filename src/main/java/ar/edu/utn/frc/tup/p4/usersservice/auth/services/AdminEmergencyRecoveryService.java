@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.repositories.AdminEmergencyCodeRe
 import ar.edu.utn.frc.tup.p4.usersservice.auth.services.AdminEmergencyAudit.TransientRejection;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
+import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
 import org.springframework.stereotype.Service;
 
@@ -132,6 +133,12 @@ public final class AdminEmergencyRecoveryService {
     public UUID consume(String challengeId, String code, UUID organizationId) {
         UUID userId = challengeOwner(challengeId, organizationId);
         requireAdministrator(userId);
+        // A suspended administrator holds a valid password challenge but may not sign in:
+        // name the suspension instead of letting the emergency lock below answer
+        // invalid-code and record a failure the person never made.
+        if (credentials.isSuspended(userId)) {
+            throw ApiException.forAccountStatus(AccountStatus.SUSPENDED);
+        }
         checkLoginBudget(userId);
         try {
             audit.commit(status -> {

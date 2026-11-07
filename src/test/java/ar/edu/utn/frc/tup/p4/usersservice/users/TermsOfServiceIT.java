@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
@@ -11,6 +12,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsAcceptanceEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.TermsVersionStatus;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsAcceptanceRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.TermsVersionRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
@@ -79,7 +82,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@code legal_settings}, so relaxing it here is safe for the whole JVM.
  * Nothing here ever compares against a hardcoded version string.
  */
-@Import(TestRosterStub.Config.class)
+@Import({TestRosterStub.Config.class, FakeBackoffice.Config.class})
 class TermsOfServiceIT extends AbstractIntegrationTest {
 
     private static final String PASSWORD = "validpassword1";
@@ -97,6 +100,7 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     @Autowired TermsAuditRecorder auditRecorder;
     @Autowired KafkaTopicsProperties topics;
     @Autowired TestRosterStub roster;
+    @Autowired InitialPackAssignment initialPacks;
 
     private MockMvc mvc;
 
@@ -179,7 +183,11 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
     private User staffUser(String email, Role role) {
         String current = termsRepo.findByStatusAndDeletedAtIsNull(TermsVersionStatus.ACTIVE)
                 .map(TermsVersion::getVersionCode).orElse(null);
-        return activeUser(email, role, current);
+        User user = activeUser(email, role, current);
+        if (role == Role.ADMIN) {
+            initialPacks.give(user.getId(), FactoryPack.PLATFORM_SUPER_ADMIN);
+        }
+        return user;
     }
 
     private static String email(String prefix) {
@@ -1521,6 +1529,29 @@ class TermsOfServiceIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.content[0].action").value("REJECTED"))
                 .andExpect(jsonPath("$.content[0].actor_type").value("USER"))
                 .andExpect(jsonPath("$.content[0].version_code").value(active.getVersionCode()));
+    }
+
+    @Test
+    void the_audit_can_be_filtered_by_the_role_of_the_people_it_concerns() throws Exception {
+        publishNow(uniqueCode("v-role-act"), null);
+        User student = activeUser(email("srole"), null);
+        User admin = staffUser(email("admin-role"), Role.ADMIN);
+        mvc.perform(post("/api/users/me/terms/reject")
+                        .header("X-Principal-Type", "user").header("X-User-Id", student.getId().toString())
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isNoContent());
+        draftWithoutCode(admin.getId().toString());
+
+        auditAs(admin, "?role=STUDENT&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].action").value("REJECTED"));
+        auditAs(admin, "?role=ADMIN&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(0));
+        auditAs(admin, "?role=ADMIN&user=" + admin.getEmail())
+                .andExpect(jsonPath("$.content[0].action").value("VERSION_DRAFT_CREATED"));
+        auditAs(admin, "?role=GESTOR,STUDENT&user=" + student.getEmail())
+                .andExpect(jsonPath("$.total_elements").value(1));
+        auditAs(admin, "?role=NOT_A_ROLE").andExpect(status().isBadRequest());
     }
 
     @Test

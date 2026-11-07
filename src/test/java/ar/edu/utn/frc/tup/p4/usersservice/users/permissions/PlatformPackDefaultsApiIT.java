@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -21,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.io.IOException;
 import java.net.URI;
@@ -28,9 +31,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 /** HTTP coverage for platform pack administration, scoped defaults, and account creation. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -45,6 +52,7 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
     @Autowired FactoryPackSeeder seeder;
     @Autowired InitialPackAssignment initial;
     @Autowired ObjectMapper mapper;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     private UUID organization;
     private UUID organizationAdmin;
@@ -99,11 +107,11 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
         return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> createPack(UUID actor, String path, String key, String permission)
+    private HttpResponse<String> createPack(UUID actor, String path, String name, String permission)
             throws IOException, InterruptedException {
         return call(actor, "POST", path, """
-                {"key":"%s","name":"%s","permissions":["%s"]}
-                """.formatted(key, key, permission));
+                {"name":"%s","permissions":["%s"]}
+                """.formatted(name, permission));
     }
 
     private String packId(HttpResponse<String> response) throws IOException {
@@ -186,6 +194,27 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void aPlatformPackNameIsUniqueWhenCreatedAndWhenRenamed() throws Exception {
+        String path = "/api/users/platform/packs";
+        String firstName = "platform-first-" + UUID.randomUUID().toString().substring(0, 8);
+        String firstId = packId(createPack(platformAdmin, path, firstName, "platform.access.read"));
+        String secondId = packId(createPack(platformAdmin, path, firstName + "-second", "platform.access.read"));
+
+        HttpResponse<String> repeatedCreate = createPack(platformAdmin, path, firstName.toUpperCase(Locale.ROOT),
+                "platform.access.read");
+        HttpResponse<String> repeatedRename = call(platformAdmin, "PUT", path + "/" + secondId,
+                "{\"name\":\"" + firstName + "\",\"description\":null}");
+        HttpResponse<String> keptName = call(platformAdmin, "PUT", path + "/" + firstId,
+                "{\"name\":\"" + firstName + "\",\"description\":\"Kept\"}");
+
+        assertThat(repeatedCreate.statusCode()).isEqualTo(409);
+        assertThat(type(repeatedCreate)).endsWith("permission-pack-name-taken");
+        assertThat(repeatedRename.statusCode()).isEqualTo(409);
+        assertThat(type(repeatedRename)).endsWith("permission-pack-name-taken");
+        assertThat(keptName.statusCode()).isEqualTo(200);
+    }
+
+    @Test
     void defaultsAreUniquePerRoleAndScopeAndOnlyApplyToNewAccounts() throws Exception {
         UUID existingOrganizationAccount = account(organization, Role.ADMIN);
         initial.forNewAccount(existingOrganizationAccount, organization, Role.ADMIN);
@@ -208,9 +237,9 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
                 .body());
         assertThat(item(organizationPackList, orgSecondId).path("default_for_role").asText()).isEqualTo("ADMIN");
 
-        UUID roleAdmin = account(organization, Role.ADMIN);
-        initial.forRole(roleAdmin, Role.ADMIN);
-        assertThat(call(roleAdmin, "PUT", "/api/users/packs/" + orgSecondId + "/default",
+        UUID withoutPackWrite = account(organization, Role.GESTOR);
+        initial.forRole(withoutPackWrite, Role.GESTOR);
+        assertThat(call(withoutPackWrite, "PUT", "/api/users/packs/" + orgSecondId + "/default",
                 "{\"default_for_role\":\"ADMIN\"}").statusCode()).isEqualTo(403);
 
         UUID otherOrganization = organizations.save(Organization.create("r" + UUID.randomUUID().toString()
@@ -260,15 +289,13 @@ class PlatformPackDefaultsApiIT extends AbstractIntegrationTest {
         assertThat(item(platformPackList, platformSecondId).path("default_for_role").asText())
                 .isEqualTo("PLATFORM_SUPER_ADMIN");
 
-        String platformRequest = "{\"first_names\":\"New\",\"last_names\":\"Platform\","
-                + "\"email\":\"new-platform-" + UUID.randomUUID() + "@example.edu\"}";
-        HttpResponse<String> platformCreated = call(platformAdmin, "POST", "/api/users/platform/accounts",
-                platformRequest);
-        assertThat(platformCreated.statusCode()).isEqualTo(201);
-        UUID createdPlatformAccount = UUID.fromString(mapper.readTree(platformCreated.body()).path("id").asText());
+        UUID createdPlatformAccount = account(null, Role.ADMIN);
+        initial.forNewAccount(createdPlatformAccount, null, Role.ADMIN);
         assertThat(assignments.findByUserId(createdPlatformAccount).stream().map(UserPackAssignment::getPackId))
                 .contains(UUID.fromString(platformSecondId));
 
+        when(backoffice.fetchDomainParameter(organization))
+                .thenReturn(Optional.of(new ParameterValue(List.of("utn.edu.ar"), 1)));
         String orgRequest = "{\"first_names\":\"New\",\"last_names\":\"Admin\","
                 + "\"email\":\"new-org-" + UUID.randomUUID() + "@utn.edu.ar\","
                 + "\"password\":\"ValidPassphrase-123!\"}";

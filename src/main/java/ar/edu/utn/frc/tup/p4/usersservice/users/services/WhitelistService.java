@@ -1,14 +1,12 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryAddedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistEntryRemovedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.WhitelistRequestResolvedPayload;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
@@ -58,9 +56,6 @@ import java.util.UUID;
 @SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class WhitelistService {
-    /** Compatibility-constructor lifetime for legacy registration links. */
-    private static final long DEFAULT_REGISTRATION_INVITATION_TTL_DAYS = 7;
-
     /** Roles that can be authorized through the whitelist. */
     private static final Set<Role> WHITELISTABLE_ROLES = EnumSet.of(Role.ADMIN, Role.GESTOR, Role.PROFESSOR);
 
@@ -78,6 +73,9 @@ public class WhitelistService {
 
     /** Aggregate type used by invitation mail requests before a user exists. */
     private static final String WHITELIST_AGGREGATE = "whitelist";
+
+    /** Raised when the optional invitation collaborators are not wired. */
+    private static final String INVITATION_SUPPORT_UNAVAILABLE = "Staff invitation support is unavailable";
 
     /** Repository of authorized emails. */
     private final EmailWhitelistRepository whitelist;
@@ -218,78 +216,6 @@ public class WhitelistService {
     }
 
     /**
- * Performs the WhitelistService operation.
- * This implementation preserves the contract for subclasses.
- * @param whitelistRepository the whitelistRepository value
- * @param requestRepository the requestRepository value
- * @param userRepository the userRepository value
- * @param mailPublisher the mailPublisher value
- * @param eventPublisher the eventPublisher value
- * @param topicProperties the topicProperties value
- * @param expirationService the expirationService value
- * @param notificationPort the outbox port for staff notifications
- * @param frontendUrl public frontend URL used in invitation links
- * @param actorPermissions effective permissions of the acting person
-     */
-    public WhitelistService(EmailWhitelistRepository whitelistRepository,
-                            WhitelistRequestRepository requestRepository,
-                            UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher,
-                            AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService,
-                            StaffNotificationPort notificationPort,
-                            ActorPermissions actorPermissions,
-                            @Value("${users.front-url:https://app.tpi.utn.frc}") String frontendUrl) {
-        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher, topicProperties,
-                expirationService, notificationPort, null, new StaffInvitationPolicy(),
-                new StaffInvitationProperties(), new InstitutionalEmailPolicy(
-                        new InstitutionalDomainsProvider(new RegistrationProperties(List.of("frc.utn.edu.ar"),
-                                java.time.Duration.ofDays(DEFAULT_REGISTRATION_INVITATION_TTL_DAYS)))), null, actorPermissions,
-                new ActiveActorLookup(userRepository), frontendUrl);
-    }
-
-    /**
- * Performs the WhitelistService operation.
- * This implementation preserves the contract for subclasses.
- * @param whitelistRepository the whitelistRepository value
- * @param requestRepository the requestRepository value
- * @param userRepository the userRepository value
- * @param mailPublisher the mailPublisher value
- * @param eventPublisher the eventPublisher value
- * @param topicProperties the topicProperties value
- * @param expirationService the expirationService value
- * @param frontendUrl the frontendUrl value
- * @param actorPermissions effective permissions of the acting person
-     */
-    public WhitelistService(EmailWhitelistRepository whitelistRepository,
-                            WhitelistRequestRepository requestRepository,
-                            UserRepository userRepository,
-                            NotificationEventPublisher mailPublisher,
-                            AccountEventPublisher eventPublisher,
-                            KafkaTopicsProperties topicProperties,
-                            WhitelistRequestExpirationService expirationService,
-                            ActorPermissions actorPermissions,
-                            String frontendUrl) {
-        this(whitelistRepository, requestRepository, userRepository, mailPublisher, eventPublisher,
-                topicProperties, expirationService, new StaffNotificationPort() {
-                    @Override public void requestSubmitted(UUID requestId, UUID organizationId,
-                                                          String requestedEmail, String reason) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                    @Override public void requestResolved(UUID requestId, String requestedEmail, String firstNames,
-                                                          RequestStatus result, String reason, UUID requesterUserId) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                    @Override public void staffInvitationIssued(UUID invitationId, UUID organizationId,
-                                                                String email, Role role,
-                                                                String firstNames, String rawLink, java.time.Instant expiresAt) {
-                        // This compatibility constructor does not publish mail.
-                    }
-                }, actorPermissions, frontendUrl);
-    }
-
-    /**
      * Adds an email to the whitelist with the requested role.
      *
      * @param actor the admin performing the change
@@ -326,11 +252,7 @@ public class WhitelistService {
             throw ApiException.accessDenied();
         }
         String normalized = email.toLowerCase(Locale.ROOT);
-        if (actorUser.getOrganizationId() != null) {
-            institutionalEmailPolicy.validate(normalized, actorUser.getOrganizationId());
-        } else if (staffInvitationProperties.institutionalEmailRequired(effectiveRole)) {
-            institutionalEmailPolicy.validate(normalized);
-        }
+        institutionalEmailPolicy.validate(normalized, actorUser.getOrganizationId());
         rejectIfAlreadyRegistered(actorUser.getOrganizationId(), normalized, effectiveRole);
         if (whitelist.existsByOrganizationIdAndEmailAndDeletedAtIsNull(actorUser.getOrganizationId(), normalized)) {
             throw ApiException.duplicateEmail();
@@ -355,15 +277,17 @@ public class WhitelistService {
      * @param organizationId organization being provisioned
      * @param platformActorId platform account issuing the invitation
      * @param email first administrator address
+     * @param allowedDomains policy supplied with the organization creation request
      * @return an existing live invitation or the newly issued one
      */
     @Transactional
-    StaffInvitation issueInitialOrganizationAdminInvitation(UUID organizationId, UUID platformActorId, String email) {
+    StaffInvitation issueInitialOrganizationAdminInvitation(UUID organizationId, UUID platformActorId, String email,
+                                                            List<String> allowedDomains) {
         if (staffInvitationTokens == null || staffNotifications == null) {
-            throw new IllegalStateException("Staff invitation support is unavailable");
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
         }
         String normalized = email.toLowerCase(Locale.ROOT);
-        institutionalEmailPolicy.validate(normalized, organizationId);
+        institutionalEmailPolicy.validate(normalized, allowedDomains);
         rejectIfAlreadyRegistered(organizationId, normalized, Role.ADMIN);
         if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
                 .anyMatch(user -> user.getDeletedAt() == null)
@@ -396,6 +320,100 @@ public class WhitelistService {
             }
         });
         return queueRegistrationInvitation(entry, platformActorId);
+    }
+
+    /**
+     * Issues the invitation that lets a person register a platform account. The caller must already
+     * have checked the platform permissions of the inviter. A live invitation to the same address is
+     * replaced, so only the newest link works.
+     *
+     * @param platformActorId platform account issuing the invitation
+     * @param email invited address
+     * @return the newly issued invitation
+     */
+    @Transactional
+    StaffInvitation issuePlatformAccountInvitation(UUID platformActorId, String email) {
+        if (staffInvitationTokens == null || staffNotifications == null) {
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
+        }
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        if (users.findByOrganizationIdAndEmailIn(null, List.of(normalized)).stream()
+                .anyMatch(user -> user.getDeletedAt() == null)) {
+            throw ApiException.alreadyRegistered();
+        }
+        EmailWhitelist entry = whitelist.findByOrganizationIdAndEmailAndDeletedAtIsNull(null, normalized)
+                .map(existing -> {
+                    if (existing.getRole() != Role.ADMIN) {
+                        throw ApiException.duplicateEmail();
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> {
+                    EmailWhitelist created = whitelist.saveAndFlush(EmailWhitelist.createForOrganization(
+                            null, normalized, Role.ADMIN, platformActorId));
+                    events.publish(topics.identityAuditEvents(), created.getId().toString(), "WHITELIST_ENTRY_ADDED", 1,
+                            new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, created.getId(), null),
+                            new WhitelistEntryAddedPayload(created.getId().toString(), normalized,
+                                    Role.ADMIN.name(), platformActorId.toString()));
+                    return created;
+                });
+        staffInvitationTokens.findLive(entry.getId()).ifPresent(existing -> {
+            if (existing.getExpiresAt().isAfter(java.time.Instant.now())) {
+                staffInvitationTokens.revokeById(existing.getId());
+            } else {
+                staffInvitationTokens.expireIfPastDeadline(existing.getId());
+            }
+        });
+        return queueRegistrationInvitation(entry, platformActorId);
+    }
+
+    /**
+     * Revokes a pending platform invitation. The whitelist entry only authorized that invitation, so
+     * when nobody is registered under the address the entry is removed too and the address is clean
+     * for a later invitation. A person who already registered keeps their entry untouched.
+     *
+     * @param platformActorId platform account revoking the invitation
+     * @param invitationId pending invitation
+     */
+    @Transactional
+    void revokePlatformAccountInvitation(UUID platformActorId, UUID invitationId) {
+        if (staffInvitationTokens == null) {
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
+        }
+        StaffInvitation invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
+                .filter(found -> found.getOrganizationId() == null)
+                .orElseThrow(ApiException::routeNotFound);
+        staffInvitationTokens.revokeById(invitation.getId());
+        boolean registered = users.findByOrganizationIdAndEmailIn(null, List.of(invitation.getEmail())).stream()
+                .anyMatch(user -> user.getDeletedAt() == null);
+        if (registered) {
+            return;
+        }
+        whitelist.findByIdAndDeletedAtIsNull(invitation.getWhitelistEntryId()).ifPresent(entry -> {
+            entry.remove();
+            whitelist.save(entry);
+            events.publish(topics.identityAuditEvents(), entry.getId().toString(), "WHITELIST_ENTRY_REMOVED", 1,
+                    new AccountEventPublisher.EventSource(WHITELIST_AGGREGATE, entry.getId(), null),
+                    new WhitelistEntryRemovedPayload(entry.getId().toString(), platformActorId.toString()));
+        });
+    }
+
+    /**
+     * Sends a platform invitation mail again, with a new link, for a pending invitation.
+     *
+     * @param invitationId pending invitation
+     */
+    @Transactional
+    void resendPlatformAccountInvitation(UUID invitationId) {
+        if (staffInvitationTokens == null || staffNotifications == null) {
+            throw new IllegalStateException(INVITATION_SUPPORT_UNAVAILABLE);
+        }
+        StaffInvitation invitation = staffInvitationTokens.findInvitationForUpdate(invitationId)
+                .filter(found -> found.getOrganizationId() == null)
+                .orElseThrow(ApiException::routeNotFound);
+        StaffInvitationTokenService.Issued issued = staffInvitationTokens.resendById(invitationId);
+        staffNotifications.staffInvitationIssued(invitationId, null, invitation.getEmail(), invitation.getRole(),
+                "", staffInvitationUrl(null, issued.rawToken()), issued.invitation().getExpiresAt());
     }
 
     /**

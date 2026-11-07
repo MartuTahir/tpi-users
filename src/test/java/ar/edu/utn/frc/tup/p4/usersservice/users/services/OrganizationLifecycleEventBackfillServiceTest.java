@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.mockito.Mockito.mock;
@@ -26,7 +27,7 @@ class OrganizationLifecycleEventBackfillServiceTest {
 
         backfill.publishIfNeeded(organization.getId());
 
-        verify(audit).publishCreated(organization);
+        verify(audit).publishCreated(organization, List.of());
         verify(organizations).findByIdForUpdate(organization.getId());
         org.junit.jupiter.api.Assertions.assertEquals(
                 Organization.Status.ACTIVE, organization.getLifecyclePublishedStatus());
@@ -54,7 +55,7 @@ class OrganizationLifecycleEventBackfillServiceTest {
         backfill.publishIfNeeded(organization.getId());
         backfill.publishIfNeeded(organization.getId());
 
-        verify(audit, times(1)).publishCreated(organization);
+        verify(audit, times(1)).publishCreated(organization, List.of());
     }
 
     @Test

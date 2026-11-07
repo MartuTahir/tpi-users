@@ -30,6 +30,7 @@ import java.util.UUID;
  * Batch lookup of user roster entries by email (D8, D9, D10, D11).
  */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class UserBatchService {
 
     /** Maximum character length of a valid email address per RFC 5321 / D3. */

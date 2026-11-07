@@ -29,6 +29,7 @@ import java.util.UUID;
  * caller falls back to the asynchronous STUDENT_REGISTERED path.
  */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class CourseRosterClient {
 
     /** Logs failed lookups, never the email or the token. */
@@ -92,7 +93,7 @@ public class CourseRosterClient {
             return rest.get()
                     .uri(uri)
                     .header(HttpHeaders.AUTHORIZATION,
-                            "Bearer " + serviceTokens.tokenFor(props.audience(), Set.of(props.scope())))
+                            "Bearer " + serviceTokens.tokenFor(props.audience(), Set.of(props.scope()), organizationId))
                     .header(IdentityHeaders.REQUEST_ID, MDCTraceContext.requestId())
                     .header("traceparent", MDCTraceContext.traceparent())
                     .exchange((request, response) -> {

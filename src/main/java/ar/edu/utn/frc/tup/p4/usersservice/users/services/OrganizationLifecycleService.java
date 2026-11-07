@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher.EventSource;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.AdministratorGuard;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.LastOrgAdminRule;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,8 @@ public class OrganizationLifecycleService {
     private final KafkaTopicsProperties topics;
     /** Live organization state publisher. */
     private final OrganizationStatusPublisher statuses;
+    /** Qualification of existing active organization administrators. */
+    private final AdministratorGuard administrators;
 
     /**
      * Creates the lifecycle service.
@@ -44,19 +48,31 @@ public class OrganizationLifecycleService {
      * @param eventPublisher transactional event outbox writer
      * @param topicProperties Kafka topic names
      * @param statusPublisher live organization state publisher
+     * @param administratorGuard organization administrator qualification
      */
     public OrganizationLifecycleService(OrganizationRepository organizationRepository,
                                         UserRepository userRepository,
                                         EphemeralTokenService ephemeralTokenService,
                                         AccountEventPublisher eventPublisher,
                                         KafkaTopicsProperties topicProperties,
-                                        OrganizationStatusPublisher statusPublisher) {
+                                        OrganizationStatusPublisher statusPublisher,
+                                        AdministratorGuard administratorGuard) {
         this.organizations = organizationRepository;
         this.users = userRepository;
         this.ephemeral = ephemeralTokenService;
         this.events = eventPublisher;
         this.topics = topicProperties;
         this.statuses = statusPublisher;
+        this.administrators = administratorGuard;
+    }
+
+    /** Whether the organization already has an active administrator that qualifies as its ORG_ADMIN.
+     *
+     * @param organizationId organization to inspect
+     * @return true when at least one administrator qualifies
+     */
+    public boolean hasQualifyingAdministrator(UUID organizationId) {
+        return administrators.states(organizationId).stream().anyMatch(LastOrgAdminRule.AdminState::qualifies);
     }
 
     /** Creates an organization once per slug and publishes its initial live state.

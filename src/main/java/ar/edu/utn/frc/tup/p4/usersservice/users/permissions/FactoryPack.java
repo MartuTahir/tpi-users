@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import java.text.Collator;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -9,6 +12,8 @@ import java.util.Set;
  * {@code ADMIN} permission set and remains a distinct system marker for the
  * last-organization-administrator invariant. The platform pack is separate.
  */
+// Literal permission-code tables: one constant per code would hide the matrix.
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public enum FactoryPack {
 
     /** Students. */
@@ -38,7 +43,13 @@ public enum FactoryPack {
     PLATFORM_SUPER_ADMIN(AccountKind.PLATFORM, platformPermissions(),
             "Superadministrador de plataforma", "Platform super admin",
             "Administra organizaciones y cuentas de la plataforma.",
-            "Manages platform organizations and accounts.");
+            "Manages platform organizations and accounts."),
+
+    /** Looks at the platform without changing anything. */
+    PLATFORM_VIEWER(AccountKind.PLATFORM, platformViewerPermissions(),
+            "Solo lectura de plataforma", "Platform read-only",
+            "Consulta organizaciones, cuentas y permisos de la plataforma, sin modificar nada.",
+            "Reads platform organizations, accounts and permissions without changing anything.");
 
     /** The kind of account that may hold this pack. */
     private final AccountKind holder;
@@ -525,6 +536,7 @@ public enum FactoryPack {
                 "backoffice.audit.read",
                 "backoffice.csat-platform.read",
                 "backoffice.csat.read",
+                "backoffice.git.write",
                 "backoffice.ingestion.read",
                 "backoffice.llm.write",
                 "backoffice.org-reports.read",
@@ -720,8 +732,6 @@ public enum FactoryPack {
                 "users.audit.read",
                 "users.directory.read",
                 "users.invitations.write",
-                "users.legal-terms.read",
-                "users.legal-terms.write",
                 "users.organization.read",
                 "users.organization.write",
                 "users.pack.read",
@@ -738,9 +748,18 @@ public enum FactoryPack {
                 "users.whitelist.write");
     }
 
+    // Only what the super administrator can read: no code that changes anything.
+    private static Set<String> platformViewerPermissions() {
+        return Set.of(
+                "backoffice.global-parameters.read",
+                "platform.access.read",
+                "platform.account.read",
+                "platform.organization.read",
+                "platform.user-stats.read");
+    }
+
     private static Set<String> platformPermissions() {
         return Set.of(
-                "backoffice.git.write",
                 "backoffice.global-parameters.read",
                 "notifications.categories.write",
                 "notifications.templates.write",
@@ -757,7 +776,8 @@ public enum FactoryPack {
                 "platform.support.access",
                 "platform.support.write",
                 "platform.user-stats.read",
-                "users.platform-settings.write");
+                "users.legal-terms.read",
+                "users.legal-terms.write");
     }
 
     private static Set<String> combine(Set<String> first, Set<String> second) {
@@ -783,6 +803,21 @@ public enum FactoryPack {
      */
     public Set<String> permissions() {
         return codes;
+    }
+
+    /**
+     * Tells whether a name is what a system pack shows to one kind of account.
+     * Case and accents do not count.
+     *
+     * @param name the name to compare
+     * @param kind the kind of account that sees the system packs
+     * @return {@code true} when a system pack of that kind shows that name
+     */
+    public static boolean isDisplayName(String name, AccountKind kind) {
+        Collator collator = Collator.getInstance(Locale.ROOT);
+        collator.setStrength(Collator.PRIMARY);
+        return Arrays.stream(values()).filter(pack -> pack.holder == kind)
+                .anyMatch(pack -> collator.equals(name, pack.spanishName) || collator.equals(name, pack.englishName));
     }
 
     /**

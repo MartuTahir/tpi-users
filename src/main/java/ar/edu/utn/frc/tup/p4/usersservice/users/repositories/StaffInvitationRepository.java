@@ -41,4 +41,17 @@ public interface StaffInvitationRepository extends JpaRepository<StaffInvitation
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select invitation from StaffInvitation invitation where invitation.id = :id")
     Optional<StaffInvitation> findByIdForUpdate(@Param("id") UUID id);
+
+    // Nothing moves an invitation out of its state when its link expires,
+    // so the expiry is checked here.
+    /**
+     * @param states invitation states to include
+     * @param now instant the links must still be valid at
+     * @return the platform invitations in those states not yet expired
+     */
+    @Query("select invitation from StaffInvitation invitation where invitation.organizationId is null "
+            + "and invitation.state in :states and invitation.expiresAt > :now order by invitation.createdAt desc")
+    java.util.List<StaffInvitation> findPlatformUnexpiredByStateIn(
+            @Param("states") java.util.Collection<ar.edu.utn.frc.tup.p4.usersservice.users.enums.StaffInvitationState> states,
+            @Param("now") java.time.Instant now);
 }

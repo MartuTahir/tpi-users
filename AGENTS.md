@@ -145,5 +145,10 @@ sees the `X-*` headers.
 | `docs/SPEC-invitation-delivery-result.md` | Invitation mail delivery results (E5): decisions, state model, tests |
 | `docs/runbooks/totp-lockout.md` | A user is locked out by TOTP, or the encryption key is lost |
 | `docs/SPEC-terms-of-service.md` | Versionable Terms and Conditions: decisions, the TERMS gate, activation, API |
-| `../TASK-ASSIGNMENT.md` | Who owns which files |
-| `../AGENT-SETUP.md` | Getting your agent configured |
+| `docs/README.md` | Index of every document under `docs/`, by what you need to do |
+| `docs/ENVIRONMENT.md` | Every configuration variable, with its default and what breaks without it |
+| `docs/KAFKA-EVENT-CONTRACTS.md` | Topics and payloads: the contract with the other teams |
+| `docs/ERROR-CODES.md` | The `type` and `code` of every error the service returns |
+| `docs/organizations/` | Organization model: configuration, events, isolation, support access |
+| `docs/TASK-ASSIGNMENT.md` | Who owns which files |
+| `docs/AGENT-SETUP.md` | Getting your agent configured |

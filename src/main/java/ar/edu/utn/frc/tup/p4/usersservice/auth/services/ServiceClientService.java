@@ -6,9 +6,8 @@ import ar.edu.utn.frc.tup.p4.usersservice.auth.tokens.TokenClaims;
 import ar.edu.utn.frc.tup.p4.usersservice.config.ScopeCatalog;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.UniformCostPasswordVerifier;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
-import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
-import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.services.CredentialService;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,7 +20,7 @@ import java.util.stream.Collectors;
 
 /** Authenticates service clients and validates token scope and audience. */
 @Service
-@SuppressWarnings("PMD.CommentSize") // Public contracts document each request field.
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"}) // Public contracts and token issuance live here.
 public class ServiceClientService {
 
     /** A service token may target only one destination audience. */
@@ -35,6 +34,9 @@ public class ServiceClientService {
 
     /** Wire name of the acting account in an error item. */
     private static final String FIELD_ON_BEHALF_OF = "on_behalf_of";
+
+    /** Maximum length of a value copied to a log or an error message. */
+    private static final int LOG_VALUE_MAX_LENGTH = 256;
 
     /** Per-client grant stored in the allowed-scope list to opt into delegation. */
     public static final String ON_BEHALF_OF_SCOPE = "users.authz.on-behalf-of";
@@ -51,8 +53,12 @@ public class ServiceClientService {
     /** Closed catalogue of scopes that can be issued over HTTP. */
     private final ScopeCatalog scopeCatalog;
 
-    /** Active account lookup for delegated actors. */
-    private final UserRepository users;
+    /** Active account and organization lookup, through the Users door. */
+    private final CredentialService credentials;
+
+    /** Registry metadata that allows a service client to assert an organization. */
+    @Autowired
+    private OrganizationAssertionRegistry organizationAssertions;
 
     /**
      * Creates the service with its collaborators.
@@ -61,7 +67,7 @@ public class ServiceClientService {
      * @param secretVerifier constant-time verifier for client secrets
      * @param tokenService issues signed JWTs for authenticated clients
      * @param catalog closed catalogue of issuable scopes
-     * @param userRepository active account lookup for delegated actors
+     * @param credentialService active account and organization lookup for delegated actors
      */
     @Autowired
     public ServiceClientService(
@@ -69,12 +75,12 @@ public class ServiceClientService {
             UniformCostPasswordVerifier secretVerifier,
             TokenService tokenService,
             ScopeCatalog catalog,
-            UserRepository userRepository) {
+            CredentialService credentialService) {
         this.repository = clientRepository;
         this.secrets = secretVerifier;
         this.tokens = tokenService;
         this.scopeCatalog = catalog;
-        this.users = userRepository;
+        this.credentials = credentialService;
     }
 
     /**
@@ -117,6 +123,38 @@ public class ServiceClientService {
     @Transactional(readOnly = true)
     public String issueServiceToken(String clientId, String secret, String scope, String audience,
                                    String onBehalfOf) {
+        return issueServiceToken(clientId, secret, scope, audience, onBehalfOf, null);
+    }
+
+    /** Issues a service token with an optional organization claim.
+     * @param clientId authenticated client
+     * @param secret client secret
+     * @param scope requested scopes
+     * @param audience destination audience
+     * @param onBehalfOf optional active person
+     * @param requestedOrganization optional requested organization
+     * @return signed service token
+     */
+    @Transactional(readOnly = true)
+    public String issueServiceToken(String clientId, String secret, String scope, String audience,
+                                   String onBehalfOf, UUID requestedOrganization) {
+        auditRequest(clientId, audience, requestedOrganization, scope, onBehalfOf);
+        try {
+            String token = issueServiceTokenInternal(clientId, secret, scope, audience, onBehalfOf,
+                    requestedOrganization);
+            MDC.put("serviceTokenResult", "issued");
+            return token;
+        } catch (RuntimeException rejected) {
+            MDC.put("serviceTokenResult", "rejected");
+            throw rejected;
+        }
+    }
+
+    // Validates client, scopes, audience, actor and organization in one issuance path;
+    // splitting it would hide the order in which the rejections are reported.
+    @SuppressWarnings("PMD.CognitiveComplexity")
+    private String issueServiceTokenInternal(String clientId, String secret, String scope, String audience,
+                                             String onBehalfOf, UUID requestedOrganization) {
         // Same reasoning as the person login: an Optional.filter(...) here only
         // reaches the BCrypt when the clientId exists, and the ~100 ms gap
         // enumerates the registered clients even though the answer is the same
@@ -160,15 +198,31 @@ public class ServiceClientService {
                             + derivedAudience + "'.", FIELD_AUDIENCE, List.of(derivedAudience));
         }
 
-        UUID actorId = resolveActiveActor(client, onBehalfOf);
+        CredentialService.ActiveActor actor = resolveActiveActor(client, onBehalfOf);
+        UUID actorId = actor == null ? null : actor.userId();
+        UUID effectiveOrganization = requestedOrganization != null ? requestedOrganization
+                : actor == null ? null : actor.organizationId();
+        if (requestedOrganization != null && actor != null
+                && !requestedOrganization.equals(actor.organizationId())) {
+            throw invalidOrganizationContext();
+        }
+        if (effectiveOrganization != null
+                && (organizationAssertions == null
+                || !organizationAssertions.permits(clientId, audience, requestedScopes)
+                || credentials == null
+                || !credentials.isOrganizationActive(effectiveOrganization))) {
+            throw invalidOrganizationContext();
+        }
+        MDC.put("serviceTokenOrganizationId", effectiveOrganization == null ? "" : effectiveOrganization.toString());
         TokenClaims.Builder claims = TokenClaims.forService(clientId, audience, requestedScopes);
         if (actorId != null) {
             claims.withOnBehalfOf(actorId);
         }
+        claims.withOrganizationId(effectiveOrganization);
         return tokens.signServiceToken(claims.build());
     }
 
-    private UUID resolveActiveActor(ServiceClient client, String requestedActor) {
+    private CredentialService.ActiveActor resolveActiveActor(ServiceClient client, String requestedActor) {
         if (requestedActor == null) {
             return null;
         }
@@ -190,10 +244,29 @@ public class ServiceClientService {
             throw invalidActor();
         }
 
-        User actor = users.findByIdAndDeletedAtIsNull(actorId)
-                .filter(account -> account.getAccountStatus() == AccountStatus.ACTIVE)
-                .orElseThrow(ServiceClientService::invalidActor);
-        return actor.getId();
+        return credentials.findActiveActor(actorId).orElseThrow(ServiceClientService::invalidActor);
+    }
+
+    private static ApiException invalidOrganizationContext() {
+        return ApiException.invalidValue("The requested organization context is not allowed.", "organization_id");
+    }
+
+    private static void auditRequest(String clientId, String audience, UUID organizationId, String scope,
+                                     String onBehalfOf) {
+        MDC.put("serviceTokenClientId", safeLog(clientId));
+        MDC.put("serviceTokenAudience", safeLog(audience));
+        MDC.put("serviceTokenOrganizationId", organizationId == null ? "" : organizationId.toString());
+        MDC.put("serviceTokenScopes", safeLog(scope));
+        MDC.put("serviceTokenResult", "rejected");
+        MDC.put("serviceTokenOnBehalfOf", safeLog(onBehalfOf));
+    }
+
+    private static String safeLog(String value) {
+        if (value == null) {
+            return "";
+        }
+        String safe = value.replaceAll("[^A-Za-z0-9._,: -]", "_");
+        return safe.substring(0, Math.min(LOG_VALUE_MAX_LENGTH, safe.length()));
     }
 
     private static ApiException invalidActor() {

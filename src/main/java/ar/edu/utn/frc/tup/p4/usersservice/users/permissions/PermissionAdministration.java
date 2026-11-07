@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPermissionGrant
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,12 @@ public class PermissionAdministration {
     private static final Set<String> ORGANIZATION_ROLE_PACK_KEYS = Set.of(
             FactoryPack.STUDENT.name(), FactoryPack.PROFESSOR.name(), FactoryPack.GESTOR.name(),
             FactoryPack.ADMIN.name());
+
+    /** Start of a generated pack key. */
+    private static final String KEY_PREFIX = "PACK_";
+
+    /** Unique index that keeps a pack name free inside its scope. */
+    private static final String NAME_INDEX = "uq_permission_packs_active_name";
 
     /** Accounts. */
     private final UserRepository users;
@@ -109,40 +116,35 @@ public class PermissionAdministration {
      * Builds a pack of the actor's organization.
      *
      * @param actorId who builds it
-     * @param key short key, unique inside the organization
-     * @param name display name
+     * @param name display name, unique inside the organization
      * @param description description, or null
      * @param codes the permissions it holds
      * @return the new pack
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PermissionPack createPack(UUID actorId, String key, String name, String description, Set<String> codes) {
+    public PermissionPack createPack(UUID actorId, String name, String description, Set<String> codes) {
         Actor actor = organizationActor(actorId, UsersPermissions.PACK_WRITE);
-        return newPack(actor, key, name, description, codes, null);
+        return newPack(actor, name, description, codes, null);
     }
 
     /**
      * Creates a custom platform pack after checking scope and the actor's own grants.
      *
      * @param actorId who creates the pack
-     * @param key unique platform key
-     * @param name display name
+     * @param name display name, unique among the shared packs
      * @param description description, or null
      * @param codes platform permissions held by the pack
      * @return the created pack
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PermissionPack createPlatformPack(UUID actorId, String key, String name, String description,
-                                            Set<String> codes) {
+    public PermissionPack createPlatformPack(UUID actorId, String name, String description, Set<String> codes) {
         Actor actor = platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
-        if (packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(key).isPresent()) {
-            throw new PermissionRuleException(Rule.CONFLICT, Set.of(), "a pack with that key already exists");
-        }
+        requireFreePlatformName(name, null);
         ScopeRules.requireAllowed(catalog, AccountKind.PLATFORM, codes);
         EscalationGuard.requireHeld(actor.permissions(), codes);
-        PermissionPack pack = PermissionPack.customPlatform(key, name, codes, actor.id(), clock.instant());
+        PermissionPack pack = PermissionPack.customPlatform(generatedKey(), name, codes, actor.id(), clock.instant());
         pack.describe(name, description, clock.instant());
-        return packs.save(pack);
+        return saveNamed(pack);
     }
 
     /**
@@ -158,8 +160,9 @@ public class PermissionAdministration {
     public PermissionPack updatePlatformPack(UUID actorId, UUID packId, String name, String description) {
         platformActor(actorId, UsersPermissions.PLATFORM_PACK_WRITE);
         PermissionPack pack = ownPlatformCustomPack(packId, true);
+        requireFreePlatformName(name, packId);
         pack.describe(name, description, clock.instant());
-        PermissionPack saved = packs.save(pack);
+        PermissionPack saved = saveNamed(pack);
         events.publishEvent(new AccessChanged(AccessChanged.Scope.PACK, null, packId, null, actorId,
                 "platform pack updated", pack.getKey()));
         return saved;
@@ -269,7 +272,7 @@ public class PermissionAdministration {
             return;
         }
         boolean valid = kind == AccountKind.PLATFORM
-                ? "PLATFORM_SUPER_ADMIN".equals(role)
+                ? Set.of("PLATFORM_SUPER_ADMIN", "PLATFORM_VIEWER").contains(role)
                 : Set.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT").contains(role);
         if (!valid) {
             throw ApiException.validation("default_for_role is not valid for this account scope.");
@@ -282,18 +285,17 @@ public class PermissionAdministration {
      *
      * @param actorId who copies it
      * @param sourcePackId the pack to copy
-     * @param key key of the copy
-     * @param name name of the copy
+     * @param name name of the copy, unique inside the organization
      * @return the new pack
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public PermissionPack copyPack(UUID actorId, UUID sourcePackId, String key, String name) {
+    public PermissionPack copyPack(UUID actorId, UUID sourcePackId, String name) {
         Actor actor = organizationActor(actorId, UsersPermissions.PACK_WRITE);
         PermissionPack source = visiblePack(sourcePackId, actor.organizationId());
         if (source.getHolderKind() != AccountKind.ORGANIZATION) {
             throw notFound();
         }
-        return newPack(actor, key, name, source.getDescription(), source.getPermissions(), source.getId());
+        return newPack(actor, name, source.getDescription(), source.getPermissions(), source.getId());
     }
 
     /**
@@ -500,19 +502,60 @@ public class PermissionAdministration {
                 target.getOrganizationId(), actorId, operation, detail));
     }
 
-    private PermissionPack newPack(Actor actor, String key, String name, String description, Set<String> codes,
+    private PermissionPack newPack(Actor actor, String name, String description, Set<String> codes,
                                    UUID copiedFrom) {
         UUID organizationId = actor.organizationId();
-        if (packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull(key).isPresent()
-                || packs.findByOrganizationIdAndKeyAndDeletedAtIsNull(organizationId, key).isPresent()) {
-            throw new PermissionRuleException(Rule.CONFLICT, Set.of(), "a pack with that key already exists");
-        }
+        requireFreeOrganizationName(name, organizationId);
         ScopeRules.requireAllowed(catalog, AccountKind.ORGANIZATION, codes);
         EscalationGuard.requireHeld(actor.permissions(), codes);
-        PermissionPack pack = PermissionPack.custom(organizationId, key, name, codes, actor.id(), copiedFrom,
+        PermissionPack pack = PermissionPack.custom(organizationId, generatedKey(), name, codes, actor.id(), copiedFrom,
                 clock.instant());
         pack.describe(name, description, clock.instant());
-        return packs.save(pack);
+        return saveNamed(pack);
+    }
+
+    private static String generatedKey() {
+        return KEY_PREFIX + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    // An organization also sees the system packs, so their stored and shown names are taken too.
+    private void requireFreeOrganizationName(String name, UUID organizationId) {
+        String wanted = name.trim();
+        if (packs.existsByNameAndOrganizationIdAndDeletedAtIsNull(wanted, organizationId)
+                || packs.existsByNameAndOrganizationIdIsNullAndHolderKindAndDeletedAtIsNull(wanted,
+                        AccountKind.ORGANIZATION)
+                || FactoryPack.isDisplayName(wanted, AccountKind.ORGANIZATION)) {
+            throw nameTaken();
+        }
+    }
+
+    // Platform packs share the scope of the system packs, whatever kind of account holds them.
+    private void requireFreePlatformName(String name, UUID renamedPackId) {
+        String wanted = name.trim();
+        boolean stored = renamedPackId == null
+                ? packs.existsByNameAndOrganizationIdIsNullAndDeletedAtIsNull(wanted)
+                : packs.existsByNameAndOrganizationIdIsNullAndIdNotAndDeletedAtIsNull(wanted, renamedPackId);
+        if (stored || FactoryPack.isDisplayName(wanted, AccountKind.PLATFORM)) {
+            throw nameTaken();
+        }
+    }
+
+    // The check above can lose a race; the unique index settles it with the same answer, so the rule is the signal.
+    @SuppressWarnings("PMD.PreserveStackTrace")
+    private PermissionPack saveNamed(PermissionPack pack) {
+        try {
+            return packs.saveAndFlush(pack);
+        } catch (DataIntegrityViolationException e) {
+            String cause = e.getMostSpecificCause().getMessage();
+            if (cause != null && cause.contains(NAME_INDEX)) {
+                throw nameTaken();
+            }
+            throw e;
+        }
+    }
+
+    private static PermissionRuleException nameTaken() {
+        return new PermissionRuleException(Rule.PACK_NAME_TAKEN, Set.of(), "a pack with that name already exists");
     }
 
     private PermissionPack visiblePack(UUID packId, UUID organizationId) {

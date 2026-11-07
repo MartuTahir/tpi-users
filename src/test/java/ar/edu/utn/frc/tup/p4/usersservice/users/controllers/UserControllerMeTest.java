@@ -84,7 +84,7 @@ class UserControllerMeTest {
 
     @Test
     void the_setting_is_read_once_per_request_and_shared_by_the_release_and_the_answer() {
-        when(users.gitLinkRequired()).thenReturn(true);
+        when(users.gitLinkRequired(nullable(UUID.class))).thenReturn(true);
         doAnswer(call -> ((Supplier<Boolean>) call.getArgument(1)).get())
                 .when(users).releaseOnboardingIfReady(eq(id), any());
         when(users.me(eq(id), nullable(UUID.class), org.mockito.ArgumentMatchers.<Supplier<Boolean>>any()))
@@ -95,6 +95,6 @@ class UserControllerMeTest {
 
         controller.me(principal);
 
-        verify(users, times(1)).gitLinkRequired();
+        verify(users, times(1)).gitLinkRequired(nullable(UUID.class));
     }
 }

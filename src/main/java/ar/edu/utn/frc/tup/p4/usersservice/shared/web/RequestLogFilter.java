@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@SuppressWarnings("PMD.AtLeastOneConstructor")
+@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.CommentSize"})
 public class RequestLogFilter extends OncePerRequestFilter {
 
     // Without this filter, following a request end to end is impossible: the
@@ -50,11 +50,12 @@ public class RequestLogFilter extends OncePerRequestFilter {
     /** MDC key that carries the organization of the request, printed by the log pattern. */
     private static final String MDC_ORGANIZATION_ID = "organizationId";
 
-    /** Organization the gateway resolved for a person (services assert it with a query parameter). */
+    /** Organization claim forwarded by the gateway. */
     private static final String ORGANIZATION_HEADER = "X-Organization-Id";
 
-    /** Query parameter a service asserts its organization with (platform contract P9). */
+    /** Query parameter a service asserts its organization with (P9). */
     private static final String ORGANIZATION_PARAM = "organization_id";
+
 
     /** Only a UUID is logged as the organization: anything else is left out. */
     private static final Pattern UUID_TEXT =
@@ -101,12 +102,22 @@ public class RequestLogFilter extends OncePerRequestFilter {
         } finally {
             // Never log the body or the Authorization header: a token in a log
             // file is a stolen token, it just takes someone reading logs.
-            LOG.info("{} {} -> {} ({} ms)", req.getMethod(), req.getRequestURI(),
-                    res.getStatus(), (System.nanoTime() - start) / NANOS_PER_MILLISECOND);
+            LOG.info("{} {} -> {} ({} ms) client_id={} aud={} org_id={} scopes={} result={} on_behalf_of={}",
+                    req.getMethod(), req.getRequestURI(), res.getStatus(),
+                    (System.nanoTime() - start) / NANOS_PER_MILLISECOND,
+                    mdc("serviceTokenClientId"), mdc("serviceTokenAudience"),
+                    first(mdc("serviceTokenOrganizationId"), mdc(MDC_ORGANIZATION_ID)),
+                    mdc("serviceTokenScopes"), mdc("serviceTokenResult"), mdc("serviceTokenOnBehalfOf"));
             MDC.remove(MDC_REQUEST_ID);
             MDC.remove(MDC_TRACE_ID);
             MDC.remove(MDC_TRACEPARENT);
             MDC.remove(MDC_ORGANIZATION_ID);
+            MDC.remove("serviceTokenClientId");
+            MDC.remove("serviceTokenAudience");
+            MDC.remove("serviceTokenOrganizationId");
+            MDC.remove("serviceTokenScopes");
+            MDC.remove("serviceTokenResult");
+            MDC.remove("serviceTokenOnBehalfOf");
         }
     }
 
@@ -122,6 +133,15 @@ public class RequestLogFilter extends OncePerRequestFilter {
         if (organization != null && UUID_TEXT.matcher(organization.trim()).matches()) {
             MDC.put(MDC_ORGANIZATION_ID, organization.trim());
         }
+    }
+
+    private static String mdc(String key) {
+        String value = MDC.get(key);
+        return value == null ? "" : value;
+    }
+
+    private static String first(String preferred, String fallback) {
+        return preferred.isEmpty() ? fallback : preferred;
     }
 
     private void putInMdc(String key, String value) {

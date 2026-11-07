@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -33,6 +34,9 @@ import static org.mockito.Mockito.doThrow;
  * DoD criteria #3 (complete end-to-end login) and concurrent-session coverage.
  */
 @Import(TestOtpSpy.Config.class)   // Step 5's spy, only for this test
+// The new-device alert is off by default; loginSucceedsEvenIfHistoryEventPublishingFails needs it on, because
+// it is the alert's outbox write that fails there.
+@TestPropertySource(properties = "users.login-history.alerts-enabled=true")
 class LoginIT extends AbstractIntegrationTest {
 
     /**

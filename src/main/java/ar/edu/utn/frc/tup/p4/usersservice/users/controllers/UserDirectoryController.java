@@ -88,6 +88,8 @@ public class UserDirectoryController {
     @ApiResponse(responseCode = UNAUTHORIZED, description = NOT_AUTHENTICATED_DESC)
     @ApiResponse(responseCode = FORBIDDEN, description = ACCESS_DENIED_DESC)
     @PreAuthorize("hasAuthority('users.directory.search')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.directory.search",
+            serviceScopes = {"users.directory.search"})
     @GetMapping("/search")
     public UserDirectoryPageResponse search(
             @AuthenticationPrincipal GatewayPrincipal principal,
@@ -116,6 +118,8 @@ public class UserDirectoryController {
     @ApiResponse(responseCode = FORBIDDEN, description = ACCESS_DENIED_DESC)
     @ApiResponse(responseCode = "404", description = "Unknown or deleted account. `type`: `user-not-found`.")
     @PreAuthorize("hasAuthority('users.identity.lookup')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.identity.lookup",
+            serviceScopes = {"users.identity.lookup"})
     @GetMapping("/lookup/{userId}")
     public UserIdentityResponse lookup(@AuthenticationPrincipal GatewayPrincipal principal,
                                        @PathVariable UUID userId) {
@@ -142,6 +146,8 @@ public class UserDirectoryController {
     @ApiResponse(responseCode = UNAUTHORIZED, description = NOT_AUTHENTICATED_DESC)
     @ApiResponse(responseCode = FORBIDDEN, description = ACCESS_DENIED_DESC)
     @PreAuthorize("hasAuthority('users.directory.by-ids')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.directory.by-ids",
+            serviceScopes = {"users.directory.by-ids"})
     @PostMapping("/by-ids")
     public List<UserByIdResponse> byIds(@AuthenticationPrincipal GatewayPrincipal principal,
                                         @Valid @RequestBody ByIdsRequest request) {
@@ -175,6 +181,8 @@ public class UserDirectoryController {
     @ApiResponse(responseCode = UNAUTHORIZED, description = NOT_AUTHENTICATED_DESC)
     @ApiResponse(responseCode = FORBIDDEN, description = ACCESS_DENIED_DESC)
     @PreAuthorize("hasAuthority('users.directory.active-ids')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.directory.active-ids",
+            serviceScopes = {"users.directory.active-ids"})
     @GetMapping("/active-ids")
     public ActiveUserIdsPageResponse activeIds(
             @AuthenticationPrincipal GatewayPrincipal principal,

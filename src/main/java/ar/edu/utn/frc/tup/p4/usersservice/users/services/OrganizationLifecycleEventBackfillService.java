@@ -6,9 +6,10 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationReposit
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
-/** Writes each organization's current lifecycle state to the Kafka outbox once per state transition. */
+/** Writes each organization's lifecycle state to the outbox once per transition. */
 @Service
 public class OrganizationLifecycleEventBackfillService {
 
@@ -29,13 +30,23 @@ public class OrganizationLifecycleEventBackfillService {
         this.audit = auditRecorder;
     }
 
-    /** Publishes a missing lifecycle state while holding the organization row lock.
-     * The marker update and outbox insert commit or roll back together.
+    /** Publishes a missing lifecycle state with no signup domains (unrestricted).
      *
      * @param organizationId organization to reconcile
      */
     @Transactional
     public void publishIfNeeded(UUID organizationId) {
+        publishIfNeeded(organizationId, List.of());
+    }
+
+    /** Publishes a missing lifecycle state while holding the organization row lock.
+     * The marker update and outbox insert commit or roll back together.
+     *
+     * @param organizationId organization to reconcile
+     * @param allowedEmailDomains signup domains announced by a creation event
+     */
+    @Transactional
+    public void publishIfNeeded(UUID organizationId, List<String> allowedEmailDomains) {
         Organization organization = organizations.findByIdForUpdate(organizationId).orElse(null);
         if (organization == null || organization.getLifecyclePublishedStatus() == organization.getStatus()) {
             return;
@@ -46,7 +57,7 @@ public class OrganizationLifecycleEventBackfillService {
         organization.markLifecyclePublishedStatus();
 
         if (previous == null && current == Organization.Status.ACTIVE) {
-            audit.publishCreated(organization);
+            audit.publishCreated(organization, allowedEmailDomains);
         } else if (current == Organization.Status.SUSPENDED) {
             audit.publishStatus(organizationId, current, OrganizationEventType.ORGANIZATION_SUSPENDED);
         } else {

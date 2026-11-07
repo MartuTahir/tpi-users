@@ -30,6 +30,13 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
     Optional<Organization> findBySlugForUpdate(@Param("slug") String slug);
 
     /**
+     * Tells whether a name is taken, ignoring case and accents.
+     * @param name the trimmed organization name
+     * @return true when some organization has it
+     */
+    boolean existsByName(String name);
+
+    /**
      * Looks up an active organization by its public slug.
      * @param slug the organization slug.
      * @param status the status used to filter requests.
@@ -54,14 +61,12 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
     Optional<Organization> findByInitialAdminInvitationId(UUID invitationId);
 
     /**
-     * Counts other organizations that allow one exact email domain.
-     * @param organizationId organization to exclude
-     * @param domain normalized domain to count
-     * @return number of other organizations allowing the domain
+     * Reads, in one query, the trusted-devices maximum of a user's organization.
+     * @param userId the user signing in
+     * @return the organization's own value, or empty when there is none
      */
-    @Query("select count(distinct organization.id) from Organization organization "
-            + "join organization.allowedEmailDomains allowedDomain "
-            + "where organization.id <> :organizationId and allowedDomain = :domain")
-    long countOtherOrganizationsAllowingDomain(@Param("organizationId") UUID organizationId,
-                                               @Param("domain") String domain);
+    @Query("select organization.trustedDevicesMax from Organization organization, User member "
+            + "where member.id = :userId and organization.id = member.organizationId")
+    Optional<Integer> findTrustedDevicesMaxByUserId(@Param("userId") UUID userId);
+
 }

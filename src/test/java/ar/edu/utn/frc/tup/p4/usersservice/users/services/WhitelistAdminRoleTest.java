@@ -2,15 +2,14 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackActors;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.UsersErrorCode;
 import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
+import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalDomainPolicyFixtures;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -58,14 +57,12 @@ class WhitelistAdminRoleTest {
         when(entries.saveAndFlush(any(EmailWhitelist.class))).thenAnswer(call -> call.getArgument(0));
         UUID organizationId = ORGANIZATION_ID;
         Organization organization = Organization.create("tup-test", "TUP test");
-        organization.replaceAllowedEmailDomains(Set.of("frc.utn.edu.ar"));
         when(organizations.findById(organizationId)).thenReturn(Optional.of(organization));
         return new WhitelistService(entries, requests, users,
                 mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class),
                 mock(KafkaTopicsProperties.class), mock(WhitelistRequestExpirationService.class),
                 mock(StaffNotificationPort.class), null, new StaffInvitationPolicy(properties), properties,
-                new InstitutionalEmailPolicy(organizations, new InstitutionalDomainsProvider(
-                        new RegistrationProperties(List.of("utn.edu.ar"), Duration.ofDays(7)))),
+                InstitutionalDomainPolicyFixtures.policy(ORGANIZATION_ID, "frc.utn.edu.ar"),
                 organizations,
                 FactoryPackActors.of(id -> users.findByIdAndDeletedAtIsNull(id).map(User::getRole)),
                 new ActiveActorLookup(users), "https://app.example");

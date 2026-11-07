@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.invitations.staff;
 
-import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.TokenHashing;
@@ -9,12 +8,18 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.InstitutionalEmailPolicy;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.StaffInvitationRegisterRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.EmailWhitelist;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitationPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPack;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionAdministration;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.PermissionRuleException;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.OrganizationRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.StaffInvitationPackRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.UserEmailScopeGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.users.services.AvatarService;
@@ -31,11 +36,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -66,7 +73,7 @@ class StaffInvitationHandlerTest {
     private final TermsAcceptanceRecorder termsLog = mock(TermsAcceptanceRecorder.class);
     private final AvatarService avatars = mock(AvatarService.class);
     private final StaffInvitationHandler handler = new StaffInvitationHandler(tokens, users, emailPolicy,
-            new StaffInvitationProperties(), encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class), avatars);
+            encoder, mails, terms, termsLog, mock(UserUpsertedPublisher.class), avatars);
     private final UserEmailScopeGuard emailScopeGuard = mock(UserEmailScopeGuard.class);
     private final InitialPackAssignment initialPacks = mock(InitialPackAssignment.class);
     private final OrganizationRepository organizations = mock(OrganizationRepository.class);
@@ -77,6 +84,7 @@ class StaffInvitationHandlerTest {
         ReflectionTestUtils.setField(handler, "emailScopeGuard", emailScopeGuard);
         ReflectionTestUtils.setField(handler, "initialPacks", initialPacks);
         ReflectionTestUtils.setField(handler, "organizations", organizations);
+        ReflectionTestUtils.setField(handler, "invitationPacks", mock(StaffInvitationPackRepository.class));
         invitation = StaffInvitation.create(
                 EmailWhitelist.createForOrganization(ORGANIZATION_ID, EMAIL, Role.PROFESSOR, UUID.randomUUID()),
                 UUID.randomUUID(), "a".repeat(43), Instant.parse("2030-01-01T00:00:00Z"));
@@ -87,6 +95,14 @@ class StaffInvitationHandlerTest {
         TermsVersion active = mock(TermsVersion.class);
         when(active.getVersionCode()).thenReturn("v7");
         when(terms.getActiveVersion()).thenReturn(Optional.of(active));
+    }
+
+    // The no-organization calls are the platform flow, so they work on an invitation without one.
+    private void platformInvitation() {
+        invitation = StaffInvitation.create(
+                EmailWhitelist.createForOrganization(null, EMAIL, Role.PROFESSOR, UUID.randomUUID()),
+                UUID.randomUUID(), "a".repeat(43), Instant.parse("2030-01-01T00:00:00Z"));
+        when(tokens.peek(TOKEN)).thenReturn(invitation);
     }
 
     private User existing(AccountStatus status, boolean deleted) {
@@ -221,11 +237,13 @@ class StaffInvitationHandlerTest {
 
     @Test
     void thePeekCarriesTheInvitedEmailForTheReadOnlyField() {
+        platformInvitation();
         assertThat(handler.peek(TOKEN).email()).isEqualTo(EMAIL);
     }
 
     @Test
     void aPhotoOfThisInvitationIsStagedWithTheRegistration() {
+        platformInvitation();
         when(tokens.stageRegistration(any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
@@ -237,6 +255,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aPhotoThatDoesNotPassTheCheckIsRefusedOnTheFormBeforeAnythingIsStaged() {
+        platformInvitation();
         doThrow(ApiException.invalidAvatar("The uploaded file is not an allowed image type."))
                 .when(avatars).checkInvitationUpload(TOKEN_HASH, PENDING_KEY);
 
@@ -250,6 +269,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void withoutAPhotoNothingIsChecked() {
+        platformInvitation();
         when(tokens.stageRegistration(any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
@@ -260,6 +280,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aBlankPhotoKeyIsNoPhotoAndDoesNotStopTheRegistration() {
+        platformInvitation();
         when(tokens.stageRegistration(any(), any(), any(), any()))
                 .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
 
@@ -271,6 +292,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aBlankStagedKeyPromotesNothing() {
+        platformInvitation();
         when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(
                 new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", " "));
@@ -282,6 +304,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void aPhotoThatIsGoneAtTheCodeStepDoesNotCostTheAccount() {
+        platformInvitation();
         when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(
                 new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", PENDING_KEY));
@@ -324,6 +347,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void theStagedPhotoBecomesTheAvatarOfTheNewAccount() {
+        platformInvitation();
         when(tokens.consumeAfterOtp(TOKEN, "123456")).thenReturn(invitation);
         when(tokens.consumeRegistration(invitation.getId())).thenReturn(
                 new StaffInvitationTokenService.StageRegistration("Ana", "Perez", "hashed", "v7", PENDING_KEY));
@@ -338,6 +362,7 @@ class StaffInvitationHandlerTest {
 
     @Test
     void withoutAPhotoNothingIsPromoted() {
+        platformInvitation();
         codeIsRight();
 
         handler.verifyOtp(TOKEN, "123456");
@@ -464,5 +489,125 @@ class StaffInvitationHandlerTest {
 
         assertThatThrownBy(() -> handler.resendOtp(TOKEN, ORGANIZATION_ID)).isInstanceOfSatisfying(ApiException.class,
                 e -> assertThat(e.getCode()).isEqualTo(ApiException.invitationLocked().getCode()));
+    }
+
+    // ---- invitations of the platform ----
+
+
+    private static final UUID PACK_ID = UUID.fromString("00000000-0000-4000-8000-0000000000aa");
+
+    private void inviterHolds(String... permissions) {
+        EffectivePermissionService calculator = mock(EffectivePermissionService.class);
+        when(calculator.snapshot(invitation.getInviterId())).thenReturn(Optional.of(
+                new EffectivePermissionService.Snapshot(invitation.getInviterId(), null, 1L, Set.of(permissions))));
+        ReflectionTestUtils.setField(handler, "effectivePermissions", calculator);
+    }
+
+    private PermissionAdministration invitedWithPack() {
+        PermissionAdministration administration = mock(PermissionAdministration.class);
+        StaffInvitationPackRepository carried = mock(StaffInvitationPackRepository.class);
+        when(carried.findByInvitationId(invitation.getId()))
+                .thenReturn(List.of(StaffInvitationPack.of(invitation.getId(), PACK_ID)));
+        ReflectionTestUtils.setField(handler, "administration", administration);
+        ReflectionTestUtils.setField(handler, "invitationPacks", carried);
+        return administration;
+    }
+
+    @Test
+    void anInvitationOfAnOrganizationNeverOpensWithoutThatOrganization() {
+        assertInvalid(() -> handler.peek(TOKEN));
+        assertInvalid(() -> handler.register(form(PASSWORD, PASSWORD, "v7")));
+        assertInvalid(() -> handler.verifyOtp(TOKEN, "123456"));
+        verify(tokens, never()).stageRegistration(any(), any(), any(), any());
+        verify(tokens, never()).consumeAfterOtp(eq(TOKEN), anyString());
+    }
+
+    @Test
+    void aPlatformInvitationAcceptsAnyAddress() {
+        platformInvitation();
+        when(tokens.stageRegistration(any(), any(), any(), any()))
+                .thenReturn(new StaffInvitationTokenService.Challenge(invitation, "111111"));
+
+        handler.register(form(PASSWORD, PASSWORD, "v7"));
+
+        verify(emailPolicy, never()).validate(anyString(), any(UUID.class));
+        verify(emailPolicy, never()).validate(anyString(), anyList());
+    }
+
+    @Test
+    void aPlatformInvitationRegistersAnAccountWithoutOrganization() {
+        platformInvitation();
+        codeIsRight();
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        verify(users).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getId()).isEqualTo(id);
+        assertThat(saved.getValue().getOrganizationId()).isNull();
+        assertThat(saved.getValue().mustChangePassword()).isFalse();
+        // The default pack of new platform accounts must not add more than the operator picked.
+        verify(initialPacks, never()).forNewAccount(any(), any(), any());
+    }
+
+    @Test
+    void aPlatformInvitationWithoutPacksGivesTheReadOnlyPack() {
+        platformInvitation();
+        codeIsRight();
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        verify(initialPacks).give(id, FactoryPack.PLATFORM_VIEWER);
+    }
+
+    @Test
+    void aPlatformInvitationGivesItsPacksToTheNewAccountAsTheInviter() {
+        platformInvitation();
+        codeIsRight();
+        inviterHolds("platform.account.write", "platform.access.write");
+        PermissionAdministration administration = invitedWithPack();
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        verify(administration).assignPack(invitation.getInviterId(), id, PACK_ID);
+        verify(initialPacks, never()).give(id, FactoryPack.PLATFORM_VIEWER);
+    }
+
+    @Test
+    void aPlatformInvitationWhoseInviterLostAccessGivesNothing() {
+        platformInvitation();
+        codeIsRight();
+        inviterHolds("platform.account.write");
+        PermissionAdministration administration = invitedWithPack();
+
+        assertThatThrownBy(() -> handler.verifyOtp(TOKEN, "123456")).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getCode()).isEqualTo(ApiException.invitationNoLongerValid().getCode()));
+
+        verify(administration, never()).assignPack(any(), any(), any());
+    }
+
+    @Test
+    void aPlatformInvitationWhosePackIsGoneTellsToAskForANewOne() {
+        platformInvitation();
+        codeIsRight();
+        inviterHolds("platform.account.write", "platform.access.write");
+        PermissionAdministration administration = invitedWithPack();
+        doThrow(new PermissionRuleException(PermissionRuleException.Rule.NOT_FOUND, Set.of(), "not found"))
+                .when(administration).assignPack(any(), any(), any());
+
+        assertThatThrownBy(() -> handler.verifyOtp(TOKEN, "123456")).isInstanceOfSatisfying(ApiException.class,
+                e -> assertThat(e.getCode()).isEqualTo(ApiException.invitationNoLongerValid().getCode()));
+    }
+
+    @Test
+    void aPlatformInvitationWithoutPacksStillGivesTheReadOnlyPackWhenTheInviterIsGone() {
+        platformInvitation();
+        codeIsRight();
+        // No snapshot for the inviter at all: suspended or deleted since the invitation.
+        ReflectionTestUtils.setField(handler, "effectivePermissions", mock(EffectivePermissionService.class));
+
+        UUID id = handler.verifyOtp(TOKEN, "123456");
+
+        verify(initialPacks).give(id, FactoryPack.PLATFORM_VIEWER);
     }
 }

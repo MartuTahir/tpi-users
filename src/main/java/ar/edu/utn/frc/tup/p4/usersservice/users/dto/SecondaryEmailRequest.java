@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 /**
  * Asks to store a backup address.
  *
- * @param email             the personal address
+ * @param email             the backup address (any domain)
  * @param acceptGoogleUnlink whether the person accepts that a different address unlinks the Google
  *                           account; ignored when the address is Google's own or none is linked
  */

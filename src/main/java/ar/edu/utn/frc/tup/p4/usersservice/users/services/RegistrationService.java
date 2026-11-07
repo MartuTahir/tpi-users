@@ -235,13 +235,10 @@ public class RegistrationService {
     @SuppressWarnings("PMD.PreserveStackTrace")
     public void registerStudent(String firstNames, String lastNames, String legajo, String email,
                                 String password, String invitationCode, String termsVersion, UUID organizationId) {
-        // SPEC §16.1 - a student's e-mail must belong to an institutional domain
-        // (configurable). To extend this to PROFESSOR or GESTOR later, call
-        // institutionalEmail.validate(email) at the top of the matching method.
-        institutionalEmail.validate(email, organizationId);
         if (organizationId == null) {
             throw ApiException.invalidInvitation();
         }
+        institutionalEmail.validate(email, organizationId);
         User u = create(firstNames, lastNames, email, password, Role.STUDENT, termsVersion, organizationId);
         // Unique across the whole organization history (DEC-50), unlike the
         // e-mail (DEC-21): a deactivated account keeps blocking that legajo.

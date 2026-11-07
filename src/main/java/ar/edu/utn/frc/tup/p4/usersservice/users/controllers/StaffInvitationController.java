@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -51,7 +52,7 @@ public class StaffInvitationController {
     @ApiResponse(responseCode = "200", description = "Invitation role, next step, and expiry.")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationPeekResponse peek(@Valid @RequestBody StaffInvitationResendOtpRequest request) {
-        return handler.peek(request.token(), organizations.requireActive(request.organizationSlug()).getId());
+        return handler.peek(request.token(), scope(request.organizationSlug()));
     }
 
     /**
@@ -67,7 +68,7 @@ public class StaffInvitationController {
             description = "`type`: `invalid-avatar` or `avatar-not-uploaded` when `avatar_key` does not pass the photo check.")
     @ApiResponse(responseCode = "404", description = "`type`: `invalid-invitation`.")
     public StaffInvitationStepResponse register(@Valid @RequestBody StaffInvitationRegisterRequest request) {
-        return handler.register(request, organizations.requireActive(request.organizationSlug()).getId());
+        return handler.register(request, scope(request.organizationSlug()));
     }
 
     /**
@@ -98,7 +99,12 @@ public class StaffInvitationController {
     @Operation(summary = "Resends the generic invitation mailbox challenge")
     @ApiResponse(responseCode = "202", description = "Accepted with an empty response body.")
     public ResponseEntity<Void> resend(@Valid @RequestBody StaffInvitationResendOtpRequest request) {
-        handler.resendOtp(request.token(), organizations.requireActive(request.organizationSlug()).getId());
+        handler.resendOtp(request.token(), scope(request.organizationSlug()));
         return ResponseEntity.status(HttpStatus.ACCEPTED).build();
+    }
+
+    // An invitation without a slug belongs to the platform, which has no organization.
+    private UUID scope(String slug) {
+        return slug == null || slug.isBlank() ? null : organizations.requireActive(slug).getId();
     }
 }

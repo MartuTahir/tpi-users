@@ -55,7 +55,7 @@ class FactoryPackCatalogueTest {
 
     @Test
     void theComposeSnapshotContainsTheServiceHandoffPermissions() {
-        assertThat(catalogue.size()).isEqualTo(337);
+        assertThat(catalogue.size()).isEqualTo(336);
         assertThat(catalogue.codes()).contains(
                 "backoffice.parameter.read", "engine-challenge.marketplace.read",
                 "notifications.moderation-history.read", "notifications.retention.write",
@@ -110,5 +110,20 @@ class FactoryPackCatalogueTest {
                 assertThat(pack.permissions()).doesNotContainAnyElementsOf(configurationWrites);
             }
         }
+    }
+
+    @Test
+    void legalTermsPermissionsBelongOnlyToThePlatformSuperAdministrator() {
+        var legalTerms = java.util.Set.of("users.legal-terms.read", "users.legal-terms.write");
+
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).containsAll(legalTerms);
+        for (FactoryPack pack : FactoryPack.values()) {
+            if (pack != FactoryPack.PLATFORM_SUPER_ADMIN) {
+                assertThat(pack.permissions()).as(pack.name()).doesNotContainAnyElementsOf(legalTerms);
+            }
+        }
+        assertThat(FactoryPack.ADMIN.permissions()).doesNotContainAnyElementsOf(legalTerms);
+        assertThat(FactoryPack.ORG_ADMIN.permissions()).doesNotContainAnyElementsOf(legalTerms);
+        assertThat(FactoryPack.PLATFORM_VIEWER.permissions()).doesNotContainAnyElementsOf(legalTerms);
     }
 }

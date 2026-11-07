@@ -277,7 +277,8 @@ class MiniProfileIT extends AbstractIntegrationTest {
 
     @Test
     void batch_mini_profiles_from_a_service_without_organization_are_rejected_not_scoped_to_tup() throws Exception {
-        assertProblem(postAsService("users.profile.mini.read", "", idsBody(List.of(target))), 403, "access-denied");
+        assertProblem(postAsService("users.profile.mini.read", "", idsBody(List.of(target))), 403,
+                "organization-required");
     }
 
     @Test
@@ -287,7 +288,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.read"), target);
 
-        assertProblem(response, 403, "access-denied");
+        assertProblem(response, 403, "organization-required");
     }
 
     @Test
@@ -296,6 +297,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         HttpResponse<String> fullProfile = HttpClient.newHttpClient().send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_SCOPES, "users.profile.mini.read")
                 .uri(URI.create("http://localhost:" + port + "/api/users/profile/" + target))
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -399,6 +401,7 @@ class MiniProfileIT extends AbstractIntegrationTest {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
                 .header(IdentityHeaders.USER_ID, caller.toString())
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ROLES, role), ref);
     }
 
@@ -437,10 +440,15 @@ class MiniProfileIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> postAsService(String scopes, String query, String body)
             throws IOException, InterruptedException {
-        return sendPost(HttpRequest.newBuilder()
+        // The signed header carries the organization the query asserts; no query means no organization at all.
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, scopes), query, body);
+                .header(IdentityHeaders.SERVICE_SCOPES, scopes);
+        if (query.startsWith("?organization_id=")) {
+            builder.header(IdentityHeaders.ORGANIZATION_ID, query.substring("?organization_id=".length()));
+        }
+        return sendPost(builder, query, body);
     }
 
     private HttpResponse<String> sendPost(HttpRequest.Builder builder, String query, String body)

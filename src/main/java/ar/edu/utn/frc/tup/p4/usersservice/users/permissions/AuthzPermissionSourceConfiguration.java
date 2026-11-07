@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 
 /** Supplies the authorization starter from Users' local effective-permission calculation. */
 @Configuration(proxyBeanMethods = false)
+@SuppressWarnings("PMD.CommentSize")
 public class AuthzPermissionSourceConfiguration {
 
     /**

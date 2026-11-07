@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "users.storage.endpoint=http://127.0.0.1:1", "users.storage.access-key=test-access",
         "users.storage.secret-key=test-secret"})
 class AssetStorageUnavailableIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -51,6 +52,7 @@ class AssetStorageUnavailableIT extends AbstractIntegrationTest {
                         URI.create("http://localhost:" + port + "/api/users/assets/confirm"))
                 .header("Content-Type", "application/json")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "roadmap-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"key\":\"pending/roadmap-service/"

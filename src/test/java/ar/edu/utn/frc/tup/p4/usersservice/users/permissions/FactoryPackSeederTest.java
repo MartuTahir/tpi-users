@@ -106,6 +106,34 @@ class FactoryPackSeederTest {
     }
 
     @Test
+    void aFreshDatabaseSeedsTheGitWriteIntoTheAdministratorPacksOnly() {
+        seeder.seed();
+
+        PermissionPack admin = saved.stream().filter(p -> p.getKey().equals("ADMIN")).findFirst().orElseThrow();
+        PermissionPack orgAdmin = saved.stream().filter(p -> p.getKey().equals("ORG_ADMIN")).findFirst()
+                .orElseThrow();
+        PermissionPack platform = saved.stream().filter(p -> p.getKey().equals("PLATFORM_SUPER_ADMIN")).findFirst()
+                .orElseThrow();
+        assertThat(admin.getPermissions()).contains("backoffice.git.write");
+        assertThat(orgAdmin.getPermissions()).contains("backoffice.git.write");
+        assertThat(platform.getPermissions()).doesNotContain("backoffice.git.write");
+    }
+
+    @Test
+    void aPlatformPairAlreadySeenStaysBecauseTheSeederCannotRemoveIt() {
+        storeAllAsSeen();
+        Set<String> legacy = new HashSet<>(FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
+        legacy.add("backoffice.git.write");
+        PermissionPack platform = store(FactoryPack.PLATFORM_SUPER_ADMIN, legacy);
+        seenCodes.put(FactoryPack.PLATFORM_SUPER_ADMIN.name(), Set.copyOf(legacy));
+
+        seeder.seed();
+
+        assertThat(platform.getPermissions()).contains("backoffice.git.write");
+        assertThat(recorded).isEmpty();
+    }
+
+    @Test
     void aPackNeverReconciledIsAlignedOnceWithoutAuditEvents() {
         storeAllAsSeen();
         seenCodes.remove(FactoryPack.GESTOR.name());
@@ -146,7 +174,7 @@ class FactoryPackSeederTest {
     @Test
     void aCodeNeverSeenIsSeededOnceWithItsAuditLine() {
         storeAllAsSeen();
-        String missing = "users.platform-settings.write";
+        String missing = "platform.organization.write";
         Set<String> platformPermissions = new HashSet<>(FactoryPack.PLATFORM_SUPER_ADMIN.permissions());
         platformPermissions.remove(missing);
         seenCodes.put(FactoryPack.PLATFORM_SUPER_ADMIN.name(), Set.copyOf(platformPermissions));
@@ -189,7 +217,9 @@ class FactoryPackSeederTest {
 
         Map<String, Set<String>> defaults = BasePacks.catalogDefaults(catalog);
 
-        assertThat(defaults.get("ORG_ADMIN")).isEqualTo(defaults.get("ADMIN")).contains("course.stats.read");
+        assertThat(defaults.get("ADMIN")).contains("backoffice.git.write");
+        assertThat(defaults.get("ORG_ADMIN")).isEqualTo(defaults.get("ADMIN"))
+                .contains("course.stats.read", "backoffice.git.write");
         for (FactoryPack pack : FactoryPack.values()) {
             assertThat(defaults.getOrDefault(pack.name(), Set.of())).as(pack.name()).isEqualTo(pack.permissions());
         }

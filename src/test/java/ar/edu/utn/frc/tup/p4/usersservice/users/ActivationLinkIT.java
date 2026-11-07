@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.EphemeralTokenService;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.tx.RollbackWrapper;
@@ -31,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * RF-USR-04 - step 2: proving possession of the e-mail is a single-use LINK,
  * single use. This IT covers release criterion #26.
  */
-@Import({TestActivationSpy.Config.class, RollbackWrapper.Config.class, TestRosterStub.Config.class})
+@Import({TestActivationSpy.Config.class, RollbackWrapper.Config.class, TestRosterStub.Config.class, FakeBackoffice.Config.class})
 class ActivationLinkIT extends AbstractIntegrationTest {
 
     private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");

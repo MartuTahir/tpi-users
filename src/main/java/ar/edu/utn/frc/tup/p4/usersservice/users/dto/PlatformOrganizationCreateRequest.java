@@ -15,8 +15,12 @@ import java.util.List;
  * @param initialAdminEmail first administrator mailbox
  * @param allowedEmailDomains domains accepted for new organization accounts
  * @param displayName optional login/sidebar/topbar name, defaults to the name
- * @param logoUrl optional https logo URL
+ * @param logoUrl optional external https logo URL; mutually exclusive with {@code logoKey}
  * @param primaryColor optional hex brand color
+ * @param logoKey optional key of an uploaded logo (from {@code POST .../logo/upload-url}); it is promoted in the
+ *        same transaction as the creation and ignored when the request recovers an existing organization
+ * @param gitLinkRequired optional; whether students must link a Git provider to finish onboarding, defaults to
+ *        true when omitted
  */
 // Field length constants and @param documentation keep the API contract explicit.
 @SuppressWarnings("PMD.CommentSize")
@@ -36,7 +40,12 @@ public record PlatformOrganizationCreateRequest(
         @JsonProperty("logo_url") String logoUrl,
         @Size(max = OrganizationBranding.MAX_COLOR_LENGTH)
         @Pattern(regexp = OrganizationBranding.COLOR_PATTERN)
-        @JsonProperty("primary_color") String primaryColor) {
+        @JsonProperty("primary_color") String primaryColor,
+        @Size(max = MAX_LOGO_KEY_LENGTH) @JsonProperty("logo_key") String logoKey,
+        @JsonProperty("git_link_required") Boolean gitLinkRequired) {
+
+    /** Maximum uploaded-logo object key length. */
+    static final int MAX_LOGO_KEY_LENGTH = 512;
 
     /** Maximum organization name length. */
     static final int MAX_NAME_LENGTH = 160;

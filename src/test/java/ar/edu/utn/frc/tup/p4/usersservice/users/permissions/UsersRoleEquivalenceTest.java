@@ -62,8 +62,6 @@ class UsersRoleEquivalenceTest {
             Map.entry("LegalAdminController#cancel", Set.of("users.legal-terms.write")),
             Map.entry("LegalAdminController#delete", Set.of("users.legal-terms.write")),
             Map.entry("LegalAdminController#updateSettings", Set.of("users.legal-terms.write")),
-            Map.entry("PlatformSettingsController#gitLink", Set.of("users.platform-settings.write")),
-            Map.entry("PlatformSettingsController#changeGitLink", Set.of("users.platform-settings.write")),
             Map.entry("PlatformStatsController#stats", Set.of("platform.user-stats.read"))));
 
     /** Controller#method to the person roles allowed before permission enforcement. */
@@ -100,9 +98,31 @@ class UsersRoleEquivalenceTest {
 
     /** Platform-only permissions use the platform pack for their default grant. */
     private static final Map<String, Set<String>> PLATFORM_ROLE_EXCEPTIONS = Map.of(
-            "PlatformSettingsController#gitLink", Set.of("ADMIN"),
-            "PlatformSettingsController#changeGitLink", Set.of("ADMIN"),
             "PlatformStatsController#stats", Set.of("ADMIN"));
+
+    /**
+     * Legal terms endpoints are platform-only: no person role holds their permissions any more, so the
+     * role-to-pack equivalence below does not apply to them (see {@link #legalTermsAreHeldByNoPersonRole()}).
+     */
+    private static final Set<String> PLATFORM_ONLY_PERMISSIONS =
+            Set.of("users.legal-terms.read", "users.legal-terms.write");
+
+    // An endpoint with no mapped permission is not platform-only: containsAll is true for an empty set,
+    // which would skip it silently instead of comparing it.
+    /**
+     * Tells whether a guarded endpoint is closed to every organization role: its permission is held only by
+     * platform accounts.
+     *
+     * @param endpoint the {@code Controller#method} key
+     * @return {@code true} for the legal terms routes and the platform statistics
+     */
+    static boolean isPlatformOnly(String endpoint) {
+        return isPlatformOnly(PERMISSION_OF.get(endpoint)) || PLATFORM_ROLE_EXCEPTIONS.containsKey(endpoint);
+    }
+
+    private static boolean isPlatformOnly(Set<String> permissions) {
+        return permissions != null && !permissions.isEmpty() && PLATFORM_ONLY_PERMISSIONS.containsAll(permissions);
+    }
 
     private static final Map<String, Set<String>> GUARDED_PERMISSIONS = new TreeMap<>();
     private static final Map<String, Set<String>> GUARDED_LEGACY_ROLES = new TreeMap<>();
@@ -171,14 +191,14 @@ class UsersRoleEquivalenceTest {
     void factoryPackGivesAccessToTheSameEndpointsTheRoleHadBefore(String role) {
         Set<String> byRole = new TreeSet<>();
         ROLES_OF.forEach((endpoint, roles) -> {
-            if (roles.contains(role)) {
+            if (roles.contains(role) && !isPlatformOnly(PERMISSION_OF.get(endpoint))) {
                 byRole.add(endpoint);
             }
         });
         Set<String> held = FactoryPack.forRole(role).permissions();
         Set<String> byPermission = new TreeSet<>();
         PERMISSION_OF.forEach((endpoint, permission) -> {
-            if (permission.stream().anyMatch(held::contains)) {
+            if (!isPlatformOnly(permission) && permission.stream().anyMatch(held::contains)) {
                 byPermission.add(endpoint);
             }
         });
@@ -189,11 +209,23 @@ class UsersRoleEquivalenceTest {
     @Test
     void eachPermissionIsHeldByExactlyItsPreviousFactoryRoles() {
         PERMISSION_OF.forEach((endpoint, permission) -> {
+            if (isPlatformOnly(permission)) {
+                return;
+            }
             Set<String> rolesHoldingPermission = PERSON_ROLES.stream()
                     .filter(role -> permission.stream().anyMatch(FactoryPack.forRole(role).permissions()::contains))
                     .collect(java.util.stream.Collectors.toSet());
             assertThat(rolesHoldingPermission).as(endpoint).isEqualTo(ROLES_OF.getOrDefault(endpoint, Set.of()));
         });
+    }
+
+    @Test
+    void legalTermsAreHeldByNoPersonRole() {
+        for (String role : PERSON_ROLES) {
+            assertThat(FactoryPack.forRole(role).permissions()).as(role)
+                    .doesNotContainAnyElementsOf(PLATFORM_ONLY_PERMISSIONS);
+        }
+        assertThat(FactoryPack.PLATFORM_SUPER_ADMIN.permissions()).containsAll(PLATFORM_ONLY_PERMISSIONS);
     }
 
     @Test

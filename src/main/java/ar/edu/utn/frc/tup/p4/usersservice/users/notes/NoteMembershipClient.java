@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.users.notes;
 import java.util.UUID;
 
 /** Server-side academic authority, never a frontend directory decision. */
+@SuppressWarnings("PMD.CommentSize")
 public interface NoteMembershipClient {
     /** Fail-closed result of one individual membership check. */
     enum Access {

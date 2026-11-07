@@ -3,10 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackActors;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.ActorPermissions;
 import ar.edu.utn.frc.tup.p4.usersservice.config.KafkaTopicsProperties;
-import ar.edu.utn.frc.tup.p4.usersservice.config.RegistrationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.config.StaffInvitationProperties;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.AccountEventPublisher;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.InstitutionalDomainsProvider;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.NotificationEventPublisher;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.GatewayPrincipal;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
@@ -47,7 +45,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
@@ -84,8 +81,7 @@ class WhitelistPaginationTest {
             mock(NotificationEventPublisher.class), mock(AccountEventPublisher.class), mock(KafkaTopicsProperties.class),
             mock(WhitelistRequestExpirationService.class), mock(StaffNotificationPort.class), null,
             new StaffInvitationPolicy(), new StaffInvitationProperties(),
-            new InstitutionalEmailPolicy(new InstitutionalDomainsProvider(
-                    new RegistrationProperties(List.of("frc.utn.edu.ar"), Duration.ofDays(7)))),
+            InstitutionalDomainPolicyFixtures.policy(TUP_ID, "frc.utn.edu.ar"),
             null,
             actorPermissions,
             new ActiveActorLookup(users), "https://app.example");

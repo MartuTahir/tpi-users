@@ -25,6 +25,7 @@ import java.util.UUID;
  * contract with no field a role could unlock.
  */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class MiniProfileService {
 
     /** User persistence. */

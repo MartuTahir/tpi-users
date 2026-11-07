@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -31,6 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * closes it, and capabilities reflect the effective permission set.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// Permission-only decisions, never the role header; a 1 ms cache so a grant or a revocation shows at once.
+@TestPropertySource(properties = {"authz.mode=on", "authz.cache.ttl=1ms"})
+@Import(FakeBackoffice.Config.class)
 class UsersPermissionOnlyIT extends AbstractIntegrationTest {
 
     private static final String ACCESS_DENIED = "access-denied";
@@ -89,9 +95,8 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
                 .doesNotContain("\"" + permission + "\"");
 
         grant(caller, permission);
-        if (endpoint.equals("WhitelistController#add") || endpoint.equals("WhitelistController#remove")) {
-            assertThat(denied(endpoint, caller)).as("whitelist hierarchy still excludes students").isTrue();
-            assertThat(capabilities(caller)).contains("\"" + permission + "\"");
+        if (UsersRoleEquivalenceTest.isPlatformOnly(endpoint)) {
+            assertThat(denied(endpoint, caller)).as("a loose organization grant never opens %s", endpoint).isTrue();
             revoke(caller, permission);
             return;
         }
@@ -111,6 +116,8 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
         UUID student = account(Role.STUDENT);
         UUID caller = account(Role.STUDENT);
 
+        // The route opens with the directory permission; the users permissions then widen what it lists.
+        grant(caller, UsersPermissions.DIRECTORY_READ);
         grant(caller, UsersPermissions.USERS_READ);
         Response staffOnly = call("GET", "/api/users", null, caller);
         assertThat(staffOnly.status()).isEqualTo(200);
@@ -173,6 +180,30 @@ class UsersPermissionOnlyIT extends AbstractIntegrationTest {
             case "AccessHistoryController#userHistory" -> call("GET",
                     "/api/users/" + target + "/access-history", null, caller);
             case "AuditController#list" -> call("GET", "/api/users/admin/audit", null, caller);
+            case "AdminStatsController#stats" -> call("GET", "/api/users/admin/stats", null, caller);
+            case "PlatformStatsController#stats" -> call("GET", "/api/users/platform/stats", null, caller);
+            case "RequestCollectionController#list" -> call("GET", "/api/users/whitelist/requests/paged", null,
+                    caller);
+            case "RequestCollectionController#summary" -> call("GET", "/api/users/whitelist/requests/summary", null,
+                    caller);
+            case "LegalAdminController#termsAudit" -> call("GET", "/api/users/admin/legal/terms-audit", null, caller);
+            case "LegalAdminController#list" -> call("GET", "/api/users/admin/legal/terms-versions", null, caller);
+            case "LegalAdminController#getSettings" -> call("GET", "/api/users/admin/legal/settings", null, caller);
+            case "LegalAdminController#create" -> call("POST", "/api/users/admin/legal/terms-versions",
+                    "{\"version_code\":\"v9.9.9\",\"sections\":{\"STUDENT\":{\"intro\":\"x\"}},"
+                            + "\"change_summary\":{\"es\":\"x\"}}", caller);
+            case "LegalAdminController#edit" -> call("PATCH", "/api/users/admin/legal/terms-versions/" + target,
+                    "{\"sections\":{\"STUDENT\":{\"intro\":\"x\"}},\"change_summary\":{\"es\":\"x\"}}",
+                    caller);
+            case "LegalAdminController#schedule" -> call("POST",
+                    "/api/users/admin/legal/terms-versions/" + target + "/schedule",
+                    "{\"effective_from\":\"2030-01-01T00:00:00Z\"}", caller);
+            case "LegalAdminController#cancel" -> call("POST",
+                    "/api/users/admin/legal/terms-versions/" + target + "/cancel", null, caller);
+            case "LegalAdminController#delete" -> call("DELETE",
+                    "/api/users/admin/legal/terms-versions/" + target, null, caller);
+            case "LegalAdminController#updateSettings" -> call("PATCH", "/api/users/admin/legal/settings",
+                    "{\"min_days_between_versions\":1,\"fallback_locale\":\"es\"}", caller);
             default -> throw new IllegalArgumentException("No HTTP request defined for " + endpoint);
         };
         return response.status() == 403 && response.body().contains(ACCESS_DENIED);

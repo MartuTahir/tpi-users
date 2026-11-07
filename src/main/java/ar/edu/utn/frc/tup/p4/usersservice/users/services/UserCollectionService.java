@@ -20,6 +20,7 @@ import java.util.Objects;
 
 /** Database-paged counterpart of the legacy user directory. */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class UserCollectionService {
     /** Account repository. */
     private final UserRepository users;
@@ -100,6 +101,8 @@ public class UserCollectionService {
                 && effective.permissions().contains(UsersPermissions.USERS_CREATE);
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private UserListItemResponse project(User row) {
         return UserListRows.of(row, publicRefs, images);
     }

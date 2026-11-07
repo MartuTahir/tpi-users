@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.UUID;
 
-/** Backfills lifecycle events after the Redis organization status publisher has run. */
+/** Backfills lifecycle events after the Redis status publisher has run. */
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE)
 public final class OrganizationLifecycleEventBackfillRunner implements ApplicationRunner {
@@ -38,7 +38,7 @@ public final class OrganizationLifecycleEventBackfillRunner implements Applicati
         this.backfill = backfillService;
     }
 
-    /** Attempts every organization independently so an outbox failure cannot stop Redis publication or startup. */
+    /** Tries each organization independently so one failure cannot stop startup. */
     @Override
     public void run(ApplicationArguments args) {
         List<UUID> organizationIds;

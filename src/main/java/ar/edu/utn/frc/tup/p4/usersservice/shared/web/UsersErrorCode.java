@@ -33,6 +33,10 @@ public enum UsersErrorCode {
     UNAUTHENTICATED(ErrorTypes.NOT_AUTHENTICATED, HttpStatus.UNAUTHORIZED),
     /** The caller is known but not allowed to do this. */
     FORBIDDEN(ErrorTypes.ACCESS_DENIED, HttpStatus.FORBIDDEN),
+    /** The asserted organization differs from the signed gateway organization. */
+    ORGANIZATION_MISMATCH(ErrorTypes.ORGANIZATION_MISMATCH, HttpStatus.FORBIDDEN),
+    /** A tenant service call has no signed organization context. */
+    ORGANIZATION_REQUIRED(ErrorTypes.ORGANIZATION_REQUIRED, HttpStatus.FORBIDDEN),
     /** A write conflicts with existing data (not e-mail, not legajo). */
     CONFLICT(ErrorTypes.CONFLICT, HttpStatus.CONFLICT),
     /** Unexpected failure; the body carries no internal detail. */
@@ -54,6 +58,8 @@ public enum UsersErrorCode {
     USERS_SESSION_SUPERSEDED(ErrorTypes.SESSION_SUPERSEDED, HttpStatus.UNAUTHORIZED),
     /** The account is not active; {@code params.accountStatus}. */
     USERS_PENDING_ACCOUNT(ErrorTypes.PENDING_ACCOUNT, HttpStatus.FORBIDDEN),
+    /** The account is suspended by a platform operator. */
+    USERS_ACCOUNT_SUSPENDED(ErrorTypes.ACCOUNT_SUSPENDED, HttpStatus.FORBIDDEN),
     /** The password must be changed before continuing. */
     USERS_PASSWORD_CHANGE_REQUIRED(ErrorTypes.PASSWORD_CHANGE_REQUIRED, HttpStatus.FORBIDDEN),
     /** The onboarding is not complete. */
@@ -74,6 +80,12 @@ public enum UsersErrorCode {
     USERS_LAST_ORG_ADMIN(ErrorTypes.LAST_ORG_ADMIN, HttpStatus.CONFLICT),
     /** The change clashes with the current state of packs or assignments. */
     USERS_PERMISSION_CONFLICT(ErrorTypes.PERMISSION_CONFLICT, HttpStatus.CONFLICT),
+    /** Another live pack of the same scope already has that name. */
+    USERS_PERMISSION_PACK_NAME_TAKEN(ErrorTypes.PERMISSION_PACK_NAME_TAKEN, HttpStatus.CONFLICT),
+    /** Another organization already has that name. */
+    USERS_ORGANIZATION_NAME_TAKEN(ErrorTypes.ORGANIZATION_NAME_TAKEN, HttpStatus.CONFLICT),
+    /** Another organization already has that slug. */
+    USERS_ORGANIZATION_SLUG_TAKEN(ErrorTypes.ORGANIZATION_SLUG_TAKEN, HttpStatus.CONFLICT),
     /** The account-state change is not allowed; {@code from}, {@code to}. */
     USERS_INVALID_TRANSITION(ErrorTypes.INVALID_TRANSITION, HttpStatus.CONFLICT),
     /** An active account already has that e-mail. */
@@ -124,6 +136,10 @@ public enum UsersErrorCode {
     USERS_BANNER_NOT_UPLOADED(ErrorTypes.BANNER_NOT_UPLOADED, HttpStatus.NOT_FOUND),
     /** Another banner change was saved first. */
     USERS_BANNER_CONFLICT(ErrorTypes.BANNER_CONFLICT, HttpStatus.CONFLICT),
+    /** The organization logo has a disallowed type, size or content. */
+    USERS_INVALID_LOGO(ErrorTypes.INVALID_LOGO, HttpStatus.BAD_REQUEST),
+    /** No organization logo was uploaded for that key. */
+    USERS_LOGO_NOT_UPLOADED(ErrorTypes.LOGO_NOT_UPLOADED, HttpStatus.BAD_REQUEST),
     /** The asset has a disallowed type, size or content. */
     USERS_INVALID_ASSET(ErrorTypes.INVALID_ASSET, HttpStatus.BAD_REQUEST),
     /** No asset was uploaded for that key. */
@@ -140,10 +156,14 @@ public enum UsersErrorCode {
     USERS_INVALID_INVITATION(ErrorTypes.INVALID_INVITATION, HttpStatus.NOT_FOUND),
     /** Too many wrong course codes burned the invitation. */
     USERS_INVITATION_LOCKED(ErrorTypes.INVITATION_LOCKED, HttpStatus.CONFLICT),
+    /** Whoever invited can no longer give what the invitation carried, or a pack is gone. */
+    USERS_INVITATION_NO_LONGER_VALID(ErrorTypes.INVITATION_NO_LONGER_VALID, HttpStatus.CONFLICT),
     /** The backup address belongs to another account. */
     USERS_SECONDARY_EMAIL_TAKEN(ErrorTypes.SECONDARY_EMAIL_TAKEN, HttpStatus.CONFLICT),
-    /** The backup address must be a personal e-mail. */
+    /** The backup or Google address is missing. The type name is kept for compatibility. */
     USERS_INSTITUTIONAL_EMAIL(ErrorTypes.INSTITUTIONAL_EMAIL, HttpStatus.BAD_REQUEST),
+    /** The backup address equals the account main e-mail. */
+    USERS_SAME_AS_MAIN_EMAIL(ErrorTypes.SAME_AS_MAIN_EMAIL, HttpStatus.BAD_REQUEST),
     /** The backup address is already verified. */
     USERS_SECONDARY_ALREADY_VERIFIED(ErrorTypes.SECONDARY_ALREADY_VERIFIED, HttpStatus.CONFLICT),
     /** The account has no backup address. */

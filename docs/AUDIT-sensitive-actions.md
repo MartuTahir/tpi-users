@@ -81,7 +81,8 @@ queryable store for them exists.
 
 | Action | Where it starts | What is recorded | Readable | Tests |
 |---|---|---|---|---|
-| Git-link requirement changed | `PUT /api/users/admin/settings/git-link` | `PLATFORM_SETTINGS` entries | Yes | `PlatformSettingsIT` |
+| Git-link requirement changed | `PUT /api/users/me/organization/settings/git-link` or `/api/users/platform/organizations/{id}/settings/git-link` | Organization settings | Yes | Pending organization-scoped integration coverage |
+| Trusted-devices maximum changed | `PUT /api/users/me/organization/settings/trusted-devices` or `/api/users/platform/organizations/{id}/settings/trusted-devices` | `organization_trusted_devices_audit` (actor, value before and after; a save of the stored value writes nothing) | No | `OrganizationTrustedDevicesSettingsServiceTest` |
 | Legal settings changed | `PATCH /api/users/admin/legal/settings` | `LEGAL_SETTINGS` entries | Yes | `AuditControllerIT` |
 | Terms version created, edited, deleted, scheduled, cancelled | `/api/users/admin/legal/terms-versions*` | `terms_audit_log` | Yes (terms audit) | `TermsAuditEventRepositoryTest` |
 | Terms version activated / retired | `TermsVersionActivationJob` | `terms_audit_log`, the system as actor | Yes (terms audit) | |

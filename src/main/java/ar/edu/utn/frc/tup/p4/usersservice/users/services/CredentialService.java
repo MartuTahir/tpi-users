@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 /**
@@ -50,6 +51,13 @@ public interface CredentialService {
      * @return whether the account exists with the ADMIN role
      */
     boolean hasAdministratorRole(UUID userId);
+
+    /**
+     * Tells whether a live account is suspended, without locking it.
+     * @param userId target account
+     * @return whether the account exists, is not deleted and is SUSPENDED
+     */
+    boolean isSuspended(UUID userId);
 
     /**
      * Snapshots other ACTIVE, non-deleted administrators for a security alert.
@@ -123,6 +131,47 @@ public interface CredentialService {
     TokenData tokenData(UUID userId);
 
     /**
+ * The account a delegated service token is issued for.
+ *
+ * @param userId the account id
+ * @param organizationId the organization the account belongs to, or null for platform accounts
+ */
+    record ActiveActor(UUID userId, UUID organizationId) { }
+
+    /**
+ * Finds the account a delegated service token names, only when it exists and is ACTIVE.
+ *
+ * @param userId the account id
+ * @return the account, or empty when it does not exist or is not active
+ */
+    Optional<ActiveActor> findActiveActor(UUID userId);
+
+    /**
+ * Tells whether the organization a service token asserts exists and is ACTIVE.
+ *
+ * @param organizationId the organization id
+ * @return true only for an existing, active organization
+ */
+    boolean isOrganizationActive(UUID organizationId);
+
+    /**
+     * The maximum of trusted devices set by the user's organization (DEC-56).
+     *
+     * @param userId the user
+     * @return the organization's value; empty for a platform account or an organization without one
+     */
+    OptionalInt organizationTrustedDevicesLimit(UUID userId);
+
+    /**
+ * Tells whether the verified backup address of the account is the address Google is linked with. It
+ * happens when Google is linked with an address other than the main one, which then becomes the backup.
+ *
+ * @param userId the account id
+ * @return true when the verified backup address is the linked Google address
+ */
+    boolean isGoogleBackup(UUID userId);
+
+    /**
  * Data needed to send a password reset email.
  *
  * @param userId the user id
@@ -165,8 +214,12 @@ public interface CredentialService {
  *
  * @param userId the account id
  * @param accountStatus its lifecycle state, so the caller decides if it may sign in
+ * @param email the account's institutional email, where the second-factor code goes
+ * @param firstNames the account's first names, for that mail
+ * @param mustChangePassword whether a forced password change is pending
  */
-    record GoogleAccount(UUID userId, AccountStatus accountStatus) { }
+    record GoogleAccount(UUID userId, AccountStatus accountStatus, String email, String firstNames,
+                         boolean mustChangePassword) { }
 
     /**
  * Finds the active account that has this Google account linked. It looks

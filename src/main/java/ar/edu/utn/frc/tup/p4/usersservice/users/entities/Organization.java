@@ -1,29 +1,27 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.entities;
 
-import ar.edu.utn.frc.tup.p4.usersservice.users.EmailDomains;
 import jakarta.persistence.Column;
-import jakarta.persistence.CollectionTable;
-import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.OrderBy;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Organization identity and brand settings. */
+/**
+ * Organization identity and brand settings. {@link DynamicUpdate} because the settings screen saves
+ * several of them in parallel requests: writing every column would let one undo the other.
+ */
 @Entity
+@DynamicUpdate
+@SuppressWarnings({"PMD.CommentSize", "PMD.NullAssignment"})
 @Table(name = "organizations")
 public class Organization {
 
@@ -35,10 +33,10 @@ public class Organization {
     private static final int MAX_STATUS_LENGTH = 20;
     /** Maximum logo URL length. */
     private static final int MAX_LOGO_URL_LENGTH = 2048;
+    /** Maximum uploaded-logo object key length. */
+    private static final int MAX_LOGO_REF_LENGTH = 512;
     /** Maximum primary-color value length. */
     private static final int MAX_PRIMARY_COLOR_LENGTH = 32;
-    /** Maximum DNS domain value length. */
-    private static final int MAX_EMAIL_DOMAIN_LENGTH = 253;
 
     /** Pattern accepted for public organization slugs. */
     private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{2,39}$");
@@ -75,6 +73,10 @@ public class Organization {
     @Column(name = "logo_url", length = MAX_LOGO_URL_LENGTH)
     private String logoUrl;
 
+    /** Object key of an uploaded logo; never set together with {@link #logoUrl}. */
+    @Column(name = "logo_ref", length = MAX_LOGO_REF_LENGTH)
+    private String logoRef;
+
     /** Optional brand color in the frontend's CSS color format. */
     @Column(name = "primary_color", length = MAX_PRIMARY_COLOR_LENGTH)
     private String primaryColor;
@@ -84,13 +86,13 @@ public class Organization {
     @JdbcTypeCode(SqlTypes.CHAR)
     private UUID initialAdminInvitationId;
 
-    /** Domains accepted for new organization accounts; an empty set is unrestricted. */
-    @ElementCollection
-    @CollectionTable(name = "organization_allowed_email_domains",
-            joinColumns = @JoinColumn(name = "organization_id"))
-    @Column(name = "domain", nullable = false, length = MAX_EMAIL_DOMAIN_LENGTH)
-    @OrderBy("domain ASC")
-    private Set<String> allowedEmailDomains = new LinkedHashSet<>();
+    /** Whether students must link a Git provider during onboarding; false until an admin requires it. */
+    @Column(name = "git_link_required", nullable = false)
+    private boolean gitLinkRequired;
+
+    /** Own maximum of trusted devices per user; {@code null} follows the platform value. */
+    @Column(name = "trusted_devices_max")
+    private Integer trustedDevicesMax;
 
     /** Creation time of this organization. */
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -139,12 +141,15 @@ public class Organization {
     /** Updates the organization brand fields.
      *
      * @param newName display name shown to users
-     * @param newLogoUrl optional logo URL
+     * @param newLogoUrl optional external logo URL; a non-null one replaces an uploaded logo
      * @param newPrimaryColor optional primary brand color
      */
     public void updateBrand(String newName, String newLogoUrl, String newPrimaryColor) {
         this.name = requireName(newName);
         this.logoUrl = newLogoUrl;
+        if (newLogoUrl != null) {
+            this.logoRef = null;
+        }
         this.primaryColor = newPrimaryColor;
         this.updatedAt = Instant.now();
     }
@@ -152,13 +157,33 @@ public class Organization {
     /** Replaces the branding shown on the public entry page and in the app shell.
      *
      * @param newDisplayName optional display name, or null to fall back to the name
-     * @param newLogoUrl optional https logo URL
+     * @param newLogoUrl external https logo URL, replaces an uploaded one
      * @param newPrimaryColor optional hex brand color
      */
     public void updateBranding(String newDisplayName, String newLogoUrl, String newPrimaryColor) {
         this.displayName = newDisplayName;
         this.logoUrl = newLogoUrl;
+        if (newLogoUrl != null) {
+            this.logoRef = null;
+        }
         this.primaryColor = newPrimaryColor;
+        this.updatedAt = Instant.now();
+    }
+
+    /** Makes an uploaded object the logo, dropping any external logo URL.
+     *
+     * @param newLogoRef object key of the confirmed logo
+     */
+    public void changeLogo(String newLogoRef) {
+        this.logoRef = newLogoRef;
+        this.logoUrl = null;
+        this.updatedAt = Instant.now();
+    }
+
+    /** Removes the logo, uploaded or external. */
+    public void clearLogo() {
+        this.logoRef = null;
+        this.logoUrl = null;
         this.updatedAt = Instant.now();
     }
 
@@ -184,6 +209,11 @@ public class Organization {
         }
         this.initialAdminInvitationId = invitationId;
         this.updatedAt = Instant.now();
+    }
+
+    /** @return a monotonic revision that lets Redis discard stale writes */
+    public long statusRevision() {
+        return updatedAt.toEpochMilli();
     }
 
     /** Refreshes the persisted update timestamp before a write.
@@ -243,11 +273,18 @@ public class Organization {
         this.lifecyclePublishedStatus = status;
     }
 
-    /** @return the optional logo URL
+    /** @return the optional external logo URL
      * @implSpec Overrides must return the persisted logo URL unchanged.
      */
     public String getLogoUrl() {
         return logoUrl;
+    }
+
+    /** @return the object key of the uploaded logo, or {@code null}
+     * @implSpec Overrides must return the persisted logo key unchanged.
+     */
+    public String getLogoRef() {
+        return logoRef;
     }
 
     /** @return the optional primary brand color
@@ -262,27 +299,29 @@ public class Organization {
         return initialAdminInvitationId;
     }
 
-    /** @return the normalized and sorted allowed email domains */
-    public List<String> getAllowedEmailDomains() {
-        return allowedEmailDomains.stream().sorted().toList();
+    /** @return whether organization students must link a Git provider */
+    public boolean isGitLinkRequired() {
+        return gitLinkRequired;
     }
 
-    /** Replaces the complete email-domain allow-list.
-     * @param domains normalized domains without an at-sign
+    /** Changes the organization-specific Git provider onboarding rule.
+     * @param required whether students must link a provider
      */
-    public void replaceAllowedEmailDomains(Set<String> domains) {
-        if (domains == null) {
-            throw new IllegalArgumentException("Allowed email domains are required.");
-        }
-        Set<String> normalized = new LinkedHashSet<>();
-        for (String domain : EmailDomains.normalize(domains)) {
-            if (!EmailDomains.valid(domain)) {
-                throw new IllegalArgumentException("Allowed email domain is invalid.");
-            }
-            normalized.add(domain);
-        }
-        this.allowedEmailDomains.clear();
-        this.allowedEmailDomains.addAll(normalized);
+    public void setGitLinkRequired(boolean required) {
+        this.gitLinkRequired = required;
+        this.updatedAt = Instant.now();
+    }
+
+    /** @return the own maximum of trusted devices, or {@code null} to follow the platform value */
+    public Integer getTrustedDevicesMax() {
+        return trustedDevicesMax;
+    }
+
+    /** Changes the organization-specific maximum of trusted devices.
+     * @param max maximum per user; 0 turns the feature off
+     */
+    public void setTrustedDevicesMax(int max) {
+        this.trustedDevicesMax = max;
         this.updatedAt = Instant.now();
     }
 

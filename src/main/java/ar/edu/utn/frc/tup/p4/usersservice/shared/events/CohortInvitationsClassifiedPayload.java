@@ -27,11 +27,16 @@ public record CohortInvitationsClassifiedPayload(
      * @param kind NEW, EXISTING, RESUME or SKIPPED
      * @param reason NOT_A_STUDENT, DEACTIVATED, or null when not skipped
      * @param expiresAt real link expiry, or null when the row was skipped
+     * @param mailQueued true when a mail request was queued for this entry (a
+     *                   MAIL_DELIVERY_RESULT will follow), false when a live
+     *                   link was reused and no mail will be sent, null when
+     *                   the row was skipped
      */
     public record ClassifiedEntryPayload(
             UUID rosterEntryId,
             String kind,
             String reason,
-            Instant expiresAt) {
+            Instant expiresAt,
+            Boolean mailQueued) {
     }
 }

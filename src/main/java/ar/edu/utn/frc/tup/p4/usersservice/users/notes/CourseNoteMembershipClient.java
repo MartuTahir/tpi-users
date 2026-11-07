@@ -17,6 +17,7 @@ import java.util.UUID;
 
 /** Uses the existing sanctioned Users M2M provider, through the gateway. */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class CourseNoteMembershipClient implements NoteMembershipClient {
     /** A single check cannot pin the feed beyond half a second. */
     private static final Duration TIMEOUT = Duration.ofMillis(500);
@@ -67,7 +68,7 @@ public class CourseNoteMembershipClient implements NoteMembershipClient {
                             + "/api/course/course-cohorts/{cohort}/membership?user_id={person}&organization_id={organization}",
                             cohort, person, organization)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer "
-                            + tokens.tokenFor(properties.audience(), Set.of("course.enrollment.read")))
+                            + tokens.tokenFor(properties.audience(), Set.of("course.enrollment.read"), organization))
                     .exchange((request, response) -> {
                         if (response.getStatusCode().is2xxSuccessful()) {
                             return eligible(cohort, response.bodyTo(JsonNode.class));

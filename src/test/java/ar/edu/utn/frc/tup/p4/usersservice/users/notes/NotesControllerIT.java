@@ -35,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class NotesControllerIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final String BASE = "/api/users/notes";
     // Global author discovery needs its own committed fixtures, not other suites' accounts.
     // Like the shared integration containers, this database lives until JVM/Ryuk cleanup.
@@ -113,7 +114,7 @@ class NotesControllerIT extends AbstractIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.type").value(ErrorTypes.NOT_AUTHENTICATED.toString()))
                 .andExpect(header().string("Cache-Control", "no-store"));
-        mvc.perform(get(BASE).servletPath(BASE).header("X-Principal-Type", "service")
+        mvc.perform(get(BASE).servletPath(BASE).header("X-Principal-Type", "service").header("X-Organization-Id", TUP_ID.toString())
                         .header("X-Service-Id", "course-service").header("X-Service-Scopes", "users.profile.read"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").value(ErrorTypes.ACCESS_DENIED.toString()))

@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.usersservice.users;
 import ar.edu.utn.frc.tup.p4.usersservice.users.invitations.InvitationTokenSpec;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OutboxRepository;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.BackofficeParameterClient;
+import ar.edu.utn.frc.tup.p4.usersservice.shared.parameters.ParameterValue;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.notifications.EmailType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.courses.CourseRosterClient;
@@ -40,10 +42,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -67,6 +71,7 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
     @Autowired OutboxRepository outbox;
     @Autowired ObjectMapper mapper;
     @Autowired TermsVersionRepository terms;
+    @MockitoBean BackofficeParameterClient backoffice;
 
     /** Reads the live version dynamically; see RegistrationIT for why. */
     private String currentTermsVersion() {
@@ -79,6 +84,8 @@ class InvitationLoggingTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void attachAppender() {
+        when(backoffice.fetchDomainParameter(any()))
+                .thenReturn(Optional.of(new ParameterValue(List.of(), 1)));
         root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         appender = new ListAppender<>();
         appender.start();

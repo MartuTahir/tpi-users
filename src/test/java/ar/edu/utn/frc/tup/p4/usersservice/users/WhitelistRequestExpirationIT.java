@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder;
 import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.InitialPackAssignment;
@@ -72,7 +73,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mockingDetails;
 
 /** Acceptance and races against real MySQL, including the HTTP Problem Details contract. */
-@Import(WhitelistRequestExpirationIT.TimeConfiguration.class)
+@Import({WhitelistRequestExpirationIT.TimeConfiguration.class, FakeBackoffice.Config.class})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "users.whitelist.requests.expiration-ttl=PT2H")

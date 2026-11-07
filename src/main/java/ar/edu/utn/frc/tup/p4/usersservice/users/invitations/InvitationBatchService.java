@@ -184,14 +184,14 @@ public class InvitationBatchService {
         InvitationClassification classification = classifier.classify(accounts.get(email));
         if (classification.isSkipped()) {
             classified.add(new ClassifiedEntryPayload(entry.rosterEntryId(),
-                    classification.kind().name(), classification.reason().name(), null));
+                    classification.kind().name(), classification.reason().name(), null, null));
             return;
         }
         InvitationTokenIssue issue = tokens.issueOrReuse(new InvitationTokenSpec(batch.courseCohortId(),
                 email, entry.rosterEntryId(), classification.kind(), batch.courseName(), requestedTtl,
                 batch.resend(), origin.getId()));
         classified.add(new ClassifiedEntryPayload(entry.rosterEntryId(),
-                classification.kind().name(), null, issue.state().expiresAt()));
+                classification.kind().name(), null, issue.state().expiresAt(), issue.mailRequired()));
         if (issue.mailRequired()) {
             pendingMails.add(new InvitationMail(entry.rosterEntryId(), email,
                     classification.kind(), issue.secret(), issue.ttl()));

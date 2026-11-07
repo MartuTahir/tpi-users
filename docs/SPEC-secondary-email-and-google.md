@@ -28,7 +28,7 @@ Se puede tener solo Google, solo secundario, los dos, o ninguno. Si los dos est�
 
 No hay preferencia de buzón. No crear `prefer_secondary_channel`.
 
-En el ingreso con contraseña el primer código sale siempre al institucional. Si el secundario está verificado, el cliente pide el otro buzón con un `channel` explícito. Repetir el mismo `channel` no lo cambia. Entrar con Google no envía código: es decisión de producto. Quien tiene esa cuenta de Google entra sin contraseña y sin código.
+En el ingreso con contraseña el primer código sale siempre al institucional. Si el secundario está verificado, el cliente pide el otro buzón con un `channel` explícito. Repetir el mismo `channel` no lo cambia. Entrar con Google pide el segundo factor igual que la contraseña (etapa 6, paso 7): el código sale al institucional y, cuando el secundario verificado es el Gmail con el que se entró, no se ofrece ni se acepta ese buzón (`alternate_available: false`, y `SECONDARY` responde `invalid-code`), porque quien tiene esa cuenta de Google leería el segundo factor en la misma cuenta que fue el primero. Un secundario que no sea ese Gmail sí se ofrece.
 
 Restablecer la contraseña sigue pidiendo el correo institucional. Un pedido aparte manda el enlace al secundario solo si está verificado. Esa ruta responde distinto cuando hay secundario y cuando no. Revela que el institucional existe y tiene secundario verificado, y puede invalidar un enlace de reset todavía no usado. Se acepta: la pantalla necesita los dos mensajes. El reset normal no cambia y sigue respondiendo igual exista o no la cuenta.
 
@@ -82,7 +82,7 @@ Seguir `origin/develop`: records, `ApiException` + `ErrorTypes`, mail por `Notif
 
 | Clase | Rol |
 |---|---|
-| `SecondaryEmailDomainPolicy` | Rechaza el correo de la cuenta, un dominio institucional y sus subdominios. Lista propia, distinta de la de registro (así Gmail puede registrarse y seguir sirviendo de secundario): `SecondaryEmailProperties.institutionalDomains()`, property `users.secondary-email.institutional-domains` (variable `SECONDARY_EMAIL_INSTITUTIONAL_DOMAINS`, por defecto `frc.utn.edu.ar`; acepta subdominios). No sigue el parámetro del Backoffice: un dominio nuevo hay que sumarlo también a esa variable. |
+| `SecondaryEmailDomainPolicy` | Accepts any domain; rejects only a missing address and a backup equal to the main e-mail (`same-as-main-email`). |
 | `EmailMask` | `m****@gmail.com`: primera letra, asteriscos, dominio. |
 | `GoogleIdentity` | record `subject`, `email`, `emailVerified` |
 | `GoogleIdentityVerifier` | `verify(String credential)` |
@@ -131,7 +131,8 @@ Un `DataIntegrityViolationException` del unique responde 409 con `secondary-emai
 | `google-already-linked` | La cuenta ya tiene Google | 409 |
 | `google-subject-taken` | Ese `sub` está en otra cuenta con `deleted_at` null, al pedir o al confirmar | 409 |
 | `secondary-email-taken` | Ese correo es el secundario, verificado o no, de otra cuenta con `deleted_at` null | 409 |
-| `institutional-email` | Dominio institucional o subdominio | 400 |
+| `institutional-email` | Falta el correo | 400 |
+| `same-as-main-email` | El secundario es igual al correo principal | 400 |
 | `invalid-google-credential` | El token de Google no verifica. En el vínculo y en el ingreso | 400 |
 | `google-not-linked` | Ingreso con un Google sin vínculo. No buscar por correo | 401 |
 | `google-not-linked` | DELETE cuando no hay vínculo. No es un fallo de login | 404 |
@@ -216,7 +217,7 @@ Guardar en el desafío el canal del último envío.
 3. Cuenta `PENDING_EMAIL`: `pending-account`. No mandar código. Una cuenta dada de baja no tiene sesión. No usar `pending-account` para la baja.
 4. Si ya tiene Google: `google-already-linked`.
 5. Si el `sub` está en otra cuenta con `deleted_at` null: `google-subject-taken`.
-6. Si el correo es institucional: `institutional-email`. Si es el secundario, verificado o no, de otra cuenta activa: `secondary-email-taken`. No mandar código.
+6. Si el correo es el principal o el secundario, verificado o no, de otra cuenta activa: `secondary-email-taken`. No mandar código. El correo principal de la propia cuenta se acepta: Google puede vincular el mismo Gmail.
 7. Si hay un secundario distinto y `accept_replacement` no es true: `replacement-required`. No mandar código.
 8. Si no hay secundario, si es el mismo Gmail, o si aceptó el reemplazo: publicar `EMAIL_GOOGLE_LINK_CODE` solo al institucional. `correo` es el email del token de Google, no el institucional. `result: code_required`.
 
@@ -237,11 +238,11 @@ Si el `sub` o el correo los tomó otra cuenta: no guardar, 409 `google-subject-t
 
 1. Sin client id: `google-unavailable`.
 2. Credential inválido: `invalid-google-credential`. No hay `sub`, así que no entra al cupo `google-login`. Lo limita el gateway por IP.
-3. Token válido: el cupo `google-login` es por `sub`, misma ventana y mismo máximo que los fallos de `login`. `TokenStore.checkRateLimit` solo suma, así que se cuenta **una vez por intento con token válido, antes de buscar la cuenta**. Todo resultado que no emite sesión (`google-not-linked`, `pending-account`, `google-email-unusable`) queda contado. Solo cuando se emite la sesión se llama a `clearRateLimit`. No se descuenta nada.
+3. Token válido: el cupo `google-login` es por `sub`, misma ventana y mismo máximo que los fallos de `login`. `TokenStore.checkRateLimit` solo suma, así que se cuenta **una vez por intento con token válido, antes de buscar la cuenta**. Todo resultado que no pasa las comprobaciones de la cuenta (`google-not-linked`, `pending-account`, `google-email-unusable`) queda contado. `clearRateLimit` se llama cuando la cuenta las pasa, antes de pedir el segundo factor: ese desafío tiene su propio cupo (`2fa`). No se descuenta nada.
 4. Buscar por `active_google_sub`. No buscar por correo. No crear usuario. No vincular.
 5. Si no hay: 401 `google-not-linked`. Una cuenta dada de baja no aparece, porque `deleted_at` suelta el `sub`. La respuesta es la misma.
 6. Si hay y el estado es `PENDING_EMAIL`: `pending-account`, antes de escribir la sesión. No emitir tokens.
-7. Si puede entrar, el mismo criterio que el login con contraseña después de una clave correcta: `PENDING_COURSE` y `ACTIVE` entran. `recordLogin`, `recordLoginHistory` con el `ClientContext`, e `issueTokenPair`. Las mismas cookies que `/2fa/verify`. No publicar `EMAIL_2FA`.
+7. Si puede entrar, el mismo criterio que el login con contraseña después de una clave correcta: `PENDING_COURSE` y `ACTIVE` entran, y rige la misma regla de segundo factor. Con la cookie de dispositivo de confianza de ESA cuenta (DEC-56): `recordLogin`, `recordLoginHistory` con el `ClientContext`, e `issueTokenPair`, las mismas cookies que `/2fa/verify`, y la respuesta lleva `trusted_device: true`. Sin ella: el mismo desafío que `/login` (`challenge_id`, `second_factor` `EMAIL` o `TOTP`), que se completa en `/2fa/verify`; con `EMAIL` se publica `EMAIL_2FA` solo al correo institucional. La ruta no acepta `force_challenge`: las acciones reforzadas que lo piden (baja de ADMIN, código de emergencia) se hacen con contraseña en `/login`. Un desafío de Google no ofrece como otro buzón el Gmail con el que se entró.
 
 Si el mismo `sub` trae otro correo, y el secundario actual es el `google_email` anterior, se usa `moveGoogleEmail(email)`, que mueve las dos columnas juntas y deja el secundario verificado. Si el correo nuevo es institucional, o ya es el secundario de otra cuenta activa, no entrar, no cambiar nada y no publicar: 409 `google-email-unusable`.
 
@@ -334,6 +335,9 @@ Google:
 - código incorrecto no guarda el vínculo ni publica el evento de dominio
 - `sub` ajeno, correo institucional y secundario ajeno, verificado o no, se rechazan
 - credential inválido responde `invalid-google-credential` y no suma al cupo por `sub`
+- con un navegador que no es de confianza, entrar con Google responde el desafío (`EMAIL` o `TOTP`) y no abre sesión
+- con el dispositivo de confianza de la cuenta, entra sin código y sin mail, y la respuesta lleva `trusted_device: true`
+- el código del desafío de Google abre la sesión; sin pedir recordar el navegador, la siguiente vez vuelve a pedirlo
 - `PENDING_EMAIL` no recibe el código de vínculo
 - desvincular publica `GOOGLE_ACCOUNT_UNLINKED` con el Gmail que se va, y conserva el secundario
 - DELETE sin vínculo responde 404 `google-not-linked`

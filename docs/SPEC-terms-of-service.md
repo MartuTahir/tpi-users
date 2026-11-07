@@ -47,8 +47,14 @@ end to end.
 - **DEC-T06 - Real mailing is out of scope.** Only the domain event is
   published; wiring it into `tpi-notifications`' mail channel is a separate,
   deliberately postponed coordination (see DEC-T15).
-- **DEC-T07 - Version management is ADMIN only.** GESTOR has no access, not
-  even read, to the admin endpoints.
+- **DEC-T07 - Version management belongs to the platform.** The terms are
+  platform-wide, so only a platform account holding `users.legal-terms.read` /
+  `users.legal-terms.write` (the `PLATFORM_SUPER_ADMIN` pack) reaches the admin
+  endpoints. No organization account does, its ADMIN included, and GESTOR has
+  no access at all, not even read. The rule does not depend on `authz.mode`:
+  every endpoint also checks the caller's effective permissions and organization
+  (`PlatformPermissionCheck`), because the role fallback used while the mode is
+  `off` or `shadow` cannot tell a platform ADMIN from an organization one.
 - **DEC-T08 - The migration seeds the first version as ACTIVE, assigning no
   acceptance to anyone.** `AdminBootstrap` and `AdminRecoveryCommand` create
   their account with `acceptedTermsVersion = NULL`, with no exception for the

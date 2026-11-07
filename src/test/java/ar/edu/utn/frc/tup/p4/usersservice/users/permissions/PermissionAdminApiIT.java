@@ -96,7 +96,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
     @Test
     void anAdministratorBuildsAPackAssignsItAndTheCapabilitiesFollow() throws Exception {
         HttpResponse<String> created = call(admin, "POST", "/api/users/packs", """
-                {"key":"readers","name":"Readers","description":"Read only","permissions":["users.users.read"]}""");
+                {"name":"Readers","description":"Read only","permissions":["users.users.read"]}""");
         assertThat(created.statusCode()).isEqualTo(201);
         String packId = objectMapper.readTree(created.body()).get("id").asText();
 
@@ -108,7 +108,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertThat(capabilities.get("permissions").get(0).asText()).isEqualTo("users.users.read");
         JsonNode access = objectMapper.readTree(call(admin, "GET", "/api/users/access/" + student, null).body());
         assertThat(access.get("packs")).hasSize(1);
-        assertThat(call(admin, "GET", "/api/users/packs", null).body()).contains("readers", "ORG_ADMIN", "STUDENT");
+        assertThat(call(admin, "GET", "/api/users/packs", null).body()).contains("Readers", "ORG_ADMIN", "STUDENT");
         JsonNode catalogue = objectMapper.readTree(call(admin, "GET", "/api/users/permissions/catalogue", null)
                 .body());
         JsonNode packWrite = item(catalogue, "code", "users.pack.write");
@@ -122,7 +122,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertThat(studentPack.path("name_en").asText()).isEqualTo("Student");
         assertThat(studentPack.path("description_es").asText()).isNotBlank();
         assertThat(studentPack.path("description_en").asText()).isNotBlank();
-        assertThat(item(factoryPacks, "key", "readers").has("name_en")).isFalse();
+        assertThat(item(factoryPacks, "name", "Readers").has("name_en")).isFalse();
     }
 
     @Test
@@ -155,21 +155,21 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         UUID otherAdmin = account(otherOrganization, Role.ADMIN);
         initial.give(otherAdmin, FactoryPack.ORG_ADMIN);
         HttpResponse<String> created = call(otherAdmin, "POST", "/api/users/packs", """
-                {"key":"foreign-readers","name":"Foreign readers","permissions":["users.users.read"]}""");
+                {"name":"Foreign readers","permissions":["users.users.read"]}""");
         assertThat(created.statusCode()).isEqualTo(201);
         String foreignPackId = objectMapper.readTree(created.body()).path("id").asText();
 
         String listedPacks = call(admin, "GET", "/api/users/packs", null).body();
-        assertThat(listedPacks).doesNotContain(foreignPackId, "foreign-readers", "PLATFORM_SUPER_ADMIN");
+        assertThat(listedPacks).doesNotContain(foreignPackId, "Foreign readers", "PLATFORM_SUPER_ADMIN");
 
         HttpResponse<String> missingPack = call(admin, "POST",
                 "/api/users/packs/" + UUID.randomUUID() + "/copy", """
-                        {"key":"missing-copy","name":"Missing copy"}""");
+                        {"name":"Missing copy"}""");
         HttpResponse<String> assignForeign = call(admin, "PUT",
                 "/api/users/access/" + student + "/packs/" + foreignPackId, null);
         HttpResponse<String> copyForeign = call(admin, "POST",
                 "/api/users/packs/" + foreignPackId + "/copy", """
-                        {"key":"foreign-copy","name":"Foreign copy"}""");
+                        {"name":"Foreign copy"}""");
         HttpResponse<String> editForeign = call(admin, "PUT",
                 "/api/users/packs/" + foreignPackId + "/permissions",
                 "{\"permissions\":[\"users.users.read\"]}");
@@ -177,7 +177,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
                 .orElseThrow().getId();
         HttpResponse<String> copyPlatform = call(admin, "POST",
                 "/api/users/packs/" + platformPack + "/copy", """
-                        {"key":"platform-copy","name":"Platform copy"}""");
+                        {"name":"Platform copy"}""");
 
         assertHiddenByNotFound(assignForeign, missingPack);
         assertHiddenByNotFound(copyForeign, missingPack);
@@ -190,7 +190,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         UUID platformPack = packs.findByKeyAndOrganizationIdIsNullAndDeletedAtIsNull("PLATFORM_SUPER_ADMIN")
                 .orElseThrow().getId();
         HttpResponse<String> created = call(admin, "POST", "/api/users/packs", """
-                {"key":"scope-test","name":"Scope test","permissions":["users.users.read"]}""");
+                {"name":"Scope test","permissions":["users.users.read"]}""");
         assertThat(created.statusCode()).isEqualTo(201);
         String packId = objectMapper.readTree(created.body()).path("id").asText();
         String beforeAccess = call(admin, "GET", "/api/users/access/" + student, null).body();
@@ -200,7 +200,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertWrongScope(call(admin, "PUT", "/api/users/access/" + student
                 + "/permissions/platform.access.read", "{\"effect\":\"ALLOW\"}"));
         assertWrongScope(call(admin, "POST", "/api/users/packs", """
-                {"key":"invalid-scope","name":"Invalid scope","permissions":["platform.access.read"]}"""));
+                {"name":"Invalid scope","permissions":["platform.access.read"]}"""));
         assertWrongScope(call(admin, "PUT", "/api/users/packs/" + packId + "/permissions", """
                 {"permissions":["platform.access.read"]}"""));
 
@@ -208,9 +208,21 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertThat(call(student, "GET", "/api/users/me/capabilities", null).body())
                 .isEqualTo(beforeCapabilities);
         JsonNode listed = objectMapper.readTree(call(admin, "GET", "/api/users/packs", null).body());
-        assertThat(listed.toString()).doesNotContain("invalid-scope");
+        assertThat(listed.toString()).doesNotContain("Invalid scope");
         assertThat(packs.findById(UUID.fromString(packId)).orElseThrow().getPermissions())
                 .containsExactly("users.users.read");
+    }
+
+    @Test
+    void aRepeatedPackNameIsAnsweredWithItsOwnType() throws Exception {
+        String body = """
+                {"name":"Repeated name","permissions":["users.users.read"]}""";
+        assertThat(call(admin, "POST", "/api/users/packs", body).statusCode()).isEqualTo(201);
+
+        HttpResponse<String> repeated = call(admin, "POST", "/api/users/packs", body);
+
+        assertThat(repeated.statusCode()).isEqualTo(409);
+        assertThat(type(repeated)).endsWith("permission-pack-name-taken");
     }
 
     private void assertWrongScope(HttpResponse<String> response) throws IOException {
@@ -270,7 +282,7 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
     void accessIncludesSafeAccountSummaryAndPackAndDirectOrigins() throws Exception {
         UUID professor = account(org, Role.PROFESSOR);
         initial.forRole(professor, Role.PROFESSOR);
-        grants.saveAndFlush(UserPermissionGrant.of(professor, "users.users.read",
+        grants.saveAndFlush(UserPermissionGrant.of(professor, "users.directory.read",
                 UserPermissionGrant.Effect.DENY, null, Instant.now()));
 
         HttpResponse<String> response = call(admin, "GET", "/api/users/access/" + professor, null);
@@ -281,9 +293,9 @@ class PermissionAdminApiIT extends AbstractIntegrationTest {
         assertThat(body.path("account").path("email").asText()).startsWith("api-");
         assertThat(body.path("account").path("role").asText()).isEqualTo("PROFESSOR");
         assertThat(body.path("account").path("status").asText()).isEqualTo("ACTIVE");
-        assertThat(body.path("sources").path("users.users.read").findValuesAsText("type"))
+        assertThat(body.path("sources").path("users.directory.read").findValuesAsText("type"))
                 .contains("ROLE_PACK", "DIRECT");
-        assertThat(body.path("sources").path("users.users.read").findValuesAsText("effect"))
+        assertThat(body.path("sources").path("users.directory.read").findValuesAsText("effect"))
                 .contains("DENY");
     }
 

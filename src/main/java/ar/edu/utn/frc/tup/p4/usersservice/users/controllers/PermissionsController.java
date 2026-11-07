@@ -69,6 +69,7 @@ public class PermissionsController {
     @ApiResponse(responseCode = "404", description = "`type`: `route-not-found`. The account does not exist.")
     @GetMapping("/internal/authz/users/{id}/permissions")
     @PreAuthorize("hasRole('MS') and hasAuthority('users.authz.read')")
+    @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = "users.authz.read", serviceScopes = {"users.authz.read"})
     public EffectivePermissionsResponse ofAccount(@AuthenticationPrincipal GatewayPrincipal principal,
                                                   @PathVariable UUID id) {
         organizationGuard.requirePermissionTarget(principal, id);
@@ -92,6 +93,8 @@ public class PermissionsController {
                 .orElseThrow(ApiException::accessDenied);
     }
 
+    // PMD 7.7 does not see the method-reference usage (this::x / X::x).
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private EffectivePermissionsResponse response(EffectivePermissionService.Snapshot snapshot) {
         String organizationSlug = snapshot.organizationId() == null ? null
                 : organizations.findById(snapshot.organizationId()).map(organization -> organization.getSlug())

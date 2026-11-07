@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** The release gate keeps asset behavior and routes disabled by default. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AssetsDisabledIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort
     int port;
@@ -47,6 +48,7 @@ class AssetsDisabledIT extends AbstractIntegrationTest {
                         "http://localhost:" + port + "/api/users/assets/upload-url"))
                 .header("Content-Type", "application/json")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "roadmap-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.assets.write")
                 .POST(HttpRequest.BodyPublishers.ofString("{\"content_type\":\"image/png\",\"size\":1}"))

@@ -49,6 +49,8 @@ public class AuthController {
     private static final String HTTP_OK = "200";
     /** Status of a request the service refuses to process. */
     private static final String BAD_REQUEST = "400";
+    /** Status of an account whose state refuses the sign-in. */
+    private static final String FORBIDDEN = "403";
     /** HTTP 429 status code used in @ApiResponse annotations. */
     private static final String TOO_MANY = "429";
 
@@ -127,6 +129,9 @@ public class AuthController {
              Credentials accepted. With `second_factor` `EMAIL` the code is sent by email; with `TOTP`
              nothing is sent.""")
     @ApiResponse(responseCode = "401", description = "`type`: `invalid-credentials`.")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+             Only after the password checked out: `pending-account` (e-mail not activated yet) or
+             `account-suspended` (suspended by a platform operator). No code is sent.""")
     @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. Two distinct, separate budgets apply: login failures
              per email and ISSUED 2FA challenges per email. The second prevents a stolen
@@ -160,11 +165,18 @@ public class AuthController {
                     answers `secondary-not-verified` and does not spend the `2fa` quota.
                     An unknown challenge answers `invalid-code`. So does a challenge of a user
                     with an authenticator app (`second_factor` `TOTP`): no code is mailed to them,
-                    so there is nothing to send elsewhere.""")
+                    so there is nothing to send elsewhere. So does `SECONDARY` on a challenge opened by a
+                    Google sign-in when the backup address is the Google address: the Gmail that signed in
+                    cannot also receive the second factor, and the challenge says `alternate_available:
+                    false`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "The new code was sent to the requested mailbox.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
-             `type`: `invalid-code`, for an unknown or expired challenge and for one that is answered
-             with an authenticator app.""")
+             `type`: `invalid-code`, for an unknown or expired challenge, for one that is answered
+             with an authenticator app and for `SECONDARY` on a Google challenge whose backup address is
+             the Google address.""")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+             `type`: `account-suspended`, for a challenge whose account was suspended after the
+             password step. No code is sent.""")
     @ApiResponse(responseCode = "409", description = "`type`: `secondary-not-verified`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`.")
     @PostMapping("/2fa/alternate")
@@ -199,9 +211,10 @@ public class AuthController {
                        and is accepted only here; it does not disable the authenticator app.
 
                        **Remember this device (DEC-56).** With `remember_device: true`, and when the limit is
-                       above 0, the browser becomes a trusted device (`fu_td_<id>` cookie) and the
+                       above 0 and no forced password change is pending, the browser becomes a trusted device (`fu_td_<id>` cookie) and the
                        answer carries `trusted_device: true`. It is best-effort and never fails the
-                       login: if it could not be done, or an emergency code was used, the answer is
+                       login: if it could not be done, an emergency code was used, or the account must
+                       change its password first, the answer is
                        `trusted_device: false`.""")
     @ApiResponse(responseCode = HTTP_OK, description = "Tokens issued.")
     @ApiResponse(responseCode = BAD_REQUEST, description = """
@@ -210,6 +223,9 @@ public class AuthController {
              code and an unknown email; different errors would create an enumeration oracle
              (non-negotiable 5). An expired challenge also produces this response. An emergency
              code has its own 15-minute lifetime and still requires a live password challenge.""")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+             `type`: `account-suspended`, when the account was suspended after the password step
+             (emergency codes included). No session is issued and no access is recorded.""")
     @ApiResponse(responseCode = TOO_MANY, description = """
              `type`: `too-many-attempts`. For an email code the attempts of the challenge are
              counted. With an authenticator app the failures are counted per user, in a counter
@@ -229,44 +245,57 @@ public class AuthController {
     }
 
     /**
- * Signs in with a Google account that is already linked. No code is sent.
+ * Signs in with a Google account that is already linked. The second factor is asked unless
+ * the browser is a trusted device of the account.
  *
  * @param req the Google ID token.
  * @param request the HTTP request, for the client address and user agent.
  * @param response the HTTP response used to set the session cookies.
- * @return the session metadata; the tokens travel in cookies.
+ * @return the second-factor challenge, or the session metadata; the tokens travel in cookies.
  */
     @Operation(summary = "Signs in with a linked Google account",
             description = """
                     Finds the account by Google's account id, never by email. It does not create an
                     account and does not link one: an unlinked Google answers `google-not-linked`
-                    and says nothing about whose address it is. No code is sent to any mailbox.
-                    The session, the cookies and the access history are the same as after a
-                    correct `/2fa/verify`.
+                    and says nothing about whose address it is. Google replaces the password, not the
+                    second factor: it is asked like after a correct `/login`.
 
-                    No second factor is asked here, not even when the account has TOTP active:
-                    signing in with Google is its own factor (product decision, see
-                    `docs/SPEC-totp-second-factor.md`).
+                    **Second factor.** The answer is the one of `/login`. By default it is a challenge
+                    (`challenge_id`, `second_factor` `EMAIL` or `TOTP`, ...) that is completed with
+                    `/2fa/verify`; the session, the cookies and the access history are those of that call.
+                    If the browser presents the `fu_td_<id>` cookie of THAT account (trusted device,
+                    DEC-56) the second factor is skipped and the answer is a session (`expires_in`,
+                    `trusted_device: true`, tokens as cookies).
 
                     If Google reports another address for the same account, the stored address
                     follows it. If that address cannot be used, the answer is `google-email-unusable`,
                     there is no session and the link is kept.""")
-    @ApiResponse(responseCode = HTTP_OK, description = "Session issued. The tokens are set as cookies.")
+    @ApiResponse(responseCode = HTTP_OK, description = """
+             The second-factor challenge, or the session when a trusted device skipped it (the tokens
+             are then set as cookies).""")
     @ApiResponse(responseCode = BAD_REQUEST, description = "`type`: `invalid-google-credential`.")
     @ApiResponse(responseCode = "401", description = "`type`: `google-not-linked`.")
-    @ApiResponse(responseCode = "403", description = "`type`: `pending-account`. No session is issued.")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+             `type`: `pending-account` (e-mail not activated yet) or `account-suspended` (suspended by
+             a platform operator). No session is issued.""")
     @ApiResponse(responseCode = "409", description = "`type`: `google-email-unusable`.")
     @ApiResponse(responseCode = TOO_MANY, description = "`type`: `too-many-attempts`, counted per Google account.")
     @ApiResponse(responseCode = "503", description = "`type`: `google-unavailable`. No client id is configured.")
     @PostMapping("/google")
-    public SessionResponse google(@Valid @RequestBody OrganizationAuthRequests.GoogleLogin req, HttpServletRequest request,
-                                  HttpServletResponse response) {
+    public Object google(@Valid @RequestBody OrganizationAuthRequests.GoogleLogin req, HttpServletRequest request,
+                         HttpServletResponse response) {
         ClientContext client = clientContext.resolve(request);
         CredentialService.OrganizationContext organization = credentials.requireActiveOrganization(req.organizationSlug());
-        TokenResponse tokens = auth.loginWithGoogle(req.credential(), client, organization.id());
-        cookies.writeTo(response, tokens);
-        deviceCookies.write(response, client);
-        return SessionResponse.from(tokens);
+        LoginResult result = auth.loginWithGoogle(req.credential(), client, organization.id(),
+                trustedCookies.transport(request, response));
+        return switch (result) {
+            case LoginResult.Challenge challenge -> challenge.response();
+            case LoginResult.Session session -> {
+                cookies.writeTo(response, session.tokens());
+                deviceCookies.write(response, client);
+                yield SessionResponse.from(session.tokens(), true);
+            }
+        };
     }
 
     /**
@@ -291,7 +320,11 @@ public class AuthController {
     @ApiResponse(responseCode = "401", description = """
              `type`: `session-closed` when the session no longer exists because of logout,
              password change, remote closure, detected reuse, or a missing cookie. Never
-             `invalid-credentials`: no password is entered in this flow.""")
+             `invalid-credentials`: no password is entered in this flow. Suspending an account
+             deletes its sessions, so a suspended account normally gets this answer too.""")
+    @ApiResponse(responseCode = FORBIDDEN, description = """
+             `type`: `pending-account` or `account-suspended`, only when the session is still alive,
+             e.g. a refresh racing the suspension. The refresh token is not consumed.""")
     @PostMapping("/refresh")
     public SessionResponse refresh(
             @Valid @RequestBody OrganizationAuthRequests.Refresh request,

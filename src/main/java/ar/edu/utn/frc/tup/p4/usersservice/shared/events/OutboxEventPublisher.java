@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
 
 /** Publishes committed claim snapshots without holding a database transaction. */
 @Component
+@SuppressWarnings("PMD.CommentSize")
 public class OutboxEventPublisher {
     /** Kafka and MDC key carrying the W3C trace context. */
     private static final String TRACEPARENT_HEADER = "traceparent";

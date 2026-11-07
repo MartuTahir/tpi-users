@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.p4.usersservice.shared.events.entities.OutboxEvent;
 import ar.edu.utn.frc.tup.p4.usersservice.users.cli.AdminRecoveryCommand;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.EffectivePermissionService;
+import ar.edu.utn.frc.tup.p4.usersservice.users.permissions.UsersPermissions;
+import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserPackAssignmentRepository;
 import ar.edu.utn.frc.tup.p4.usersservice.users.repositories.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
@@ -29,6 +32,8 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
 
     @Autowired AdminRecoveryCommand command;
     @Autowired UserRepository repo;
+    @Autowired UserPackAssignmentRepository packAssignments;
+    @Autowired EffectivePermissionService permissions;
 
     @Test
     void correctSecretCreatesAnAdminWithForcedPasswordChange() {
@@ -43,7 +48,22 @@ class AdminRecoveryCommandTest extends AbstractIntegrationTest {
             // into the TERMS gate (scenario 2a) on its first login.
             assertThat(u.getAcceptedTermsVersion()).isNull();
             assertThat(u.getTermsAcceptedAt()).isNull();
+            // Platform accounts have no onboarding: only the terms gate may remain after the password.
+            assertThat(u.isFirstLogin()).isFalse();
+            assertThat(u.isGuidedTourCompleted()).isTrue();
         });
+    }
+
+    @Test
+    void theRecoveredAdminGetsThePlatformSuperAdminPackAndRealPlatformPermissions() {
+        var id = command.recover(TEST_SECRET,
+                "Recovery", "Admin", "recovery-pack-" + java.util.UUID.randomUUID() + "@utn.edu.ar",
+                "validpassword1");
+
+        // Authorization is pack-based: the role label alone grants nothing on the platform.
+        assertThat(packAssignments.findByUserId(id)).hasSize(1);
+        assertThat(permissions.snapshot(id)).get().satisfies(snapshot ->
+                assertThat(snapshot.permissions()).contains(UsersPermissions.PLATFORM_ORGANIZATION_READ));
     }
 
     @Test

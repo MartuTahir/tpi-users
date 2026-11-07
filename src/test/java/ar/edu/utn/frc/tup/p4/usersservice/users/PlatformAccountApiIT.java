@@ -69,21 +69,11 @@ class PlatformAccountApiIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void createListSuspendAndReactivateUsePlatformAccountPermissions() throws Exception {
+    void listSuspendAndReactivateUsePlatformAccountPermissions() throws Exception {
         UUID creator = platformAccount(Set.of("platform.account.write"));
-        String request = "{\"first_names\":\"Ada\",\"last_names\":\"Lovelace\","
-                + "\"email\":\"platform-" + UUID.randomUUID() + "@example.edu\"}";
-
-        HttpResponse<String> created = call(creator, "POST", "/api/users/platform/accounts", request);
-        assertThat(created.statusCode()).isEqualTo(201);
-        JsonNode body = mapper.readTree(created.body());
-        UUID newId = UUID.fromString(body.path("id").asText());
-        assertThat(body.path("temporary_password").asText()).isNotBlank();
-        assertThat(body.path("must_change_password").asBoolean()).isTrue();
-        User createdUser = users.findById(newId).orElseThrow();
-        assertThat(createdUser.getOrganizationId()).isNull();
-        assertThat(createdUser.mustChangePassword()).isTrue();
-        assertThat(assignments.findByUserId(newId)).isEmpty();
+        // Accounts are no longer created here: they register from an invitation (PlatformAccountOnboardingIT).
+        UUID newId = platformAccountUser().getId();
+        assertThat(users.findById(newId).orElseThrow().getOrganizationId()).isNull();
 
         assertProblem(call(creator, "GET", "/api/users/platform/accounts?page=0&size=20", null),
                 403, "access-denied");
@@ -102,14 +92,9 @@ class PlatformAccountApiIT extends AbstractIntegrationTest {
 
     @Test
     void platformAccountSearchReturnsPagedNameEmailRoleAndStatus() throws Exception {
-        UUID creator = platformAccount(Set.of("platform.account.write"));
         String search = "platform-search-" + UUID.randomUUID();
         String email = search + "@example.edu";
-        String request = "{\"first_names\":\"Ada\",\"last_names\":\"Searchable\","
-                + "\"email\":\"" + email + "\"}";
-        HttpResponse<String> created = call(creator, "POST", "/api/users/platform/accounts", request);
-        assertThat(created.statusCode()).isEqualTo(201);
-        UUID targetId = UUID.fromString(mapper.readTree(created.body()).path("id").asText());
+        UUID targetId = platformAccountUser("Ada", "Searchable", email).getId();
 
         UUID reader = platformAccount(Set.of("platform.account.read"));
         HttpResponse<String> response = call(reader, "GET",
@@ -192,8 +177,11 @@ class PlatformAccountApiIT extends AbstractIntegrationTest {
     }
 
     private User platformAccountUser() {
-        User user = User.createForOrganization(null, "Platform", "Operator",
-                "platform-" + UUID.randomUUID() + "@example.edu", "$2a$12$h", Role.ADMIN, "v1");
+        return platformAccountUser("Platform", "Operator", "platform-" + UUID.randomUUID() + "@example.edu");
+    }
+
+    private User platformAccountUser(String firstNames, String lastNames, String email) {
+        User user = User.createForOrganization(null, firstNames, lastNames, email, "$2a$12$h", Role.ADMIN, "v1");
         user.forceStatusForTest(AccountStatus.ACTIVE);
         user.completeOnboarding(true);
         user.clearFirstLogin();

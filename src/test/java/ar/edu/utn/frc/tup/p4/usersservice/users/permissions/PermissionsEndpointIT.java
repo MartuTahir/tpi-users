@@ -59,6 +59,7 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
     @Autowired InitialPackAssignment initial;
     @Autowired ObjectMapper objectMapper;
     @Autowired SupportGrantPermissionChecker supportChecker;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.config.PermissionCatalog catalog;
 
     private UUID organizationId;
     private UUID professor;
@@ -107,6 +108,15 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
                 IdentityHeaders.USER_ROLES, "PROFESSOR");
     }
 
+    // What the PROFESSOR factory pack gives an organization account: the pack, narrowed to the permissions
+    // the catalogue defines for organizations (the snapshot drops every other one).
+    private List<String> professorPackPermissions() {
+        return FactoryPack.PROFESSOR.permissions().stream()
+                .filter(code -> catalog.find(code)
+                        .filter(entry -> AccountKind.ORGANIZATION.scope().equals(entry.scope())).isPresent())
+                .toList();
+    }
+
     private List<String> permissions(JsonNode body) {
         List<String> codes = new ArrayList<>();
         body.get("permissions").forEach(node -> codes.add(node.asText()));
@@ -122,7 +132,7 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
         assertThat(body.get("user_id").asText()).isEqualTo(professor.toString());
         assertThat(body.get("organization_id").asText()).isEqualTo(organizationId.toString());
         assertThat(body.get("version").asLong()).isPositive();
-        assertThat(permissions(body)).containsExactly("users.users.read", "users.whitelist-requests.write");
+        assertThat(permissions(body)).containsExactlyInAnyOrderElementsOf(professorPackPermissions());
     }
 
     @Test
@@ -183,7 +193,7 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
         JsonNode body = objectMapper.readTree(asPerson(professor, "/api/users/me/capabilities").body());
 
         assertThat(body.get("user_id").asText()).isEqualTo(professor.toString());
-        assertThat(permissions(body)).containsExactly("users.users.read", "users.whitelist-requests.write");
+        assertThat(permissions(body)).containsExactlyInAnyOrderElementsOf(professorPackPermissions());
         assertThat(get("/api/users/me/capabilities", IdentityHeaders.PRINCIPAL_TYPE, "service",
                 IdentityHeaders.SERVICE_ID, "course-service", IdentityHeaders.SERVICE_SCOPES,
                 "MS,users.authz.read").statusCode()).isEqualTo(403);
@@ -204,7 +214,7 @@ class PermissionsEndpointIT extends AbstractIntegrationTest {
                 UserPermissionGrant.Effect.ALLOW, null, Instant.now()));
 
         assertThat(effective.snapshot(professor).orElseThrow().permissions())
-                .contains(UsersPermissions.USERS_READ).doesNotContain(UsersPermissions.PLATFORM_ACCESS_READ);
+                .contains(UsersPermissions.DIRECTORY_READ).doesNotContain(UsersPermissions.PLATFORM_ACCESS_READ);
         assertThat(effective.snapshot(platformAccount).orElseThrow().permissions())
                 .doesNotContain(UsersPermissions.USERS_READ);
         assertThat(authorization.allowed(UsernamePasswordAuthenticationToken.authenticated(

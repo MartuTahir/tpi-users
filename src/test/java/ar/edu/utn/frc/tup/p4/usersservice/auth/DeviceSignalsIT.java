@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** The internal endpoint of the attendance service: who may call it and what the wire looks like. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class DeviceSignalsIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     private static final String PATH = "/api/users/attendance/device-signals";
     private static final String SCOPE = "users.attendance-device.read";
@@ -49,7 +50,7 @@ class DeviceSignalsIT extends AbstractIntegrationTest {
 
     private HttpResponse<String> callAsService(String scopes, String body) throws Exception {
         return call(body,
-                IdentityHeaders.PRINCIPAL_TYPE, "service",
+                IdentityHeaders.PRINCIPAL_TYPE, "service", IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString(),
                 IdentityHeaders.SERVICE_ID, "course-service",
                 IdentityHeaders.SERVICE_SCOPES, scopes);
     }
