@@ -167,6 +167,79 @@ class InvitationBatchServiceTest {
                 anyInt(), any(AccountEventPublisher.EventSource.class), any());
     }
 
+    private List<CohortInvitationsClassifiedPayload.ClassifiedEntryPayload> publishedEntries() {
+        ArgumentCaptor<CohortInvitationsClassifiedPayload> payload =
+                ArgumentCaptor.forClass(CohortInvitationsClassifiedPayload.class);
+        verify(events).publish(eq("users.events"), eq(COHORT.toString()), eq("COHORT_INVITATIONS_CLASSIFIED"),
+                eq(1), any(AccountEventPublisher.EventSource.class), payload.capture());
+        return payload.getValue().entries();
+    }
+
+    @Test
+    void a_new_link_is_classified_with_mail_queued_true() {
+        when(processed.claim(anyString(), anyString())).thenReturn(true);
+        when(repo.findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection())).thenReturn(List.of());
+        when(classifier.classify(null)).thenReturn(InvitationClassification.of(InvitationKind.NEW));
+        when(tokens.issueOrReuse(any(InvitationTokenSpec.class))).thenReturn(issued("a@utn.edu.ar"));
+
+        service.handle(UUID.randomUUID(), batch("a@utn.edu.ar"));
+
+        assertThat(publishedEntries()).singleElement()
+                .satisfies(entry -> assertThat(entry.mailQueued()).isTrue());
+        verify(mails).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void a_reused_live_link_is_classified_with_mail_queued_false_and_sends_no_mail() {
+        when(processed.claim(anyString(), anyString())).thenReturn(true);
+        when(repo.findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection())).thenReturn(List.of());
+        when(classifier.classify(null)).thenReturn(InvitationClassification.of(InvitationKind.NEW));
+        InvitationTokenIssue live = new InvitationTokenIssue(issued("a@utn.edu.ar").state(), null, null);
+        when(tokens.issueOrReuse(any(InvitationTokenSpec.class))).thenReturn(live);
+
+        service.handle(UUID.randomUUID(), batch("a@utn.edu.ar"));
+
+        assertThat(publishedEntries()).singleElement().satisfies(entry -> {
+            assertThat(entry.mailQueued()).isFalse();
+            assertThat(entry.expiresAt()).isEqualTo(live.state().expiresAt());
+        });
+        verify(mails, never()).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void a_resend_rotation_is_classified_with_mail_queued_true() {
+        when(processed.claim(anyString(), anyString())).thenReturn(true);
+        when(repo.findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection())).thenReturn(List.of());
+        when(classifier.classify(null)).thenReturn(InvitationClassification.of(InvitationKind.NEW));
+        // resend=true makes the token service rotate the link, which hands back a fresh secret.
+        when(tokens.issueOrReuse(argThat(spec -> spec != null && spec.resend())))
+                .thenReturn(issued("a@utn.edu.ar"));
+        CohortInvitationsRequestedPayload base = batch("a@utn.edu.ar");
+        CohortInvitationsRequestedPayload resend = new CohortInvitationsRequestedPayload(base.batchId(),
+                base.courseCohortId(), base.courseName(), base.linkTtlSeconds(), true, base.entries(), TUP_ID);
+
+        service.handle(UUID.randomUUID(), resend);
+
+        assertThat(publishedEntries()).singleElement()
+                .satisfies(entry -> assertThat(entry.mailQueued()).isTrue());
+        verify(mails).send(any(), anyString(), any(), any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void a_skipped_entry_has_no_mail_queued_flag() {
+        when(processed.claim(anyString(), anyString())).thenReturn(true);
+        when(repo.findByOrganizationIdAndEmailIn(eq(TUP_ID), anyCollection())).thenReturn(List.of());
+        when(classifier.classify(null)).thenReturn(
+                InvitationClassification.skipped(InvitationSkipReason.NOT_A_STUDENT));
+
+        service.handle(UUID.randomUUID(), batch("admin@utn.edu.ar"));
+
+        assertThat(publishedEntries()).singleElement().satisfies(entry -> {
+            assertThat(entry.kind()).isEqualTo("SKIPPED");
+            assertThat(entry.mailQueued()).isNull();
+        });
+    }
+
     @Test
     void an_existing_account_gets_the_EXISTING_kind_and_a_mail() {
         when(processed.claim(anyString(), anyString())).thenReturn(true);
