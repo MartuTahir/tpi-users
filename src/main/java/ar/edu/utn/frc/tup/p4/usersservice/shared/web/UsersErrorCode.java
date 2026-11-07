@@ -82,6 +82,10 @@ public enum UsersErrorCode {
     USERS_PERMISSION_CONFLICT(ErrorTypes.PERMISSION_CONFLICT, HttpStatus.CONFLICT),
     /** Another live pack of the same scope already has that name. */
     USERS_PERMISSION_PACK_NAME_TAKEN(ErrorTypes.PERMISSION_PACK_NAME_TAKEN, HttpStatus.CONFLICT),
+    /** Another organization already has that name. */
+    USERS_ORGANIZATION_NAME_TAKEN(ErrorTypes.ORGANIZATION_NAME_TAKEN, HttpStatus.CONFLICT),
+    /** Another organization already has that slug. */
+    USERS_ORGANIZATION_SLUG_TAKEN(ErrorTypes.ORGANIZATION_SLUG_TAKEN, HttpStatus.CONFLICT),
     /** The account-state change is not allowed; {@code from}, {@code to}. */
     USERS_INVALID_TRANSITION(ErrorTypes.INVALID_TRANSITION, HttpStatus.CONFLICT),
     /** An active account already has that e-mail. */
