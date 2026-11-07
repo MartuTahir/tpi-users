@@ -76,6 +76,7 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
     @LocalServerPort int port;
     @Autowired UserRepository users;
     @Autowired EphemeralTokenService ephemeral;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.auth.services.TokenService tokenService;
     @Autowired FakeGitlab fake;
     @Autowired GitProviderLinkRepository links;
 
@@ -169,8 +170,12 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
         String url = JSON.readTree(res.body()).get("authorization_url").asText();
         assertThat(url).startsWith("https://gitlab.test/");
         String state = stateFrom(url);
-        assertThat(state).endsWith(".GITLAB");
-        assertThat(ephemeral.find("gitlink:" + state)).hasValue(u.getId() + ":GITLAB");
+        // The state is a signed token bound to the account, its organization and the provider.
+        var verified = tokenService.verifyProviderState(state);
+        assertThat(verified.userId()).isEqualTo(u.getId());
+        assertThat(verified.organizationId()).isEqualTo(u.getOrganizationId());
+        assertThat(verified.provider()).isEqualTo("GITLAB");
+        assertThat(ephemeral.find("oauth:provider-state:" + verified.jti())).isPresent();
     }
 
     @Test
@@ -227,8 +232,8 @@ class GitProviderGitlabLinkIT extends AbstractIntegrationTest {
     @Test
     void a_github_state_is_refused_on_the_gitlab_callback() throws Exception {
         User u = activeUser("ghstate");
-        String state = "st-" + UUID.randomUUID();
-        ephemeral.save("gitlink:" + state, u.getId() + ":GITHUB", Duration.ofMinutes(5));
+        String state = ephemeral.issueProviderState(u.getId(), u.getOrganizationId(), "GITHUB",
+                Duration.ofMinutes(5));
 
         var res = callback(u.getId(), "code-x", state);
 

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.TestOtpSpy;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
@@ -48,7 +49,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * them. If a class needs its rows to survive another class, it will not work:
  * do not depend on execution order.
  */
-@Import(TestOtpSpy.Config.class)   // every deactivation needs a REAL second factor
+@Import({TestOtpSpy.Config.class, FakeBackoffice.Config.class})   // every deactivation needs a REAL second factor
 class AdminRulesIT extends AbstractIntegrationTest {
 
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;

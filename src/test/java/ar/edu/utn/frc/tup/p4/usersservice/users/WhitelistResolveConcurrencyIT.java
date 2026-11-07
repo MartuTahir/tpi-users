@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
+import org.springframework.context.annotation.Import;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ErrorTypes;
@@ -32,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * A whitelist request is resolved exactly once. Two admins racing on the same
  * request must produce one winner and a clean 400 for the rest, never a 500.
  */
+@Import(FakeBackoffice.Config.class)
 class WhitelistResolveConcurrencyIT extends AbstractIntegrationTest {
 
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;

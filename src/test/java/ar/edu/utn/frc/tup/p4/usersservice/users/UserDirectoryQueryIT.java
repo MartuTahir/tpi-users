@@ -90,7 +90,8 @@ class UserDirectoryQueryIT extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.content[0].email").exists());
         mvc.perform(query(admin, "/paged", "status=PENDING_EMAIL&status=PENDING_COURSE").param("q", "uniqueana garcia"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(3));
-        mvc.perform(query(manager, "", "")).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        mvc.perform(query(manager, "", "")).andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.size").value(20));
     }
 
     @Test

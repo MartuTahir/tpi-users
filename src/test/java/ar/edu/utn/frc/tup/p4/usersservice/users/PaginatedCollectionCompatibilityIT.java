@@ -120,7 +120,13 @@ class PaginatedCollectionCompatibilityIT extends AbstractIntegrationTest {
         if (!role.equals("ADMIN")) {
             actor = user(Role.valueOf(role), AccountStatus.ACTIVE, 400);
         }
-        List<JsonNode> legacy = rows(read("", ""));
+        List<JsonNode> legacy = new ArrayList<>();
+        for (int page = 0, pages = 1; page < pages; page++) {
+            JsonNode response = read("", "size=100&page=" + page);
+            pages = response.get("total_pages").intValue();
+            legacy.addAll(rows(response.get("items")));
+        }
+        assertThat(legacy.size()).isGreaterThan(100);
         JsonNode first = read("/paged", "");
         assertThat(first.get("page").intValue()).isZero();
         assertThat(first.get("size").intValue()).isEqualTo(20);

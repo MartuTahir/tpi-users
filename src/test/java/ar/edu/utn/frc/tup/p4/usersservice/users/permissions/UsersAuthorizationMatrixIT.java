@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.net.URI;
@@ -45,6 +46,8 @@ import static org.mockito.Mockito.when;
 
 /** HTTP authorization matrix for every endpoint moved from role checks to permissions. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// Permission-only decisions, never the role header; a 1 ms cache so a grant or a revocation shows at once.
+@TestPropertySource(properties = {"authz.mode=on", "authz.cache.ttl=1ms"})
 class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
 
     private static final List<String> ROLES = List.of("STUDENT", "PROFESSOR", "GESTOR", "ADMIN");
@@ -62,6 +65,8 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
     @MockitoBean private InvitationRevocationService invitationRevocations;
     @MockitoBean private LoginHistoryService loginHistory;
     @MockitoBean private AuditQueryService audit;
+    @MockitoBean private ar.edu.utn.frc.tup.p4.usersservice.users.services.AdminStatsService stats;
+    @MockitoBean private ar.edu.utn.frc.tup.p4.usersservice.users.services.RequestCollectionService requestCollection;
 
     private UUID organizationId;
     private UUID targetId;
@@ -118,7 +123,9 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
         for (String role : ROLES) {
             for (String endpoint : UsersRoleEquivalenceTest.PERMISSION_OF.keySet()) {
                 int status = call(endpoint, actors.get(role), role);
-                boolean allowedBefore = UsersRoleEquivalenceTest.ROLES_OF.get(endpoint).contains(role);
+                // Platform-only routes are closed to every organization role, whatever its previous role rule.
+                boolean allowedBefore = UsersRoleEquivalenceTest.ROLES_OF.getOrDefault(endpoint, java.util.Set.of()).contains(role)
+                        && !UsersRoleEquivalenceTest.isPlatformOnly(endpoint);
                 if (allowedBefore) {
                     assertThat(status).as("%s as %s", endpoint, role).isBetween(200, 299);
                 } else {
@@ -133,14 +140,14 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
         UUID student = actors.get("STUDENT");
         assertThat(callUserDirectory(student, "STUDENT")).isEqualTo(403);
 
-        administration.addPermission(grantAdministratorId, student, UsersPermissions.USERS_READ);
+        administration.addPermission(grantAdministratorId, student, UsersPermissions.DIRECTORY_READ);
         assertThat(callUserDirectory(student, "STUDENT")).isEqualTo(200);
 
-        administration.denyPermission(grantAdministratorId, student, UsersPermissions.USERS_READ);
+        administration.denyPermission(grantAdministratorId, student, UsersPermissions.DIRECTORY_READ);
         assertThat(callUserDirectory(student, "STUDENT")).isEqualTo(403);
 
         UUID professor = actors.get("PROFESSOR");
-        administration.denyPermission(grantAdministratorId, professor, UsersPermissions.USERS_READ);
+        administration.denyPermission(grantAdministratorId, professor, UsersPermissions.DIRECTORY_READ);
         assertThat(callUserDirectory(professor, "PROFESSOR")).isEqualTo(403);
     }
 
@@ -197,6 +204,32 @@ class UsersAuthorizationMatrixIT extends AbstractIntegrationTest {
             case "AccessHistoryController#userHistory" -> new RequestData("GET",
                     "/api/users/" + id + "/access-history", null);
             case "AuditController#list" -> new RequestData("GET", "/api/users/admin/audit", null);
+            case "AdminStatsController#stats" -> new RequestData("GET", "/api/users/admin/stats", null);
+            case "PlatformStatsController#stats" -> new RequestData("GET", "/api/users/platform/stats", null);
+            case "RequestCollectionController#list" -> new RequestData("GET",
+                    "/api/users/whitelist/requests/paged", null);
+            case "RequestCollectionController#summary" -> new RequestData("GET",
+                    "/api/users/whitelist/requests/summary", null);
+            case "LegalAdminController#termsAudit" -> new RequestData("GET",
+                    "/api/users/admin/legal/terms-audit", null);
+            case "LegalAdminController#list" -> new RequestData("GET", "/api/users/admin/legal/terms-versions", null);
+            case "LegalAdminController#getSettings" -> new RequestData("GET", "/api/users/admin/legal/settings", null);
+            case "LegalAdminController#create" -> new RequestData("POST", "/api/users/admin/legal/terms-versions",
+                    "{\"version_code\":\"v9.9.9\",\"sections\":{\"STUDENT\":{\"intro\":\"x\"}},"
+                            + "\"change_summary\":{\"es\":\"x\"}}");
+            case "LegalAdminController#edit" -> new RequestData("PATCH",
+                    "/api/users/admin/legal/terms-versions/" + id,
+                    "{\"sections\":{\"STUDENT\":{\"intro\":\"x\"}},\"change_summary\":{\"es\":\"x\"}}");
+            case "LegalAdminController#schedule" -> new RequestData("POST",
+                    "/api/users/admin/legal/terms-versions/" + id + "/schedule",
+                    "{\"effective_from\":\"2030-01-01T00:00:00Z\"}");
+            case "LegalAdminController#cancel" -> new RequestData("POST",
+                    "/api/users/admin/legal/terms-versions/" + id + "/cancel", null);
+            case "LegalAdminController#delete" -> new RequestData("DELETE",
+                    "/api/users/admin/legal/terms-versions/" + id, null);
+            case "LegalAdminController#updateSettings" -> new RequestData("PATCH",
+                    "/api/users/admin/legal/settings",
+                    "{\"min_days_between_versions\":1,\"fallback_locale\":\"es\"}");
             default -> throw new IllegalArgumentException("No HTTP request defined for " + endpoint);
         };
     }

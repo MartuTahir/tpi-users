@@ -123,15 +123,15 @@ class ProfileIT extends AbstractIntegrationTest {
     }
 
     private void assertRoleAndCreatedAtHiddenFrom(Role actorRole) {
-        User actor = User.create("Actor", "One", "actor-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", actorRole, "v1");
+        User actor = User.createForOrganization(ORGANIZATION_ID, "Actor", "One",
+                "actor-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", actorRole, "v1");
         actor.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(actor);
+        withPack(repo.saveAndFlush(actor));
 
-        User target = User.create("Target", "Person", "target-" + UUID.randomUUID() + "@utn.edu.ar",
-                "$2a$12$h", Role.STUDENT, "v1");
+        User target = User.createForOrganization(ORGANIZATION_ID, "Target", "Person",
+                "target-" + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", Role.STUDENT, "v1");
         target.forceStatusForTest(AccountStatus.ACTIVE);
-        repo.saveAndFlush(target);
+        withPack(repo.saveAndFlush(target));
 
         var profile = users.profile(actor.getId(), target.getId(), false);
 

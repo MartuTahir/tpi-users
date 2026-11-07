@@ -94,6 +94,7 @@ class ErrorContractIT extends AbstractIntegrationTest {
     void a_caller_without_the_scope_is_403_forbidden_and_the_type_is_the_one_it_always_was() throws Exception {
         HttpResponse<String> response = send(request("/api/users/profile/" + UUID.randomUUID() + "/mini")
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "something.else")
                 .GET().build());

@@ -120,7 +120,10 @@ class PlatformOrganizationApiIT extends AbstractIntegrationTest {
     void anExistingOrganizationWithoutAnInvitationCanBeRecovered() throws Exception {
         UUID actor = platformAccount(Set.of("platform.organization.write"));
         String slug = slug();
-        Organization partial = organizations.saveAndFlush(Organization.create(slug, "Partial " + slug));
+        Organization partial = Organization.create(slug, "Partial " + slug);
+        // What an interrupted creation leaves behind: the request omitted git_link_required, so it defaults to true.
+        partial.setGitLinkRequired(true);
+        organizations.saveAndFlush(partial);
 
         HttpResponse<String> recovered = call(actor, "POST", "/api/users/platform/organizations",
                 createBody(slug, partial.getName(), email()));

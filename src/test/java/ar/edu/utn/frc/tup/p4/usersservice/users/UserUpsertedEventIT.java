@@ -21,12 +21,15 @@ class UserUpsertedEventIT extends AbstractIntegrationTest {
     private static final String EVENT_TYPE = "USER_UPSERTED";
     private static final String COHORT_ID = "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60";
 
+    private static final UUID TUP_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @Autowired UserService users;
     @Autowired UserRepository repo;
     @Autowired CourseValidationListener listener;
 
     private User saved(Role role, String prefix) {
-        User u = User.create("Sofía", "Gómez", prefix + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
+        User u = User.createForOrganization(TUP_ID, "Sofía", "Gómez",
+                prefix + UUID.randomUUID() + "@utn.edu.ar", "$2a$12$h", role, "v1");
         return repo.saveAndFlush(u);
     }
 
@@ -34,9 +37,10 @@ class UserUpsertedEventIT extends AbstractIntegrationTest {
         return """
                {"event_id":"%s","event_type":"STUDENT_ENROLLED","event_version":1,
                 "timestamp":"2026-09-07T12:00:00Z","producer":"tema-02-cursos-matricula",
+                "organization_id":"%s",
                 "payload":{"enrollment_id":"%s","course_cohort_id":"%s","student_id":"%s",
                            "validation_type":"ROSTER_MATCH","enrolled_at":"2026-09-07T11:59:00Z"}}
-               """.formatted(UUID.randomUUID(), UUID.randomUUID(), COHORT_ID, userId);
+               """.formatted(UUID.randomUUID(), TUP_ID, UUID.randomUUID(), COHORT_ID, userId);
     }
 
     @Test

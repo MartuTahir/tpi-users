@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.permissions;
 
+import org.springframework.test.context.TestPropertySource;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
@@ -23,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** End-to-end permission changes through real HTTP, services and repositories. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// Permission-only decisions, never the role header; a 1 ms cache so a grant or a revocation shows at once.
+@TestPropertySource(properties = {"authz.mode=on", "authz.cache.ttl=1ms"})
 class UsersAuthorizationFlowIT extends AbstractIntegrationTest {
 
     @LocalServerPort private int port;
@@ -52,9 +55,9 @@ class UsersAuthorizationFlowIT extends AbstractIntegrationTest {
         assertThat(get(history, professor, Role.PROFESSOR, organizationId)).isEqualTo(403);
 
         assertThat(get("/api/users", manager, Role.GESTOR, organizationId)).isEqualTo(200);
-        administration.denyPermission(administrator, manager, UsersPermissions.USERS_READ);
+        administration.denyPermission(administrator, manager, UsersPermissions.DIRECTORY_READ);
         assertThat(get("/api/users", manager, Role.GESTOR, organizationId)).isEqualTo(403);
-        administration.clearPermission(administrator, manager, UsersPermissions.USERS_READ);
+        administration.clearPermission(administrator, manager, UsersPermissions.DIRECTORY_READ);
         assertThat(get("/api/users", manager, Role.GESTOR, organizationId)).isEqualTo(200);
     }
 

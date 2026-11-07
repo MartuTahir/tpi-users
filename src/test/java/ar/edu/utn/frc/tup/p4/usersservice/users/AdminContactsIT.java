@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AdminContactsIT extends AbstractIntegrationTest {
+    private static final java.util.UUID TUP_ID = java.util.UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     @LocalServerPort int port;
     @Autowired UserRepository repo;
@@ -82,6 +83,7 @@ class AdminContactsIT extends AbstractIntegrationTest {
     private HttpResponse<String> service() throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.profile.read"));
     }

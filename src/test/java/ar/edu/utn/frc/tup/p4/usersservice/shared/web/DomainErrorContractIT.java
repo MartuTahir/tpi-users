@@ -51,6 +51,7 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
 
     @LocalServerPort int port;
     @Autowired UserRepository users;
+    @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.services.TermsVersionService termsVersions;
     @Autowired JdbcTemplate jdbc;
     @Autowired FactoryPackSeeder packs;
     @Autowired InitialPackAssignment initialPacks;
@@ -114,8 +115,14 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
         return body;
     }
 
+    // The suite shares one database: another class may have published a newer terms version.
+    private String liveTermsVersion() {
+        return termsVersions.getActiveVersion()
+                .map(ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion::getVersionCode).orElseThrow();
+    }
+
     private String registration(String password, String termsVersion) {
-        return "{\"first_names\":\"Ana\",\"last_names\":\"Gomez\",\"legajo\":\"L-" + UUID.randomUUID()
+        return "{\"first_names\":\"Ana\",\"last_names\":\"Gomez\",\"legajo\":\"L-" + UUID.randomUUID().toString().substring(0, 8)
                 + "\",\"email\":\"reg-" + UUID.randomUUID() + "@frc.utn.edu.ar\",\"password\":\"" + password
                 + "\",\"invitation_code\":\"X\",\"terms_version\":\"" + termsVersion
                 + "\",\"organization_slug\":\"tup\"}";
@@ -174,8 +181,8 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
                 .POST(HttpRequest.BodyPublishers.ofString(registration("a-long-enough-password", "v0"))).build());
 
         JsonNode body = assertBadRequest(response, "USERS_TERMS_VERSION_OUTDATED",
-                "The current Terms and Conditions must be accepted (version v1.0.0).");
-        assertThat(body.get("params").get("currentVersion").asText()).isEqualTo("v1.0.0");
+                "The current Terms and Conditions must be accepted (version " + liveTermsVersion() + ").");
+        assertThat(body.get("params").get("currentVersion").asText()).isEqualTo(liveTermsVersion());
         assertThat(body.get("errors")).isEmpty();
     }
 
@@ -186,7 +193,7 @@ class DomainErrorContractIT extends AbstractIntegrationTest {
 
         HttpResponse<String> response = send(request(REGISTER_STUDENT)
                 .header(CONTENT_TYPE, JSON_TYPE)
-                .POST(HttpRequest.BodyPublishers.ofString(registration(password, "v1.0.0"))).build());
+                .POST(HttpRequest.BodyPublishers.ofString(registration(password, liveTermsVersion()))).build());
 
         JsonNode body = assertBadRequest(response, "VALIDATION_ERROR",
                 "The password cannot exceed 72 bytes. Accented characters take more than one byte.");

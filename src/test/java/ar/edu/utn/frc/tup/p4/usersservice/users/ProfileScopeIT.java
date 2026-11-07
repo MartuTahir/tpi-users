@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users;
 
+import ar.edu.utn.frc.tup.p4.usersservice.support.FakeBackoffice;
+import org.springframework.context.annotation.Import;
 import ar.edu.utn.frc.tup.p4.usersservice.AbstractIntegrationTest;
 import ar.edu.utn.frc.tup.p4.usersservice.shared.security.IdentityHeaders;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
@@ -40,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * headers produce in the SecurityContext.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(FakeBackoffice.Config.class)
 class ProfileScopeIT extends AbstractIntegrationTest {
 
     @Autowired ar.edu.utn.frc.tup.p4.usersservice.users.permissions.FactoryPackSeeder packSeeder;
@@ -90,6 +93,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     private HttpResponse<String> asService(String scopes) throws IOException, InterruptedException {
         return send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, scopes));
     }
@@ -166,6 +170,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
 
         HttpResponse<String> response = send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, admin.toString())
                 .header(IdentityHeaders.USER_ROLES, "ADMIN"));
 
@@ -239,6 +244,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         String ref = publicRefs.encode(target);
         HttpRequest.Builder person = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, caller.toString())
                 .header(IdentityHeaders.USER_ROLES, "PROFESSOR");
 
@@ -251,6 +257,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         assertThat(byRef.body()).isEqualTo(asPerson().body());
         assertThat(send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.SERVICE_ID, "courses-service")
                 .header(IdentityHeaders.SERVICE_SCOPES, "MS,users.profile.read"), ref).statusCode()).isEqualTo(200);
     }
@@ -259,10 +266,12 @@ class ProfileScopeIT extends AbstractIntegrationTest {
     void a_STUDENT_is_denied_by_the_public_ref_too_and_an_unknown_account_answers_alike() throws Exception {
         HttpRequest.Builder student = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, this.student.toString())
                 .header(IdentityHeaders.USER_ROLES, "STUDENT");
         HttpRequest.Builder person = HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, caller.toString())
                 .header(IdentityHeaders.USER_ROLES, "PROFESSOR");
 
@@ -273,6 +282,7 @@ class ProfileScopeIT extends AbstractIntegrationTest {
         assertThat(send(person, publicRefs.encode(UUID.randomUUID())).statusCode()).isEqualTo(byUnknownId);
         assertThat(send(HttpRequest.newBuilder()
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
+                .header(IdentityHeaders.ORGANIZATION_ID, TUP_ID.toString())
                 .header(IdentityHeaders.USER_ID, caller.toString())
                 .header(IdentityHeaders.USER_ROLES, "PROFESSOR"), "not-a-reference").statusCode()).isEqualTo(404);
     }
