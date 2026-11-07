@@ -83,6 +83,9 @@ class InvitationContractTest {
         assertThat(classified.entries().get(2).kind()).isEqualTo("SKIPPED");
         assertThat(classified.entries().get(2).reason()).isEqualTo("NOT_A_STUDENT");
         assertThat(classified.entries().get(2).expiresAt()).isNull();
+        assertThat(classified.entries().get(0).mailQueued()).isFalse();
+        assertThat(classified.entries().get(1).mailQueued()).isTrue();
+        assertThat(classified.entries().get(2).mailQueued()).isNull();
         assertThat(serialized).isEqualTo(payload);
     }
 
@@ -142,7 +145,7 @@ class InvitationContractTest {
                         CohortInvitationsClassifiedPayload.class)));
 
         assertThat(classified.toString())
-                .contains("roster_entry_id").contains("expires_at")
-                .doesNotContain("rosterEntryId").doesNotContain("expiresAt");
+                .contains("roster_entry_id").contains("expires_at").contains("mail_queued")
+                .doesNotContain("rosterEntryId").doesNotContain("expiresAt").doesNotContain("mailQueued");
     }
 }

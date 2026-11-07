@@ -84,7 +84,11 @@ Example:
   - `entries`: array, required. Per roster row: `roster_entry_id` (UUID),
     `kind` (`NEW`, `EXISTING`, `RESUME`, `SKIPPED`), `reason`
     (`NOT_A_STUDENT`, `DEACTIVATED`, or `null`) and `expires_at` (the REAL
-    link expiry, `null` for `SKIPPED`).
+    link expiry, `null` for `SKIPPED`) and `mail_queued` (boolean: `true` when
+    a mail request was queued for the entry, so a `MAIL_DELIVERY_RESULT` will
+    follow; `false` when a live link was reused and no mail will be sent;
+    `null` for `SKIPPED`). Additive: consumers that ignore unknown fields keep
+    working.
 
 Example (payload):
 
@@ -94,9 +98,11 @@ Example (payload):
   "course_cohort_id": "0b6f3c2e-1d4a-4c8e-9f51-7a2d3e4b5c60",
   "entries": [
     {"roster_entry_id": "11111111-2222-3333-4444-555555555555",
-     "kind": "EXISTING", "reason": null, "expires_at": "2026-10-13T12:00:05Z"},
+     "kind": "EXISTING", "reason": null, "expires_at": "2026-10-13T12:00:05Z",
+     "mail_queued": false},
     {"roster_entry_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expires_at": null}
+     "kind": "SKIPPED", "reason": "NOT_A_STUDENT", "expires_at": null,
+     "mail_queued": null}
   ]
 }
 ```
