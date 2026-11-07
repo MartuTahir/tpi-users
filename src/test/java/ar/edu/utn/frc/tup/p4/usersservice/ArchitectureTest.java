@@ -106,6 +106,43 @@ class ArchitectureTest {
     }
 
     @Test
+    void users_and_auth_never_depend_on_privacy() {
+        ArchRule rule = noClasses().that().resideInAnyPackage(RAIZ + ".users..", RAIZ + ".auth..")
+                .should().dependOnClassesThat().resideInAPackage(RAIZ + ".privacy..");
+        rule.check(clases);
+    }
+
+    @Test
+    void privacy_reaches_auth_only_through_its_declared_doors() {
+        ArchRule rule = noClasses().that().resideInAPackage(RAIZ + ".privacy..")
+                .should().dependOnClassesThat(
+                        com.tngtech.archunit.base.DescribedPredicate.describe(
+                                "reside in auth and are not EphemeralTokenService or AuthPersonalDataPort",
+                                type -> type.getPackageName().startsWith(RAIZ + ".auth")
+                                        && !type.getName().startsWith(RAIZ + ".auth.store.EphemeralTokenService")
+                                        && !type.getName().equals(RAIZ + ".auth.store.AuthPersonalDataPort")));
+        rule.check(clases);
+    }
+
+    @Test
+    void privacy_does_not_know_redis_or_kafka() {
+        // Kafka only through the outbox; Redis only through the auth doors and shared/locks.
+        ArchRule rule = noClasses().that().resideInAPackage(RAIZ + ".privacy..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.springframework.data.redis..", "org.springframework.kafka..");
+        rule.check(clases);
+    }
+
+    @Test
+    void privacy_domain_does_not_depend_on_controllers() {
+        ArchRule rule = noClasses().that().resideInAnyPackage(
+                        RAIZ + ".privacy.requests..", RAIZ + ".privacy.calendar..",
+                        RAIZ + ".privacy.retention..", RAIZ + ".privacy.audit..", RAIZ + ".privacy.security..")
+                .should().dependOnClassesThat().resideInAPackage(RAIZ + ".privacy.controllers..");
+        rule.check(clases);
+    }
+
+    @Test
     void nadie_usa_un_JwtDecoder() {
         // DEC-08: no validamos JWT en el camino de request.
         ArchRule regla = noClasses().that().resideInAPackage(RAIZ + "..")

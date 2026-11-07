@@ -24,7 +24,13 @@ up with improvised keys.
 auth/      credentials, 2FA, tokens, sessions, password reset   (issues and validates)
 users/     people, account states, roles, whitelist, sign-up    (owns the data)
 shared/    errors, security, account gates, events, mail
+privacy/   data-subject rights (ARCO): requests, retention, audit chains, notifications
 ```
+
+`privacy/` may depend on `users/` and `shared/`; towards `auth/` it only uses
+`EphemeralTokenService` and `AuthPersonalDataPort`; it reaches Kafka only through
+the outbox. `users/` and `auth/` never depend on `privacy/`. `ArchitectureTest`
+enforces it.
 
 `auth/` and `users/` are modules of the **same** service. They call each other
 through direct method calls, never over HTTP. The boundary between them is three interfaces — `CredentialService`,
@@ -73,8 +79,18 @@ expired code or link return **the same response** whether the account exists or
 not. If someone "improves the message" and they start to differ, it becomes an
 oracle for discovering which addresses are registered.
 
-**6 · Nothing is ever deleted.** Logical deletion through `deleted_at`.
-Uniqueness checks look at active rows, not at history.
+**6 · Nothing is deleted outside the privacy erasure path.** A logical delete
+(`deleted_at`) is **never the final state of personal data**: it is only an
+intermediate step that carries a `purge_after` date, and a job turns it into a
+physical delete when it expires. Data with no reason to be kept (category A) is
+deleted physically, at once. Data that must be kept (category C, art. 16.5 of
+Law 25.326) is sealed and still ends: it is removed or irreversibly anonymized at
+the end of its term, and anonymization keeps no table or key to undo it. Erasure
+runs only through `privacy/` (JDBC, one transaction per category, driven by
+`UsersDataInventory`); no other code path deletes personal rows, and
+`AuditHibernateListener` is never touched for it. Uniqueness checks still look at
+active rows, not at history. `InventoryCoverageIT` fails when a personal column
+is unclassified. See `docs/privacy/ARCHITECTURE.md` and `docs/privacy/RETENTION.md`.
 
 **7 · One log line per request**, carrying `requestId` and `traceId`. Never log
 bodies, tokens or the `Authorization` header: a token in a log file is a stolen
@@ -150,5 +166,6 @@ sees the `X-*` headers.
 | `docs/KAFKA-EVENT-CONTRACTS.md` | Topics and payloads: the contract with the other teams |
 | `docs/ERROR-CODES.md` | The `type` and `code` of every error the service returns |
 | `docs/organizations/` | Organization model: configuration, events, isolation, support access |
+| `docs/privacy/` | Data-subject rights (ARCO): architecture, retention, inventory, hierarchy, notifications, audit |
 | `docs/TASK-ASSIGNMENT.md` | Who owns which files |
 | `docs/AGENT-SETUP.md` | Getting your agent configured |
