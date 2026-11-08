@@ -58,6 +58,7 @@ public class KafkaConfig {
                 recoverer,
                 new FixedBackOff(DEAD_LETTER_RETRY_INTERVAL_MS, DEAD_LETTER_MAX_RETRIES));
         handler.addNotRetryableExceptions(CourseEventPoisonException.class,
+                ar.edu.utn.frc.tup.p4.usersservice.shared.events.PrivacyEventPoisonException.class,
                 MailDeliveryResultPoisonException.class);
         return handler;
     }

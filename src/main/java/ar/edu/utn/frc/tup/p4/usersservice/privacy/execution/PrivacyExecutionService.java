@@ -23,12 +23,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -66,6 +68,9 @@ public class PrivacyExecutionService {
 
     /** Phase of the execution answer. */
     public static final String EXECUTION_PHASE = "EXECUTION";
+
+    /** Times an order is sent again before the silent services are marked TIMED_OUT. */
+    public static final int MAX_RESENDS = 3;
 
     /** The answers that count as done. */
     private static final List<String> DONE = List.of("EXECUTED", "NOT_APPLICABLE");
@@ -206,6 +211,67 @@ public class PrivacyExecutionService {
         return Boolean.TRUE.equals(fresh);
     }
 
+
+
+    /** @return the name of this service in the expected-services list */
+    public String localService() {
+        return LocalPrivacyExecutor.SERVICE;
+    }
+
+    /**
+     * @param executionId an execution
+     * @return the services it waits for, or empty when it does not exist
+     */
+    public Optional<List<String>> expectedServices(UUID executionId) {
+        List<String> rows = jdbc.queryForList("SELECT expected_services FROM privacy_executions "
+                + "WHERE id = ?", String.class, executionId.toString());
+        return rows.isEmpty() ? Optional.empty() : Optional.of(List.of(rows.get(0).split(",")));
+    }
+
+    /**
+     * Executions that are still waiting for a service: sends the same order
+     * again (same execution id) up to {@link #MAX_RESENDS} times, one every
+     * {@code interval}, and then records TIMED_OUT for the silent services,
+     * which sends the execution to ATTENTION.
+     *
+     * @param interval time between sends
+     * @return how many executions were resent or timed out
+     */
+    public int sweepTimeouts(Duration interval) {
+        LocalDateTime limit = now().minus(interval);
+        List<Map<String, Object>> due = jdbc.queryForList("SELECT id, data_request_id, expected_services, "
+                + "resend_count FROM privacy_executions WHERE status = ? AND "
+                + "COALESCE(last_sent_at, opened_at) <= ?", OPEN, limit);
+        int touched = 0;
+        for (Map<String, Object> row : due) {
+            UUID executionId = UUID.fromString((String) row.get("id"));
+            List<String> silent = silentServices(executionId, (String) row.get("expected_services"));
+            if (silent.isEmpty()) {
+                continue;
+            }
+            touched++;
+            if (((Number) row.get("resend_count")).intValue() < MAX_RESENDS) {
+                transaction.executeWithoutResult(tx -> {
+                    requests.find(UUID.fromString((String) row.get("data_request_id")))
+                            .ifPresent(request -> publishRequested(request, executionId));
+                    jdbc.update("UPDATE privacy_executions SET resend_count = resend_count + 1, "
+                            + "last_sent_at = ? WHERE id = ?", now(), executionId.toString());
+                });
+            } else {
+                for (String service : silent) {
+                    recordResponse(executionId, service, EXECUTION_PHASE, "TIMED_OUT", null, null, null);
+                }
+            }
+        }
+        return touched;
+    }
+
+    private List<String> silentServices(UUID executionId, String expected) {
+        List<String> answered = jdbc.queryForList("SELECT service FROM privacy_execution_responses "
+                + "WHERE execution_id = ? AND phase = ?", String.class, executionId.toString(),
+                EXECUTION_PHASE);
+        return List.of(expected.split(",")).stream().filter(service -> !answered.contains(service)).toList();
+    }
     private UUID open(DataRequest request, UUID actorId) {
         List<Map<String, Object>> services = jdbc.queryForList("SELECT service, integrated FROM "
                 + "privacy_expected_services WHERE enabled = TRUE ORDER BY service");
@@ -235,15 +301,26 @@ public class PrivacyExecutionService {
         audit.action(DataRequestService.chainScope(request), "EXECUTION_STARTED", actorId, request.userId(),
                 request.number(), "services=" + expected.size() + ";pending=" + pending.size(), null);
         if (expected.size() > 1) {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("execution_id", id.toString());
-            payload.put("user_id", request.userId().toString());
-            payload.put("request_id", request.id().toString());
-            payload.put("institution_id", request.scopeKey());
-            payload.put("scope_data_keys", request.scopeDataKeys());
-            events.publish("USER_ERASURE_REQUESTED", request.userId(), request.organizationId(), payload);
+            publishRequested(request, id);
         }
         return id;
+    }
+
+    /**
+     * Publishes (or re-publishes, with the same execution id) the erasure
+     * order the other services act on.
+     *
+     * @param request     the request
+     * @param executionId the execution
+     */
+    public void publishRequested(DataRequest request, UUID executionId) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("execution_id", executionId.toString());
+        payload.put("user_id", request.userId().toString());
+        payload.put("request_id", request.id().toString());
+        payload.put("institution_id", request.scopeKey());
+        payload.put("scope_data_keys", request.scopeDataKeys());
+        events.publish("USER_ERASURE_REQUESTED", request.userId(), request.organizationId(), payload);
     }
 
     private DataRequest run(UUID executionId, UUID requestId, UUID actorId) {
