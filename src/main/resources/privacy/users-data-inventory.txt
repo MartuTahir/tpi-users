@@ -1,0 +1,76 @@
+# table | data_key (- when not personal) | purge path | personal columns | extra technical columns
+account_access_versions | users.sessions | physical delete when the identity is sealed | user_id | 
+admin_emergency_code | users.credentials | physical delete when the identity is sealed | active_user_id,code_hash,expires_at,issued_at,retired_at,used_at,user_id | 
+data_request_contacts | users.data_requests | kept for its category term, then anonymized | contact_enc,data_request_id,key_version,nonce | 
+data_request_items | users.data_requests | kept for its category term, then anonymized | data_key,data_request_id,evidence_ref,field_name,key_version,new_value_enc,nonce,status | 
+data_request_log | users.data_requests | kept for its category term, then anonymized | actor_id,actor_role,actor_type,chain_key,data_request_id,details,entry_hash,event,from_status,prev_hash,seq,to_status | 
+data_request_sequences | - | - |  | 
+data_requests | users.data_requests | kept for its category term, then anonymized | applied_terms,channel,closed_at,decided_at,decided_by,decision,decision_justification_id,decision_norm,declared_received_at,due_at,identity_method,identity_verified_at,identity_verified_by,intake_by,loaded_at,locale,number,open_key,overdue,proposed_decision,reason_justification_id,requester_type,resolution_tier,response_channel,scope_data_keys,status,tier_reason,type,user_id,warned_at,warning_at | 
+email_whitelist | users.signup_requests | physical delete when the identity is sealed | active_email,added_by,email,platform_active_email,role | 
+email_whitelist_audit | users.signup_requests | kept for its category term, then anonymized | added_by,email,role | 
+flyway_schema_history | - | - |  | 
+legal_settings | - | - |  | 
+legal_settings_audit | - | - |  | 
+login_history | users.login_history | fixed 30 days from logged_in_at | browser_family,city,country,ip_address,logged_in_at,os_family,user_agent,user_id | 
+notification_preferences | users.preferences | physical delete when the identity is sealed | enabled,preference_key,user_id | 
+notification_preferences_audit | users.preferences | kept for its category term, then anonymized | enabled,preference_key,user_id | 
+organization_branding_audit | users.audit_trails | kept for its category term, then anonymized | actor_user_id,next_branding,previous_branding | 
+organization_email_domain_audit | users.audit_trails | kept for its category term, then anonymized | actor_user_id,next_domains,previous_domains | 
+organization_management_audit | users.audit_trails | kept for its category term, then anonymized | action,actor_user_id,target_email | 
+organization_pack_override_items | - | - |  | 
+organization_pack_overrides | - | - |  | 
+organization_trusted_devices_audit | users.audit_trails | kept for its category term, then anonymized | actor_user_id,next_max,previous_max | 
+organizations | - | - |  | 
+outbox_events | users.outbox | outbox purge job | aggregate_id,aggregate_type,attempts,destination_topic,event_id,event_type,first_failed_at,lease_token,lease_until,message_key,next_attempt_at,outbox_id,payload,published_at,status,traceparent | 
+permission_audit | users.audit_trails | kept for its category term, then anonymized | actor_user_id,detail,operation,pack_id,scope,target_user_id,version_after | 
+permission_catalog_seen_codes | - | - |  | 
+permission_pack_items | - | - |  | 
+permission_packs | - | - |  | 
+platform_settings | - | - |  | 
+platform_settings_audit | - | - |  | 
+privacy_access_log | users.audit_trails | kept for its category term, then anonymized | action,actor_id,actor_ip,actor_type,actor_user_agent,chain_key,entry_hash,outcome,prev_hash,scope,seq,subject_user_id | 
+privacy_admin_task_recipients | users.data_requests | kept for its category term, then anonymized | task_id,user_id | 
+privacy_admin_tasks | users.data_requests | kept for its category term, then anonymized | closed_at,completed_by,due_at,reference_id,resolver_tier,status,task_type,urgent | 
+privacy_audit_entries | users.audit_trails | kept for its category term, then anonymized | action,actor_id,actor_ip,actor_type,actor_user_agent,chain_key,details,entry_hash,justification_hash,justification_id,outcome,prev_hash,scope,seq,subject_user_id | 
+privacy_audit_justifications | users.data_requests | kept for its category term, then anonymized | ciphertext,key_version,nonce,plain_hash | 
+privacy_business_calendar | - | - |  | 
+privacy_chain_anchors | - | - |  | 
+privacy_chain_guard | - | - |  | 
+privacy_chain_heads | - | - |  | 
+privacy_data_catalog | - | - |  | 
+privacy_expected_services | - | - |  | 
+privacy_objectable_functions | - | - |  | 
+privacy_profiles | - | - |  | 
+processed_events | users.processed_events | - | event_id,event_type,processed_at | 
+retention_floors | - | - |  | 
+retention_template_terms | - | - |  | 
+retention_templates | - | - |  | 
+retired_legajos | users.identity | no term, pending legal validation | legajo_hmac,retired_at | 
+service_client_scopes | - | - |  | 
+service_client_token_types | - | - |  | 
+service_clients | - | - |  | 
+service_clients_audit | - | - |  | 
+staff_invitation_packs | users.signup_requests | - | invitation_id,pack_id | 
+staff_invitations | users.signup_requests | physical delete when the identity is sealed | accepted_at,active_whitelist_entry_id,email,expires_at,generation,inviter_id,purpose,revoked_at,role,state,token_hash,user_id,whitelist_entry_id | 
+staff_invitations_audit | users.signup_requests | kept for its category term, then anonymized | accepted_at,email,expires_at,generation,inviter_id,purpose,revoked_at,role,state,user_id,whitelist_entry_id | 
+support_grant_audit | users.audit_trails | kept for its category term, then anonymized | action,actor_user_id,recorded_at,support_grant_id | 
+support_grants | users.audit_trails | kept for its category term, then anonymized | created_by_user_id,expires_at,platform_user_id,reason,revoked_at,revoked_by_user_id,support_session_id,support_session_until | 
+terms_acceptances | users.terms_acceptances | physical delete when the identity is sealed | event_type,occurred_at,user_id,version_code | 
+terms_audit_log | users.audit_trails | kept for its category term, then anonymized | action,actor_type,actor_user_id,details,occurred_at,target_user_id,version_code,version_id | 
+terms_version_sections | - | - |  | 
+terms_version_summaries | - | - |  | 
+terms_versions | - | - |  | 
+terms_versions_audit | - | - |  | 
+user_email_scope_locks | users.identity | physical delete when the identity is sealed | email | 
+user_git_provider_links | users.linked_accounts | physical delete when the identity is sealed | active_provider_account,active_user_provider,author_email,external_user_id,platform_active_provider_account,provider,user_id,username | 
+user_git_provider_links_audit | users.linked_accounts | kept for its category term, then anonymized | author_email,external_user_id,provider,user_id,username | 
+user_pack_assignments | users.permissions | physical delete when the identity is sealed | assigned_at,assigned_by_user_id,pack_id,user_id | 
+user_permission_grants | users.permissions | physical delete when the identity is sealed | created_by_user_id,effect,permission_code,user_id | 
+user_profile_details | users.profile | physical delete when the identity is sealed | city,country,description,email_visible_to_course,first_access_at,last_access_at,social_links,time_zone,user_id,workplace | 
+user_profile_details_audit | users.profile_history | kept for its category term, then anonymized | city,country,description,email_visible_to_course,first_access_at,last_access_at,social_links,time_zone,user_id,workplace | 
+user_recovery_code | users.credentials | physical delete when the identity is sealed | code_hash,used_at,user_id | 
+user_totp | users.credentials | physical delete when the identity is sealed | active_user_id,confirmed_at,disabled_at,key_version,last_used_step,nonce,secret_ciphertext,status,user_id | 
+users | users.identity | physical delete when the identity is sealed | active_email,active_google_sub,active_secondary_email,avatar_ref,banner_ref,cancelled_terms_notice_version,email,first_names,github_username,google_email,google_sub,last_names,legajo,password_hash,platform_active_email,platform_active_google_sub,platform_active_secondary_email,platform_legajo,pre_accepted_terms_version,secondary_email,secondary_email_verified,terms_accepted_at,terms_last_seen_version,terms_version_accepted | account_status,anonymized_at,data_under_review_at,email_verified,first_login,guided_tour_completed,must_change_password,password_changed_at,reconcile_given_up_at,role
+users_audit | users.audit_trails | kept for its category term, then anonymized | account_status,anonymized_at,avatar_ref,banner_ref,cancelled_terms_notice_version,data_under_review_at,email,email_verified,first_login,first_names,github_username,google_email,google_sub,guided_tour_completed,last_names,legajo,must_change_password,password_changed_at,pre_accepted_terms_version,reconcile_given_up_at,role,secondary_email,secondary_email_verified,terms_accepted_at,terms_last_seen_version,terms_version_accepted | 
+whitelist_requests | users.signup_requests | physical delete when the identity is sealed | expires_at,pending_email,platform_pending_email,reason,rejection_reason,requested_by,requested_email,resolved_at,resolved_by,status | 
+whitelist_requests_audit | users.signup_requests | kept for its category term, then anonymized | expires_at,reason,rejection_reason,requested_by,requested_email,resolved_at,resolved_by,status | 
