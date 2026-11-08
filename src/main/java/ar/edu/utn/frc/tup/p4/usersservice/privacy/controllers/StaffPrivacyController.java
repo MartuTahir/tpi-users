@@ -77,7 +77,8 @@ public class StaffPrivacyController {
      */
     @PostMapping("/data-requests")
     @ResponseStatus(HttpStatus.CREATED)
-    @RequirePermission(value = UsersPermissions.DATA_REQUESTS_INTAKE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = UsersPermissions.DATA_REQUESTS_INTAKE,
+            legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     @SkipAccountGate({SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
     @Operation(summary = "Log a request received in writing",
             description = "Registers and hands over; staff never resolve. The person must belong to "
