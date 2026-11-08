@@ -35,6 +35,13 @@ hash, timestamp (fixed-width UTC) and the payload columns in a fixed order (`Ent
 The triggers are created by the application user, so MySQL needs `--log-bin-trust-function-creators=1` (compose
 and every Testcontainers MySQL). Also revoke `DROP` on these tables from the application user.
 
+## Reads and "My movements"
+
+- Reads are audited too: opening a request detail, reading an identity (it needs a privacy elevation) and reading
+  the audit itself leave an entry in `privacy_access_log`.
+- `GET .../audit/mine` ("My movements") lists what the calling admin did; `GET .../audit/verify` recomputes the
+  chains; `audit/paged` and `audit/access-log` list the chain of the scope with filters by actor and action.
+
 ## Who sees what
 
 An organization admin sees all of the organization's chain. Requests filed by an organization admin are written to
