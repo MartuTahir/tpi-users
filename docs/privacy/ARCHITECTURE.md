@@ -33,6 +33,9 @@ are **not** access guards and privacy code must not use them as such.
 | Door into the ephemeral auth stores | `auth.store.AuthPersonalDataPort` |
 | Generic job lease | `shared.locks.JobLease` |
 | Wire contract library | `privacy-starter/`, vendored in `.mvn/tpi-libs/` |
+| Request lifecycle, resolver policy, guards, strong confirmation, notifications, tasks, deadline scanner | `privacy.requests`, `privacy.security`, `privacy.notifications`; see [HIERARCHY.md](HIERARCHY.md) and [NOTIFICATIONS.md](NOTIFICATIONS.md) |
+| Retention templates (floors, second approver), calendar, privacy profile | `privacy.retention`, `privacy.calendar` |
+| API: person, staff intake, organization admin, platform, public | `privacy.controllers`; contract pinned in [openapi-privacy.json](openapi-privacy.json) |
 
 ## Rule 6 of `AGENTS.md`
 
@@ -59,6 +62,13 @@ templates, calendar and profiles are per scope.
 
 ## Not implemented yet
 
-The orchestrator over `privacy.events`, sealing, local erasure, holds, access export, rectification, AI consent,
-sweeps and batches belong to later PRs. The request API, guards and notifications are the next PR (see
-`HIERARCHY.md` and `NOTIFICATIONS.md` once they land).
+The orchestrator over `privacy.events`, execution, sealing, local erasure, holds, access export, rectification,
+objections, AI consent, sweeps and batches belong to the next PR. `IN_EXECUTION` and the states after it exist
+in the schema and the enums but no endpoint reaches them yet.
+
+## API contract
+
+`docs/privacy/openapi-privacy.json` is the slice of the OpenAPI document that covers the privacy paths and the
+schemas they use. `PrivacyOpenApiExportIT` fails when it drifts from the running API; after an intended change run
+`mvn -Dtest=PrivacyOpenApiExportIT -DargLine=-Dprivacy.openapi.update=true test` and commit the result. The front
+builds against it.

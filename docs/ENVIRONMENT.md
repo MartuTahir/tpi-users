@@ -229,3 +229,16 @@ decision changes.
 The lockout back-off (`users.ratelimit.lockout.base`, `max`, `strike-ttl`),
 pagination limits (`users.pagination.*`) and the rest live in the
 `*Properties` classes under `src/main/java/.../config/`.
+
+## Data-subject rights (privacy)
+
+| Variable | Default | What breaks without it |
+|---|---|---|
+| `PRIVACY_SEAL_KEY` | none | Base64 of 32 bytes. Encrypts justifications, rectification values and contacts. Without it, privacy writes that carry free text fail with an error |
+| `PRIVACY_EVENTS_PUBLISH_ENABLED` | `false` | While false, privacy events wait in `privacy_pending_events` (PENDING_PUBLICATION). Turn on once `privacy.events` is approved and created |
+| `TOPIC_PRIVACY_EVENTS` | `privacy.events` | Destination topic of the privacy events |
+| `PRIVACY_ZONE` | `America/Argentina/Cordoba` | Zone in which an organization counts its business days for deadlines |
+| `PRIVACY_TEMPLATES_PUBLISH_ENABLED` | `false` | Publishing retention templates is refused until PP-12 (notifying members) is resolved |
+| `users.privacy.elevation-minutes` | `10` | How long a privacy elevation lasts |
+
+MySQL needs `--log-bin-trust-function-creators=1` (the audit-chain triggers are created by the application user).
