@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.UserMeResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsAcceptance;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.TermsVersion;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.User;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.AccountStatus;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -276,7 +277,8 @@ public class UserService {
                 reacceptanceRequired, newerTermsAvailable, u.getPreAcceptedTermsVersion(),
                 u.getCancelledTermsNoticeVersion(), u.getTermsLastSeenVersion(), scheduledCode,
                 scheduled == null ? null : scheduled.getUpdatedAt().toString(),
-                u.getRole() == Role.STUDENT && linkRequired.get());
+                u.getRole() == Role.STUDENT && linkRequired.get(),
+                organization == null ? Mascot.NONE : organization.mascotFor(u.getRole()));
     }
 
     /**

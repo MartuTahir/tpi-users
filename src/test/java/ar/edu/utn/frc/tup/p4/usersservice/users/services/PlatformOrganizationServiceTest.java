@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Mascot;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.Organization;
 import ar.edu.utn.frc.tup.p4.usersservice.users.entities.StaffInvitation;
 import ar.edu.utn.frc.tup.p4.usersservice.users.enums.Role;
@@ -190,6 +191,16 @@ class PlatformOrganizationServiceTest {
     @Test
     void creation_requires_the_git_link_when_the_request_omits_it() {
         assertThat(createSchool(null).isGitLinkRequired()).isTrue();
+    }
+
+    @Test
+    void creation_leaves_the_organization_without_a_mascot() {
+        Organization organization = createSchool(null);
+
+        assertThat(organization.getMascot()).isEqualTo(Mascot.NONE);
+        assertThat(organization.isMascotOnSignIn()).isFalse();
+        assertThat(organization.isMascotForStudents()).isFalse();
+        assertThat(organization.isMascotForStaff()).isFalse();
     }
 
     private Organization createSchool(Boolean gitLinkRequired) {
