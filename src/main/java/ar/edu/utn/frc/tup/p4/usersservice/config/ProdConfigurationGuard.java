@@ -35,7 +35,9 @@ public final class ProdConfigurationGuard implements BeanFactoryPostProcessor, E
             "eureka.client.service-url.defaultZone",
             "users.storage.endpoint",
             "users.jwt.active-kid",
-            "users.bootstrap.email");
+            "users.bootstrap.email",
+            "users.privacy.seal-key",
+            "users.privacy.legajo-pepper");
 
     /** Environment the keys are resolved against; set by Spring before the check runs. */
     private Environment environment;

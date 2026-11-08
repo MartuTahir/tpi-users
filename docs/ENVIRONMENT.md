@@ -26,6 +26,8 @@ read first and the environment variable is the fallback.
 | `S3_ENDPOINT` | Object storage endpoint |
 | `JWT_ACTIVE_KID` | Id of the signing key; the matching key files must be mounted. Never `dev` in production |
 | `ADMIN_BOOTSTRAP_EMAIL` | E-mail of the initial ADMIN, created only when no active ADMIN exists |
+| `PRIVACY_SEAL_KEY` | Base64 of 32 random bytes; encrypts sealed identities (category C). Required in prod |
+| `PRIVACY_LEGAJO_PEPPER` | HMAC key of retired student numbers. Required in prod |
 | `AUTHZ_SERVICE_CLIENT_SECRET` | Secret of the `users-service` client used to obtain service tokens |
 | `TOTP_ENCRYPTION_KEY` (or file `totp-encryption-key`) | Required in **every** environment, see below |
 

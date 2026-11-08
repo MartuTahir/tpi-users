@@ -114,6 +114,9 @@ public final class UsersPermissions {
     /** Execute approved data-rights requests. */
     public static final String DATA_REQUESTS_EXECUTE = "users.data-requests.execute";
 
+    /** Reveal the sealed identity of an anonymized account. */
+    public static final String SEALED_IDENTITY_REVEAL = "users.sealed-identity.reveal";
+
     /** File a data-rights request on behalf of another person. */
     public static final String DATA_REQUESTS_CREATE = "users.data-requests.create";
 

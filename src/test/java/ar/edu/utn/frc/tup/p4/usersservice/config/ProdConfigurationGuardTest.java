@@ -54,6 +54,8 @@ class ProdConfigurationGuardTest {
         env.setProperty("S3_ENDPOINT", "http://s3:3900");
         env.setProperty("JWT_ACTIVE_KID", "2026-10");
         env.setProperty("ADMIN_BOOTSTRAP_EMAIL", "admin@example.org");
+        env.setProperty("PRIVACY_SEAL_KEY", "c2VhbC1rZXktZm9yLXRlc3RzLTMyLWJ5dGVzLWxvbmch");
+        env.setProperty("PRIVACY_LEGAJO_PEPPER", "pepper");
         return env;
     }
 

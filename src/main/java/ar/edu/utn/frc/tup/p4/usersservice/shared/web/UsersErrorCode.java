@@ -268,6 +268,8 @@ public enum UsersErrorCode {
     USERS_PRIVACY_CONFIRMATION_REQUIRED(ErrorTypes.PRIVACY_CONFIRMATION_REQUIRED, HttpStatus.FORBIDDEN),
     /** Privacy: the typed scope does not match. */
     USERS_PRIVACY_SCOPE_MISMATCH(ErrorTypes.PRIVACY_SCOPE_MISMATCH, HttpStatus.BAD_REQUEST),
+    /** Privacy: the sealed identity does not exist for the caller or its term ended. */
+    USERS_SEALED_IDENTITY_UNAVAILABLE(ErrorTypes.SEALED_IDENTITY_UNAVAILABLE, HttpStatus.NOT_FOUND),
     /** Privacy: a sensitive read needs an active elevation. */
     USERS_PRIVACY_ELEVATION_REQUIRED(ErrorTypes.PRIVACY_ELEVATION_REQUIRED, HttpStatus.FORBIDDEN),
     /** Privacy: the resolver must enable TOTP first. */

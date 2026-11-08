@@ -122,6 +122,24 @@ public class ResolverPolicy {
         return !actorId.equals(request.userId()) && resolvers(request).contains(actorId);
     }
 
+    /**
+     * The administrators of a scope that effectively hold a permission now.
+     *
+     * @param scopeKey   organization id or PLATFORM
+     * @param permission the permission they must hold
+     * @param except     an account to leave out (the actor), or null
+     * @return the account ids
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> holders(String scopeKey, String permission, UUID except) {
+        UUID organizationId = ar.edu.utn.frc.tup.p4.usersservice.privacy.audit.PrivacyScope
+                .organization(scopeKey);
+        List<UUID> candidates = organizationId == null ? platformCandidates()
+                : organizationCandidates(organizationId);
+        return candidates.stream().filter(id -> !id.equals(except)).filter(id -> holds(id, permission))
+                .toList();
+    }
+
     private List<UUID> organizationCandidates(UUID organizationId) {
         if (organizationId == null) {
             return List.of();

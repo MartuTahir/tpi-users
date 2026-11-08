@@ -175,6 +175,26 @@ public final class PrivacyDtos {
             String legajo) { }
 
     /**
+     * Reveals a sealed identity.
+     *
+     * @param cause        why the identity is needed (required, kept encrypted)
+     * @param confirmation password, second factor and the typed user id
+     */
+    public record RevealBody(
+            @NotBlank @Size(max = LONG_TEXT) String cause,
+            @NotNull @Valid ConfirmationBody confirmation) { }
+
+    /**
+     * A revealed identity.
+     *
+     * @param identity    the identity of the anonymized account
+     * @param retainUntil end of the term after which the identity is gone
+     */
+    public record RevealedIdentityResponse(
+            IdentityBlock identity,
+            @JsonProperty("retain_until") Instant retainUntil) { }
+
+    /**
      * A request in the admin view.
      *
      * @param request        the request and its timeline

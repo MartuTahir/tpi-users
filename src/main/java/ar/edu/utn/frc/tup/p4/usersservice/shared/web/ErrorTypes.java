@@ -111,6 +111,8 @@ public final class ErrorTypes {
     public static final URI PRIVACY_CONFIRMATION_REQUIRED = URI.create(BASE + "privacy-confirmation-required");
     /** The typed scope does not match the one the action applies to. */
     public static final URI PRIVACY_SCOPE_MISMATCH = URI.create(BASE + "privacy-scope-mismatch");
+    /** Sealed identity missing, out of scope or past its retention term. */
+    public static final URI SEALED_IDENTITY_UNAVAILABLE = URI.create(BASE + "sealed-identity-unavailable");
     /** A sensitive read needs an active privacy elevation. */
     public static final URI PRIVACY_ELEVATION_REQUIRED = URI.create(BASE + "privacy-elevation-required");
     /** Resolvers must have an authenticator app (TOTP) enabled. */
