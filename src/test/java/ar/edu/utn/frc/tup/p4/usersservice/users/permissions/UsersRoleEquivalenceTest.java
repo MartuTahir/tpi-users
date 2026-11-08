@@ -250,6 +250,12 @@ class UsersRoleEquivalenceTest {
         needed.add("users.users.read");
         // These permissions guard the pack and account-access administration endpoints.
         needed.addAll(Set.of("users.access.read", "users.access.write", "users.pack.read", "users.pack.write"));
+        // The privacy (ARCO) surface: data requests, retention, privacy audit and profile.
+        needed.addAll(Set.of("users.data-requests.read", "users.data-requests.resolve",
+                "users.data-requests.execute", "users.data-requests.create", "users.data-requests.intake",
+                "users.retention.read", "users.retention.write", "users.retention-holds.write",
+                "users.data-batch.execute", "users.privacy-audit.read", "users.privacy-profile.write",
+                "users.sealed-identity.reveal"));
         List<FactoryPack> rolePacks = List.of(FactoryPack.STUDENT, FactoryPack.PROFESSOR, FactoryPack.GESTOR,
                 FactoryPack.ADMIN);
 
