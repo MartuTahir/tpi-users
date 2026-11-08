@@ -60,6 +60,11 @@ public class Organization {
     @Column(name = "status", nullable = false, length = MAX_STATUS_LENGTH)
     private Status status;
 
+    /** Lifecycle state most recently written to the Kafka outbox. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lifecycle_published_status", length = MAX_STATUS_LENGTH)
+    private Status lifecyclePublishedStatus;
+
     /** Optional login/sidebar/topbar name; the organization name applies when absent. */
     @Column(name = "display_name", length = MAX_NAME_LENGTH)
     private String displayName;
@@ -256,6 +261,16 @@ public class Organization {
      */
     public Status getStatus() {
         return status;
+    }
+
+    /** @return the lifecycle status most recently written to the Kafka outbox, or {@code null} before backfill */
+    public Status getLifecyclePublishedStatus() {
+        return lifecyclePublishedStatus;
+    }
+
+    /** Records the current status as written to the Kafka outbox in the current transaction. */
+    public void markLifecyclePublishedStatus() {
+        this.lifecyclePublishedStatus = status;
     }
 
     /** @return the optional external logo URL
