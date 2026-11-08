@@ -71,6 +71,31 @@ class OrganizationMascotSettingsServiceTest {
     }
 
     @Test
+    void an_actor_of_the_organization_without_the_permission_cannot_read_or_change_it() {
+        UUID actorId = UUID.randomUUID();
+        Organization organization = Organization.create("org-a", "Organization A");
+        when(permissions.snapshot(actorId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
+                actorId, organization.getId(), 1, Set.of(UsersPermissions.ORGANIZATION_READ))));
+        when(organizations.findById(organization.getId())).thenReturn(Optional.of(organization));
+
+        assertThat(service.mine(actorId).mascot()).isEqualTo(Mascot.NONE);
+        assertThatThrownBy(() -> service.updateMine(actorId, new MascotSetting(Mascot.ROBOT, true, true, true)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
+        assertThat(organization.getMascot()).isEqualTo(Mascot.NONE);
+    }
+
+    @Test
+    void an_unknown_actor_is_refused() {
+        UUID actorId = UUID.randomUUID();
+        when(permissions.snapshot(actorId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.mine(actorId))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus().value()).isEqualTo(403));
+    }
+
+    @Test
     void organization_scoped_permission_cannot_be_used_by_a_platform_account() {
         UUID actorId = UUID.randomUUID();
         when(permissions.snapshot(actorId)).thenReturn(Optional.of(new EffectivePermissionService.Snapshot(
