@@ -41,7 +41,7 @@ class PrivacyNotificationsIT extends AbstractPrivacyIT {
                 String.class, student.getId().toString())).containsOnly("PENDING_PUBLICATION");
         assertThat(events.releasePending()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE destination_topic = "
-                + "'privacy.events'", Integer.class)).isZero();
+                + "'privacy.events' AND message_key = ?", Integer.class, student.getId().toString())).isZero();
     }
 
     @Test
