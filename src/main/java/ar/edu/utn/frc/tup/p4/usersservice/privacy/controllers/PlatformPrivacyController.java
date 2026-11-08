@@ -251,6 +251,22 @@ public class PlatformPrivacyController {
                 PrivacyCallers.confirmation(body.confirmation())), true);
     }
 
+
+    /**
+     * @param principal the resolver
+     * @param id        the request
+     * @param body      the strong confirmation; the typed scope is the request number
+     * @return the request after the execution
+     */
+    @PostMapping("/data-requests/{id}/execute")
+    @RequirePermission(value = UsersPermissions.PLATFORM_DATA_REQUESTS_EXECUTE, legacyRoles = {ADMIN})
+    @SkipAccountGate({SkipAccountGate.Gate.ONBOARDING, SkipAccountGate.Gate.TERMS})
+    @Operation(summary = "Execute an approved erasure (irreversible: type the request number)")
+    public DataRequestResponse execute(@AuthenticationPrincipal GatewayPrincipal principal,
+                                       @PathVariable UUID id, @Valid @RequestBody ActionBody body) {
+        return views.of(admin.execute(PrivacyCallers.actor(principal), id,
+                PrivacyCallers.confirmation(body.confirmation())), true);
+    }
     /**
      * @param principal the super admin
      * @param body      the strong confirmation

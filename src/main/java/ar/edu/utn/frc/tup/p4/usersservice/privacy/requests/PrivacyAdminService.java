@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.AdminRequestRe
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.DataRequestResponse;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.IdentityBlock;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.dto.PrivacyDtos.SummaryResponse;
+import ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.PrivacyExecutionService;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.DataRequestAccessGuard;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation;
 import ar.edu.utn.frc.tup.p4.usersservice.privacy.security.PrivacyStrongConfirmation.Confirmation;
@@ -75,6 +76,9 @@ public class PrivacyAdminService {
     /** Response bodies. */
     private final DataRequestViews views;
 
+    /** Execution of approved requests. */
+    private final PrivacyExecutionService execution;
+
     /**
      * @param repository      stored requests
      * @param lifecycleService lifecycle
@@ -83,11 +87,12 @@ public class PrivacyAdminService {
      * @param strong          double confirmation
      * @param auditService    audit chains
      * @param viewBuilder     response bodies
+     * @param executionService execution of approved requests
      */
     public PrivacyAdminService(DataRequestRepository repository, DataRequestService lifecycleService,
                                DataRequestAccessGuard accessGuard, ResolverPolicy policy,
                                PrivacyStrongConfirmation strong, PrivacyAuditService auditService,
-                               DataRequestViews viewBuilder) {
+                               DataRequestViews viewBuilder, PrivacyExecutionService executionService) {
         this.requests = repository;
         this.lifecycle = lifecycleService;
         this.guard = accessGuard;
@@ -95,6 +100,7 @@ public class PrivacyAdminService {
         this.confirmation = strong;
         this.audit = auditService;
         this.views = viewBuilder;
+        this.execution = executionService;
     }
 
     /**
@@ -221,6 +227,26 @@ public class PrivacyAdminService {
         return lifecycle.decide(request, actor.id(), decision, norm, justification, keptScope);
     }
 
+
+    /**
+     * Executes an approved erasure. Irreversible: the resolver types the
+     * request number in addition to password and second factor.
+     *
+     * @param actor     the resolver
+     * @param id        the request
+     * @param confirmed password, second factor and the typed request number
+     * @return the request after the execution
+     */
+    public DataRequest execute(Actor actor, UUID id, Confirmation confirmed) {
+        DataRequest request = visible(actor, id);
+        if (!resolvers.mayResolve(actor.id(), request)) {
+            throw ApiException.accessDenied();
+        }
+        confirmation.requireResolverTotp(actor.id());
+        confirmation.require(actor.id(), PrivacyScope.key(actor.organizationId()), confirmed,
+                request.number());
+        return execution.execute(request, actor.id());
+    }
     private DataRequest visible(Actor actor, UUID id) {
         return actor.platform() ? guard.forPlatform(actor.id(), id)
                 : guard.forOrganization(actor.id(), actor.organizationId(), id);

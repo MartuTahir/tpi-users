@@ -115,4 +115,42 @@ class InventoryCoverageIT extends AbstractIntegrationTest {
         assertThat(row.get("fixed_term")).isIn(true, 1, 1L);
         assertThat(row.get("category")).isEqualTo("B");
     }
+
+    /** Tables of category A or B that are erased by dedicated code, not by a plan step. */
+    private static final Set<String> OUTSIDE_THE_PLAN = Set.of("users", "outbox_events", "processed_events",
+            "staff_invitation_packs", "privacy_elevations_none");
+
+    @Test
+    void every_category_a_table_is_in_the_erasure_plan() {
+        Map<String, String> categories = new java.util.HashMap<>();
+        jdbc.query("SELECT data_key, category FROM privacy_data_catalog",
+                rs -> {
+                    categories.put(rs.getString(1), rs.getString(2));
+                });
+        Set<String> planned = new HashSet<>();
+        ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.local.ErasurePlan.steps()
+                .forEach(step -> planned.add(step.table()));
+        List<String> missing = new ArrayList<>();
+        UsersDataInventory.entries().values().stream().filter(UsersDataInventory.Entry::isPersonal)
+                .filter(entry -> "A".equals(categories.get(entry.dataKey())))
+                .filter(entry -> !OUTSIDE_THE_PLAN.contains(entry.table()))
+                .filter(entry -> !planned.contains(entry.table()))
+                .forEach(entry -> missing.add(entry.table()));
+
+        assertThat(missing).as("category A tables without an erasure step").isEmpty();
+    }
+
+    @Test
+    void every_step_of_the_plan_names_a_table_and_a_column_that_exist() {
+        Map<String, Set<String>> schema = schema();
+        List<String> wrong = new ArrayList<>();
+        ar.edu.utn.frc.tup.p4.usersservice.privacy.execution.local.ErasurePlan.steps().forEach(step -> {
+            Set<String> columns = schema.get(step.table());
+            if (columns == null || !columns.contains(step.key())) {
+                wrong.add(step.table() + "." + step.key());
+            }
+        });
+
+        assertThat(wrong).isEmpty();
+    }
 }

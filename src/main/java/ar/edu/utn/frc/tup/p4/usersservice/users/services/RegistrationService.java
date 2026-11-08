@@ -136,6 +136,9 @@ public class RegistrationService {
     /** Publishes the directory copy of an account that just became ACTIVE. */
     private final UserUpsertedPublisher userUpserted;
 
+    /** Student numbers retired by erasures. */
+    private final RetiredLegajos retiredLegajos;
+
     /**
      * Creates the service with its collaborators and configuration.
      * @param userRepository repository of users
@@ -155,6 +158,7 @@ public class RegistrationService {
      * @param termsAcceptanceRecorder logs the acceptance a new account signs up with
      * @param userUpsertedPublisher publishes the directory copy of an account that became ACTIVE
      * @param dynamicParametersCache the parameters Backoffice can change
+     * @param retiredLegajoCheck rejects a student number retired by an erasure
      */
     public RegistrationService(UserRepository userRepository,
                             EmailWhitelistRepository whitelistRepository,
@@ -172,7 +176,9 @@ public class RegistrationService {
                             PlatformTransactionManager transactionManager,
                             TermsAcceptanceRecorder termsAcceptanceRecorder,
                             UserUpsertedPublisher userUpsertedPublisher,
-                            DynamicParameters dynamicParametersCache) {
+                            DynamicParameters dynamicParametersCache,
+                            RetiredLegajos retiredLegajoCheck) {
+        this.retiredLegajos = retiredLegajoCheck;
         this.repo = userRepository;
         this.whitelist = whitelistRepository;
         this.encoder = passwordEncoder;
@@ -244,7 +250,8 @@ public class RegistrationService {
         // e-mail (DEC-21): a deactivated account keeps blocking that legajo.
         // The check gives the friendly 409; the scoped unique indexes guard races.
         String studentLegajo = legajo.trim();
-        if (repo.existsByOrganizationIdAndLegajo(organizationId, studentLegajo)) {
+        if (repo.existsByOrganizationIdAndLegajo(organizationId, studentLegajo)
+                || retiredLegajos.isRetired(organizationId, studentLegajo)) {
             throw ApiException.duplicateLegajo();
         }
         u.setLegajo(studentLegajo);

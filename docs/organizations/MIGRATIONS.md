@@ -27,6 +27,7 @@ before allocating each new version.
 | `V181` | PR #120 integration | Add parsed browser and operating-system families and backfill login history for new-device detection |
 | `V182` | Permissions front | Add Course attendance and Sandbox permissions to the factory packs |
 | `V220`–`V224` | Privacy (ARCO) | Hash-chained audit tables with triggers (V220), data catalog and expected services (V221), privacy profiles, retention floors and templates, business calendar (V222), data requests, tasks, retired legajos and the anonymization columns (V223), held events and privacy elevations (V224) |
+| `V225` | Privacy (ARCO) | Erasure orchestration: executions and per-service responses, sealed identities, hash-chained erasure ledger, retention holds and acks, objections, AI transfer consents, `purge_after` on login history and profile audit |
 | `V225` onward | Available | Check `origin/develop` and open PRs before allocating a version |
 
 Do not backfill an organization into existing rows. A `NULL organization_id`

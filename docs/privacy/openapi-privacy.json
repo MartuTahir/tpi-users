@@ -661,6 +661,77 @@
         } ]
       }
     },
+    "/api/users/admin/privacy/data-requests/{id}/execute" : {
+      "post" : {
+        "tags" : [ "Privacy: organization admin" ],
+        "summary" : "Execute an approved erasure (irreversible: type the request number)",
+        "operationId" : "execute_1",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
     "/api/users/admin/privacy/data-requests/{id}/reject-identity" : {
       "post" : {
         "tags" : [ "Privacy: organization admin" ],
@@ -2391,6 +2462,77 @@
             "application/json" : {
               "schema" : {
                 "$ref" : "#/components/schemas/DecisionBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataRequestResponse"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed. `type`: `validation`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "No valid identity. `type`: `not-authenticated`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "Insufficient role, or an account blocked by a gate. `type`: `access-denied`, `pending-account`, `account-suspended`, `password-change-required` or `onboarding-pending`.",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "cookieAuth" : [ ]
+        } ]
+      }
+    },
+    "/api/users/platform/privacy/data-requests/{id}/execute" : {
+      "post" : {
+        "tags" : [ "Privacy: platform" ],
+        "summary" : "Execute an approved erasure (irreversible: type the request number)",
+        "operationId" : "execute",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ActionBody"
               }
             }
           },

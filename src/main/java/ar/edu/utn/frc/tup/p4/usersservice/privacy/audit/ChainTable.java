@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.usersservice.privacy.audit;
 import java.util.List;
 
 /** The three hash-chained privacy tables and the payload columns each hashes. */
+@SuppressWarnings({"PMD.AvoidDuplicateLiterals"})
 public enum ChainTable {
     /** Privacy actions (creation, decision, execution, template changes...). */
     AUDIT("privacy_audit_entries", "audit", List.of(
@@ -18,7 +19,10 @@ public enum ChainTable {
     /** Per-request timeline. */
     REQUEST_LOG("data_request_log", "request", List.of(
             "scope_key", "data_request_id", "event", "from_status",
-            "to_status", "actor_type", "actor_id", "actor_role", "details"));
+            "to_status", "actor_type", "actor_id", "actor_role", "details")),
+    /** Erasures, replayed after a restore. */
+    LEDGER("erasure_ledger", "ledger", List.of(
+            "scope_key", "user_id", "data_request_id", "execution_id", "categories"));
 
     /** SQL table name. */
     private final String tableName;

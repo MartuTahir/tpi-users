@@ -11,7 +11,7 @@ email_whitelist_audit | users.signup_requests | kept for its category term, then
 flyway_schema_history | - | - |  | 
 legal_settings | - | - |  | 
 legal_settings_audit | - | - |  | 
-login_history | users.login_history | fixed 30 days from logged_in_at | browser_family,city,country,ip_address,logged_in_at,os_family,user_agent,user_id | 
+login_history | users.login_history | fixed 30 days from logged_in_at | browser_family,city,country,ip_address,logged_in_at,os_family,user_agent,user_id,purge_after | 
 notification_preferences | users.preferences | physical delete when the identity is sealed | enabled,preference_key,user_id | 
 notification_preferences_audit | users.preferences | kept for its category term, then anonymized | enabled,preference_key,user_id | 
 organization_branding_audit | users.audit_trails | kept for its category term, then anonymized | actor_user_id,next_branding,previous_branding | 
@@ -67,7 +67,7 @@ user_git_provider_links_audit | users.linked_accounts | kept for its category te
 user_pack_assignments | users.permissions | physical delete when the identity is sealed | assigned_at,assigned_by_user_id,pack_id,user_id | 
 user_permission_grants | users.permissions | physical delete when the identity is sealed | created_by_user_id,effect,permission_code,user_id | 
 user_profile_details | users.profile | physical delete when the identity is sealed | city,country,description,email_visible_to_course,first_access_at,last_access_at,social_links,time_zone,user_id,workplace | 
-user_profile_details_audit | users.profile_history | kept for its category term, then anonymized | city,country,description,email_visible_to_course,first_access_at,last_access_at,social_links,time_zone,user_id,workplace | 
+user_profile_details_audit | users.profile_history | kept for its category term, then anonymized | city,country,description,email_visible_to_course,first_access_at,last_access_at,social_links,time_zone,user_id,workplace,purge_after | 
 user_recovery_code | users.credentials | physical delete when the identity is sealed | code_hash,used_at,user_id | 
 user_totp | users.credentials | physical delete when the identity is sealed | active_user_id,confirmed_at,disabled_at,key_version,last_used_step,nonce,secret_ciphertext,status,user_id | 
 users | users.identity | physical delete when the identity is sealed | active_email,active_google_sub,active_secondary_email,avatar_ref,banner_ref,cancelled_terms_notice_version,email,first_names,github_username,google_email,google_sub,last_names,legajo,password_hash,platform_active_email,platform_active_google_sub,platform_active_secondary_email,platform_legajo,pre_accepted_terms_version,secondary_email,secondary_email_verified,terms_accepted_at,terms_last_seen_version,terms_version_accepted | account_status,anonymized_at,data_under_review_at,email_verified,first_login,guided_tour_completed,must_change_password,password_changed_at,reconcile_given_up_at,role
@@ -76,3 +76,11 @@ whitelist_requests | users.signup_requests | physical delete when the identity i
 whitelist_requests_audit | users.signup_requests | kept for its category term, then anonymized | expires_at,reason,rejection_reason,requested_by,requested_email,resolved_at,resolved_by,status | 
 privacy_pending_events | users.outbox | outbox purge job | event_type,message_key,aggregate_id,organization_id,payload,status,released_at, |
 privacy_elevations | users.sessions | expires with the session | user_id,session_id,expires_at, |
+privacy_executions | users.data_requests | kept for its category term, then anonymized | data_request_id,user_id,type,status,supersedes_id,expected_services,pending_integration,applied_terms,holds_placing,resend_count,last_sent_at,opened_by,opened_at,closed_at, |
+privacy_execution_responses | users.data_requests | kept for its category term, then anonymized | execution_id,user_id,service,phase,status,counts,event_id,received_at, |
+user_identity_sealed | users.identity | removed when retain_until passes | user_id,ciphertext,nonce,key_version,retain_until,sealed_at, |
+erasure_ledger | users.audit_trails | kept for its category term, then anonymized | chain_key,seq,user_id,data_request_id,execution_id,categories,prev_hash,entry_hash, |
+retention_holds | users.data_requests | kept for its category term, then anonymized | user_id,reason_code,justification_id,status,expected_services,placed_by,placed_at,activated_at,released_at, |
+retention_hold_acks | users.data_requests | kept for its category term, then anonymized | hold_id,service,hold_event,received_at, |
+privacy_objections | users.preferences | physical delete when the identity is sealed | user_id,function_code,active, |
+ai_transfer_consents | users.preferences | physical delete when the identity is sealed | user_id,granted, |

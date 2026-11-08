@@ -1,0 +1,31 @@
+# category | action | table | key column | parameter
+# DELETE: physical delete of the rows of the person (category A, copies included)
+# DELETE_EMAIL: physical delete of the rows keyed by the primary e-mail of the person
+# DISSOCIATE: the user id becomes a random one with no equivalence table; the row gets purge_after (category B)
+#   parameter: column:<date column>:<days> (term counted from the row) or now:<days> (term counted from the erasure)
+# REDACT_EMAIL: the e-mail of the person is replaced by an undeliverable one (category B)
+A | DELETE | user_totp | user_id |
+A | DELETE | user_recovery_code | user_id |
+A | DELETE | admin_emergency_code | user_id |
+A | DELETE | user_git_provider_links | user_id |
+A | DELETE | user_git_provider_links_audit | user_id |
+A | DELETE | user_profile_details | user_id |
+A | DELETE | notification_preferences | user_id |
+A | DELETE | notification_preferences_audit | user_id |
+A | DELETE | account_access_versions | user_id |
+A | DELETE | user_pack_assignments | user_id |
+A | DELETE | user_permission_grants | user_id |
+A | DELETE | privacy_objections | user_id |
+A | DELETE | ai_transfer_consents | user_id |
+A | DELETE | privacy_elevations | user_id |
+A | DELETE_EMAIL | user_email_scope_locks | email |
+B | DISSOCIATE | login_history | user_id | column:logged_in_at:30
+B | DISSOCIATE | user_profile_details_audit | user_id | now:183
+B | DISSOCIATE | staff_invitations | user_id |
+B | DISSOCIATE | staff_invitations_audit | user_id |
+B | REDACT_EMAIL | email_whitelist | email |
+B | REDACT_EMAIL | email_whitelist_audit | email |
+B | REDACT_EMAIL | whitelist_requests | requested_email |
+B | REDACT_EMAIL | whitelist_requests_audit | requested_email |
+B | REDACT_EMAIL | staff_invitations | email |
+B | REDACT_EMAIL | staff_invitations_audit | email |

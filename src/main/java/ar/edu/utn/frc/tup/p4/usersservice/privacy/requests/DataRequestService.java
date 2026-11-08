@@ -427,6 +427,21 @@ public class DataRequestService {
                         ? ORG_EXECUTE : "platform.data-requests.execute")).toList();
     }
 
+
+    /**
+     * Moves a request through the state machine from outside this package
+     * (the execution orchestrator), writing the timeline entry.
+     *
+     * @param request the request
+     * @param action  the action
+     * @param actorId who acts, or null for the system
+     * @param event   timeline event code
+     * @return the request after the transition
+     */
+    @Transactional
+    public DataRequest advance(DataRequest request, DataRequestAction action, UUID actorId, String event) {
+        return move(request, action, actorId, event, actorId == null ? SYSTEM : RESOLVER);
+    }
     private DataRequest move(DataRequest request, DataRequestAction action, UUID actorId,
                              String event, String role) {
         DataRequestStatus next = DataRequestStateMachine.next(request.status(), action)

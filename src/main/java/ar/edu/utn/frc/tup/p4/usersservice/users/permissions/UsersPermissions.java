@@ -111,7 +111,7 @@ public final class UsersPermissions {
     /** Verify, decide and ask for information on data-rights requests. */
     public static final String DATA_REQUESTS_RESOLVE = "users.data-requests.resolve";
 
-    /** Execute approved data-rights requests (PR 3). */
+    /** Execute approved data-rights requests. */
     public static final String DATA_REQUESTS_EXECUTE = "users.data-requests.execute";
 
     /** File a data-rights request on behalf of another person. */
@@ -134,6 +134,9 @@ public final class UsersPermissions {
 
     /** View the data-rights requests of the platform (platform). */
     public static final String PLATFORM_DATA_REQUESTS_READ = "platform.data-requests.read";
+
+    /** Execute approved data-rights requests of the platform (platform). */
+    public static final String PLATFORM_DATA_REQUESTS_EXECUTE = "platform.data-requests.execute";
 
     /** Resolve data-rights requests of the platform (platform). */
     public static final String PLATFORM_DATA_REQUESTS_RESOLVE = "platform.data-requests.resolve";
