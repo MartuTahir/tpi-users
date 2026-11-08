@@ -549,7 +549,8 @@ class OutboxDeliveryIT {
     @Test
     void migrationRedrivesHistoricalFailuresWithoutChangingContractsOrAttempts() {
         try (var database = new MySQLContainer<>(DockerImageName.parse("mysql:8.4"))
-                .withTmpFs(Map.of("/var/lib/mysql", "rw"))) {
+                .withTmpFs(Map.of("/var/lib/mysql", "rw"))
+                .withCommand("--log-bin-trust-function-creators=1")) {
             database.start();
             DataSource dataSource = new DriverManagerDataSource(
                     database.getJdbcUrl(), database.getUsername(), database.getPassword());
