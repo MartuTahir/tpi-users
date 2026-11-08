@@ -351,6 +351,21 @@ public class UserService {
     }
 
     /**
+     * Returns the profile a teacher sees of a student of a cohort the teacher teaches: the public fields
+     * plus {@code email} and {@code legajo}. The relation to the cohort is verified by the caller, never here;
+     * {@code account_status}, {@code role} and {@code created_at} stay {@code null}.
+     *
+     * @param organizationId trusted organization of both accounts
+     * @param id the student account
+     * @return the profile fields a cohort teacher may see
+     */
+    @Transactional(readOnly = true)
+    public ProfileResponse cohortStudentProfile(UUID organizationId, UUID id) {
+        User u = findInOrganization(organizationId, id);
+        return profileOf(u, u.getEmail(), u.getLegajo(), null, null, null);
+    }
+
+    /**
      * Builds a profile from the public fields of the account plus the
      * restricted ones the caller was allowed to see.
      *
