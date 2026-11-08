@@ -27,7 +27,8 @@ class SnakeCaseContractTest {
 
     private static final String[] HTTP_DTO_PACKAGES = {
             "ar.edu.utn.frc.tup.p4.usersservice.auth.dto",
-            "ar.edu.utn.frc.tup.p4.usersservice.users.dto"
+            "ar.edu.utn.frc.tup.p4.usersservice.users.dto",
+            "ar.edu.utn.frc.tup.p4.usersservice.privacy.dto"
     };
 
     @Test

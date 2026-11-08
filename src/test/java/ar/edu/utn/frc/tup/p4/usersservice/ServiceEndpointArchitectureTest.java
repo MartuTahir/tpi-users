@@ -28,6 +28,7 @@ class ServiceEndpointArchitectureTest {
         for (String packageName : new String[] {
                 "ar.edu.utn.frc.tup.p4.usersservice.users.controllers",
                 "ar.edu.utn.frc.tup.p4.usersservice.auth.controllers",
+                "ar.edu.utn.frc.tup.p4.usersservice.privacy.controllers",
                 "ar.edu.utn.frc.tup.p4.usersservice.shared.audit.history"}) {
             for (var candidate : scanner.findCandidateComponents(packageName)) {
                 Class<?> controller = Class.forName(candidate.getBeanClassName());
