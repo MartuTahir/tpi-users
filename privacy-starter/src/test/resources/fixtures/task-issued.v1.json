@@ -1,0 +1,17 @@
+{
+  "event_id": "7d5f3c1e-0000-4000-8000-000000000002",
+  "event_type": "PRIVACY_TASK_ISSUED",
+  "event_version": 1,
+  "timestamp": "2026-11-07T12:00:01Z",
+  "producer": "users-service",
+  "organization_id": null,
+  "payload": {
+    "task_id": "44444444-4444-4444-8444-444444444444",
+    "task_type": "PEER_REVIEW",
+    "reference_id": "22222222-2222-4222-8222-222222222222",
+    "institution_id": "PLATFORM",
+    "resolver_tier": "PLATFORM_PEER",
+    "recipient_user_ids": ["55555555-5555-4555-8555-555555555555"],
+    "due_at": "2026-11-12T12:00:00Z"
+  }
+}
