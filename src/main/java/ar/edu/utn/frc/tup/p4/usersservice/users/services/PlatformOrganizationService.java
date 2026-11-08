@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.users.services;
 
 import ar.edu.utn.frc.tup.p4.usersservice.shared.web.ApiException;
-import ar.edu.utn.frc.tup.p4.usersservice.shared.events.OrganizationEventType;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBranding;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.OrganizationBrandingRequest;
 import ar.edu.utn.frc.tup.p4.usersservice.users.dto.PlatformOrganizationCreateRequest;
@@ -44,6 +43,8 @@ public class PlatformOrganizationService {
     private final StaffInvitationTokenService invitationTokens;
     /** Append-only operation audit and outbox publisher. */
     private final OrganizationAuditRecorder audit;
+    /** Writes lifecycle events only when the published status marker is stale. */
+    private final OrganizationLifecycleEventBackfillService lifecycleEvents;
     /** Logo promotion and cleanup, and the logo address every response exposes. */
     private final OrganizationLogoService logos;
     /** Permission check and organization presentation shared with the logo commands. */
@@ -57,6 +58,7 @@ public class PlatformOrganizationService {
      * @param whitelistService existing staff invitation flow
      * @param invitationTokenService invitation state management
      * @param auditRecorder platform audit and event writer
+     * @param lifecycleEventBackfill lifecycle event publisher
      * @param logoService logo promotion and cleanup
      * @param platformSupport permission check and organization presentation
      */
@@ -66,7 +68,8 @@ public class PlatformOrganizationService {
                                        StaffInvitationTokenService invitationTokenService,
                                        OrganizationAuditRecorder auditRecorder,
                                        OrganizationLogoService logoService,
-                                       PlatformOrganizationSupport platformSupport) {
+                                       PlatformOrganizationSupport platformSupport,
+                                       OrganizationLifecycleEventBackfillService lifecycleEventBackfill) {
         this.organizations = organizationRepository;
         this.lifecycle = lifecycleService;
         this.whitelist = whitelistService;
@@ -74,6 +77,7 @@ public class PlatformOrganizationService {
         this.audit = auditRecorder;
         this.logos = logoService;
         this.support = platformSupport;
+        this.lifecycleEvents = lifecycleEventBackfill;
     }
 
     /** Creates an organization and its exclusive first administrator invitation, or recovers that workflow.
@@ -117,7 +121,7 @@ public class PlatformOrganizationService {
             if (created) {
                 audit.record(organization.getId(), actorId, OrganizationManagementAuditEntry.Action.ORGANIZATION_CREATED,
                         null);
-                audit.publishCreated(organization, requestedDomains);
+                lifecycleEvents.publishIfNeeded(organization.getId(), requestedDomains);
             }
             return new ProvisioningResult(support.view(organization, linked), created);
         }
@@ -134,7 +138,7 @@ public class PlatformOrganizationService {
                     null);
         }
         if (created || firstProvisioning) {
-            audit.publishCreated(organization, requestedDomains);
+            lifecycleEvents.publishIfNeeded(organization.getId(), requestedDomains);
         }
         audit.record(organization.getId(), actorId,
                 OrganizationManagementAuditEntry.Action.INITIAL_ADMIN_INVITED, invitation.getEmail());
@@ -233,8 +237,7 @@ public class PlatformOrganizationService {
         support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND);
         if (lifecycle.suspend(organizationId)) {
             audit.record(organizationId, actorId, OrganizationManagementAuditEntry.Action.SUSPENDED, null);
-            audit.publishStatus(organizationId, Organization.Status.SUSPENDED,
-                    OrganizationEventType.ORGANIZATION_SUSPENDED);
+            lifecycleEvents.publishIfNeeded(organizationId);
         }
     }
 
@@ -247,8 +250,7 @@ public class PlatformOrganizationService {
         support.require(actorId, UsersPermissions.PLATFORM_ORGANIZATION_SUSPEND);
         if (lifecycle.reactivate(organizationId)) {
             audit.record(organizationId, actorId, OrganizationManagementAuditEntry.Action.REACTIVATED, null);
-            audit.publishStatus(organizationId, Organization.Status.ACTIVE,
-                    OrganizationEventType.ORGANIZATION_REACTIVATED);
+            lifecycleEvents.publishIfNeeded(organizationId);
         }
     }
 

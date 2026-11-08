@@ -52,9 +52,12 @@ class PlatformOrganizationServiceTest {
 
     private final StaffInvitationTokenService tokens = mock(StaffInvitationTokenService.class);
     private final WhitelistService whitelist = mock(WhitelistService.class);
+    private final OrganizationLifecycleEventBackfillService lifecycleEvents =
+            mock(OrganizationLifecycleEventBackfillService.class);
     private final PlatformOrganizationService service = new PlatformOrganizationService(organizations,
             lifecycle, whitelist, tokens, audit, logos,
-            new PlatformOrganizationSupport(effective, tokens, logos));
+            new PlatformOrganizationSupport(effective, tokens, logos),
+            lifecycleEvents);
 
     @Test
     void aPlatformPermissionOnAnOrganizationAccountDoesNotAuthorizePlatformReads() {
@@ -103,7 +106,7 @@ class PlatformOrganizationServiceTest {
 
         service.create(actor, request);
 
-        verify(audit).publishCreated(organization, List.of("example.edu"));
+        verify(lifecycleEvents).publishIfNeeded(organization.getId(), List.of("example.edu"));
         assertThat(java.util.Arrays.stream(Organization.class.getDeclaredFields())
                 .noneMatch(field -> field.getName().toLowerCase(java.util.Locale.ROOT).contains("emaildomain"))).isTrue();
     }
