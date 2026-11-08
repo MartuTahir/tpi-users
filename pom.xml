@@ -56,11 +56,26 @@
         </dependencies>
     </dependencyManagement>
 
+    <repositories>
+        <!-- Vendored in-house libraries (privacy-starter), checksummed in SHA256SUMS. -->
+        <repository>
+            <id>tpi-libs</id>
+            <url>file://${maven.multiModuleProjectDirectory}/.mvn/tpi-libs</url>
+            <releases><enabled>true</enabled><checksumPolicy>fail</checksumPolicy></releases>
+            <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+    </repositories>
+
     <dependencies>
         <dependency>
             <groupId>ar.edu.utn.frc.tup.p4</groupId>
             <artifactId>authz-starter</artifactId>
             <version>0.2.0</version>
+        </dependency>
+        <dependency>
+            <groupId>ar.edu.utn.frc.tup.p4</groupId>
+            <artifactId>privacy-starter</artifactId>
+            <version>0.1.0</version>
         </dependency>
         <dependency>
             <groupId>org.aspectj</groupId>

@@ -8,6 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 MVN="${MVN:-../mvnw}"
 OUT="$PWD/target/tpi-libs"
+# Git Bash on Windows hands Maven a /c/... path it cannot read; use the mixed form there.
+if command -v cygpath >/dev/null 2>&1; then OUT_URL="file:///$(cygpath -m "$OUT")"; else OUT_URL="file://$OUT"; fi
 
 project_value() {
   "$MVN" -q -DforceStdout -Dexpression="$1" help:evaluate -f "$2"
@@ -30,7 +32,7 @@ mkdir -p "$OUT"
 "$MVN" -B -q deploy:deploy-file \
   -Dfile="target/privacy-starter-$VERSION.jar" \
   -DpomFile=pom.xml \
-  -Durl="file://$OUT" \
+  -Durl="$OUT_URL" \
   -DrepositoryId=tpi-libs
 
 (cd "$OUT" && find . -type f \( -name '*.jar' -o -name '*.pom' \) | sort | xargs sha256sum > SHA256SUMS)
