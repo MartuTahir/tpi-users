@@ -53,7 +53,14 @@ public enum EmailType {
     /** Security notice: password changed. Vars: firstNames. */
     SECURITY_PASSWORD_CHANGED("EMAIL_PASSWORD_CHANGED"),
     /** Security notice: session remotely closed. Vars: firstNames. */
-    SECURITY_SESSION_CLOSED("EMAIL_REMOTE_LOGOUT");
+    SECURITY_SESSION_CLOSED("EMAIL_REMOTE_LOGOUT"),
+    /**
+     * Step of a data-rights request, to the person. Vars: kind, number, type,
+     * status, locale, dueAt, norm (rejections), aaipNotice (rejections, expiry).
+     */
+    PRIVACY_REQUEST_UPDATE("EMAIL_PRIVACY_REQUEST_UPDATE"),
+    /** Task for admins, no identity. Vars: taskType, number, dueAt, locale. */
+    PRIVACY_TASK_NOTICE("EMAIL_PRIVACY_TASK_NOTICE");
 
     /** Outbox event type recorded when this e-mail is requested. */
     private final String outboxEventType;

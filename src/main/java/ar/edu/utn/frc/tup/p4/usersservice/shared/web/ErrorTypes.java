@@ -94,6 +94,36 @@ public final class ErrorTypes {
     /** DEC-24: the SAME type the gateway uses for its per-IP limit. */
     public static final URI TOO_MANY_ATTEMPTS      = URI.create(BASE + "too-many-attempts");
 
+    /** Data-subject rights (ARCO): see docs/privacy/ and docs/ERROR-CODES.md. */
+    public static final URI DATA_REQUEST_NOT_FOUND = URI.create(BASE + "data-request-not-found");
+    /** The person already has an open request of this type. */
+    public static final URI DATA_REQUEST_ALREADY_OPEN = URI.create(BASE + "data-request-already-open");
+    /** The action does not apply in the current state of the request. */
+    public static final URI DATA_REQUEST_INVALID_STATE = URI.create(BASE + "data-request-invalid-state");
+    /** Too many requests in the last 24 hours. */
+    public static final URI DATA_REQUEST_RATE_LIMITED = URI.create(BASE + "data-request-rate-limited");
+    /** This kind of requester may not file this kind of request. */
+    public static final URI DATA_REQUEST_REQUESTER_NOT_ALLOWED =
+            URI.create(BASE + "data-request-requester-not-allowed");
+    /** Nobody acts on their own request (only the person desists). */
+    public static final URI DATA_REQUEST_OWN = URI.create(BASE + "data-request-own");
+    /** The action needs a fresh password and second-factor confirmation. */
+    public static final URI PRIVACY_CONFIRMATION_REQUIRED = URI.create(BASE + "privacy-confirmation-required");
+    /** The typed scope does not match the one the action applies to. */
+    public static final URI PRIVACY_SCOPE_MISMATCH = URI.create(BASE + "privacy-scope-mismatch");
+    /** A sensitive read needs an active privacy elevation. */
+    public static final URI PRIVACY_ELEVATION_REQUIRED = URI.create(BASE + "privacy-elevation-required");
+    /** Resolvers must have an authenticator app (TOTP) enabled. */
+    public static final URI PRIVACY_TOTP_REQUIRED = URI.create(BASE + "privacy-totp-required");
+    /** A retention term was refused by the platform floors. */
+    public static final URI RETENTION_TERM_REFUSED = URI.create(BASE + "retention-term-refused");
+    /** The retention template is not in a state that allows this. */
+    public static final URI RETENTION_TEMPLATE_INVALID_STATE =
+            URI.create(BASE + "retention-template-invalid-state");
+    /** A second org admin must approve first. */
+    public static final URI RETENTION_SECOND_APPROVER_REQUIRED =
+            URI.create(BASE + "retention-second-approver-required");
+
     /** Git-provider linking (§6 of SPEC-git-provider-linking). */
     public static final URI PROVIDER_NOT_SUPPORTED   = URI.create(BASE + "provider-not-supported");
     /** The provider-link state is missing, malformed, expired, or consumed. */

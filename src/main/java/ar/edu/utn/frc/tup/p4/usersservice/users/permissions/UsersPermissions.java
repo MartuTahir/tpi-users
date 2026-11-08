@@ -105,5 +105,47 @@ public final class UsersPermissions {
     /** Add and remove permissions on the platform-wide base packs (platform). */
     public static final String PLATFORM_BASE_PACKS_WRITE = "platform.base-packs.write";
 
+    /** View the data-rights requests of the organization. */
+    public static final String DATA_REQUESTS_READ = "users.data-requests.read";
+
+    /** Verify, decide and ask for information on data-rights requests. */
+    public static final String DATA_REQUESTS_RESOLVE = "users.data-requests.resolve";
+
+    /** Execute approved data-rights requests (PR 3). */
+    public static final String DATA_REQUESTS_EXECUTE = "users.data-requests.execute";
+
+    /** File a data-rights request on behalf of another person. */
+    public static final String DATA_REQUESTS_CREATE = "users.data-requests.create";
+
+    /** Log a request received in writing, without being able to resolve it. */
+    public static final String DATA_REQUESTS_INTAKE = "users.data-requests.intake";
+
+    /** View the retention terms of the organization. */
+    public static final String RETENTION_READ = "users.retention.read";
+
+    /** Edit retention templates and the business calendar of the organization. */
+    public static final String RETENTION_WRITE = "users.retention.write";
+
+    /** Read the privacy audit of the organization. */
+    public static final String PRIVACY_AUDIT_READ = "users.privacy-audit.read";
+
+    /** Edit the privacy profile of the organization. */
+    public static final String PRIVACY_PROFILE_WRITE = "users.privacy-profile.write";
+
+    /** View the data-rights requests of the platform (platform). */
+    public static final String PLATFORM_DATA_REQUESTS_READ = "platform.data-requests.read";
+
+    /** Resolve data-rights requests of the platform (platform). */
+    public static final String PLATFORM_DATA_REQUESTS_RESOLVE = "platform.data-requests.resolve";
+
+    /** View the retention terms of the platform (platform). */
+    public static final String PLATFORM_RETENTION_READ = "platform.retention.read";
+
+    /** Edit platform retention terms, floors, calendar and profile (platform). */
+    public static final String PLATFORM_RETENTION_WRITE = "platform.retention.write";
+
+    /** Read the privacy audit of the platform (platform). */
+    public static final String PLATFORM_PRIVACY_AUDIT_READ = "platform.privacy-audit.read";
+
     private UsersPermissions() { }
 }

@@ -14,6 +14,7 @@
     <suppress files=".+Application\.java" checks="UncommentedMain" />
 
     <suppress files="[\\/]users[\\/]services[\\/]UserService\.java$" checks="ParameterNumber" />
+    <suppress files="[\\/]privacy[\\/].*\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]RegistrationService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]TermsVersionService\.java$" checks="ParameterNumber" />
     <suppress files="[\\/]users[\\/]services[\\/]WhitelistService\.java$" checks="ParameterNumber" />

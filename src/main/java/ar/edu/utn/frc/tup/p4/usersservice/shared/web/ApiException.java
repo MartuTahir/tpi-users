@@ -704,6 +704,21 @@ public final class ApiException extends RuntimeException {
                 .with("retry_after_seconds", retryAfter.toSeconds());
     }
 
+    /**
+     * A data-subject-rights error (ARCO). One factory for the whole family:
+     * the status is the one of the code, the title says what failed.
+     *
+     * @param errorCode one of the USERS_DATA_REQUEST_*, USERS_PRIVACY_* or USERS_RETENTION_* codes
+     * @param shortTitle short, developer-facing summary
+     * @param detail developer-facing detail
+     * @param extraParams machine-readable context (for example {@code reason}), may be empty
+     * @return the error with the status of {@code errorCode}
+     */
+    public static ApiException privacy(UsersErrorCode errorCode, String shortTitle, String detail,
+                                       Map<String, Object> extraParams) {
+        return new ApiException(errorCode.defaultStatus(), errorCode, shortTitle, detail).mergeParams(extraParams);
+    }
+
     /** @return a 400 for a git hosting provider that is not supported */
     public static ApiException providerNotSupported() {
         return new ApiException(HttpStatus.BAD_REQUEST, UsersErrorCode.USERS_PROVIDER_NOT_SUPPORTED,

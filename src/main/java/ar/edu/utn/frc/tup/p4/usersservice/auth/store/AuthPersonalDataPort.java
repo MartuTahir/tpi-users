@@ -26,4 +26,13 @@ public interface AuthPersonalDataPort {
      * @return sessions + trusted devices currently held
      */
     int countEphemeralData(UUID userId);
+
+    /**
+     * Whether the person has an authenticator app (TOTP) enabled. Resolvers
+     * of data requests must; the e-mail code does not count.
+     *
+     * @param userId the person
+     * @return true when TOTP is active
+     */
+    boolean isTotpActive(UUID userId);
 }

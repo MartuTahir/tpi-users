@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.usersservice.auth.store.impl;
 
+import ar.edu.utn.frc.tup.p4.usersservice.auth.services.TotpService;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.AuthPersonalDataPort;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TokenStore;
 import ar.edu.utn.frc.tup.p4.usersservice.auth.store.TrustedDeviceStore;
@@ -14,14 +15,20 @@ public final class RedisAuthPersonalDataPort implements AuthPersonalDataPort {
     /** Session store. */
     private final TokenStore tokenStore;
 
+    /** Second-factor state. */
+    private final TotpService totp;
+
     /** Trusted-device store. */
     private final TrustedDeviceStore trustedDeviceStore;
 
     /**
      * @param sessions session store
      * @param devices trusted-device store
+     * @param totpService second-factor state
      */
-    public RedisAuthPersonalDataPort(TokenStore sessions, TrustedDeviceStore devices) {
+    public RedisAuthPersonalDataPort(TokenStore sessions, TrustedDeviceStore devices,
+                                     TotpService totpService) {
+        this.totp = totpService;
         this.tokenStore = sessions;
         this.trustedDeviceStore = devices;
     }
@@ -38,5 +45,10 @@ public final class RedisAuthPersonalDataPort implements AuthPersonalDataPort {
     @Override
     public int countEphemeralData(UUID userId) {
         return tokenStore.findSessions(userId).size() + trustedDeviceStore.list(userId).size();
+    }
+
+    @Override
+    public boolean isTotpActive(UUID userId) {
+        return totp.isActive(userId);
     }
 }

@@ -82,6 +82,8 @@ class ApiExceptionCodeTest {
                         UsersErrorCode.USERS_DUPLICATE_LEGAJO, 409),
                 new Case(ApiException.tooManyAttempts(Duration.ofSeconds(5)), "too-many-attempts",
                         UsersErrorCode.USERS_TOO_MANY_ATTEMPTS, 429),
+                new Case(ApiException.privacy(UsersErrorCode.USERS_DATA_REQUEST_NOT_FOUND, "Not found", "x", Map.of()),
+                        "data-request-not-found", UsersErrorCode.USERS_DATA_REQUEST_NOT_FOUND, 404),
                 new Case(ApiException.providerNotSupported(), "provider-not-supported",
                         UsersErrorCode.USERS_PROVIDER_NOT_SUPPORTED, 400),
                 new Case(ApiException.invalidLinkState(), "invalid-link-state",

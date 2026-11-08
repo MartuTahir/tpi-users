@@ -252,6 +252,32 @@ public enum UsersErrorCode {
     USERS_PASSWORD_MISMATCH(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
     /** Field code: the new password is the same as the current one. */
     USERS_PASSWORD_SAME_AS_CURRENT(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST),
+    /** Data request: no such request, or it is not visible to the caller (404). */
+    USERS_DATA_REQUEST_NOT_FOUND(ErrorTypes.DATA_REQUEST_NOT_FOUND, HttpStatus.NOT_FOUND),
+    /** Data request: the person already has one open of this type. */
+    USERS_DATA_REQUEST_ALREADY_OPEN(ErrorTypes.DATA_REQUEST_ALREADY_OPEN, HttpStatus.CONFLICT),
+    /** Data request: the action does not apply in the current state. */
+    USERS_DATA_REQUEST_INVALID_STATE(ErrorTypes.DATA_REQUEST_INVALID_STATE, HttpStatus.CONFLICT),
+    /** Data request: five requests in the last 24 hours. */
+    USERS_DATA_REQUEST_RATE_LIMITED(ErrorTypes.DATA_REQUEST_RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS),
+    /** Data request: this requester type may not file this type. */
+    USERS_DATA_REQUEST_REQUESTER_NOT_ALLOWED(ErrorTypes.DATA_REQUEST_REQUESTER_NOT_ALLOWED, HttpStatus.FORBIDDEN),
+    /** Data request: nobody acts on their own request. */
+    USERS_DATA_REQUEST_OWN(ErrorTypes.DATA_REQUEST_OWN, HttpStatus.FORBIDDEN),
+    /** Privacy: a fresh password and second factor are required. */
+    USERS_PRIVACY_CONFIRMATION_REQUIRED(ErrorTypes.PRIVACY_CONFIRMATION_REQUIRED, HttpStatus.FORBIDDEN),
+    /** Privacy: the typed scope does not match. */
+    USERS_PRIVACY_SCOPE_MISMATCH(ErrorTypes.PRIVACY_SCOPE_MISMATCH, HttpStatus.BAD_REQUEST),
+    /** Privacy: a sensitive read needs an active elevation. */
+    USERS_PRIVACY_ELEVATION_REQUIRED(ErrorTypes.PRIVACY_ELEVATION_REQUIRED, HttpStatus.FORBIDDEN),
+    /** Privacy: the resolver must enable TOTP first. */
+    USERS_PRIVACY_TOTP_REQUIRED(ErrorTypes.PRIVACY_TOTP_REQUIRED, HttpStatus.FORBIDDEN),
+    /** Retention: a term was refused by the platform floors. */
+    USERS_RETENTION_TERM_REFUSED(ErrorTypes.RETENTION_TERM_REFUSED, HttpStatus.UNPROCESSABLE_ENTITY),
+    /** Retention: the template state does not allow the action. */
+    USERS_RETENTION_TEMPLATE_INVALID_STATE(ErrorTypes.RETENTION_TEMPLATE_INVALID_STATE, HttpStatus.CONFLICT),
+    /** Retention: a second org admin must approve. */
+    USERS_RETENTION_SECOND_APPROVER_REQUIRED(ErrorTypes.RETENTION_SECOND_APPROVER_REQUIRED, HttpStatus.CONFLICT),
     /** Field code: the text contains HTML, which is never accepted. */
     USERS_CONTAINS_HTML(ErrorTypes.VALIDATION, HttpStatus.BAD_REQUEST);
 

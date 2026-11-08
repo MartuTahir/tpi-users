@@ -374,6 +374,24 @@ These nine codes appear **only** inside `errors[]` items, never as the top-level
 | `USERS_PASSWORD_SAME_AS_CURRENT` | 400 | `validation` | — | Field `new_password`: it is the same as the current password (password change). | Ask for a different password on the new password field. |
 | `USERS_CONTAINS_HTML` | 400 | `validation` | — | The text contains HTML, which is never accepted. | Show the no-markup message on the field. |
 
+### Data-subject rights (ARCO)
+
+| Code | Status | Type | Params | When | What the front does |
+|---|---|---|---|---|---|
+| `USERS_DATA_REQUEST_NOT_FOUND` | 404 | `data-request-not-found` | — | No such request, or it belongs to someone else or another organization (anti-enumeration: the two cases look the same). | Show a not-found state. |
+| `USERS_DATA_REQUEST_ALREADY_OPEN` | 409 | `data-request-already-open` | `type` (string) | The person already has an open request of this type. | Link to the open request. |
+| `USERS_DATA_REQUEST_INVALID_STATE` | 409 | `data-request-invalid-state` | `status` (string) | The action does not apply in the current state of the request. | Refresh the request. |
+| `USERS_DATA_REQUEST_RATE_LIMITED` | 429 | `data-request-rate-limited` | `retry_after_seconds` | Five requests were filed in the last 24 hours. | Show when the person can try again. |
+| `USERS_DATA_REQUEST_REQUESTER_NOT_ALLOWED` | 403 | `data-request-requester-not-allowed` | `requester_type` (string) | A successor (`HEIR`) may only request access. | Restrict the type selector. |
+| `USERS_DATA_REQUEST_OWN` | 403 | `data-request-own` | — | Someone tried to act on their own request (only the person desists; nobody verifies, decides or executes their own). | Disable the action. |
+| `USERS_PRIVACY_CONFIRMATION_REQUIRED` | 403 | `privacy-confirmation-required` | — | The action needs the fresh password and second-factor code, and they were not sent. | Open the strong-confirmation dialog. |
+| `USERS_PRIVACY_SCOPE_MISMATCH` | 400 | `privacy-scope-mismatch` | — | The typed scope (request number, name) does not match. | Ask the person to type it again. |
+| `USERS_PRIVACY_ELEVATION_REQUIRED` | 403 | `privacy-elevation-required` | — | A sensitive read needs an active privacy elevation (10 minutes by default). | Ask for password and code, then retry. |
+| `USERS_PRIVACY_TOTP_REQUIRED` | 403 | `privacy-totp-required` | — | Whoever resolves requests must have an authenticator app (TOTP) enabled. Never satisfied by a trusted device or the e-mail code. | Send the person to enable TOTP. |
+| `USERS_RETENTION_TERM_REFUSED` | 422 | `retention-term-refused` | `reason` (string: `BELOW_PLATFORM_FLOOR`, `TERM_CANNOT_BE_ZERO`, `CATEGORY_A_NOT_EXTENDABLE`, `FIXED_TERM_ONLY_SHORTER`, `NEGATIVE_TERM`), `data_key` | A retention term breaks the platform floors. | Show the reason on the term. |
+| `USERS_RETENTION_TEMPLATE_INVALID_STATE` | 409 | `retention-template-invalid-state` | `status` (string) | The template state does not allow the action (for example publishing a published template). | Refresh the template. |
+| `USERS_RETENTION_SECOND_APPROVER_REQUIRED` | 409 | `retention-second-approver-required` | — | The template has a term below the recommended one for category C and needs a second admin of the organization. | Ask another admin to approve. |
+
 <!-- catalog:end -->
 
 Totals: 105 constants in `UsersErrorCode`, 105 rows above, each exactly once.
