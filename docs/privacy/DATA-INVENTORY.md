@@ -20,7 +20,7 @@ kind of data is new, to the catalog (a migration).
 
 | Data key | Cat. | What |
 |---|---|---|
-| `users.identity` | C | Name, e-mail, student number (only its HMAC survives, in `retired_legajos`) |
+| `users.identity` | C | Name, e-mail, student number (only its HMAC survives, in `retired_legajos`, retired **per organization**: the key is the organization plus the HMAC) |
 | `users.credentials` | A | Password, TOTP, recovery and emergency codes |
 | `users.linked_accounts` | A | Google and Git links, secondary e-mail |
 | `users.profile` | A | Profile details, avatar, banner |

@@ -26,7 +26,7 @@ are **not** access guards and privacy code must not use them as such.
 | Hash-chained, append-only records (actions, sensitive reads, per-request timeline) | `V220`, `privacy.audit`; see [AUDIT.md](AUDIT.md) |
 | Encrypted justifications, data catalog, objectable functions, expected services | `V221` |
 | Privacy profiles, platform floors, versioned retention templates, business calendar | `V222`; see [RETENTION.md](RETENTION.md) |
-| Data requests, items, contacts, admin tasks, retired legajos, `users.anonymized_at` | `V223` |
+| Data requests, items, contacts, admin tasks, retired legajos (per organization), `users.anonymized_at` | `V223` |
 | Personal-data inventory and its coverage test | `privacy.inventory`; see [DATA-INVENTORY.md](DATA-INVENTORY.md) |
 | Deadline calculation and the request state machine | `privacy.calendar`, `privacy.requests` |
 | Term validation against floors | `privacy.retention.RetentionFloorPolicy` |
