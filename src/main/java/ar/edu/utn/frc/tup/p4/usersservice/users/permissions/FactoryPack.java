@@ -380,7 +380,8 @@ public enum FactoryPack {
                 "theoretical-challenge.marketplace.read",
                 "theoretical-challenge.marketplace.write",
                 "users.directory.read",
-                "users.whitelist-requests.write");
+                "users.whitelist-requests.write",
+                "users.data-requests.intake");
     }
 
     private static Set<String> gestorPermissions() {
@@ -510,7 +511,8 @@ public enum FactoryPack {
                 "users.whitelist-requests.read",
                 "users.whitelist-requests.resolve",
                 "users.whitelist.read",
-                "users.whitelist.write");
+                "users.whitelist.write",
+                "users.data-requests.intake");
     }
 
     private static Set<String> adminPermissions() {
@@ -745,7 +747,19 @@ public enum FactoryPack {
                 "users.whitelist-requests.read",
                 "users.whitelist-requests.resolve",
                 "users.whitelist.read",
-                "users.whitelist.write");
+                "users.whitelist.write",
+                "users.data-batch.execute",
+                "users.data-requests.create",
+                "users.data-requests.execute",
+                "users.data-requests.intake",
+                "users.data-requests.read",
+                "users.data-requests.resolve",
+                "users.privacy-audit.read",
+                "users.privacy-profile.write",
+                "users.retention-holds.write",
+                "users.retention.read",
+                "users.retention.write",
+                "users.sealed-identity.reveal");
     }
 
     // Only what the super administrator can read: no code that changes anything.
@@ -755,7 +769,10 @@ public enum FactoryPack {
                 "platform.access.read",
                 "platform.account.read",
                 "platform.organization.read",
-                "platform.user-stats.read");
+                "platform.user-stats.read",
+                "platform.data-requests.read",
+                "platform.privacy-audit.read",
+                "platform.retention.read");
     }
 
     private static Set<String> platformPermissions() {
@@ -777,7 +794,15 @@ public enum FactoryPack {
                 "platform.support.write",
                 "platform.user-stats.read",
                 "users.legal-terms.read",
-                "users.legal-terms.write");
+                "users.legal-terms.write",
+                "platform.data-requests.execute",
+                "platform.data-requests.read",
+                "platform.data-requests.resolve",
+                "platform.privacy-audit.read",
+                "platform.privacy-restores.execute",
+                "platform.privacy-services.write",
+                "platform.retention.read",
+                "platform.retention.write");
     }
 
     private static Set<String> combine(Set<String> first, Set<String> second) {

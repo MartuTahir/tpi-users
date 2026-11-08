@@ -1,10 +1,10 @@
 {
-  "revision": "45680abaae395d7701cbfb06b1a99bf69ead0edd57da655a78bf81154d146e62",
+  "revision": "b7cf60cfe1ea0215ed3b31bf55c2a6b2c879b8cff5c7c3a0367bff93c65e001f",
   "permissions": [
     {
       "code": "accounting.account-self.read",
       "label": "Cuentas propias: ver",
-      "description": "Consultar el estado y saldo de la cuenta propia en una cohorte de la organizaci\u00f3n.",
+      "description": "Consultar el estado y saldo de la cuenta propia en una cohorte de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -25,8 +25,8 @@
     },
     {
       "code": "accounting.audit.read",
-      "label": "Auditor\u00eda: ver",
-      "description": "Consultar el historial de auditor\u00eda de una cuenta de la organizaci\u00f3n",
+      "label": "Auditor\u00EDa: ver",
+      "description": "Consultar el historial de auditor\u00EDa de una cuenta de la organizaci\u00F3n",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -35,8 +35,8 @@
     },
     {
       "code": "accounting.cohort-economy.read",
-      "label": "Econom\u00eda de la cohorte: ver",
-      "description": "Ver el resumen y la serie de monedas y vidas de una cohorte de la organizaci\u00f3n, sin datos de estudiantes",
+      "label": "Econom\u00EDa de la cohorte: ver",
+      "description": "Ver el resumen y la serie de monedas y vidas de una cohorte de la organizaci\u00F3n, sin datos de estudiantes",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -48,7 +48,7 @@
     {
       "code": "accounting.coins-self.read",
       "label": "Movimientos propios de monedas: ver",
-      "description": "Consultar los movimientos de monedas de la cuenta propia en una cohorte de la organizaci\u00f3n.",
+      "description": "Consultar los movimientos de monedas de la cuenta propia en una cohorte de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -68,7 +68,7 @@
     {
       "code": "accounting.coins.reverse",
       "label": "Monedas: revertir movimiento",
-      "description": "Revertir un movimiento como operaci\u00f3n administrativa atribuida y auditada",
+      "description": "Revertir un movimiento como operaci\u00F3n administrativa atribuida y auditada",
       "scope": "organization",
       "service": "accounting-service",
       "reason": "Only ADMIN reverses movements; viewing and reversing are distinct ledger actions",
@@ -78,8 +78,8 @@
     },
     {
       "code": "accounting.economy.read",
-      "label": "Econom\u00eda de la organizaci\u00f3n: ver",
-      "description": "Ver totales agregados de monedas y vidas de todas las cohortes de la organizaci\u00f3n, sin datos de estudiantes",
+      "label": "Econom\u00EDa de la organizaci\u00F3n: ver",
+      "description": "Ver totales agregados de monedas y vidas de todas las cohortes de la organizaci\u00F3n, sin datos de estudiantes",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -89,7 +89,7 @@
     {
       "code": "accounting.inventory-self.read",
       "label": "Inventario propio: ver",
-      "description": "Consultar el inventario propio en una cohorte de la organizaci\u00f3n.",
+      "description": "Consultar el inventario propio en una cohorte de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -99,7 +99,7 @@
     {
       "code": "accounting.inventory-summary.read",
       "label": "Resumen de equipamiento: ver",
-      "description": "Consultar el resumen de equipamiento propio o de otra persona dentro de la organizaci\u00f3n.",
+      "description": "Consultar el resumen de equipamiento propio o de otra persona dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -130,7 +130,7 @@
     {
       "code": "accounting.lives-self.read",
       "label": "Movimientos propios de vidas: ver",
-      "description": "Consultar los movimientos de vidas de la cuenta propia en una cohorte de la organizaci\u00f3n.",
+      "description": "Consultar los movimientos de vidas de la cuenta propia en una cohorte de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -149,8 +149,8 @@
     },
     {
       "code": "accounting.reconciliation.read",
-      "label": "Conciliaci\u00f3n: ver",
-      "description": "Consultar los resultados de conciliaci\u00f3n de un curso de la organizaci\u00f3n",
+      "label": "Conciliaci\u00F3n: ver",
+      "description": "Consultar los resultados de conciliaci\u00F3n de un curso de la organizaci\u00F3n",
       "scope": "organization",
       "service": "accounting-service",
       "default_packs": [
@@ -169,7 +169,7 @@
     },
     {
       "code": "backoffice.alert-management.write",
-      "label": "Gesti\u00f3n de alertas: administrar",
+      "label": "Gesti\u00F3n de alertas: administrar",
       "description": "Evaluar, resolver y eliminar alertas y editar sus umbrales.",
       "scope": "organization",
       "service": "backoffice-service",
@@ -180,7 +180,7 @@
     {
       "code": "backoffice.alerts.read",
       "label": "Alertas: ver",
-      "description": "Listar las alertas de rendimiento de la organizaci\u00f3n",
+      "description": "Listar las alertas de rendimiento de la organizaci\u00F3n",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -201,8 +201,8 @@
     },
     {
       "code": "backoffice.audit.read",
-      "label": "Auditor\u00eda: ver",
-      "description": "Consultar la auditor\u00eda administrativa de la plataforma",
+      "label": "Auditor\u00EDa: ver",
+      "description": "Consultar la auditor\u00EDa administrativa de la plataforma",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -211,8 +211,8 @@
     },
     {
       "code": "backoffice.csat-platform.read",
-      "label": "Satisfacci\u00f3n de la plataforma: ver",
-      "description": "Ver los indicadores de satisfacci\u00f3n de toda la plataforma.",
+      "label": "Satisfacci\u00F3n de la plataforma: ver",
+      "description": "Ver los indicadores de satisfacci\u00F3n de toda la plataforma.",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -222,7 +222,7 @@
     {
       "code": "backoffice.csat.read",
       "label": "CSAT: ver",
-      "description": "Consultar los indicadores de satisfacci\u00f3n",
+      "description": "Consultar los indicadores de satisfacci\u00F3n",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -232,8 +232,8 @@
     },
     {
       "code": "backoffice.git.write",
-      "label": "Integraci\u00f3n Git: gestionar",
-      "description": "Gestionar la instalaci\u00f3n y el repositorio Git de la organizaci\u00f3n",
+      "label": "Integraci\u00F3n Git: gestionar",
+      "description": "Gestionar la instalaci\u00F3n y el repositorio Git de la organizaci\u00F3n",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -242,18 +242,19 @@
     },
     {
       "code": "backoffice.global-parameters.read",
-      "label": "Par\u00e1metros globales: ver",
-      "description": "Leer los par\u00e1metros globales del sistema y sus definiciones",
+      "label": "Par\u00E1metros globales: ver",
+      "description": "Leer los par\u00E1metros globales del sistema y sus definiciones",
       "scope": "platform",
       "service": "backoffice-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
       "code": "backoffice.ingestion.read",
       "label": "Ingesta: ver estado",
-      "description": "Ver los reportes de frescura y las estad\u00edsticas de ingesta",
+      "description": "Ver los reportes de frescura y las estad\u00EDsticas de ingesta",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -263,7 +264,7 @@
     {
       "code": "backoffice.llm.write",
       "label": "Gobernanza LLM: gestionar",
-      "description": "Gestionar proveedores, credenciales, modelos y calibraci\u00f3n",
+      "description": "Gestionar proveedores, credenciales, modelos y calibraci\u00F3n",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -272,8 +273,8 @@
     },
     {
       "code": "backoffice.org-reports.read",
-      "label": "Reportes de toda la organizaci\u00f3n: ver",
-      "description": "Consultar los reportes de todos los cursos de la organizaci\u00f3n, no solo los cursos propios.",
+      "label": "Reportes de toda la organizaci\u00F3n: ver",
+      "description": "Consultar los reportes de todos los cursos de la organizaci\u00F3n, no solo los cursos propios.",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -283,7 +284,7 @@
     {
       "code": "backoffice.overview.read",
       "label": "Panorama de plataforma: ver",
-      "description": "Ver el panorama general de la organizaci\u00f3n en el backoffice.",
+      "description": "Ver el panorama general de la organizaci\u00F3n en el backoffice.",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -292,8 +293,8 @@
     },
     {
       "code": "backoffice.parameter.read",
-      "label": "Par\u00e1metros: ver (organizaci\u00f3n y curso)",
-      "description": "Ver los par\u00e1metros efectivos de la organizaci\u00f3n y del curso.",
+      "label": "Par\u00E1metros: ver (organizaci\u00F3n y curso)",
+      "description": "Ver los par\u00E1metros efectivos de la organizaci\u00F3n y del curso.",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -303,8 +304,8 @@
     },
     {
       "code": "backoffice.parameters.write",
-      "label": "Par\u00e1metros: gestionar",
-      "description": "Editar par\u00e1metros, definiciones y valores por defecto",
+      "label": "Par\u00E1metros: gestionar",
+      "description": "Editar par\u00E1metros, definiciones y valores por defecto",
       "scope": "organization",
       "service": "backoffice-service",
       "default_packs": [
@@ -357,7 +358,7 @@
     {
       "code": "community.answer.write",
       "label": "Respuestas: responder y editar",
-      "description": "Responder y editar respuestas dentro de la organizaci\u00f3n.",
+      "description": "Responder y editar respuestas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -369,8 +370,8 @@
     },
     {
       "code": "community.audit.read",
-      "label": "Auditor\u00eda: ver",
-      "description": "Consultar el registro de auditor\u00eda de acciones de comunidad dentro de la organizaci\u00f3n.",
+      "label": "Auditor\u00EDa: ver",
+      "description": "Consultar el registro de auditor\u00EDa de acciones de comunidad dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -382,7 +383,7 @@
     {
       "code": "community.author.read",
       "label": "Tarjetas de autor: ver",
-      "description": "Ver tarjetas de autor dentro de la organizaci\u00f3n.",
+      "description": "Ver tarjetas de autor dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -395,7 +396,7 @@
     {
       "code": "community.cohort-oversight.read",
       "label": "Comunidades: supervisar cohortes",
-      "description": "Permitir a ADMIN y GESTOR acceder a comunidades de cohorte dentro de su organizaci\u00f3n sin membres\u00eda individual.",
+      "description": "Permitir a ADMIN y GESTOR acceder a comunidades de cohorte dentro de su organizaci\u00F3n sin membres\u00EDa individual.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -406,7 +407,7 @@
     {
       "code": "community.cohort.read",
       "label": "Comunidad: ver",
-      "description": "Ver comunidad dentro de la organizaci\u00f3n.",
+      "description": "Ver comunidad dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -419,7 +420,7 @@
     {
       "code": "community.comment.write",
       "label": "Comentarios: escribir",
-      "description": "Escribir comentarios dentro de la organizaci\u00f3n.",
+      "description": "Escribir comentarios dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -432,7 +433,7 @@
     {
       "code": "community.content.hide",
       "label": "Contenido: ocultar y restaurar",
-      "description": "Ocultar y restaurar contenido dentro de la organizaci\u00f3n.",
+      "description": "Ocultar y restaurar contenido dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "reason": "Hiding or restoring content is a moderation action distinct from reading or editing it.",
@@ -446,7 +447,7 @@
     {
       "code": "community.content.moderate",
       "label": "Contenido: moderar",
-      "description": "Moderar contenido dentro de la organizaci\u00f3n.",
+      "description": "Moderar contenido dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "reason": "Applying or removing a teacher seal is a moderation action distinct from reading content.",
@@ -459,7 +460,7 @@
     {
       "code": "community.forum.write",
       "label": "Foros: administrar",
-      "description": "Administrar foros dentro de la organizaci\u00f3n.",
+      "description": "Administrar foros dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -471,7 +472,7 @@
     {
       "code": "community.moderator.read",
       "label": "Moderadores: ver",
-      "description": "Ver moderadores dentro de la organizaci\u00f3n.",
+      "description": "Ver moderadores dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -483,7 +484,7 @@
     {
       "code": "community.moderator.write",
       "label": "Moderadores: designar",
-      "description": "Designar moderadores dentro de la organizaci\u00f3n.",
+      "description": "Designar moderadores dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -495,7 +496,7 @@
     {
       "code": "community.post.read",
       "label": "Publicaciones: ver",
-      "description": "Ver publicaciones dentro de la organizaci\u00f3n.",
+      "description": "Ver publicaciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -508,7 +509,7 @@
     {
       "code": "community.post.write",
       "label": "Publicaciones: publicar y editar",
-      "description": "Publicar y editar publicaciones dentro de la organizaci\u00f3n.",
+      "description": "Publicar y editar publicaciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -521,7 +522,7 @@
     {
       "code": "community.report.read",
       "label": "Reportes: ver",
-      "description": "Ver reportes dentro de la organizaci\u00f3n.",
+      "description": "Ver reportes dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -534,7 +535,7 @@
     {
       "code": "community.report.resolve",
       "label": "Reportes: resolver",
-      "description": "Resolver reportes dentro de la organizaci\u00f3n.",
+      "description": "Resolver reportes dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "reason": "Resolving a report is distinct from submitting or reading reports.",
@@ -548,7 +549,7 @@
     {
       "code": "community.report.write",
       "label": "Reportes: reportar",
-      "description": "Reportar reportes dentro de la organizaci\u00f3n.",
+      "description": "Reportar reportes dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -561,7 +562,7 @@
     {
       "code": "community.vote.write",
       "label": "Votos: votar",
-      "description": "Votar votos dentro de la organizaci\u00f3n.",
+      "description": "Votar votos dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "community-service",
       "default_packs": [
@@ -596,7 +597,7 @@
     {
       "code": "course.attendances.read",
       "label": "Ver asistencia",
-      "description": "Consultar las clases y los registros de asistencia de la organizaci\u00f3n.",
+      "description": "Consultar las clases y los registros de asistencia de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -607,7 +608,7 @@
     {
       "code": "course.cohort-creation.write",
       "label": "Cohortes: crear",
-      "description": "Crear cohortes de la organizaci\u00f3n.",
+      "description": "Crear cohortes de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -617,8 +618,8 @@
     },
     {
       "code": "course.cohort-git.read",
-      "label": "Cohortes: ver configuraci\u00f3n Git",
-      "description": "Consultar la configuraci\u00f3n Git de una cohorte.",
+      "label": "Cohortes: ver configuraci\u00F3n Git",
+      "description": "Consultar la configuraci\u00F3n Git de una cohorte.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -629,8 +630,8 @@
     },
     {
       "code": "course.cohort-parameters.read",
-      "label": "Cohortes: ver par\u00e1metros",
-      "description": "Consultar los par\u00e1metros configurables de una cohorte.",
+      "label": "Cohortes: ver par\u00E1metros",
+      "description": "Consultar los par\u00E1metros configurables de una cohorte.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -665,8 +666,8 @@
     },
     {
       "code": "course.cohort.configure",
-      "label": "Configurar par\u00e1metros de cohorte",
-      "description": "Configurar los par\u00e1metros de las cohortes de la organizaci\u00f3n.",
+      "label": "Configurar par\u00E1metros de cohorte",
+      "description": "Configurar los par\u00E1metros de las cohortes de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "reason": "Cohort parameter configuration is distinct from cohort lifecycle management.",
@@ -679,7 +680,7 @@
     {
       "code": "course.cohort.read",
       "label": "Ver cursos (cohortes)",
-      "description": "Consultar las cohortes disponibles en la organizaci\u00f3n.",
+      "description": "Consultar las cohortes disponibles en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -692,7 +693,7 @@
     {
       "code": "course.cohort.write",
       "label": "Gestionar cohortes",
-      "description": "Crear, editar, activar y archivar cohortes de la organizaci\u00f3n.",
+      "description": "Crear, editar, activar y archivar cohortes de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -703,7 +704,7 @@
     },
     {
       "code": "course.content-audit.read",
-      "label": "Contenido: auditor\u00eda de restricciones y materiales",
+      "label": "Contenido: auditor\u00EDa de restricciones y materiales",
       "description": "Consultar restricciones de actividades y cohortes y el lote de materiales.",
       "scope": "organization",
       "service": "course-service",
@@ -727,7 +728,7 @@
     {
       "code": "course.content.read",
       "label": "Ver contenido",
-      "description": "Consultar contenidos de cursos de la organizaci\u00f3n.",
+      "description": "Consultar contenidos de cursos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -751,7 +752,7 @@
     {
       "code": "course.course-base.read",
       "label": "Ver materias",
-      "description": "Consultar las materias de la organizaci\u00f3n.",
+      "description": "Consultar las materias de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -763,7 +764,7 @@
     {
       "code": "course.course-base.write",
       "label": "Gestionar materias",
-      "description": "Crear y administrar las materias de la organizaci\u00f3n.",
+      "description": "Crear y administrar las materias de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -775,7 +776,7 @@
     {
       "code": "course.effective-restrictions.read",
       "label": "Secciones: ver restricciones efectivas",
-      "description": "Consultar las restricciones efectivas de una secci\u00f3n.",
+      "description": "Consultar las restricciones efectivas de una secci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -786,8 +787,8 @@
     },
     {
       "code": "course.enrollment.self",
-      "label": "Inscribirse con c\u00f3digo",
-      "description": "Inscribirse en un curso con un c\u00f3digo propio.",
+      "label": "Inscribirse con c\u00F3digo",
+      "description": "Inscribirse en un curso con un c\u00F3digo propio.",
       "scope": "organization",
       "service": "course-service",
       "reason": "A learner may enroll themself with a code, separate from staff enrollment management.",
@@ -797,8 +798,8 @@
     },
     {
       "code": "course.enrollment.write",
-      "label": "Gestionar matr\u00edculas y padr\u00f3n",
-      "description": "Administrar matr\u00edculas y padrones de la organizaci\u00f3n.",
+      "label": "Gestionar matr\u00EDculas y padr\u00F3n",
+      "description": "Administrar matr\u00EDculas y padrones de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -808,8 +809,8 @@
     },
     {
       "code": "course.enrollments.read",
-      "label": "Ver matr\u00edculas",
-      "description": "Consultar las matr\u00edculas de los cursos de la organizaci\u00f3n.",
+      "label": "Ver matr\u00EDculas",
+      "description": "Consultar las matr\u00EDculas de los cursos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -822,7 +823,7 @@
     {
       "code": "course.git-installation.write",
       "label": "Instalar GitHub en una cohorte",
-      "description": "Iniciar la instalaci\u00f3n de la integraci\u00f3n con GitHub de una cohorte.",
+      "description": "Iniciar la instalaci\u00F3n de la integraci\u00F3n con GitHub de una cohorte.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -844,7 +845,7 @@
     {
       "code": "course.institution.read",
       "label": "Consultar instituciones",
-      "description": "Buscar instituciones de la organizaci\u00f3n por nombre.",
+      "description": "Buscar instituciones de la organizaci\u00F3n por nombre.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -856,7 +857,7 @@
     {
       "code": "course.institution.write",
       "label": "Gestionar instituciones",
-      "description": "Crear y administrar las instituciones de la organizaci\u00f3n.",
+      "description": "Crear y administrar las instituciones de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -889,11 +890,11 @@
     },
     {
       "code": "course.memberships.replay",
-      "label": "Membres\u00edas: reproyectar",
-      "description": "Reproyectar las membres\u00edas docentes y estudiantiles vigentes de la organizaci\u00f3n.",
+      "label": "Membres\u00EDas: reproyectar",
+      "description": "Reproyectar las membres\u00EDas docentes y estudiantiles vigentes de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
-      "reason": "El replay organizacional de membres\u00edas corresponde a GESTOR en develop.",
+      "reason": "El replay organizacional de membres\u00EDas corresponde a GESTOR en develop.",
       "default_packs": [
         "GESTOR"
       ]
@@ -901,7 +902,7 @@
     {
       "code": "course.professor-invitation.write",
       "label": "Invitar docentes a una cohorte",
-      "description": "Invitar a un docente a una cohorte de la organizaci\u00f3n.",
+      "description": "Invitar a un docente a una cohorte de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -921,8 +922,8 @@
     },
     {
       "code": "course.section-settings.write",
-      "label": "Secciones: editar configuraci\u00f3n y restricciones",
-      "description": "Modificar la configuraci\u00f3n y las restricciones de una secci\u00f3n.",
+      "label": "Secciones: editar configuraci\u00F3n y restricciones",
+      "description": "Modificar la configuraci\u00F3n y las restricciones de una secci\u00F3n.",
       "scope": "organization",
       "service": "course-service",
       "default_packs": [
@@ -934,8 +935,8 @@
     },
     {
       "code": "course.stats.read",
-      "label": "Estad\u00edsticas de cursos: ver",
-      "description": "Ver totales agregados de las cohortes de la organizaci\u00f3n (por estado, matr\u00edculas, docentes), sin datos de personas",
+      "label": "Estad\u00EDsticas de cursos: ver",
+      "description": "Ver totales agregados de las cohortes de la organizaci\u00F3n (por estado, matr\u00EDculas, docentes), sin datos de personas",
       "scope": "organization",
       "service": "course-service",
       "reason": "Organization-wide dashboard totals for administrators and managers, narrower than the staff course.enrollments.read.",
@@ -962,7 +963,7 @@
       "description": "Reenviar el resumen de una encuesta de cohorte cerrada.",
       "scope": "organization",
       "service": "course-service",
-      "reason": "Solo ADMIN puede reenviar el resumen; GESTOR puede escribir encuestas, pero no realizar este reenv\u00edo.",
+      "reason": "Solo ADMIN puede reenviar el resumen; GESTOR puede escribir encuestas, pero no realizar este reenv\u00EDo.",
       "default_packs": [
         "ADMIN"
       ]
@@ -992,7 +993,7 @@
     {
       "code": "engine-challenge.attempt-history.read",
       "label": "Historial de intentos: consultar",
-      "description": "Consultar el historial de intentos de un desaf\u00edo dentro de un curso autorizado.",
+      "description": "Consultar el historial de intentos de un desaf\u00EDo dentro de un curso autorizado.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1017,7 +1018,7 @@
     {
       "code": "engine-challenge.attempt.annul",
       "label": "Anular intentos",
-      "description": "Cerrar un intento abierto con motivo y conservar la compensaci\u00f3n de recompensas.",
+      "description": "Cerrar un intento abierto con motivo y conservar la compensaci\u00F3n de recompensas.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "Staff-only closure distinct from the student's write",
@@ -1029,7 +1030,7 @@
     {
       "code": "engine-challenge.attempt.grade",
       "label": "Calificar intentos",
-      "description": "Registrar una calificaci\u00f3n manual permitida para el curso.",
+      "description": "Registrar una calificaci\u00F3n manual permitida para el curso.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "Only professors and admins grade; students write attempts",
@@ -1041,7 +1042,7 @@
     {
       "code": "engine-challenge.attempt.read",
       "label": "Consultar intentos",
-      "description": "Consultar intentos propios o de un curso/desaf\u00edo autorizado.",
+      "description": "Consultar intentos propios o de un curso/desaf\u00EDo autorizado.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1053,7 +1054,7 @@
     {
       "code": "engine-challenge.attempt.reverse",
       "label": "Revertir liquidaciones",
-      "description": "Solicitar a Accounting la reversi\u00f3n de una liquidaci\u00f3n ya aplicada.",
+      "description": "Solicitar a Accounting la reversi\u00F3n de una liquidaci\u00F3n ya aplicada.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "Sensitive settlement reversal, staff-only",
@@ -1074,8 +1075,8 @@
     },
     {
       "code": "engine-challenge.challenge.copy",
-      "label": "Copiar desaf\u00edo publicado",
-      "description": "Crear una copia independiente desde una publicaci\u00f3n visible.",
+      "label": "Copiar desaf\u00EDo publicado",
+      "description": "Crear una copia independiente desde una publicaci\u00F3n visible.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "GESTOR can author but not copy from the marketplace",
@@ -1086,8 +1087,8 @@
     },
     {
       "code": "engine-challenge.challenge.read",
-      "label": "Consultar desaf\u00edos",
-      "description": "Consultar cat\u00e1logo, versiones y par\u00e1metros permitidos por el recurso.",
+      "label": "Consultar desaf\u00EDos",
+      "description": "Consultar cat\u00E1logo, versiones y par\u00E1metros permitidos por el recurso.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1098,8 +1099,8 @@
     },
     {
       "code": "engine-challenge.challenge.write",
-      "label": "Administrar desaf\u00edos",
-      "description": "Crear, editar, publicar y archivar desaf\u00edos propios.",
+      "label": "Administrar desaf\u00EDos",
+      "description": "Crear, editar, publicar y archivar desaf\u00EDos propios.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1111,7 +1112,7 @@
     {
       "code": "engine-challenge.course-attempt.read",
       "label": "Consultar intentos del curso",
-      "description": "Consultar intentos del desaf\u00edo en un curso autorizado.",
+      "description": "Consultar intentos del desaf\u00EDo en un curso autorizado.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1123,7 +1124,7 @@
     {
       "code": "engine-challenge.grade-revision.admin",
       "label": "Rectificaciones: administrar",
-      "description": "Consultar las rectificaciones de nota por estado y sus conflictos en toda la organizaci\u00f3n.",
+      "description": "Consultar las rectificaciones de nota por estado y sus conflictos en toda la organizaci\u00F3n.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "Organization-wide listing of grade revisions by status and conflicts, for administrators only; the own-attempt history keeps attempt.read.",
@@ -1134,7 +1135,7 @@
     {
       "code": "engine-challenge.grade-roster.read",
       "label": "Consultar notas del curso",
-      "description": "Consultar las notas de la comisi\u00f3n o su matriz.",
+      "description": "Consultar las notas de la comisi\u00F3n o su matriz.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1170,8 +1171,8 @@
     },
     {
       "code": "engine-challenge.marketplace.share",
-      "label": "Compartir desaf\u00edos",
-      "description": "Publicar o retirar la publicaci\u00f3n de un desaf\u00edo propio.",
+      "label": "Compartir desaf\u00EDos",
+      "description": "Publicar o retirar la publicaci\u00F3n de un desaf\u00EDo propio.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "GESTOR can edit challenges but not share them",
@@ -1206,7 +1207,7 @@
     {
       "code": "engine-challenge.outbox.purge",
       "label": "Purgar eventos terminales",
-      "description": "Eliminar eventos terminales de la propia organizaci\u00f3n; operaci\u00f3n sensible.",
+      "description": "Eliminar eventos terminales de la propia organizaci\u00F3n; operaci\u00F3n sensible.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "reason": "Destructive admin-only operation, separate from read",
@@ -1216,8 +1217,8 @@
     },
     {
       "code": "engine-challenge.outbox.read",
-      "label": "Consultar fallos de publicaci\u00f3n",
-      "description": "Consultar fallos del outbox de la propia organizaci\u00f3n.",
+      "label": "Consultar fallos de publicaci\u00F3n",
+      "description": "Consultar fallos del outbox de la propia organizaci\u00F3n.",
       "scope": "organization",
       "service": "engine-challenge-service",
       "default_packs": [
@@ -1240,7 +1241,7 @@
     {
       "code": "llm.budget-admin.write",
       "label": "Presupuesto de IA: fijar el total",
-      "description": "Fijar el presupuesto total de IA de un curso, solo administraci\u00f3n.",
+      "description": "Fijar el presupuesto total de IA de un curso, solo administraci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1250,7 +1251,7 @@
     {
       "code": "llm.budget.read",
       "label": "Presupuesto de IA: ver",
-      "description": "Consultar el presupuesto de IA dentro de la organizaci\u00f3n.",
+      "description": "Consultar el presupuesto de IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1262,7 +1263,7 @@
     {
       "code": "llm.budget.write",
       "label": "Presupuesto de IA: administrar",
-      "description": "Administrar el presupuesto de IA dentro de la organizaci\u00f3n.",
+      "description": "Administrar el presupuesto de IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1273,8 +1274,8 @@
     },
     {
       "code": "llm.calibration-admin.read",
-      "label": "Calibraci\u00f3n administrativa: ver",
-      "description": "Consultar los borradores de calibraci\u00f3n de la organizaci\u00f3n y los resultados de verificaci\u00f3n, solo administraci\u00f3n.",
+      "label": "Calibraci\u00F3n administrativa: ver",
+      "description": "Consultar los borradores de calibraci\u00F3n de la organizaci\u00F3n y los resultados de verificaci\u00F3n, solo administraci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1283,8 +1284,8 @@
     },
     {
       "code": "llm.calibration-admin.write",
-      "label": "Calibraci\u00f3n administrativa: administrar",
-      "description": "Configurar y ejecutar la calibraci\u00f3n institucional.",
+      "label": "Calibraci\u00F3n administrativa: administrar",
+      "description": "Configurar y ejecutar la calibraci\u00F3n institucional.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1294,7 +1295,7 @@
     {
       "code": "llm.calibration.write",
       "label": "Calibraciones: administrar",
-      "description": "Administrar calibraciones dentro de la organizaci\u00f3n.",
+      "description": "Administrar calibraciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1306,7 +1307,7 @@
     {
       "code": "llm.calibrations.read",
       "label": "Calibraciones: ver",
-      "description": "Ver calibraciones dentro de la organizaci\u00f3n.",
+      "description": "Ver calibraciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1317,8 +1318,8 @@
     },
     {
       "code": "llm.catalog.read",
-      "label": "Cat\u00e1logos IA: ver",
-      "description": "Consultar los cat\u00e1logos de IA de la plataforma.",
+      "label": "Cat\u00E1logos IA: ver",
+      "description": "Consultar los cat\u00E1logos de IA de la plataforma.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1327,8 +1328,8 @@
     },
     {
       "code": "llm.catalog.write",
-      "label": "Cat\u00e1logos IA: administrar",
-      "description": "Administrar los cat\u00e1logos de IA de la plataforma.",
+      "label": "Cat\u00E1logos IA: administrar",
+      "description": "Administrar los cat\u00E1logos de IA de la plataforma.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1348,7 +1349,7 @@
     {
       "code": "llm.consumption.write",
       "label": "Consumo global: administrar",
-      "description": "Administrar los l\u00edmites de consumo global de IA.",
+      "description": "Administrar los l\u00EDmites de consumo global de IA.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1358,7 +1359,7 @@
     {
       "code": "llm.conversation.read",
       "label": "Conversaciones: ver",
-      "description": "Ver conversaciones dentro de la organizaci\u00f3n.",
+      "description": "Ver conversaciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1370,7 +1371,7 @@
     {
       "code": "llm.conversation.write",
       "label": "Tutor: interactuar",
-      "description": "Interactuar con el tutor dentro de la organizaci\u00f3n.",
+      "description": "Interactuar con el tutor dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1381,8 +1382,8 @@
     },
     {
       "code": "llm.course-admin.write",
-      "label": "Operar cualquier curso de la organizaci\u00f3n",
-      "description": "Operar los cursos de la organizaci\u00f3n sin ser miembro del curso (presupuesto, cr\u00e9ditos, IA del curso), solo administraci\u00f3n.",
+      "label": "Operar cualquier curso de la organizaci\u00F3n",
+      "description": "Operar los cursos de la organizaci\u00F3n sin ser miembro del curso (presupuesto, cr\u00E9ditos, IA del curso), solo administraci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1392,7 +1393,7 @@
     {
       "code": "llm.course-agent.read",
       "label": "Agente del curso: ver",
-      "description": "Ver si el agente de IA est\u00e1 habilitado en el curso.",
+      "description": "Ver si el agente de IA est\u00E1 habilitado en el curso.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1413,8 +1414,8 @@
     },
     {
       "code": "llm.course-ai.read",
-      "label": "IA del curso (administraci\u00f3n): ver",
-      "description": "Ver las asignaciones de modelos de IA de los cursos de la organizaci\u00f3n.",
+      "label": "IA del curso (administraci\u00F3n): ver",
+      "description": "Ver las asignaciones de modelos de IA de los cursos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1423,7 +1424,7 @@
     },
     {
       "code": "llm.course-ai.write",
-      "label": "IA del curso (administraci\u00f3n): administrar",
+      "label": "IA del curso (administraci\u00F3n): administrar",
       "description": "Cambiar la IA de la plataforma en un curso: credenciales, saldo y modelos.",
       "scope": "organization",
       "service": "llm-service",
@@ -1434,7 +1435,7 @@
     {
       "code": "llm.evaluation.appeal",
       "label": "Evaluaciones: apelar",
-      "description": "Apelar evaluaciones dentro de la organizaci\u00f3n.",
+      "description": "Apelar evaluaciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "reason": "Appealing an evaluation is distinct from reading or correcting it.",
@@ -1445,7 +1446,7 @@
     {
       "code": "llm.evaluation.read",
       "label": "Evaluaciones: ver",
-      "description": "Ver evaluaciones dentro de la organizaci\u00f3n.",
+      "description": "Ver evaluaciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1457,7 +1458,7 @@
     {
       "code": "llm.evaluation.write",
       "label": "Evaluaciones: corregir",
-      "description": "Corregir evaluaciones dentro de la organizaci\u00f3n.",
+      "description": "Corregir evaluaciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1468,8 +1469,8 @@
     },
     {
       "code": "llm.generation.read",
-      "label": "Generaci\u00f3n: ver",
-      "description": "Ver generaci\u00f3n dentro de la organizaci\u00f3n.",
+      "label": "Generaci\u00F3n: ver",
+      "description": "Ver generaci\u00F3n dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1479,8 +1480,8 @@
     },
     {
       "code": "llm.generation.write",
-      "label": "Generaci\u00f3n: administrar",
-      "description": "Administrar generaci\u00f3n dentro de la organizaci\u00f3n.",
+      "label": "Generaci\u00F3n: administrar",
+      "description": "Administrar generaci\u00F3n dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1491,7 +1492,7 @@
     {
       "code": "llm.golden-set.read",
       "label": "Casos de referencia: ver",
-      "description": "Ver casos de referencia dentro de la organizaci\u00f3n.",
+      "description": "Ver casos de referencia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1503,7 +1504,7 @@
     {
       "code": "llm.golden-set.write",
       "label": "Casos de referencia: editar",
-      "description": "Editar casos de referencia dentro de la organizaci\u00f3n.",
+      "description": "Editar casos de referencia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1513,69 +1514,9 @@
       ]
     },
     {
-      "code": "llm.help-admin.read",
-      "label": "Ayuda: asistente para administradores",
-      "description": "Usar el asistente de ayuda con el manual de administradores.",
-      "scope": "organization",
-      "service": "llm-service",
-      "default_packs": [
-        "ADMIN"
-      ]
-    },
-    {
-      "code": "llm.help-gestor.read",
-      "label": "Ayuda: asistente para gestores",
-      "description": "Usar el asistente de ayuda con el manual de gestores.",
-      "scope": "organization",
-      "service": "llm-service",
-      "default_packs": [
-        "GESTOR"
-      ]
-    },
-    {
-      "code": "llm.help-manual.read",
-      "label": "Manuales de ayuda: ver",
-      "description": "Listar los manuales de ayuda de la plataforma y su estado de indexaci\u00f3n.",
-      "scope": "platform",
-      "service": "llm-service",
-      "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
-      ]
-    },
-    {
-      "code": "llm.help-manual.write",
-      "label": "Manuales de ayuda: administrar",
-      "description": "Subir, versionar y retirar los manuales de ayuda de la plataforma.",
-      "scope": "platform",
-      "service": "llm-service",
-      "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
-      ]
-    },
-    {
-      "code": "llm.help-professor.read",
-      "label": "Ayuda: asistente para docentes",
-      "description": "Usar el asistente de ayuda con el manual de docentes.",
-      "scope": "organization",
-      "service": "llm-service",
-      "default_packs": [
-        "PROFESSOR"
-      ]
-    },
-    {
-      "code": "llm.help-student.read",
-      "label": "Ayuda: asistente para alumnos",
-      "description": "Usar el asistente de ayuda con el manual de alumnos.",
-      "scope": "organization",
-      "service": "llm-service",
-      "default_packs": [
-        "STUDENT"
-      ]
-    },
-    {
       "code": "llm.moderation.read",
-      "label": "Moderaci\u00f3n IA: ver",
-      "description": "Ver moderaci\u00f3n IA dentro de la organizaci\u00f3n.",
+      "label": "Moderaci\u00F3n IA: ver",
+      "description": "Ver moderaci\u00F3n IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1584,8 +1525,8 @@
     },
     {
       "code": "llm.moderation.write",
-      "label": "Moderaci\u00f3n IA: resolver",
-      "description": "Resolver casos de moderaci\u00f3n IA dentro de la organizaci\u00f3n.",
+      "label": "Moderaci\u00F3n IA: resolver",
+      "description": "Resolver casos de moderaci\u00F3n IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1595,7 +1536,7 @@
     {
       "code": "llm.my-budget.read",
       "label": "Mi presupuesto de IA: ver",
-      "description": "El estudiante consulta su propio saldo y cr\u00e9ditos de IA.",
+      "description": "El estudiante consulta su propio saldo y cr\u00E9ditos de IA.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1604,8 +1545,8 @@
     },
     {
       "code": "llm.my-evaluation.read",
-      "label": "Mi evaluaci\u00f3n: ver",
-      "description": "El estudiante consulta la evaluaci\u00f3n de sus propios intentos.",
+      "label": "Mi evaluaci\u00F3n: ver",
+      "description": "El estudiante consulta la evaluaci\u00F3n de sus propios intentos.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1636,8 +1577,8 @@
     },
     {
       "code": "llm.policy.read",
-      "label": "Pol\u00edticas IA: ver",
-      "description": "Consultar las pol\u00edticas de IA de la plataforma.",
+      "label": "Pol\u00EDticas IA: ver",
+      "description": "Consultar las pol\u00EDticas de IA de la plataforma.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1646,8 +1587,8 @@
     },
     {
       "code": "llm.policy.write",
-      "label": "Pol\u00edticas IA: administrar",
-      "description": "Administrar las pol\u00edticas de IA de la plataforma.",
+      "label": "Pol\u00EDticas IA: administrar",
+      "description": "Administrar las pol\u00EDticas de IA de la plataforma.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1657,7 +1598,7 @@
     {
       "code": "llm.provider-credential.read",
       "label": "Credenciales de proveedor: ver",
-      "description": "Ver credenciales de proveedor dentro de la organizaci\u00f3n.",
+      "description": "Ver credenciales de proveedor dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1669,7 +1610,7 @@
     {
       "code": "llm.provider-credential.write",
       "label": "Credenciales de proveedor: administrar",
-      "description": "Administrar credenciales de proveedor dentro de la organizaci\u00f3n.",
+      "description": "Administrar credenciales de proveedor dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1700,8 +1641,8 @@
     },
     {
       "code": "llm.rag-admin.read",
-      "label": "Material IA (administraci\u00f3n): ver",
-      "description": "Consultar la pol\u00edtica de soporte y las corridas de benchmark del material de IA.",
+      "label": "Material IA (administraci\u00F3n): ver",
+      "description": "Consultar la pol\u00EDtica de soporte y las corridas de benchmark del material de IA.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1710,8 +1651,8 @@
     },
     {
       "code": "llm.rag-admin.write",
-      "label": "Material IA (administraci\u00f3n): administrar",
-      "description": "Cambiar la pol\u00edtica de soporte y ejecutar benchmarks del material de IA.",
+      "label": "Material IA (administraci\u00F3n): administrar",
+      "description": "Cambiar la pol\u00EDtica de soporte y ejecutar benchmarks del material de IA.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1721,7 +1662,7 @@
     {
       "code": "llm.rag.read",
       "label": "Material IA: consultar",
-      "description": "Consultar materiales de IA dentro de la organizaci\u00f3n.",
+      "description": "Consultar materiales de IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1733,7 +1674,7 @@
     {
       "code": "llm.rag.write",
       "label": "Material IA: administrar",
-      "description": "Administrar materiales de IA dentro de la organizaci\u00f3n.",
+      "description": "Administrar materiales de IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1744,8 +1685,8 @@
     },
     {
       "code": "llm.rubric-template.read",
-      "label": "Plantillas de r\u00fabrica: ver",
-      "description": "Consultar las plantillas institucionales de r\u00fabrica.",
+      "label": "Plantillas de r\u00FAbrica: ver",
+      "description": "Consultar las plantillas institucionales de r\u00FAbrica.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1754,8 +1695,8 @@
     },
     {
       "code": "llm.rubric-template.write",
-      "label": "Plantillas de r\u00fabrica: administrar",
-      "description": "Crear, editar y publicar las plantillas institucionales de r\u00fabrica.",
+      "label": "Plantillas de r\u00FAbrica: administrar",
+      "description": "Crear, editar y publicar las plantillas institucionales de r\u00FAbrica.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1764,8 +1705,8 @@
     },
     {
       "code": "llm.rubric.read",
-      "label": "R\u00fabricas: ver",
-      "description": "Ver r\u00fabricas dentro de la organizaci\u00f3n.",
+      "label": "R\u00FAbricas: ver",
+      "description": "Ver r\u00FAbricas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1776,8 +1717,8 @@
     },
     {
       "code": "llm.rubric.write",
-      "label": "R\u00fabricas: editar",
-      "description": "Editar r\u00fabricas dentro de la organizaci\u00f3n.",
+      "label": "R\u00FAbricas: editar",
+      "description": "Editar r\u00FAbricas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1788,8 +1729,8 @@
     },
     {
       "code": "llm.skill-admin.write",
-      "label": "Skills de evaluaci\u00f3n (administraci\u00f3n): administrar",
-      "description": "Promover etiquetas al cat\u00e1logo central y administrar skills fuera de los cursos propios.",
+      "label": "Skills de evaluaci\u00F3n (administraci\u00F3n): administrar",
+      "description": "Promover etiquetas al cat\u00E1logo central y administrar skills fuera de los cursos propios.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1799,7 +1740,7 @@
     {
       "code": "llm.skill.read",
       "label": "Habilidades evaluadoras: ver",
-      "description": "Ver habilidades evaluadoras dentro de la organizaci\u00f3n.",
+      "description": "Ver habilidades evaluadoras dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1811,7 +1752,7 @@
     {
       "code": "llm.skill.write",
       "label": "Habilidades evaluadoras: administrar",
-      "description": "Administrar habilidades evaluadoras dentro de la organizaci\u00f3n.",
+      "description": "Administrar habilidades evaluadoras dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "llm-service",
       "default_packs": [
@@ -1823,7 +1764,7 @@
     {
       "code": "market.assigned-market.read",
       "label": "Mercados asignados: ver",
-      "description": "Consultar los mercados asignados dentro de la organizaci\u00f3n.",
+      "description": "Consultar los mercados asignados dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1833,8 +1774,8 @@
     },
     {
       "code": "market.auction-management.read",
-      "label": "Subastas de gesti\u00f3n: ver",
-      "description": "Consultar borradores, programadas y el detalle de cualquier subasta de la organizaci\u00f3n.",
+      "label": "Subastas de gesti\u00F3n: ver",
+      "description": "Consultar borradores, programadas y el detalle de cualquier subasta de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "reason": "Staff reads of auctions in every state, distinct from the student-facing market.auction.read.",
@@ -1846,8 +1787,8 @@
     },
     {
       "code": "market.auction-settlement.write",
-      "label": "Liquidaci\u00f3n de subastas: gestionar",
-      "description": "Reintentar o cancelar la liquidaci\u00f3n fallida de una subasta de la organizaci\u00f3n.",
+      "label": "Liquidaci\u00F3n de subastas: gestionar",
+      "description": "Reintentar o cancelar la liquidaci\u00F3n fallida de una subasta de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "reason": "Administrator recovery of a failed settlement, narrower than the staff market.auction.write.",
@@ -1858,7 +1799,7 @@
     {
       "code": "market.auction.bid",
       "label": "Pujar en subastas",
-      "description": "Registrar pujas en las subastas de la organizaci\u00f3n.",
+      "description": "Registrar pujas en las subastas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "reason": "Bidding is the student action; launching auctions (write) is a staff action.",
@@ -1869,7 +1810,7 @@
     {
       "code": "market.auction.read",
       "label": "Ver subastas",
-      "description": "Consultar subastas de la organizaci\u00f3n.",
+      "description": "Consultar subastas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1882,7 +1823,7 @@
     {
       "code": "market.auction.write",
       "label": "Lanzar subastas",
-      "description": "Lanzar subastas dentro de la organizaci\u00f3n.",
+      "description": "Lanzar subastas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1893,8 +1834,8 @@
     },
     {
       "code": "market.catalog-management.read",
-      "label": "Consultar cat\u00e1logo de gesti\u00f3n",
-      "description": "Consultar el cat\u00e1logo de gesti\u00f3n de la organizaci\u00f3n.",
+      "label": "Consultar cat\u00E1logo de gesti\u00F3n",
+      "description": "Consultar el cat\u00E1logo de gesti\u00F3n de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1906,7 +1847,7 @@
     {
       "code": "market.chest.read",
       "label": "Cofres: ver",
-      "description": "Consultar los cofres de los cursos de la organizaci\u00f3n.",
+      "description": "Consultar los cofres de los cursos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1918,7 +1859,7 @@
     {
       "code": "market.chest.write",
       "label": "Cofres: gestionar",
-      "description": "Crear, editar, publicar y descartar cofres de los cursos de la organizaci\u00f3n.",
+      "description": "Crear, editar, publicar y descartar cofres de los cursos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1930,7 +1871,7 @@
     {
       "code": "market.goal-contributors.read",
       "label": "Aportantes de metas: ver",
-      "description": "Consultar los aportes registrados para las metas de la organizaci\u00f3n.",
+      "description": "Consultar los aportes registrados para las metas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1941,7 +1882,7 @@
     {
       "code": "market.goal.contribute",
       "label": "Aportar a una meta",
-      "description": "Aportar a una meta disponible en la organizaci\u00f3n.",
+      "description": "Aportar a una meta disponible en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "reason": "Contributing to a goal is distinct from managing it.",
@@ -1952,7 +1893,7 @@
     {
       "code": "market.goal.read",
       "label": "Consultar metas",
-      "description": "Consultar metas disponibles en la organizaci\u00f3n.",
+      "description": "Consultar metas disponibles en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1964,7 +1905,7 @@
     {
       "code": "market.goal.write",
       "label": "Gestionar metas",
-      "description": "Crear y administrar metas dentro de la organizaci\u00f3n.",
+      "description": "Crear y administrar metas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1976,7 +1917,7 @@
     {
       "code": "market.offer-status.write",
       "label": "Cambiar estado de oferta",
-      "description": "Cambiar el estado de ofertas de la organizaci\u00f3n.",
+      "description": "Cambiar el estado de ofertas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -1987,7 +1928,7 @@
     {
       "code": "market.offer.read",
       "label": "Ver detalle de oferta",
-      "description": "Consultar el detalle de ofertas de la organizaci\u00f3n.",
+      "description": "Consultar el detalle de ofertas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2000,7 +1941,7 @@
     {
       "code": "market.offer.write",
       "label": "Publicar y editar ofertas",
-      "description": "Publicar y editar ofertas dentro de la organizaci\u00f3n.",
+      "description": "Publicar y editar ofertas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2012,7 +1953,7 @@
     {
       "code": "market.order.cancel",
       "label": "Cancelar mi orden",
-      "description": "Cancelar una orden propia dentro de la organizaci\u00f3n.",
+      "description": "Cancelar una orden propia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "reason": "Canceling an order is distinct from purchasing or viewing orders.",
@@ -2023,7 +1964,7 @@
     {
       "code": "market.order.purchase",
       "label": "Comprar una oferta",
-      "description": "Comprar ofertas disponibles en la organizaci\u00f3n.",
+      "description": "Comprar ofertas disponibles en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "reason": "Purchasing an offer is distinct from viewing order history.",
@@ -2035,8 +1976,8 @@
     },
     {
       "code": "market.order.read",
-      "label": "Ver mis \u00f3rdenes",
-      "description": "Consultar las \u00f3rdenes propias dentro de la organizaci\u00f3n.",
+      "label": "Ver mis \u00F3rdenes",
+      "description": "Consultar las \u00F3rdenes propias dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2059,7 +2000,7 @@
     {
       "code": "market.platform-sales.read",
       "label": "Ventas de la plataforma: ver resumen",
-      "description": "Consultar el resumen de ventas agregado de la organizaci\u00f3n.",
+      "description": "Consultar el resumen de ventas agregado de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2070,7 +2011,7 @@
     {
       "code": "market.sales.read",
       "label": "Ver resumen de ventas",
-      "description": "Consultar el resumen de ventas de la organizaci\u00f3n.",
+      "description": "Consultar el resumen de ventas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2081,8 +2022,8 @@
     },
     {
       "code": "market.store.read",
-      "label": "Ver cat\u00e1logo de la tienda",
-      "description": "Consultar el cat\u00e1logo de la tienda de la organizaci\u00f3n.",
+      "label": "Ver cat\u00E1logo de la tienda",
+      "description": "Consultar el cat\u00E1logo de la tienda de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2094,7 +2035,7 @@
     {
       "code": "market.template.read",
       "label": "Consultar plantillas base",
-      "description": "Consultar las plantillas base disponibles para la organizaci\u00f3n.",
+      "description": "Consultar las plantillas base disponibles para la organizaci\u00F3n.",
       "scope": "organization",
       "service": "market-service",
       "default_packs": [
@@ -2106,7 +2047,7 @@
     {
       "code": "notifications.broadcast.write",
       "label": "Enviar avisos manuales",
-      "description": "Enviar avisos manuales dentro de la organizaci\u00f3n.",
+      "description": "Enviar avisos manuales dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2116,8 +2057,8 @@
     },
     {
       "code": "notifications.categories.write",
-      "label": "Administrar categor\u00edas",
-      "description": "Administrar categor\u00edas en la plataforma.",
+      "label": "Administrar categor\u00EDas",
+      "description": "Administrar categor\u00EDas en la plataforma.",
       "scope": "platform",
       "service": "notifications-service",
       "default_packs": [
@@ -2126,8 +2067,8 @@
     },
     {
       "code": "notifications.challenge-publish.write",
-      "label": "Notificaciones de desaf\u00edos: publicar",
-      "description": "Publicar una notificaci\u00f3n de desaf\u00edo como profesor titular.",
+      "label": "Notificaciones de desaf\u00EDos: publicar",
+      "description": "Publicar una notificaci\u00F3n de desaf\u00EDo como profesor titular.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2136,7 +2077,7 @@
     },
     {
       "code": "notifications.chat-broadcast.write",
-      "label": "Chat: enviar difusi\u00f3n",
+      "label": "Chat: enviar difusi\u00F3n",
       "description": "Enviar difusiones de chat como personal docente o administrador.",
       "scope": "organization",
       "service": "notifications-service",
@@ -2148,7 +2089,7 @@
     {
       "code": "notifications.chat-directory.read",
       "label": "Buscar personas para chatear",
-      "description": "Buscar personas de la organizaci\u00f3n para iniciar una conversaci\u00f3n de chat.",
+      "description": "Buscar personas de la organizaci\u00F3n para iniciar una conversaci\u00F3n de chat.",
       "scope": "organization",
       "service": "notifications-service",
       "reason": "Chat people search is distinct from the support directory search and is open to every chat participant.",
@@ -2160,8 +2101,8 @@
     },
     {
       "code": "notifications.chat-history.read",
-      "label": "Chat: ver historial de conversaci\u00f3n",
-      "description": "Consultar el historial de una conversaci\u00f3n propia o accesible por membres\u00eda.",
+      "label": "Chat: ver historial de conversaci\u00F3n",
+      "description": "Consultar el historial de una conversaci\u00F3n propia o accesible por membres\u00EDa.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2173,8 +2114,8 @@
     },
     {
       "code": "notifications.chat.clear",
-      "label": "Vaciar mi vista de una conversaci\u00f3n",
-      "description": "Vaciar la propia vista de una conversaci\u00f3n de chat a partir de este momento.",
+      "label": "Vaciar mi vista de una conversaci\u00F3n",
+      "description": "Vaciar la propia vista de una conversaci\u00F3n de chat a partir de este momento.",
       "scope": "organization",
       "service": "notifications-service",
       "reason": "Clearing only hides history for the caller; it is distinct from moderation and retention.",
@@ -2200,10 +2141,10 @@
     {
       "code": "notifications.course-room.reconcile",
       "label": "Salas de curso: reconciliar",
-      "description": "Reconciliar las salas de chat de cursos con las cohortes y membres\u00edas activas.",
+      "description": "Reconciliar las salas de chat de cursos con las cohortes y membres\u00EDas activas.",
       "scope": "organization",
       "service": "notifications-service",
-      "reason": "Develop restringe la reconciliaci\u00f3n administrativa a ADMIN.",
+      "reason": "Develop restringe la reconciliaci\u00F3n administrativa a ADMIN.",
       "default_packs": [
         "ADMIN"
       ]
@@ -2222,7 +2163,7 @@
     {
       "code": "notifications.directory.read",
       "label": "Buscar usuarios (soporte)",
-      "description": "Buscar usuarios (soporte) dentro de la organizaci\u00f3n.",
+      "description": "Buscar usuarios (soporte) dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2244,7 +2185,7 @@
     {
       "code": "notifications.ia-governance.acknowledge",
       "label": "Alertas de gobernanza IA: marcar atendidas",
-      "description": "Marcar alertas de gobernanza IA como atendidas dentro de la organizaci\u00f3n.",
+      "description": "Marcar alertas de gobernanza IA como atendidas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "reason": "Acknowledging a governance alert is a state-changing action distinct from reading it.",
@@ -2256,7 +2197,7 @@
     {
       "code": "notifications.ia-governance.read",
       "label": "Ver alertas de gobernanza IA",
-      "description": "Ver alertas de gobernanza IA dentro de la organizaci\u00f3n.",
+      "description": "Ver alertas de gobernanza IA dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2266,8 +2207,8 @@
     },
     {
       "code": "notifications.mail-log.read",
-      "label": "Ver bit\u00e1cora de mail",
-      "description": "Consultar el registro de correos enviados dentro de la organizaci\u00f3n.",
+      "label": "Ver bit\u00E1cora de mail",
+      "description": "Consultar el registro de correos enviados dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2276,8 +2217,8 @@
     },
     {
       "code": "notifications.moderation-history.read",
-      "label": "Ver historial de moderaci\u00f3n",
-      "description": "Consultar el historial de moderaci\u00f3n de chat de la organizaci\u00f3n.",
+      "label": "Ver historial de moderaci\u00F3n",
+      "description": "Consultar el historial de moderaci\u00F3n de chat de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "reason": "The history spans past incidents, blocked messages and appeals, and every read is audited.",
@@ -2288,8 +2229,8 @@
     },
     {
       "code": "notifications.moderation.read",
-      "label": "Ver incidentes de moderaci\u00f3n",
-      "description": "Ver incidentes de moderaci\u00f3n dentro de la organizaci\u00f3n.",
+      "label": "Ver incidentes de moderaci\u00F3n",
+      "description": "Ver incidentes de moderaci\u00F3n dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2323,7 +2264,7 @@
     {
       "code": "notifications.retained-chat.read",
       "label": "Chat retenido: ver",
-      "description": "Consultar el estado de retenci\u00f3n de un canal como ADMIN o profesor titular del curso.",
+      "description": "Consultar el estado de retenci\u00F3n de un canal como ADMIN o profesor titular del curso.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2333,8 +2274,8 @@
     },
     {
       "code": "notifications.retention.read",
-      "label": "Retenci\u00f3n: ver historial",
-      "description": "Consultar historiales acad\u00e9micos retenidos o archivados como administrador.",
+      "label": "Retenci\u00F3n: ver historial",
+      "description": "Consultar historiales acad\u00E9micos retenidos o archivados como administrador.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2343,8 +2284,8 @@
     },
     {
       "code": "notifications.retention.write",
-      "label": "Retenci\u00f3n: administrar decisiones",
-      "description": "Extender o anonimizar lotes de retenci\u00f3n.",
+      "label": "Retenci\u00F3n: administrar decisiones",
+      "description": "Extender o anonimizar lotes de retenci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2354,7 +2295,7 @@
     {
       "code": "notifications.support.manage",
       "label": "Gestionar salas de soporte",
-      "description": "Gestionar salas de soporte dentro de la organizaci\u00f3n.",
+      "description": "Gestionar salas de soporte dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "reason": "Opening an administrative support room is distinct from ordinary student conversations.",
@@ -2365,7 +2306,7 @@
     {
       "code": "notifications.teacher-panel.read",
       "label": "Panel docente de notificaciones: ver",
-      "description": "Ver el panel docente de notificaciones de los cursos de la organizaci\u00f3n.",
+      "description": "Ver el panel docente de notificaciones de los cursos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "notifications-service",
       "default_packs": [
@@ -2400,7 +2341,8 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
@@ -2420,7 +2362,8 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
@@ -2483,13 +2426,14 @@
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
       "code": "platform.organization.suspend",
       "label": "Organizaciones: suspender y reactivar",
-      "description": "Suspender y reactivar una organizaci\u00f3n desde la plataforma",
+      "description": "Suspender y reactivar una organizaci\u00F3n desde la plataforma",
       "scope": "platform",
       "service": "users-service",
       "reason": "Organization lifecycle actions require authority separate from creating or editing organizations",
@@ -2519,8 +2463,8 @@
     },
     {
       "code": "platform.privacy-audit.read",
-      "label": "Plataforma: ver auditor\u00eda de privacidad",
-      "description": "Consultar la auditor\u00eda de privacidad de la plataforma",
+      "label": "Plataforma: ver auditor\u00EDa de privacidad",
+      "description": "Consultar la auditor\u00EDa de privacidad de la plataforma",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
@@ -2531,7 +2475,7 @@
     {
       "code": "platform.privacy-restores.execute",
       "label": "Plataforma: restaurar copias",
-      "description": "Iniciar la restauraci\u00f3n de copias reaplicando las bajas",
+      "description": "Iniciar la restauraci\u00F3n de copias reaplicando las bajas",
       "scope": "platform",
       "service": "users-service",
       "reason": "A restore is high risk and separate from managing privacy services",
@@ -2542,7 +2486,7 @@
     {
       "code": "platform.privacy-services.write",
       "label": "Plataforma: servicios de privacidad",
-      "description": "Cambiar los servicios esperados en la orquestaci\u00f3n de privacidad",
+      "description": "Cambiar los servicios esperados en la orquestaci\u00F3n de privacidad",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
@@ -2551,8 +2495,8 @@
     },
     {
       "code": "platform.retention.read",
-      "label": "Plataforma: ver plazos de retenci\u00f3n",
-      "description": "Ver los plazos de retenci\u00f3n y las plantillas de la plataforma",
+      "label": "Plataforma: ver plazos de retenci\u00F3n",
+      "description": "Ver los plazos de retenci\u00F3n y las plantillas de la plataforma",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
@@ -2562,8 +2506,8 @@
     },
     {
       "code": "platform.retention.write",
-      "label": "Plataforma: editar plazos de retenci\u00f3n",
-      "description": "Editar los plazos de retenci\u00f3n y publicar plantillas de la plataforma",
+      "label": "Plataforma: editar plazos de retenci\u00F3n",
+      "description": "Editar los plazos de retenci\u00F3n y publicar plantillas de la plataforma",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
@@ -2573,7 +2517,7 @@
     {
       "code": "platform.support.access",
       "label": "Plataforma: usar soporte",
-      "description": "Usar el acceso de soporte temporal a una organizaci\u00f3n",
+      "description": "Usar el acceso de soporte temporal a una organizaci\u00F3n",
       "scope": "platform",
       "service": "users-service",
       "reason": "Using a granted support session is separate from managing grants",
@@ -2593,18 +2537,19 @@
     },
     {
       "code": "platform.user-stats.read",
-      "label": "Plataforma: ver estad\u00edsticas de usuarios",
+      "label": "Plataforma: ver estad\u00EDsticas de usuarios",
       "description": "Ver totales agregados de las cuentas de todas las organizaciones, sin datos de personas",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
+        "PLATFORM_SUPER_ADMIN",
+        "PLATFORM_VIEWER"
       ]
     },
     {
       "code": "practical-challenge.assessment-evidence.erase",
       "label": "Borrar evidencia",
-      "description": "Borrar evidencia dentro de la organizaci\u00f3n.",
+      "description": "Borrar evidencia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "reason": "Erasing assessment evidence is distinct from reading evidence.",
@@ -2615,7 +2560,7 @@
     {
       "code": "practical-challenge.assessment-evidence.read",
       "label": "Leer evidencias",
-      "description": "Leer evidencias dentro de la organizaci\u00f3n.",
+      "description": "Leer evidencias dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2624,8 +2569,8 @@
     },
     {
       "code": "practical-challenge.attempt-evaluation.write",
-      "label": "Evaluaci\u00f3n de intentos: ejecutar",
-      "description": "Ejecutar la evaluaci\u00f3n de intentos de desaf\u00edos dentro de la organizaci\u00f3n.",
+      "label": "Evaluaci\u00F3n de intentos: ejecutar",
+      "description": "Ejecutar la evaluaci\u00F3n de intentos de desaf\u00EDos dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2636,7 +2581,7 @@
     {
       "code": "practical-challenge.attempt.read",
       "label": "Leer intentos",
-      "description": "Leer intentos dentro de la organizaci\u00f3n.",
+      "description": "Leer intentos dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2647,7 +2592,7 @@
     {
       "code": "practical-challenge.attempt.write",
       "label": "Guardar y enviar intentos",
-      "description": "Guardar y enviar intentos dentro de la organizaci\u00f3n.",
+      "description": "Guardar y enviar intentos dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2656,8 +2601,8 @@
     },
     {
       "code": "practical-challenge.authoring-copilot.read",
-      "label": "Copiloto de autor\u00eda: ver",
-      "description": "Consultar operaciones y propuestas del copiloto de autor\u00eda.",
+      "label": "Copiloto de autor\u00EDa: ver",
+      "description": "Consultar operaciones y propuestas del copiloto de autor\u00EDa.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2666,8 +2611,8 @@
     },
     {
       "code": "practical-challenge.authoring-copilot.write",
-      "label": "Copiloto de autor\u00eda: usar",
-      "description": "Iniciar operaciones y decidir propuestas del copiloto de autor\u00eda.",
+      "label": "Copiloto de autor\u00EDa: usar",
+      "description": "Iniciar operaciones y decidir propuestas del copiloto de autor\u00EDa.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2676,8 +2621,8 @@
     },
     {
       "code": "practical-challenge.bugfix-baseline.read",
-      "label": "L\u00ednea base de bugfix: ver",
-      "description": "Consultar la l\u00ednea base y las vistas previas de un desaf\u00edo de correcci\u00f3n de errores.",
+      "label": "L\u00EDnea base de bugfix: ver",
+      "description": "Consultar la l\u00EDnea base y las vistas previas de un desaf\u00EDo de correcci\u00F3n de errores.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2686,8 +2631,8 @@
     },
     {
       "code": "practical-challenge.bugfix-baseline.write",
-      "label": "L\u00ednea base de bugfix: gestionar",
-      "description": "Relanzar la l\u00ednea base y generar vistas previas de un desaf\u00edo de correcci\u00f3n de errores.",
+      "label": "L\u00EDnea base de bugfix: gestionar",
+      "description": "Relanzar la l\u00EDnea base y generar vistas previas de un desaf\u00EDo de correcci\u00F3n de errores.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2696,8 +2641,8 @@
     },
     {
       "code": "practical-challenge.challenge-authoring.read",
-      "label": "Desaf\u00edos: consultar datos de autor\u00eda",
-      "description": "Consultar el estado y los recursos de autor\u00eda de desaf\u00edos como profesor.",
+      "label": "Desaf\u00EDos: consultar datos de autor\u00EDa",
+      "description": "Consultar el estado y los recursos de autor\u00EDa de desaf\u00EDos como profesor.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2706,8 +2651,8 @@
     },
     {
       "code": "practical-challenge.challenge.read",
-      "label": "Leer desaf\u00edos",
-      "description": "Leer desaf\u00edos dentro de la organizaci\u00f3n.",
+      "label": "Leer desaf\u00EDos",
+      "description": "Leer desaf\u00EDos dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2717,8 +2662,8 @@
     },
     {
       "code": "practical-challenge.challenge.write",
-      "label": "Editar desaf\u00edos",
-      "description": "Editar desaf\u00edos dentro de la organizaci\u00f3n.",
+      "label": "Editar desaf\u00EDos",
+      "description": "Editar desaf\u00EDos dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2727,8 +2672,8 @@
     },
     {
       "code": "practical-challenge.code-review.read",
-      "label": "Revisiones de c\u00f3digo: ver",
-      "description": "Consultar las rondas de revisi\u00f3n de c\u00f3digo de un intento.",
+      "label": "Revisiones de c\u00F3digo: ver",
+      "description": "Consultar las rondas de revisi\u00F3n de c\u00F3digo de un intento.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2737,8 +2682,8 @@
     },
     {
       "code": "practical-challenge.code-review.write",
-      "label": "Revisiones de c\u00f3digo: editar",
-      "description": "Redactar, editar y publicar revisiones de c\u00f3digo de un intento.",
+      "label": "Revisiones de c\u00F3digo: editar",
+      "description": "Redactar, editar y publicar revisiones de c\u00F3digo de un intento.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2748,7 +2693,7 @@
     {
       "code": "practical-challenge.correction.read",
       "label": "Leer correcciones",
-      "description": "Leer correcciones dentro de la organizaci\u00f3n.",
+      "description": "Leer correcciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2759,7 +2704,7 @@
     {
       "code": "practical-challenge.correction.requeue",
       "label": "Correcciones: reencolar",
-      "description": "Reencolar una correcci\u00f3n de un intento.",
+      "description": "Reencolar una correcci\u00F3n de un intento.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "reason": "Requeueing reruns grading, distinct from reading corrections.",
@@ -2822,7 +2767,7 @@
     {
       "code": "practical-challenge.my-attempt.read",
       "label": "Mis intentos: consultar",
-      "description": "Consultar datos de intentos propios, sesiones y respuestas dentro de la organizaci\u00f3n.",
+      "description": "Consultar datos de intentos propios, sesiones y respuestas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2841,8 +2786,8 @@
     },
     {
       "code": "practical-challenge.refactoring-baseline.read",
-      "label": "L\u00ednea base de refactorizaci\u00f3n: ver",
-      "description": "Consultar la l\u00ednea base y las vistas previas de un desaf\u00edo de refactorizaci\u00f3n.",
+      "label": "L\u00EDnea base de refactorizaci\u00F3n: ver",
+      "description": "Consultar la l\u00EDnea base y las vistas previas de un desaf\u00EDo de refactorizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2851,8 +2796,8 @@
     },
     {
       "code": "practical-challenge.refactoring-baseline.write",
-      "label": "L\u00ednea base de refactorizaci\u00f3n: gestionar",
-      "description": "Relanzar la l\u00ednea base y generar vistas previas de un desaf\u00edo de refactorizaci\u00f3n.",
+      "label": "L\u00EDnea base de refactorizaci\u00F3n: gestionar",
+      "description": "Relanzar la l\u00EDnea base y generar vistas previas de un desaf\u00EDo de refactorizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2862,7 +2807,7 @@
     {
       "code": "practical-challenge.reference-solution.read",
       "label": "Leer soluciones de referencia",
-      "description": "Leer soluciones de referencia dentro de la organizaci\u00f3n.",
+      "description": "Leer soluciones de referencia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2872,7 +2817,7 @@
     {
       "code": "practical-challenge.reference-solution.write",
       "label": "Publicar soluciones de referencia",
-      "description": "Publicar soluciones de referencia dentro de la organizaci\u00f3n.",
+      "description": "Publicar soluciones de referencia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2882,7 +2827,7 @@
     {
       "code": "practical-challenge.regrade.read",
       "label": "Recorrecciones: ver",
-      "description": "Consultar las solicitudes de recorrecci\u00f3n de un intento.",
+      "description": "Consultar las solicitudes de recorrecci\u00F3n de un intento.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2892,7 +2837,7 @@
     {
       "code": "practical-challenge.regrade.write",
       "label": "Recorrecciones: solicitar",
-      "description": "Solicitar la recorrecci\u00f3n de un intento.",
+      "description": "Solicitar la recorrecci\u00F3n de un intento.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2901,8 +2846,8 @@
     },
     {
       "code": "practical-challenge.review-mark.write",
-      "label": "Marcas de revisi\u00f3n: editar",
-      "description": "Crear y actualizar marcas de revisi\u00f3n de intentos.",
+      "label": "Marcas de revisi\u00F3n: editar",
+      "description": "Crear y actualizar marcas de revisi\u00F3n de intentos.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2912,8 +2857,8 @@
     },
     {
       "code": "practical-challenge.rubric.read",
-      "label": "Leer r\u00fabricas",
-      "description": "Leer r\u00fabricas dentro de la organizaci\u00f3n.",
+      "label": "Leer r\u00FAbricas",
+      "description": "Leer r\u00FAbricas dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2922,8 +2867,8 @@
     },
     {
       "code": "practical-challenge.rubric.write",
-      "label": "Asignar r\u00fabrica",
-      "description": "Asignar r\u00fabrica dentro de la organizaci\u00f3n.",
+      "label": "Asignar r\u00FAbrica",
+      "description": "Asignar r\u00FAbrica dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2943,7 +2888,7 @@
     {
       "code": "practical-challenge.sokoban-level.write",
       "label": "Sokoban: editar niveles",
-      "description": "Editar niveles para Sokoban dentro de la organizaci\u00f3n.",
+      "description": "Editar niveles para Sokoban dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2953,7 +2898,7 @@
     {
       "code": "practical-challenge.sokoban-move.write",
       "label": "Sokoban: registrar movimientos",
-      "description": "Registrar movimientos para Sokoban dentro de la organizaci\u00f3n.",
+      "description": "Registrar movimientos para Sokoban dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2963,7 +2908,7 @@
     {
       "code": "practical-challenge.sokoban.read",
       "label": "Leer Sokoban",
-      "description": "Leer Sokoban dentro de la organizaci\u00f3n.",
+      "description": "Leer Sokoban dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2972,8 +2917,8 @@
     },
     {
       "code": "practical-challenge.tutor.read",
-      "label": "Leer tutor\u00eda",
-      "description": "Leer tutor\u00eda dentro de la organizaci\u00f3n.",
+      "label": "Leer tutor\u00EDa",
+      "description": "Leer tutor\u00EDa dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -2982,8 +2927,8 @@
     },
     {
       "code": "practical-challenge.tutor.write",
-      "label": "Usar tutor\u00eda",
-      "description": "Usar tutor\u00eda dentro de la organizaci\u00f3n.",
+      "label": "Usar tutor\u00EDa",
+      "description": "Usar tutor\u00EDa dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -3003,7 +2948,7 @@
     {
       "code": "practical-challenge.workspace.read",
       "label": "Leer workspace",
-      "description": "Leer workspace dentro de la organizaci\u00f3n.",
+      "description": "Leer workspace dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -3014,7 +2959,7 @@
     {
       "code": "practical-challenge.workspace.write",
       "label": "Sincronizar workspace",
-      "description": "Sincronizar workspace dentro de la organizaci\u00f3n.",
+      "description": "Sincronizar workspace dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "practical-challenge-service",
       "default_packs": [
@@ -3044,7 +2989,7 @@
     {
       "code": "roadmap.badges.read",
       "label": "Insignias: ver",
-      "description": "Ver el cat\u00e1logo de insignias del curso y las insignias de un alumno.",
+      "description": "Ver el cat\u00E1logo de insignias del curso y las insignias de un alumno.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3056,7 +3001,7 @@
     {
       "code": "roadmap.badges.write",
       "label": "Insignias: editar",
-      "description": "Crear, editar y eliminar insignias del cat\u00e1logo del curso.",
+      "description": "Crear, editar y eliminar insignias del cat\u00E1logo del curso.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3067,8 +3012,8 @@
     },
     {
       "code": "roadmap.challenge-pool.read",
-      "label": "Pool de desaf\u00edos: ver",
-      "description": "Ver el pool de desaf\u00edos del curso y los cursos donde se usa un desaf\u00edo.",
+      "label": "Pool de desaf\u00EDos: ver",
+      "description": "Ver el pool de desaf\u00EDos del curso y los cursos donde se usa un desaf\u00EDo.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3079,8 +3024,8 @@
     },
     {
       "code": "roadmap.challenge-window.read",
-      "label": "Ventana de desaf\u00edo: ver",
-      "description": "Consultar la ventana de fechas y restricciones de un desaf\u00edo en una cohorte.",
+      "label": "Ventana de desaf\u00EDo: ver",
+      "description": "Consultar la ventana de fechas y restricciones de un desaf\u00EDo en una cohorte.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3090,8 +3035,8 @@
     },
     {
       "code": "roadmap.cohort-admin.read",
-      "label": "Cohortes: acceso de administraci\u00f3n",
-      "description": "Acceder a cualquier cohorte de la organizaci\u00f3n sin ser su due\u00f1o, solo para administraci\u00f3n.",
+      "label": "Cohortes: acceso de administraci\u00F3n",
+      "description": "Acceder a cualquier cohorte de la organizaci\u00F3n sin ser su due\u00F1o, solo para administraci\u00F3n.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3113,8 +3058,8 @@
     },
     {
       "code": "roadmap.cohort.read",
-      "label": "Cohortes: acceder sin ser due\u00f1o",
-      "description": "Acceder a cualquier cohorte de la organizaci\u00f3n sin ser su profesor a cargo (personal de la plataforma).",
+      "label": "Cohortes: acceder sin ser due\u00F1o",
+      "description": "Acceder a cualquier cohorte de la organizaci\u00F3n sin ser su profesor a cargo (personal de la plataforma).",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3124,8 +3069,8 @@
     },
     {
       "code": "roadmap.cohort.write",
-      "label": "Cohortes: gestionar sin ser due\u00f1o",
-      "description": "Modificar cualquier cohorte de la organizaci\u00f3n sin ser su profesor a cargo (personal de la plataforma).",
+      "label": "Cohortes: gestionar sin ser due\u00F1o",
+      "description": "Modificar cualquier cohorte de la organizaci\u00F3n sin ser su profesor a cargo (personal de la plataforma).",
       "scope": "organization",
       "service": "roadmap-service",
       "reason": "Separates the write bypass from roadmap.cohort.read so each code has one role set.",
@@ -3162,7 +3107,7 @@
     {
       "code": "roadmap.dashboard.read",
       "label": "Tablero de cohorte: ver",
-      "description": "Ver el resumen de progreso, la l\u00ednea de tiempo de XP y el historial de XP de los alumnos de una cohorte.",
+      "description": "Ver el resumen de progreso, la l\u00EDnea de tiempo de XP y el historial de XP de los alumnos de una cohorte.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3174,7 +3119,7 @@
     {
       "code": "roadmap.graph-tools.read",
       "label": "Herramientas del editor: ver",
-      "description": "Ver ajustes del curso, relaciones tipadas, tipos de relaci\u00f3n ocultos, validaci\u00f3n de estructura y bit\u00e1cora de edici\u00f3n de nodos.",
+      "description": "Ver ajustes del curso, relaciones tipadas, tipos de relaci\u00F3n ocultos, validaci\u00F3n de estructura y bit\u00E1cora de edici\u00F3n de nodos.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3186,7 +3131,7 @@
     {
       "code": "roadmap.graph.read",
       "label": "Hoja de ruta: ver",
-      "description": "Ver hoja de ruta dentro de la organizaci\u00f3n.",
+      "description": "Ver hoja de ruta dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3199,7 +3144,7 @@
     {
       "code": "roadmap.graph.write",
       "label": "Hoja de ruta: editar",
-      "description": "Editar hoja de ruta dentro de la organizaci\u00f3n.",
+      "description": "Editar hoja de ruta dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3222,7 +3167,7 @@
     {
       "code": "roadmap.mentor.read",
       "label": "Mentor del curso: ver",
-      "description": "Ver la configuraci\u00f3n del mentor del curso.",
+      "description": "Ver la configuraci\u00F3n del mentor del curso.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3235,7 +3180,7 @@
     {
       "code": "roadmap.mentor.write",
       "label": "Mentor del curso: editar",
-      "description": "Editar la configuraci\u00f3n del mentor del curso.",
+      "description": "Editar la configuraci\u00F3n del mentor del curso.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3245,19 +3190,9 @@
       ]
     },
     {
-      "code": "roadmap.ranking-settings.write",
-      "label": "Ajustes del ranking: administrar",
-      "description": "Ver, previsualizar y guardar la visibilidad y el orden del ranking de la cohorte.",
-      "scope": "organization",
-      "service": "roadmap-service",
-      "default_packs": [
-        "PROFESSOR"
-      ]
-    },
-    {
       "code": "roadmap.ranking.read",
       "label": "Ranking: ver",
-      "description": "Ver ranking dentro de la organizaci\u00f3n.",
+      "description": "Ver ranking dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3281,7 +3216,7 @@
     {
       "code": "roadmap.student-progress.write",
       "label": "Mi progreso: registrar",
-      "description": "Marcar un nodo de contenido como le\u00eddo.",
+      "description": "Marcar un nodo de contenido como le\u00EDdo.",
       "scope": "organization",
       "service": "roadmap-service",
       "default_packs": [
@@ -3302,8 +3237,8 @@
     },
     {
       "code": "sandbox.dry-run.read",
-      "label": "Sandbox: ver pruebas de configuraci\u00f3n",
-      "description": "Ver pruebas de configuraci\u00f3n sandbox dentro de la organizaci\u00f3n.",
+      "label": "Sandbox: ver pruebas de configuraci\u00F3n",
+      "description": "Ver pruebas de configuraci\u00F3n sandbox dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3313,8 +3248,8 @@
     },
     {
       "code": "sandbox.dry-run.write",
-      "label": "Sandbox: ejecutar pruebas de configuraci\u00f3n",
-      "description": "Ejecutar pruebas de configuraci\u00f3n sandbox dentro de la organizaci\u00f3n.",
+      "label": "Sandbox: ejecutar pruebas de configuraci\u00F3n",
+      "description": "Ejecutar pruebas de configuraci\u00F3n sandbox dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3324,7 +3259,7 @@
     {
       "code": "sandbox.execution.read",
       "label": "Sandbox: ver ejecuciones",
-      "description": "Ver las ejecuciones y su evidencia dentro de la organizaci\u00f3n.",
+      "description": "Ver las ejecuciones y su evidencia dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3335,7 +3270,7 @@
     {
       "code": "sandbox.execution.regrade",
       "label": "Sandbox: recorregir ejecuciones",
-      "description": "Volver a corregir ejecuciones dentro de la organizaci\u00f3n.",
+      "description": "Volver a corregir ejecuciones dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "reason": "Regrading re-runs an execution and changes its result, so it is separate from viewing executions.",
@@ -3346,8 +3281,8 @@
     },
     {
       "code": "sandbox.grading-config.read",
-      "label": "Sandbox: validar configuraci\u00f3n",
-      "description": "Validar configuraci\u00f3n sandbox dentro de la organizaci\u00f3n.",
+      "label": "Sandbox: validar configuraci\u00F3n",
+      "description": "Validar configuraci\u00F3n sandbox dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3356,8 +3291,8 @@
     },
     {
       "code": "sandbox.grading-profile.read",
-      "label": "Sandbox: ver perfiles de correcci\u00f3n",
-      "description": "Ver perfiles de correcci\u00f3n sandbox dentro de la organizaci\u00f3n.",
+      "label": "Sandbox: ver perfiles de correcci\u00F3n",
+      "description": "Ver perfiles de correcci\u00F3n sandbox dentro de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3367,7 +3302,7 @@
     {
       "code": "sandbox.grading-profile.write",
       "label": "Sandbox: administrar perfiles",
-      "description": "Administrar perfiles sandbox de la organizaci\u00f3n.",
+      "description": "Administrar perfiles sandbox de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3376,8 +3311,8 @@
     },
     {
       "code": "sandbox.pipeline-target.read",
-      "label": "Sandbox: ver destinos de ejecuci\u00f3n",
-      "description": "Ver los destinos de ejecuci\u00f3n disponibles en la organizaci\u00f3n.",
+      "label": "Sandbox: ver destinos de ejecuci\u00F3n",
+      "description": "Ver los destinos de ejecuci\u00F3n disponibles en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3387,7 +3322,7 @@
     {
       "code": "sandbox.pipeline-target.write",
       "label": "Sandbox: administrar destinos",
-      "description": "Administrar los destinos de ejecuci\u00f3n de la organizaci\u00f3n.",
+      "description": "Administrar los destinos de ejecuci\u00F3n de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3396,8 +3331,8 @@
     },
     {
       "code": "sandbox.statistics.read",
-      "label": "Sandbox: ver estad\u00edsticas",
-      "description": "Ver las estad\u00edsticas de ejecuci\u00f3n de los desaf\u00edos de la organizaci\u00f3n.",
+      "label": "Sandbox: ver estad\u00EDsticas",
+      "description": "Ver las estad\u00EDsticas de ejecuci\u00F3n de los desaf\u00EDos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3406,8 +3341,8 @@
     },
     {
       "code": "sandbox.target-assignment.read",
-      "label": "Sandbox: ver asignaci\u00f3n de destino",
-      "description": "Ver el destino de ejecuci\u00f3n asignado en la organizaci\u00f3n.",
+      "label": "Sandbox: ver asignaci\u00F3n de destino",
+      "description": "Ver el destino de ejecuci\u00F3n asignado en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3418,7 +3353,7 @@
     {
       "code": "sandbox.target-assignment.write",
       "label": "Sandbox: asignar destino",
-      "description": "Asignar un destino de ejecuci\u00f3n a la organizaci\u00f3n.",
+      "description": "Asignar un destino de ejecuci\u00F3n a la organizaci\u00F3n.",
       "scope": "organization",
       "service": "sandbox-service",
       "default_packs": [
@@ -3428,8 +3363,8 @@
     },
     {
       "code": "theoretical-challenge.anonymization.read",
-      "label": "Anonimizaci\u00f3n: ver historial",
-      "description": "Consultar el historial de anonimizaci\u00f3n de intentos de la organizaci\u00f3n.",
+      "label": "Anonimizaci\u00F3n: ver historial",
+      "description": "Consultar el historial de anonimizaci\u00F3n de intentos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3438,8 +3373,8 @@
     },
     {
       "code": "theoretical-challenge.anonymization.write",
-      "label": "Anonimizaci\u00f3n: ejecutar",
-      "description": "Ejecutar procesos de anonimizaci\u00f3n de intentos de la organizaci\u00f3n.",
+      "label": "Anonimizaci\u00F3n: ejecutar",
+      "description": "Ejecutar procesos de anonimizaci\u00F3n de intentos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3449,7 +3384,7 @@
     {
       "code": "theoretical-challenge.attempt.read",
       "label": "Intentos: ver",
-      "description": "Consultar intentos de cuestionarios de la organizaci\u00f3n.",
+      "description": "Consultar intentos de cuestionarios de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3469,30 +3404,27 @@
     {
       "code": "theoretical-challenge.content.read",
       "label": "Cuestionarios: ver",
-      "description": "Consultar cuestionarios disponibles en la organizaci\u00f3n.",
+      "description": "Consultar cuestionarios disponibles en la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
-        "ADMIN",
-        "GESTOR",
         "PROFESSOR"
       ]
     },
     {
       "code": "theoretical-challenge.content.write",
       "label": "Cuestionarios: componer y editar",
-      "description": "Crear y editar cuestionarios de la organizaci\u00f3n.",
+      "description": "Crear y editar cuestionarios de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
-        "GESTOR",
         "PROFESSOR"
       ]
     },
     {
       "code": "theoretical-challenge.correction.audit",
-      "label": "Correcci\u00f3n manual: auditar",
-      "description": "Consultar la auditor\u00eda de correcciones manuales de la organizaci\u00f3n.",
+      "label": "Correcci\u00F3n manual: auditar",
+      "description": "Consultar la auditor\u00EDa de correcciones manuales de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "reason": "Auditing manual grading is distinct from viewing or submitting grades.",
@@ -3502,20 +3434,18 @@
     },
     {
       "code": "theoretical-challenge.correction.read",
-      "label": "Correcci\u00f3n manual: ver",
-      "description": "Consultar correcciones manuales de la organizaci\u00f3n.",
+      "label": "Correcci\u00F3n manual: ver",
+      "description": "Consultar correcciones manuales de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
-        "ADMIN",
-        "GESTOR",
         "PROFESSOR"
       ]
     },
     {
       "code": "theoretical-challenge.correction.write",
-      "label": "Correcci\u00f3n manual: corregir",
-      "description": "Corregir manualmente intentos de la organizaci\u00f3n.",
+      "label": "Correcci\u00F3n manual: corregir",
+      "description": "Corregir manualmente intentos de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3524,11 +3454,11 @@
     },
     {
       "code": "theoretical-challenge.integrity.audit",
-      "label": "Auditar integridad por organizaci\u00f3n",
-      "description": "Permitir a ADMIN revisar alertas de integridad de cualquier docente dentro de su organizaci\u00f3n.",
+      "label": "Auditar integridad por organizaci\u00F3n",
+      "description": "Permitir a ADMIN revisar alertas de integridad de cualquier docente dentro de su organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
-      "reason": "Acci\u00f3n de auditor\u00eda para conservar el acceso administrativo entre autores que define develop en integridad.",
+      "reason": "Acci\u00F3n de auditor\u00EDa para conservar el acceso administrativo entre autores que define develop en integridad.",
       "default_packs": [
         "ADMIN"
       ]
@@ -3536,40 +3466,40 @@
     {
       "code": "theoretical-challenge.integrity.read",
       "label": "Integridad: ver alertas",
-      "description": "Consultar las alertas de integridad de las evaluaciones de la organizaci\u00f3n.",
+      "description": "Consultar las alertas de integridad de las evaluaciones de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
         "ADMIN",
-        "GESTOR",
         "PROFESSOR"
       ]
     },
     {
       "code": "theoretical-challenge.integrity.write",
       "label": "Integridad: gestionar alertas",
-      "description": "Contactar al estudiante y resolver alertas de integridad de la organizaci\u00f3n.",
+      "description": "Contactar al estudiante y resolver alertas de integridad de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
+        "ADMIN",
         "PROFESSOR"
       ]
     },
     {
       "code": "theoretical-challenge.item.audit",
       "label": "Auditar bancos de preguntas",
-      "description": "Permitir a ADMIN exportar bancos de preguntas de cualquier docente dentro de su organizaci\u00f3n.",
+      "description": "Permitir a ADMIN exportar bancos de preguntas de cualquier docente dentro de su organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
-      "reason": "Acci\u00f3n de auditor\u00eda para conservar la exportaci\u00f3n administrativa entre autores que define develop.",
+      "reason": "Acci\u00F3n de auditor\u00EDa para conservar la exportaci\u00F3n administrativa entre autores que define develop.",
       "default_packs": [
         "ADMIN"
       ]
     },
     {
       "code": "theoretical-challenge.item.export",
-      "label": "\u00cdtems: exportar",
-      "description": "Exportar \u00edtems del banco de la organizaci\u00f3n a archivo.",
+      "label": "\u00CDtems: exportar",
+      "description": "Exportar \u00EDtems del banco de la organizaci\u00F3n a archivo.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "reason": "Exporting moves the whole bank out of the platform, a different risk than reading or editing items.",
@@ -3581,7 +3511,7 @@
     {
       "code": "theoretical-challenge.item.read",
       "label": "Banco de preguntas: ver",
-      "description": "Consultar preguntas del banco de la organizaci\u00f3n.",
+      "description": "Consultar preguntas del banco de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3591,7 +3521,7 @@
     {
       "code": "theoretical-challenge.item.write",
       "label": "Banco de preguntas: crear y editar",
-      "description": "Crear y editar preguntas del banco de la organizaci\u00f3n.",
+      "description": "Crear y editar preguntas del banco de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3600,8 +3530,8 @@
     },
     {
       "code": "theoretical-challenge.marketplace.read",
-      "label": "Cat\u00e1logo de preguntas: ver",
-      "description": "Consultar el cat\u00e1logo de preguntas de la organizaci\u00f3n.",
+      "label": "Cat\u00E1logo de preguntas: ver",
+      "description": "Consultar el cat\u00E1logo de preguntas de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3610,8 +3540,8 @@
     },
     {
       "code": "theoretical-challenge.marketplace.write",
-      "label": "Cat\u00e1logo de preguntas: publicar y copiar",
-      "description": "Publicar y copiar preguntas en el cat\u00e1logo de la organizaci\u00f3n.",
+      "label": "Cat\u00E1logo de preguntas: publicar y copiar",
+      "description": "Publicar y copiar preguntas en el cat\u00E1logo de la organizaci\u00F3n.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3620,8 +3550,8 @@
     },
     {
       "code": "theoretical-challenge.telemetry.write",
-      "label": "Telemetr\u00eda de intento: enviar",
-      "description": "Enviar la telemetr\u00eda de integridad de un intento propio.",
+      "label": "Telemetr\u00EDa de intento: enviar",
+      "description": "Enviar la telemetr\u00EDa de integridad de un intento propio.",
       "scope": "organization",
       "service": "theoretical-challenge-service",
       "default_packs": [
@@ -3660,8 +3590,8 @@
     },
     {
       "code": "users.audit.read",
-      "label": "Auditor\u00eda: ver",
-      "description": "Consultar la auditor\u00eda de la organizaci\u00f3n",
+      "label": "Auditor\u00EDa: ver",
+      "description": "Consultar la auditor\u00EDa de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3671,7 +3601,7 @@
     {
       "code": "users.data-batch.execute",
       "label": "Lotes de datos: ejecutar",
-      "description": "Crear, aprobar y cancelar lotes de supresi\u00f3n de datos personales",
+      "description": "Crear, aprobar y cancelar lotes de supresi\u00F3n de datos personales",
       "scope": "organization",
       "service": "users-service",
       "reason": "Batch erasure affects many people at once and is irreversible",
@@ -3682,7 +3612,7 @@
     {
       "code": "users.data-requests.create",
       "label": "Solicitudes de datos: cargar por otra persona",
-      "description": "Cargar una solicitud de derechos en nombre de otra persona de la organizaci\u00f3n",
+      "description": "Cargar una solicitud de derechos en nombre de otra persona de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "reason": "Filing for someone else is separate from viewing or resolving requests",
@@ -3693,7 +3623,7 @@
     {
       "code": "users.data-requests.execute",
       "label": "Solicitudes de datos: ejecutar",
-      "description": "Ejecutar solicitudes aprobadas, incluida la supresi\u00f3n de datos personales",
+      "description": "Ejecutar solicitudes aprobadas, incluida la supresi\u00F3n de datos personales",
       "scope": "organization",
       "service": "users-service",
       "reason": "Executing is irreversible and kept apart from resolving",
@@ -3717,7 +3647,7 @@
     {
       "code": "users.data-requests.read",
       "label": "Solicitudes de datos: ver",
-      "description": "Ver las solicitudes de derechos sobre datos personales de la organizaci\u00f3n",
+      "description": "Ver las solicitudes de derechos sobre datos personales de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3727,7 +3657,7 @@
     {
       "code": "users.data-requests.resolve",
       "label": "Solicitudes de datos: resolver",
-      "description": "Verificar, aprobar, rechazar o pedir informaci\u00f3n en solicitudes de derechos sobre datos personales",
+      "description": "Verificar, aprobar, rechazar o pedir informaci\u00F3n en solicitudes de derechos sobre datos personales",
       "scope": "organization",
       "service": "users-service",
       "reason": "Resolving a data request is separate from viewing it and from executing it",
@@ -3738,23 +3668,13 @@
     {
       "code": "users.directory.read",
       "label": "Directorio de personal: ver",
-      "description": "Buscar profesores y gestores de la organizaci\u00f3n y ver perfiles p\u00fablicos, sin acceso a la administraci\u00f3n de cuentas",
+      "description": "Buscar profesores y gestores de la organizaci\u00F3n y ver perfiles p\u00FAblicos, sin acceso a la administraci\u00F3n de cuentas",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
         "ADMIN",
         "GESTOR",
         "PROFESSOR"
-      ]
-    },
-    {
-      "code": "users.full-profile.read",
-      "label": "Perfiles completos: ver",
-      "description": "Consultar el perfil completo de las personas de la organizaci\u00f3n, incluido correo, legajo y estado de cuenta",
-      "scope": "organization",
-      "service": "users-service",
-      "default_packs": [
-        "ADMIN"
       ]
     },
     {
@@ -3769,8 +3689,8 @@
     },
     {
       "code": "users.legal-terms.read",
-      "label": "T\u00e9rminos legales: consultar",
-      "description": "Consultar el historial de aceptaci\u00f3n y las versiones de t\u00e9rminos legales.",
+      "label": "T\u00E9rminos legales: consultar",
+      "description": "Consultar el historial de aceptaci\u00F3n y las versiones de t\u00E9rminos legales.",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
@@ -3779,8 +3699,8 @@
     },
     {
       "code": "users.legal-terms.write",
-      "label": "T\u00e9rminos legales: administrar",
-      "description": "Crear, editar, programar y cancelar versiones de t\u00e9rminos legales.",
+      "label": "T\u00E9rminos legales: administrar",
+      "description": "Crear, editar, programar y cancelar versiones de t\u00E9rminos legales.",
       "scope": "platform",
       "service": "users-service",
       "default_packs": [
@@ -3789,8 +3709,8 @@
     },
     {
       "code": "users.organization.read",
-      "label": "Organizaci\u00f3n: ver",
-      "description": "Ver los datos y la configuraci\u00f3n de la propia organizaci\u00f3n",
+      "label": "Organizaci\u00F3n: ver",
+      "description": "Ver los datos y la configuraci\u00F3n de la propia organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3799,8 +3719,8 @@
     },
     {
       "code": "users.organization.write",
-      "label": "Organizaci\u00f3n: editar",
-      "description": "Editar los datos y la configuraci\u00f3n de la propia organizaci\u00f3n",
+      "label": "Organizaci\u00F3n: editar",
+      "description": "Editar los datos y la configuraci\u00F3n de la propia organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3820,7 +3740,7 @@
     {
       "code": "users.pack.write",
       "label": "Packs: crear y editar",
-      "description": "Crear, copiar y editar los packs de la organizaci\u00f3n",
+      "description": "Crear, copiar y editar los packs de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3828,19 +3748,9 @@
       ]
     },
     {
-      "code": "users.platform-settings.write",
-      "label": "Ajustes de plataforma: editar",
-      "description": "Consultar y actualizar los ajustes globales de la plataforma.",
-      "scope": "platform",
-      "service": "users-service",
-      "default_packs": [
-        "PLATFORM_SUPER_ADMIN"
-      ]
-    },
-    {
       "code": "users.privacy-audit.read",
-      "label": "Auditor\u00eda de privacidad: ver",
-      "description": "Consultar la auditor\u00eda de privacidad de la organizaci\u00f3n",
+      "label": "Auditor\u00EDa de privacidad: ver",
+      "description": "Consultar la auditor\u00EDa de privacidad de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3850,7 +3760,7 @@
     {
       "code": "users.privacy-profile.write",
       "label": "Perfil de privacidad: editar",
-      "description": "Editar \u00fanicamente el perfil de privacidad de la organizaci\u00f3n, sin tocar plantillas de plazos ni calendario",
+      "description": "Editar \u00FAnicamente el perfil de privacidad de la organizaci\u00F3n, sin tocar plantillas de plazos ni calendario",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3858,22 +3768,9 @@
       ]
     },
     {
-      "code": "users.profile-card.read",
-      "label": "Tarjetas de perfil: ver",
-      "description": "Consultar la tarjeta de perfil de una persona de la organizaci\u00f3n sin correo, legajo ni estado de cuenta",
-      "scope": "organization",
-      "service": "users-service",
-      "default_packs": [
-        "ADMIN",
-        "GESTOR",
-        "PROFESSOR",
-        "STUDENT"
-      ]
-    },
-    {
       "code": "users.retention-holds.write",
       "label": "Retenciones: poner y levantar",
-      "description": "Poner y levantar retenciones que suspenden la supresi\u00f3n de datos",
+      "description": "Poner y levantar retenciones que suspenden la supresi\u00F3n de datos",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3882,8 +3779,8 @@
     },
     {
       "code": "users.retention.read",
-      "label": "Plazos de retenci\u00f3n: ver",
-      "description": "Ver los plazos de conservaci\u00f3n de datos de la organizaci\u00f3n",
+      "label": "Plazos de retenci\u00F3n: ver",
+      "description": "Ver los plazos de conservaci\u00F3n de datos de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3892,8 +3789,8 @@
     },
     {
       "code": "users.retention.write",
-      "label": "Plazos de retenci\u00f3n: editar",
-      "description": "Editar las plantillas de plazos de conservaci\u00f3n y el calendario de la organizaci\u00f3n, sin tocar su perfil de privacidad",
+      "label": "Plazos de retenci\u00F3n: editar",
+      "description": "Editar las plantillas de plazos de conservaci\u00F3n y el calendario de la organizaci\u00F3n, sin tocar su perfil de privacidad",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3914,7 +3811,7 @@
     {
       "code": "users.sealed-identity.reveal",
       "label": "Identidad sellada: revelar",
-      "description": "Revelar la identidad de una cuenta anonimizada, con causa y confirmaci\u00f3n",
+      "description": "Revelar la identidad de una cuenta anonimizada, con causa y confirmaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "reason": "Revealing a sealed identity is exceptional and audited, apart from reading profiles",
@@ -3935,8 +3832,8 @@
     },
     {
       "code": "users.stats.read",
-      "label": "Estad\u00edsticas de usuarios: ver",
-      "description": "Ver totales agregados de las cuentas de la organizaci\u00f3n (por estado y rol, altas, actividad), sin datos de personas",
+      "label": "Estad\u00EDsticas de usuarios: ver",
+      "description": "Ver totales agregados de las cuentas de la organizaci\u00F3n (por estado y rol, altas, actividad), sin datos de personas",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3947,7 +3844,7 @@
     {
       "code": "users.users.create",
       "label": "Usuarios: crear",
-      "description": "Crear cuentas de personas desde la administraci\u00f3n",
+      "description": "Crear cuentas de personas desde la administraci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "reason": "Only ADMIN could create people; GESTOR could only deactivate them",
@@ -3958,7 +3855,7 @@
     {
       "code": "users.users.read",
       "label": "Usuarios: ver",
-      "description": "Ver el listado completo de cuentas de la organizaci\u00f3n, para administrarlas",
+      "description": "Ver el listado completo de cuentas de la organizaci\u00F3n, para administrarlas",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
@@ -3969,7 +3866,7 @@
     {
       "code": "users.users.write",
       "label": "Usuarios: dar de baja",
-      "description": "Desactivar cuentas de personas de la organizaci\u00f3n",
+      "description": "Desactivar cuentas de personas de la organizaci\u00F3n",
       "scope": "organization",
       "service": "users-service",
       "default_packs": [
